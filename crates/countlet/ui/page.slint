@@ -1,0 +1,23 @@
+import { Theme } from "theme.slint";
+import { Label } from "controls.slint";
+
+export component Row inherits Rectangle {
+    in property <string> name;
+    in property <string> detail;
+    in property <bool> enabled: true;
+    in property <bool> last;
+    in property <color> detail-ink: Theme.text2;
+    height: 63px;
+    Label { x: 0px; y: 20px - self.height / 2; text: name; font-size: 15px; strong: true; color: enabled ? Theme.text : Theme.disabled; }
+    Label { x: 0px; y: 41px - self.height / 2; text: detail; font-size: 12.5px; color: enabled ? detail-ink : Theme.disabled; }
+    if !last: Rectangle { y: parent.height - 2px; height: 1px; background: Theme.line; }
+    Rectangle { y: 0px; height: 60px; @children }
+}
+
+export component Page inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    Label { x: 0px; y: 38px - self.height / 2; text: title; font-size: 21px; strong: true; }
+    Label { x: 0px; y: 64px - self.height / 2; text: detail; font-size: 13px; color: Theme.text2; }
+    @children
+}

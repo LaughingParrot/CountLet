@@ -69,6 +69,32 @@ fn every_text(secs: u32) -> String {
     format!("every {}", length.strip_prefix("1 ").unwrap_or(&length))
 }
 
+/// What the usage page says about today.
+pub fn recorded_text(secs: u64, visits: u32) -> String {
+    let (h, m) = (secs / 3600, secs / 60 % 60);
+    let time = match (h, m) {
+        (0, 0) => "under a minute".into(),
+        (0, m) => format!("{m} min"),
+        (h, m) => format!("{h} h {m} min"),
+    };
+    let s = if visits == 1 { "" } else { "s" };
+    match visits {
+        0 => "Nothing recorded yet today".into(),
+        n => format!("Recorded today: {time}, {n} visit{s}"),
+    }
+}
+
+/// `left` is the rest of the pause in seconds.
+pub fn paused_text(left: u64, local_secs_of_day: u32) -> String {
+    let end = u64::from(local_secs_of_day) + left;
+    // The clock has moved on a little since the pause was set to end at midnight.
+    if end + 60 >= 24 * 3600 {
+        "Paused until tomorrow".into()
+    } else {
+        format!("Paused until {}", clock_text(end))
+    }
+}
+
 fn clock_text(secs: u64) -> String {
     let minutes = secs / 60 % (24 * 60);
     let (h, m) = (minutes / 60, minutes % 60);
@@ -79,6 +105,26 @@ fn clock_text(secs: u64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_was_recorded_today() {
+        for (secs, visits, want) in [
+            (0, 0, "Nothing recorded yet today"),
+            (59, 1, "Recorded today: under a minute, 1 visit"),
+            (60, 2, "Recorded today: 1 min, 2 visits"),
+            (3600, 2, "Recorded today: 1 h 0 min, 2 visits"),
+            (11_520, 48, "Recorded today: 3 h 12 min, 48 visits"),
+        ] {
+            assert_eq!(recorded_text(secs, visits), want);
+        }
+    }
+
+    #[test]
+    fn how_long_the_pause_lasts() {
+        assert_eq!(paused_text(3600, 16 * 3600 + 29 * 60), "Paused until 5:29 PM");
+        assert_eq!(paused_text(3600, 23 * 3600), "Paused until tomorrow");
+        assert_eq!(paused_text(3590, 23 * 3600), "Paused until tomorrow");
+    }
 
     const NOON: u32 = 12 * 3600;
 

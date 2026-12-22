@@ -1,0 +1,110 @@
+import { Theme } from "theme.slint";
+import { Live } from "live.slint";
+import { CountBox, DropDown, Label, Stepper, TextButton, Toggle } from "controls.slint";
+import { Page, Row } from "page.slint";
+
+export component UsageTracking inherits Page {
+    callback choose-apps();
+    property <bool> on: Live.usage-on;
+    title: "Usage tracking";
+    detail: "Record which app is in front, and for how long. Stays on this computer.";
+    init => { Live.look-at-usage(); }
+    Timer { interval: 15s; running: root.on; triggered => { Live.look-at-usage(); } }
+
+    Row {
+        y: 84px;
+        name: "Usage tracking";
+        detail: !on ? "Off. Nothing is being recorded." : Live.usage-trouble != "" ? Live.usage-trouble : Live.usage-paused != "" ? Live.usage-paused : Live.usage-today;
+        detail-ink: on && Live.usage-trouble != "" ? Theme.danger : Theme.text2;
+        Toggle { x: parent.width - self.width; on: on; switched(on) => { Live.set-usage(on); } }
+    }
+    Row {
+        y: 147px;
+        name: "Pause";
+        detail: "Stop recording for a while";
+        enabled: on;
+        if Live.usage-paused == "": hour := TextButton { x: parent.width - self.width - 118px; y: 15px; text: "For an hour"; enabled: on; clicked => { Live.pause-usage(1); } }
+        if Live.usage-paused == "": TextButton { x: parent.width - self.width; y: 15px; width: 112px; text: "Until tomorrow"; enabled: on; clicked => { Live.pause-usage(2); } }
+        if Live.usage-paused != "": TextButton { x: parent.width - self.width; y: 15px; text: "Resume"; enabled: on; clicked => { Live.pause-usage(0); } }
+    }
+    Row {
+        y: 210px;
+        name: "Count as away after";
+        detail: "No mouse or keyboard, and no sound from the app in front";
+        enabled: on;
+        Stepper { x: parent.width - self.width; value: Live.away-mins; minimum: 1; maximum: 60; unit: "min"; enabled: on; changed-to(n) => { Live.set-away(n); } }
+    }
+    Row {
+        y: 273px;
+        name: "File names and pages";
+        detail: "The open file, and the page in SumatraPDF";
+        enabled: on;
+        Toggle { x: parent.width - self.width; on: Live.usage-files; enabled: root.on; switched(on) => { Live.set-files(on); } }
+    }
+    Row {
+        y: 336px;
+        name: "Apps not recorded";
+        detail: Live.excepted-text;
+        enabled: on;
+        TextButton { x: parent.width - self.width; y: 15px; text: "Choose apps"; enabled: on; clicked => { Live.list-apps(); choose-apps(); } }
+    }
+    Row {
+        y: 399px;
+        name: "Keep data for";
+        detail: "Older data is deleted automatically";
+        enabled: on;
+        if Live.keep-unit < 3: CountBox { x: parent.width - 170px; y: 15px; value: Live.keep-count; enabled: on; entered(n) => { Live.set-keep(n, Live.keep-unit); } }
+        DropDown { x: parent.width - self.width; width: 112px; choices: ["Days", "Months", "Years", "Forever"]; current: Live.keep-unit; enabled: on; chosen(i) => { Live.set-keep(Live.keep-count, i); } }
+    }
+    Row {
+        y: 462px;
+        name: "Your data";
+        detail: "Not encrypted. Programs you run could read it.";
+        last: true;
+        TextButton { x: parent.width - self.width - 126px; y: 15px; text: "Open folder"; clicked => { Live.open-usage-folder(); } }
+        TextButton { x: parent.width - self.width; y: 15px; width: 120px; text: "Delete all data"; clicked => { Live.delete-usage(); } }
+    }
+}
+
+// Which apps are never recorded.
+export component AppList inherits Rectangle {
+    callback done();
+    background: #00000088;
+    TouchArea { clicked => { done(); } }
+    Rectangle {
+        width: 400px;
+        height: min(root.height - 60px, 480px);
+        border-radius: 8px;
+        background: Theme.popup;
+        border-width: 1px;
+        border-color: Theme.field-edge;
+        TouchArea { }
+        Label { x: 20px; y: 18px; text: "Apps not recorded"; font-size: 16px; strong: true; }
+        Label { x: 20px; y: 44px; text: "Turn on the ones Countlet should leave out."; font-size: 13px; color: Theme.text2; }
+        if Live.apps.length == 0: Label { text: "Looking for apps…"; font-size: 13px; color: Theme.text2; }
+        list := Flickable {
+            x: 20px;
+            y: 76px;
+            width: parent.width - 40px;
+            height: parent.height - 136px;
+            content-height: Live.apps.length * 40px;
+            for a[i] in Live.apps: Rectangle {
+                y: i * 40px;
+                height: 40px;
+                width: list.width - 12px;
+                Label { x: 0px; width: parent.width - 60px; text: a.name; overflow: elide; }
+                Toggle { x: parent.width - self.width; on: a.excepted; switched(on) => { Live.except-app(i, on); } }
+                Rectangle { y: 39px; height: 1px; background: Theme.line; }
+            }
+        }
+        if list.content-height > list.height + 1px: Rectangle {
+            x: parent.width - 14px;
+            y: list.y + (-list.content-y / list.content-height) * list.height;
+            width: 3px;
+            height: list.height * (list.height / list.content-height);
+            border-radius: 1.5px;
+            background: Theme.off;
+        }
+        TextButton { x: parent.width - self.width - 20px; y: parent.height - 46px; text: "Done"; main: true; clicked => { done(); } }
+    }
+}

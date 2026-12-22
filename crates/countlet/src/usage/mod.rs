@@ -103,6 +103,10 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
         }
     }
 
+    pub fn folder(&self) -> Option<PathBuf> {
+        self.path.parent().map(PathBuf::from)
+    }
+
     fn start(&self) -> Option<Running> {
         let (orders, inbox) = channel();
         let (alive, ended) = channel::<()>();

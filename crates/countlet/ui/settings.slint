@@ -3,7 +3,9 @@ import { Theme } from "theme.slint";
 import { Live } from "live.slint";
 import { DropDown, DurationBoxes, Icon, IconButton, Label, Question, TextButton, Toggle, Stepper } from "controls.slint";
 import { ShortcutKeys } from "shortcut.slint";
+import { Page, Row } from "page.slint";
 import { StatusBanner } from "status.slint";
+import { AppList, UsageTracking } from "usage.slint";
 import { IconKind, WidgetFace, WidgetState } from "widget.slint";
 
 component NavItem inherits Rectangle {
@@ -29,27 +31,6 @@ component Group inherits Label {
     font-size: 11px;
     strong: true;
     color: Theme.text3;
-}
-
-component Row inherits Rectangle {
-    in property <string> name;
-    in property <string> detail;
-    in property <bool> enabled: true;
-    in property <bool> last;
-    in property <color> detail-ink: Theme.text2;
-    height: 63px;
-    Label { x: 0px; y: 20px - self.height / 2; text: name; font-size: 15px; strong: true; color: enabled ? Theme.text : Theme.disabled; }
-    Label { x: 0px; y: 41px - self.height / 2; text: detail; font-size: 12.5px; color: enabled ? detail-ink : Theme.disabled; }
-    if !last: Rectangle { y: parent.height - 2px; height: 1px; background: Theme.line; }
-    Rectangle { y: 0px; height: 60px; @children }
-}
-
-component Page inherits Rectangle {
-    in property <string> title;
-    in property <string> detail;
-    Label { x: 0px; y: 38px - self.height / 2; text: title; font-size: 21px; strong: true; }
-    Label { x: 0px; y: 64px - self.height / 2; text: detail; font-size: 13px; color: Theme.text2; }
-    @children
 }
 
 // The widget itself. It works here as it does on the desktop, where it is hidden meanwhile.
@@ -271,6 +252,7 @@ export component SettingsWindow inherits Window {
     height: fixed-height;
     default-font-family: Theme.font;
     property <bool> about;
+    property <bool> choosing-apps;
     init => { Theme.window-height = root.height; }
     changed height => { Theme.window-height = root.height; }
     changed page => { Live.record(-1); Live.face-hovered(false); view.content-y = 0px; }
@@ -279,6 +261,7 @@ export component SettingsWindow inherits Window {
     back := FocusScope {
         key-pressed(e) => {
             if (e.text == Key.Escape && about) { about = false; return accept; }
+            if (e.text == Key.Escape && choosing-apps) { choosing-apps = false; return accept; }
             return reject;
         }
         TouchArea { clicked => { back.focus(); } }
@@ -296,6 +279,8 @@ export component SettingsWindow inherits Window {
         Group { y: 166px; text: "CONTROLS"; }
         NavItem { y: 184px; glyph: "\u{E765}"; text: "Shortcuts"; current: page == 2; clicked => { page = 2; } }
         NavItem { y: 219px; glyph: "\u{E962}"; text: "Click actions"; current: page == 3; clicked => { page = 3; } }
+        Group { y: 274px; text: "USAGE"; }
+        NavItem { y: 292px; glyph: "\u{E9D9}"; text: "Usage tracking"; current: page == 4; clicked => { page = 4; } }
         Rectangle { x: 16px; y: parent.height - 64px; width: 200px; height: 1px; background: Theme.line; }
         NavItem { y: parent.height - 50px; glyph: "\u{E7E8}"; text: "Quit Countlet"; ink: Theme.danger; clicked => { Live.quit(); } }
     }
@@ -316,6 +301,7 @@ export component SettingsWindow inherits Window {
         if page == 1: Alerts { x: 32px; width: view.width - 64px; }
         if page == 2: Shortcuts { x: 32px; width: view.width - 64px; }
         if page == 3: Clicks { x: 32px; width: view.width - 64px; }
+        if page == 4: UsageTracking { x: 32px; width: view.width - 64px; choose-apps => { choosing-apps = true; } }
     }
 
     if Live.undo-text != "": Rectangle {
@@ -342,6 +328,14 @@ export component SettingsWindow inherits Window {
         first: "Keep Timer";
         second: "Keep Stopwatch";
         answered(i) => { Live.answer-keep(i); }
+    }
+    if choosing-apps: AppList { done => { choosing-apps = false; } }
+    if Live.usage-title != "": Question {
+        title: Live.usage-title;
+        detail: Live.usage-detail;
+        first: Live.usage-first;
+        second: Live.usage-second;
+        answered(i) => { Live.answer-usage(i); }
     }
     if about: Rectangle {
         background: #00000088;

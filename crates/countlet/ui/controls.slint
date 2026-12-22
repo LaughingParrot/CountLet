@@ -26,11 +26,13 @@ component Field inherits Rectangle {
 
 export component Toggle inherits Rectangle {
     in property <bool> on;
+    in property <bool> enabled: true;
     callback switched(bool);
     width: 38px;
     height: 21px;
     border-radius: self.height / 2;
     background: on ? Theme.green : Theme.off;
+    opacity: enabled ? 1 : 0.4;
     animate background { duration: 150ms; }
     forward-focus: keys;
     accessible-role: switch;
@@ -45,13 +47,14 @@ export component Toggle inherits Rectangle {
         background: white;
     }
     keys := FocusScope {
+        enabled: root.enabled;
         key-pressed(e) => {
             if (e.text == " ") { switched(!on); return accept; }
             return reject;
         }
     }
     if keys.has-focus: Rectangle { x: -3px; y: -3px; width: 44px; height: 27px; border-radius: 13.5px; border-width: 1.5px; border-color: Theme.text2; }
-    TouchArea { clicked => { switched(!on); } }
+    TouchArea { enabled: root.enabled; clicked => { switched(!on); } }
 }
 
 export component DropDown inherits Field {
@@ -237,6 +240,40 @@ export component Stepper inherits Field {
     }
 }
 
+// A number that counts only when typing has ended, because "1" on the way to "12" could delete data.
+export component CountBox inherits Field {
+    in property <int> value;
+    in property <bool> enabled: true;
+    callback entered(int);
+    width: 52px;
+    marked: input.has-focus;
+    forward-focus: input;
+    changed value => { input.text = value; }
+    init => { input.text = value; }
+    input := TextInput {
+        x: 11px;
+        width: parent.width - 18px;
+        enabled: root.enabled;
+        color: enabled ? Theme.text : Theme.disabled;
+        font-size: 14px;
+        vertical-alignment: center;
+        single-line: true;
+        input-type: number;
+        selection-background-color: Theme.green;
+        selection-foreground-color: white;
+        edited => { if (self.text.character-count > 3) { self.text = "999"; } }
+        accepted => { self.clear-focus(); }
+        changed has-focus => {
+            if (self.has-focus) {
+                self.select-all();
+            } else {
+                if (self.text != "" && self.text.to-float() != value) { entered(self.text.to-float()); }
+                self.text = value;
+            }
+        }
+    }
+}
+
 // A question over the window. The user must answer it.
 export component Question inherits Rectangle {
     in property <string> title;
@@ -248,15 +285,15 @@ export component Question inherits Rectangle {
     TouchArea { }
     Rectangle {
         width: 344px;
-        height: 152px;
+        height: about.height + 112px;
         border-radius: 8px;
         background: Theme.popup;
         border-width: 1px;
         border-color: Theme.field-edge;
         Label { x: 20px; y: 18px; text: title; font-size: 16px; strong: true; }
-        Label { x: 20px; y: 48px; width: parent.width - 40px; text: detail; font-size: 13px; color: Theme.text2; wrap: word-wrap; }
+        about := Label { x: 20px; y: 48px; width: parent.width - 40px; height: max(40px, self.preferred-height); text: detail; font-size: 13px; color: Theme.text2; wrap: word-wrap; vertical-alignment: top; }
         HorizontalLayout {
-            y: 104px;
+            y: about.height + 64px;
             x: 20px;
             width: parent.width - 40px;
             height: 30px;

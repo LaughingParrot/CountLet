@@ -2,9 +2,8 @@
 
 mod app;
 mod dialogs;
-// Used by the interface from the next steps on.
-#[allow(dead_code)]
 mod usage;
+mod usage_page;
 mod win;
 slint::include_modules!();
 
@@ -15,10 +14,18 @@ fn settings_path() -> PathBuf {
     settings_in(std::env::var_os("APPDATA").map(PathBuf::from))
 }
 
-/// Without a usable folder, for example an empty one, settings must not land wherever Countlet was started.
+/// Beside the user's other data that stays on this computer and is not copied to others.
+fn usage_path() -> PathBuf {
+    countlet_folder(std::env::var_os("LOCALAPPDATA").map(PathBuf::from)).join("usage.db")
+}
+
 fn settings_in(folder: Option<PathBuf>) -> PathBuf {
-    let base = folder.filter(|f| f.is_absolute()).unwrap_or_else(std::env::temp_dir);
-    base.join("Countlet").join("settings.json")
+    countlet_folder(folder).join("settings.json")
+}
+
+/// Without a usable folder, for example an empty one, files must not land wherever Countlet was started.
+fn countlet_folder(base: Option<PathBuf>) -> PathBuf {
+    base.filter(|f| f.is_absolute()).unwrap_or_else(std::env::temp_dir).join("Countlet")
 }
 
 fn main() {
@@ -53,11 +60,13 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         .with_winit_window_attributes_hook(win::window::attributes)
         .select()?;
 
-    let app = App::new(settings_path())?;
+    let app = App::new(settings_path(), usage_path())?;
     app.show()?;
     app.show_tray()?;
+    app.start_usage();
     win::startup::repair();
     slint::run_event_loop_until_quit()?;
+    app.end_usage();
     // Nothing can be shown any more, so give a busy file a little more time.
     for _ in 0..5 {
         if app.save_now().is_ok() {

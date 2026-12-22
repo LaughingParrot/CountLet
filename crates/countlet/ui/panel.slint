@@ -1,7 +1,6 @@
 import { Theme } from "theme.slint";
 import { Live } from "live.slint";
-import { DropDown, DurationBoxes, Icon, IconButton, Label, Question } from "controls.slint";
-import { ShortcutKeys } from "shortcut.slint";
+import { DropDown, DurationBoxes, Icon, IconButton, Label, Question, Toggle } from "controls.slint";
 import { StatusBanner } from "status.slint";
 
 component FooterButton inherits Rectangle {
@@ -33,9 +32,7 @@ export component PanelWindow inherits Window {
     always-on-top: true;
     background: Theme.base;
     width: 384px;
-    // Left out on a very low screen.
-    in property <bool> with-shortcuts: true;
-    property <length> foot: with-shortcuts ? 494px : 314px;
+    property <length> foot: 366px;
     height: foot + 52px;
     default-font-family: Theme.font;
     init => { Theme.window-height = self.height; keys.focus(); }
@@ -82,27 +79,11 @@ export component PanelWindow inherits Window {
             IconButton { x: parent.width - 30px; glyph: Live.previewing ? "\u{E71A}" : "\u{E768}"; enabled: Live.sound > 0; clicked => { Live.preview-sound(); } }
         }
 
-        if with-shortcuts: Rectangle {
-            y: 312px;
-            height: 182px;
-            Rectangle { x: 20px; y: 2px; width: 344px; height: 1px; background: Theme.line; }
-            Label { x: 20px; y: 22px - self.height / 2; text: "Shortcuts"; font-size: 12.5px; strong: true; color: Theme.text2; }
-            Label {
-                x: 364px - self.width;
-                y: 22px - self.height / 2;
-                text: Live.recording >= 0 ? "Escape cancels, Backspace clears" : "Select one to change it";
-                font-size: 12px;
-                color: Theme.text3;
-            }
-            for s[i] in Live.shortcuts: Rectangle {
-                x: 20px;
-                y: 38px + i * 35px;
-                width: 344px;
-                height: 34px;
-                Label { x: 0px; y: (s.warning == "" ? 17px : 9px) - self.height / 2; text: s.name; }
-                if s.warning != "": Label { x: 0px; y: 25px - self.height / 2; width: keys-box.x - 6px; text: s.warning; font-size: 11px; color: Theme.danger; overflow: elide; }
-                keys-box := ShortcutKeys { x: parent.width - self.width + 6px; compact: true; shortcut: s; index: i; }
-            }
+        Row {
+            y: 310px;
+            text: "Usage tracking";
+            Label { x: usage.x - self.width - 10px; text: Live.usage-paused != "" ? "Paused" : ""; font-size: 12.5px; color: Theme.text2; }
+            usage := Toggle { x: parent.width - self.width; on: Live.usage-on; switched(on) => { Live.set-usage(on); } }
         }
 
         Rectangle {
@@ -145,7 +126,8 @@ export component Tray inherits SystemTrayIcon {
         : size <= 20 ? @image-url("../assets/tray-20.png")
         : size <= 24 ? @image-url("../assets/tray-24.png")
         : size <= 28 ? @image-url("../assets/tray-28.png") : @image-url("../assets/tray-32.png");
-    tooltip: "Countlet";
+    in property <string> tip: "Countlet";
+    tooltip: tip;
     clicked => { open(); }
     Menu {
         MenuItem { title: "Open"; activated => { open(); } }

@@ -2,6 +2,7 @@
 
 use crate::{
     dialogs::Dialogs,
+    usage::{Report, Usage},
     win::{
         clock,
         hotkeys::Hotkeys,
@@ -16,6 +17,7 @@ use countlet_core::{
     format::time_text,
     geometry::{self, Anchor, Rect},
     settings::{set_aside, Command, Settings, Shape},
+    usage::Ended,
 };
 use slint::{
     winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor},
@@ -76,6 +78,8 @@ pub struct App {
     save_soon: Timer,
     failed_saves: Cell<u8>,
     pub dialogs: Dialogs,
+    usage: RefCell<Usage<fn(Report)>>,
+    usage_check: Timer,
 }
 
 fn secs(n: impl Into<u64>) -> Duration {
@@ -83,7 +87,7 @@ fn secs(n: impl Into<u64>) -> Duration {
 }
 
 impl App {
-    pub fn new(path: PathBuf) -> Result<Rc<Self>, Box<dyn std::error::Error>> {
+    pub fn new(path: PathBuf, usage_path: PathBuf) -> Result<Rc<Self>, Box<dyn std::error::Error>> {
         let (settings, in_the_way) = Settings::load(&path);
         let ui = window::quietly(WidgetWindow::new)?;
         let digits = Rc::new(VecModel::from(vec![SharedString::new(); PLACES]));
@@ -114,6 +118,8 @@ impl App {
             save_soon: Timer::default(),
             failed_saves: Cell::new(0),
             dialogs: Dialogs::default(),
+            usage: Usage::new(usage_path, (|r| hub::tell(News::Usage(r))) as fn(Report)).into(),
+            usage_check: Timer::default(),
         });
         app.connect();
         app.listen()?;
@@ -423,11 +429,14 @@ impl App {
             },
             News::Key(k) => self.key_pressed(k),
             News::OwnSound(result) => self.take_own_sound(result),
+            News::Usage(r) => self.usage_news(r),
             News::Ending => {
                 let _ = self.save_now();
+                self.end_usage();
             }
             News::KeysLost => self.stop_recording(),
             News::Surroundings => {
+                self.check_usage_pause();
                 self.fit_tray();
                 self.apply_look();
                 self.refresh();
@@ -770,6 +779,20 @@ impl App {
         s.fixed_edge = self.anchor();
         s.position = Some(self.shape.get().fixed_edge(s.fixed_edge));
         s.save(&self.path)
+    }
+
+    pub fn usage(&self) -> &RefCell<Usage<fn(Report)>> {
+        &self.usage
+    }
+
+    /// Runs when a pause of usage tracking may be over.
+    pub fn usage_check(&self) -> &Timer {
+        &self.usage_check
+    }
+
+    /// Writes what is left, before Countlet ends.
+    pub fn end_usage(&self) {
+        self.usage.borrow_mut().end(Ended::Quit);
     }
 
     /// Where the copy of the user's own sound is kept.

@@ -2,6 +2,7 @@
 
 use crate::{
     app::App,
+    usage_page::UsagePage,
     win::{clock, dialog, own_sound, sound, startup, theme, window},
     ClickCell, ClickRow, Live, PanelWindow, SettingsWindow, ShortcutRow, Tray, WidgetState,
 };
@@ -24,9 +25,7 @@ use std::{
 };
 use windows::Win32::Foundation::HWND;
 
-const PANEL: (f32, f32) = (384.0, 546.0);
-/// The panel without its shortcuts, for a very low screen.
-const SHORT_PANEL: f32 = 366.0;
+const PANEL: (f32, f32) = (384.0, 418.0);
 const SETTINGS: (f32, f32) = (860.0, 690.0);
 const UNDO_TIME: Duration = Duration::from_secs(5);
 /// A tray click first takes the focus, which closes the panel. The same click must not reopen it.
@@ -56,6 +55,7 @@ pub struct Dialogs {
     shortcut_rows: Rc<VecModel<ShortcutRow>>,
     click_rows: Rc<VecModel<ClickRow>>,
     click_cells: RefCell<Vec<Rc<VecModel<ClickCell>>>>,
+    pub usage: UsagePage,
 }
 
 fn mode_at(i: i32) -> Mode {
@@ -67,12 +67,12 @@ fn mode_at(i: i32) -> Mode {
 }
 
 /// The entry at a position that came from the interface.
-fn at<T: Copy>(all: &[T], i: i32) -> Option<T> {
+pub fn at<T: Copy>(all: &[T], i: i32) -> Option<T> {
     all.get(usize::try_from(i).ok()?).copied()
 }
 
 /// Changes only what differs, so open lists and the keyboard focus stay where they are.
-fn put<T: Clone + PartialEq + 'static>(model: &VecModel<T>, i: usize, value: T) {
+pub fn put<T: Clone + PartialEq + 'static>(model: &VecModel<T>, i: usize, value: T) {
     match model.row_data(i) {
         None => model.push(value),
         Some(old) if old != value => model.set_row_data(i, value),
@@ -98,6 +98,12 @@ impl App {
             });
         }
         Ok(())
+    }
+
+    pub fn set_tip(&self, text: &str) {
+        if let Some(t) = self.dialogs.tray.borrow().as_ref() {
+            t.set_tip(text.into());
+        }
     }
 
     /// Picks the icon drawn for the display scale of the main screen.
@@ -142,10 +148,7 @@ impl App {
         let scale = window::main_scale();
         let px = |v: f32| (v * scale).round() as i32;
         let margin = px(12.0);
-        let full = px(PANEL.1) + 2 * margin <= area.h;
-        p.set_with_shortcuts(full);
-        let height = if full { PANEL.1 } else { SHORT_PANEL };
-        let spot = geometry::panel_spot((px(PANEL.0), px(height)), area, margin);
+        let spot = geometry::panel_spot((px(PANEL.0), px(PANEL.1)), area, margin);
         self.present(&p, spot, |_| {});
         d.panel.replace(Some(p));
         self.fill();
@@ -229,6 +232,7 @@ impl App {
         d.typed.set(None);
         d.asked_mode.set(None);
         d.asked_keep.set(false);
+        d.usage.end_question();
         d.undo.take();
         d.undo_end.stop();
         self.end_preview();
@@ -389,6 +393,7 @@ impl App {
             Some(f) => d.sounds.borrow().iter().position(|(n, _)| n == f).map_or(-1, |i| i as i32 + 1),
         };
         let startup = startup::is_on();
+        self.fill_usage(&s.usage);
         self.each_live(|l| {
             l.set_stopwatch(stopwatch);
             l.set_hours(hr);
@@ -557,9 +562,10 @@ impl App {
             a.changed();
         });
         l.on_undo(move || f(()));
+        self.connect_usage(l);
     }
 
-    fn changed(&self) {
+    pub fn changed(&self) {
         self.fill();
         self.save();
     }

@@ -9,7 +9,7 @@ use std::{
 use windows::{
     core::{w, BOOL, HSTRING, PCWSTR, PWSTR},
     Win32::{
-        Foundation::{APPMODEL_ERROR_NO_APPLICATION, ERROR_SUCCESS, FILETIME, HANDLE, HWND, LPARAM, WAIT_OBJECT_0},
+        Foundation::{APPMODEL_ERROR_NO_APPLICATION, ERROR_SUCCESS, FILETIME, HANDLE, HWND, LPARAM},
         Storage::{
             FileSystem::{GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW},
             Packaging::Appx::GetApplicationUserModelId,
@@ -20,7 +20,7 @@ use windows::{
                 CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
             },
             Threading::{
-                GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, WaitForSingleObject, PROCESS_NAME_WIN32,
+                GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
                 PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
             },
         },
@@ -140,10 +140,6 @@ impl Program {
         self.handle.as_ref().map(|h| HANDLE(h.as_raw_handle()))
     }
 
-    pub fn has_ended(&self) -> bool {
-        self.handle().is_some_and(|h| unsafe { WaitForSingleObject(h, 0) } == WAIT_OBJECT_0)
-    }
-
     /// The name people know. Reads files, so it is asked for once for each program.
     /// The calling thread must have COM running, or Store apps get their file name.
     pub fn name(&self) -> String {
@@ -251,9 +247,16 @@ pub fn all() -> HashMap<u32, Listed> {
 mod tests {
     use super::*;
     use std::{os::windows::process::CommandExt, process::Command, time::Duration};
-    use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_OVERLAPPED,
+    use windows::Win32::{
+        Foundation::WAIT_OBJECT_0,
+        System::Threading::WaitForSingleObject,
+        UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_OVERLAPPED},
     };
+
+    /// What the usage thread waits for.
+    fn has_ended(p: &Program) -> bool {
+        p.handle().is_some_and(|h| unsafe { WaitForSingleObject(h, 0) } == WAIT_OBJECT_0)
+    }
 
     fn window() -> HWND {
         unsafe {
@@ -269,7 +272,7 @@ mod tests {
         let Seen::App(p) = behind(window()) else { panic!("not an app") };
         let me = std::env::current_exe().unwrap();
         assert_eq!(p.exe, me.file_name().unwrap().to_str().unwrap());
-        assert_eq!((p.pid, p.has_ended()), (std::process::id(), false));
+        assert_eq!((p.pid, has_ended(&p)), (std::process::id(), false));
         let now = std::time::UNIX_EPOCH.elapsed().unwrap().as_millis() as i64;
         assert!((0..600_000).contains(&(now - p.opened.unwrap())));
         for text in [&p.exe, &p.name()] {
@@ -282,11 +285,11 @@ mod tests {
         const NO_WINDOW: u32 = 0x0800_0000;
         let mut child = Command::new("ping").args(["-n", "2", "127.0.0.1"]).creation_flags(NO_WINDOW).spawn().unwrap();
         let p = Program::open(child.id());
-        assert_eq!((p.exe.to_lowercase().as_str(), p.has_ended()), ("ping.exe", false));
+        assert_eq!((p.exe.to_lowercase().as_str(), has_ended(&p)), ("ping.exe", false));
         assert_eq!(p.name(), "TCP IP Ping Command");
         child.wait().unwrap();
         std::thread::sleep(Duration::from_millis(50));
-        assert!(p.has_ended());
+        assert!(has_ended(&p));
     }
 
     #[test]
@@ -303,7 +306,7 @@ mod tests {
         let list = all();
         let (pid, _) = list.iter().find(|(_, p)| p.exe.eq_ignore_ascii_case("csrss.exe")).unwrap();
         let p = Program::open(*pid);
-        assert_eq!((p.exe.to_lowercase().as_str(), p.has_ended()), ("csrss.exe", false));
+        assert_eq!((p.exe.to_lowercase().as_str(), has_ended(&p)), ("csrss.exe", false));
         assert!(!p.name().is_empty());
         let none = Program::open(3);
         assert_eq!((none.exe.as_str(), none.name().as_str()), (UNKNOWN, "Unknown app"));

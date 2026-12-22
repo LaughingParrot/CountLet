@@ -33,6 +33,8 @@ pub enum News {
     OwnSound(Result<Option<String>, &'static str>),
     /// The user signs out or Windows shuts down. Given at once, because Countlet ends right after it.
     Ending,
+    /// An answer from usage tracking.
+    Usage(crate::usage::Report),
     /// The settings window lost the keyboard while recording.
     KeysLost,
 }

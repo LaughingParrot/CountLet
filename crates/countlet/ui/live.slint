@@ -1,6 +1,7 @@
 import { IconKind, WidgetState } from "widget.slint";
 
 export struct ShortcutRow { name: string, detail: string, keys: [string], warning: string }
+export struct AppEntry { name: string, excepted: bool }
 export struct ClickCell { action: int, is-changed: bool }
 export struct ClickRow { name: string, cells: [ClickCell], is-changed: bool }
 
@@ -43,6 +44,24 @@ export global Live {
     in property <int> click-tab;
     in property <string> undo-text;
 
+    // Usage tracking.
+    in property <bool> usage-on;
+    in property <string> usage-paused;
+    in property <string> usage-today;
+    in property <string> usage-trouble;
+    in property <int> away-mins;
+    in property <bool> usage-files;
+    in property <string> excepted-text;
+    in property <[AppEntry]> apps;
+    in property <int> keep-count;
+    // Days, months, years or forever.
+    in property <int> keep-unit;
+    // A question about usage data, unless the title is empty.
+    in property <string> usage-title;
+    in property <string> usage-detail;
+    in property <string> usage-first;
+    in property <string> usage-second;
+
     in property <bool> ask-mode;
     in property <bool> ask-keep;
 
@@ -73,4 +92,17 @@ export global Live {
     callback choose-tab(int);
     callback answer-keep(int);
     callback undo();
+
+    callback set-usage(bool);
+    // Asks for fresh figures.
+    callback look-at-usage();
+    callback pause-usage(int);
+    callback set-away(int);
+    callback set-files(bool);
+    callback list-apps();
+    callback except-app(int, bool);
+    callback set-keep(int, int);
+    callback open-usage-folder();
+    callback delete-usage();
+    callback answer-usage(int);
 }
