@@ -66,12 +66,18 @@ unsafe fn meters_of(exe: &str) -> Result<Vec<IAudioMeterInformation>> {
     Ok(meters)
 }
 
-/// Apps built on a browser play their sound in a helper program that they started.
+/// Apps built on Windows' browser play their sound in this helper, which they started.
+/// Any other program that an app started, such as a game from its shop, is an app of its own.
+const HELPER: &str = "msedgewebview2.exe";
+
 fn belongs(mut pid: u32, exe: &str, programs: &HashMap<u32, Listed>) -> bool {
     for _ in 0..4 {
         let Some(p) = programs.get(&pid) else { return false };
         if p.exe.eq_ignore_ascii_case(exe) {
             return true;
+        }
+        if !p.exe.eq_ignore_ascii_case(HELPER) {
+            return false;
         }
         pid = p.parent;
     }
@@ -92,8 +98,10 @@ mod tests {
         let list = |items: &[(u32, u32, &str)]| -> HashMap<u32, Listed> {
             items.iter().map(|&(pid, parent, exe)| (pid, Listed { exe: exe.into(), parent })).collect()
         };
-        let all = list(&[(1, 0, "explorer.exe"), (2, 1, "Teams.exe"), (3, 2, "webview.exe"), (4, 4, "loop.exe")]);
+        let all = list(&[(1, 0, "explorer.exe"), (2, 1, "Teams.exe"), (3, 2, "msedgewebview2.exe"), (4, 4, "msedgewebview2.exe"), (5, 1, "Spotify.exe")]);
         assert!(belongs(3, "teams.exe", &all) && belongs(2, "teams.exe", &all));
+        // Nearly every app was started by Explorer.
+        assert!(!belongs(5, "explorer.exe", &all) && !belongs(3, "explorer.exe", &all));
         assert!(!belongs(1, "teams.exe", &all) && !belongs(4, "teams.exe", &all) && !belongs(9, "teams.exe", &all));
     }
 }

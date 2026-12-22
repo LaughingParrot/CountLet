@@ -11,20 +11,21 @@ use std::{
 
 const VERSION: i64 = 1;
 const TABLES: [&str; 7] = [
-    "CREATE TABLE app (id INTEGER PRIMARY KEY, file TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL) STRICT",
+    "CREATE TABLE app (id INTEGER PRIMARY KEY, file TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL)",
     "CREATE TABLE run (id INTEGER PRIMARY KEY, app INTEGER NOT NULL REFERENCES app, opened INTEGER NOT NULL, \
-     closed INTEGER) STRICT",
+     closed INTEGER)",
     "CREATE TABLE focus (id INTEGER PRIMARY KEY, start INTEGER NOT NULL, stop INTEGER NOT NULL, \
-     run INTEGER REFERENCES run, ended TEXT NOT NULL) STRICT",
-    "CREATE TABLE text (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, text TEXT NOT NULL, UNIQUE (kind, text)) STRICT",
+     run INTEGER REFERENCES run, ended TEXT NOT NULL)",
+    "CREATE TABLE text (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, text TEXT NOT NULL, UNIQUE (kind, text))",
     "CREATE TABLE detail (id INTEGER PRIMARY KEY, start INTEGER NOT NULL, stop INTEGER NOT NULL, \
-     focus INTEGER NOT NULL REFERENCES focus, text INTEGER NOT NULL REFERENCES text, page INTEGER) STRICT",
+     focus INTEGER NOT NULL REFERENCES focus, text INTEGER NOT NULL REFERENCES text, page INTEGER)",
     "CREATE INDEX focus_start ON focus(start)",
     "CREATE INDEX detail_start ON detail(start)",
 ];
 const FILE: &str = "file";
 /// No single period is longer, so older ones need not be looked at.
 const LONGEST_PERIOD: i64 = 7 * 86_400_000;
+const LONGEST_DAY: i64 = 25 * 3_600_000;
 
 /// One running program.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +60,7 @@ struct Known {
 }
 
 pub struct Store {
+    path: PathBuf,
     db: Db,
     known: Known,
     /// Deleted text may still be in the files, because another program was reading them.
@@ -101,7 +103,7 @@ impl Store {
                 db.run(&format!("PRAGMA user_version = {VERSION}"), &[])
             })?;
         }
-        Ok(Store { db, known: Known::default(), unclean: false })
+        Ok(Store { path: path.into(), db, known: Known::default(), unclean: false })
     }
 
     /// Writes all of it, or nothing. After a fault the same call can simply be made again.
@@ -115,11 +117,24 @@ impl Store {
         Ok(())
     }
 
+    /// The end of the newest period.
+    pub fn newest(&self) -> Result<Option<i64>, Fault> {
+        self.db.number("SELECT stop FROM focus ORDER BY start DESC LIMIT 1", &[])
+    }
+
     pub fn forget_older(&mut self, before: i64) -> Result<(), Fault> {
+        let copy = damaged(&self.path);
+        let changed = fs::metadata(&copy).and_then(|m| m.modified()).ok();
+        let age = changed.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+        if age.is_some_and(|t| (t.as_millis() as i64) < before) {
+            remove(&copy)?;
+        }
         self.forget("DELETE FROM focus WHERE stop < ?1", &[Value::Int(before)])
     }
 
+    /// Nothing can be deleted from inside a damaged copy, so it goes as a whole.
     pub fn forget_app(&mut self, exe: &str) -> Result<(), Fault> {
+        remove(&damaged(&self.path))?;
         self.forget(
             "DELETE FROM focus WHERE run IN (SELECT r.id FROM run r JOIN app a ON a.id = r.app WHERE a.file = ?1)",
             &[Value::Text(exe)],
@@ -127,6 +142,7 @@ impl Store {
     }
 
     pub fn forget_files(&mut self) -> Result<(), Fault> {
+        remove(&damaged(&self.path))?;
         self.forget("DELETE FROM detail WHERE text IN (SELECT id FROM text WHERE kind = ?1)", &[Value::Text(FILE)])
     }
 
@@ -166,14 +182,16 @@ impl Store {
         })
     }
 
-    /// Time and visits from `start` on. A period that began earlier counts from `start`.
+    /// Time and visits of the day that begins at `start`. A period that began earlier counts from `start`.
     pub fn since(&self, start: i64) -> Result<Today, Fault> {
         let sql = "SELECT sum(stop - max(start, ?1)), count(*) FILTER (WHERE app IS NOT before) FROM \
                    (SELECT f.start, f.stop, r.app, lag(r.app) OVER (ORDER BY f.start, f.id) AS before \
                     FROM focus f LEFT JOIN run r ON r.id = f.run \
-                    WHERE f.start > ?2 AND f.stop > ?1 AND f.stop > f.start) \
+                    WHERE f.start > ?2 AND f.start < ?3 AND f.stop > ?1 AND f.stop > f.start) \
                    WHERE app IS NOT NULL";
-        let values = [Value::Int(start), Value::Int(start.saturating_sub(LONGEST_PERIOD))];
+        // Rows from the future are left from a time when the date was wrong.
+        let ends = [start, start.saturating_sub(LONGEST_PERIOD), start.saturating_add(LONGEST_DAY)];
+        let values = ends.map(Value::Int);
         let found = self.db.rows(sql, &values, |r| (r.int(0).unwrap_or(0), r.int(1).unwrap_or(0)))?;
         let (ms, visits) = found.into_iter().next().unwrap_or_default();
         Ok(Today { secs: (ms.max(0) / 1000) as u64, visits: visits.clamp(0, u32::MAX.into()) as u32 })
@@ -423,6 +441,8 @@ mod tests {
         // Only the part after the start of the day.
         assert_eq!(s.since(4000).unwrap(), Today { secs: 4, visits: 3 });
         assert_eq!(s.since(8000).unwrap(), Today::default());
+        assert_eq!(s.since(-100_000_000).unwrap(), Today::default(), "all of it is on a later day");
+        assert_eq!(s.newest().unwrap(), Some(8000));
         // Back from a break to the same app is not a new visit. An excepted app in between is.
         s.write(&[], &[period(6, 9000, 10_000, Some(1), Ended::Switched)], &[]).unwrap();
         assert_eq!(s.since(0).unwrap(), Today { secs: 8, visits: 3 });
@@ -559,6 +579,17 @@ mod tests {
         let s = Store::open(&path).unwrap();
         assert_eq!(count(&s, "focus"), 0);
         assert!(fs::read_to_string(path.with_file_name("usage.damaged.db")).unwrap().starts_with("oops"));
+        // It holds names, so deleting an app or old data must not leave it there.
+        let copy = path.with_file_name("usage.damaged.db");
+        let mut s = s;
+        s.forget_older(1000).unwrap();
+        assert!(copy.exists(), "not old enough");
+        s.forget_older(i64::MAX).unwrap();
+        assert!(!copy.exists());
+        fs::write(&copy, "oops").unwrap();
+        s.forget_app("a.exe").unwrap();
+        assert!(!copy.exists());
+        fs::write(&copy, "oops").unwrap();
         // Delete all data means that file too.
         drop(s);
         delete_all(&path).unwrap();

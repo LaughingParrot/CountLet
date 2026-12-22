@@ -232,7 +232,8 @@ struct Thread<T> {
     names: Option<(u32, Hook)>,
     tries: u8,
     listening: bool,
-    trouble: Option<&'static str>,
+    /// What was reported last. Nothing yet at first, because the page may still show an old problem.
+    trouble: Option<Option<&'static str>>,
     /// The day on which old rows were last deleted.
     tidied: i64,
 }
@@ -327,6 +328,12 @@ impl<T: Fn(Report)> Thread<T> {
                 self.look();
             }
             PRESENCE if self.watcher.is_away() => self.look(),
+            PRESENCE if self.listening => {
+                // The sound system does not answer. That must not keep the user present for ever.
+                self.listening = false;
+                let next = self.watcher.heard(false, last_input(), now().at);
+                self.next_look(next);
+            }
             PRESENCE => {
                 let next = self.watcher.presence(last_input(), now().at);
                 self.next_look(next);
@@ -344,7 +351,7 @@ impl<T: Fn(Report)> Thread<T> {
                 self.save();
             }
             Presence::Listen => {
-                self.set_timer(PRESENCE, None);
+                self.set_timer(PRESENCE, Some(RETURN_MS));
                 let Some(exe) = self.watcher.exe().map(str::to_owned).filter(|_| !self.listening) else { return };
                 let window = self.window.0 as isize;
                 let helper = std::thread::Builder::new().name("usage sound".into()).spawn(move || {
@@ -472,14 +479,14 @@ impl<T: Fn(Report)> Thread<T> {
                 Ok(Order::Ask(a)) => self.answer(a),
                 Ok(Order::End(why)) => {
                     self.watcher.finish(why, now().at);
-                    self.save();
+                    self.save_last();
                     return true;
                 }
                 Err(std::sync::mpsc::TryRecvError::Empty) => return false,
                 // The interface is gone without a word.
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     self.watcher.finish(Ended::Quit, now().at);
-                    self.save();
+                    self.save_last();
                     return true;
                 }
             }
@@ -501,8 +508,17 @@ impl<T: Fn(Report)> Thread<T> {
 
     /// Opens the database if needed and writes everything new.
     fn save(&mut self) {
+        self.save_as(last_input());
+    }
+
+    /// For the end: nothing can be dated back any more.
+    fn save_last(&mut self) {
+        self.save_as(i64::MAX);
+    }
+
+    fn save_as(&mut self, sure: i64) {
         if self.watcher.has_news() {
-            let done = self.try_save();
+            let done = self.try_save(sure);
             self.report(done);
         }
     }
@@ -513,14 +529,14 @@ impl<T: Fn(Report)> Thread<T> {
             // Opening it again sets the damaged file aside.
             self.store = None;
         }
-        if trouble != self.trouble {
-            self.trouble = trouble;
+        if self.trouble != Some(trouble) {
+            self.trouble = Some(trouble);
             (self.tell)(Report::Trouble(trouble));
         }
         trouble.is_none()
     }
 
-    fn try_save(&mut self) -> Result<(), Fault> {
+    fn try_save(&mut self, sure: i64) -> Result<(), Fault> {
         let store = match &mut self.store {
             Some(s) => s,
             none => {
@@ -529,8 +545,12 @@ impl<T: Fn(Report)> Thread<T> {
                 new
             }
         };
-        self.watcher.flush(now().at, |r, p, d| store.write(r, p, d))?;
         let today = clock::day_start();
+        if self.tidied != today && store.newest()?.is_some_and(|t| clock::utc() - t > 2 * DAY) {
+            // After a long break, or because the date is wrong. Then nothing may be deleted yet.
+            self.tidied = today;
+        }
+        self.watcher.flush(now().at, sure, |r, p, d| store.write(r, p, d))?;
         if self.tidied != today {
             forget_older(store, self.watcher.settings().keep)?;
             self.tidied = today;
@@ -548,7 +568,7 @@ impl<T: Fn(Report)> Thread<T> {
             self.store = None;
             delete_all(&self.path).map(|()| Report::Deleted(true))
         } else {
-            self.try_save().and_then(|()| match &mut self.store {
+            self.try_save(if deletes { i64::MAX } else { last_input() }).and_then(|()| match &mut self.store {
                 Some(store) => answer(store, a),
                 None => Err(Fault::new(-1, "no database")),
             })

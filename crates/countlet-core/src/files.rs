@@ -57,7 +57,11 @@ fn sumatra(s: &str) -> Option<&str> {
 }
 
 /// `● file.rs (Working Tree) - folder`. Only the first part, because the others are folders.
+/// An unsaved tab shows the first typed line: `● typed words • Untitled-1 - folder`.
 fn code(s: &str) -> Option<&str> {
+    if s.contains('•') {
+        return None;
+    }
     let first = s.split(" - ").next()?.trim_start_matches(['●', ' ']);
     with_ending(first.split_once(" (").map_or(first, |(file, _)| file))
 }
@@ -143,6 +147,10 @@ mod tests {
     fn typed_text_is_never_returned() {
         assert_eq!(of("notepad.exe", "*my password is in x.txt - Notepad"), None);
         assert_eq!(of("notepad.exe", "Dear Anna, thank you - Notepad"), None);
+        for typed in ["Login for example.com - user anna", "see foo.bar (x)", "example.com"] {
+            let title = format!("● {typed} • Untitled-1 - countlet - Visual Studio Code");
+            assert_eq!(of("code.exe", &title), None, "{title}");
+        }
     }
 
     #[test]

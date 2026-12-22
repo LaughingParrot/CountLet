@@ -14,8 +14,8 @@ export component UsageTracking inherits Page {
     Row {
         y: 84px;
         name: "Usage tracking";
-        detail: !on ? "Off. Nothing is being recorded." : Live.usage-trouble != "" ? Live.usage-trouble : Live.usage-paused != "" ? Live.usage-paused : Live.usage-today;
-        detail-ink: on && Live.usage-trouble != "" ? Theme.danger : Theme.text2;
+        detail: !on ? "Off. Nothing is being recorded." : Live.usage-paused != "" ? Live.usage-paused : Live.usage-trouble != "" ? Live.usage-trouble : Live.usage-today;
+        detail-ink: on && Live.usage-paused == "" && Live.usage-trouble != "" ? Theme.danger : Theme.text2;
         Toggle { x: parent.width - self.width; on: on; switched(on) => { Live.set-usage(on); } }
     }
     Row {

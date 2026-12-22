@@ -221,6 +221,7 @@ mod tests {
         let (mut u, reports, path) = usage("delete");
         u.set(&on(), utc());
         u.ask(Ask::Today);
+        assert_eq!(next(&reports), Report::Trouble(None), "an old problem on the page is taken back");
         assert!(matches!(next(&reports), Report::Today(_)));
         u.ask(Ask::DeleteAll);
         assert_eq!(next(&reports), Report::Deleted(true));

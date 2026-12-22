@@ -19,7 +19,6 @@ use std::{
 };
 
 const HOUR: i64 = 3_600_000;
-const DAY: i64 = 24 * HOUR;
 const UNITS: [Unit; 3] = [Unit::Days, Unit::Months, Unit::Years];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,6 +69,8 @@ pub struct UsagePage {
     question: RefCell<Option<Question>>,
     /// File names were turned off, and it is not known yet whether any are saved.
     files_off: Cell<bool>,
+    /// An app was just excepted, and it is not known yet whether it has data.
+    excepting: RefCell<Option<String>>,
     known: RefCell<Vec<AppRow>>,
     rows: Rc<VecModel<AppEntry>>,
 }
@@ -78,6 +79,7 @@ impl UsagePage {
     pub fn end_question(&self) {
         self.question.take();
         self.files_off.set(false);
+        self.excepting.take();
     }
 
     /// The name of an app, or its file without the ending if it was not seen lately.
@@ -145,10 +147,23 @@ impl App {
         let page = &self.dialogs.usage;
         match r {
             Report::Today(t) => *page.today.borrow_mut() = recorded_text(t.secs, t.visits),
-            Report::Trouble(why) => page.trouble.set(why.unwrap_or_default()),
+            Report::Trouble(why) => {
+                page.trouble.set(why.unwrap_or_default());
+                // The answer will not come, so ask to be safe.
+                if why.is_some() && page.files_off.take() {
+                    page.question.replace(Some(Question::DeleteFiles));
+                }
+            }
             Report::Apps(rows) => {
                 page.known.replace(rows);
                 self.add_excepted();
+                if let Some(exe) = page.excepting.take() {
+                    let known = page.known.borrow();
+                    let row = known.iter().find(|r| r.recorded && r.app.exe.eq_ignore_ascii_case(&exe));
+                    if let Some(app) = row.map(|r| r.app.clone()) {
+                        page.question.replace(Some(Question::DeleteApp(app.exe, app.name)));
+                    }
+                }
             }
             Report::HasFiles(some) => {
                 if page.files_off.take() && some {
@@ -239,7 +254,7 @@ impl App {
         l.on_pause_usage(self.link(|a, how| {
             let until = match how {
                 1 => Some(clock::utc() + HOUR),
-                2 => Some(clock::day_start() + DAY),
+                2 => Some(clock::next_day()),
                 _ => None,
             };
             a.change_usage(|u| u.paused_until = until);
@@ -266,9 +281,10 @@ impl App {
                 return;
             };
             a.change_usage(|u| u.except(&row.app.exe, on));
-            if on && row.recorded {
-                a.dialogs.usage.question.replace(Some(Question::DeleteApp(row.app.exe, row.app.name)));
-                a.fill();
+            if on {
+                // This also writes what is still in memory, so the answer is up to date.
+                a.dialogs.usage.excepting.replace(Some(row.app.exe));
+                a.ask_usage(Ask::Apps);
             }
         });
         l.on_except_app(move |i, on| f((i, on)));
@@ -302,9 +318,6 @@ impl App {
             // Cancel also takes back the switch.
             (Question::DeleteFiles, 0) => self.change_usage(|u| u.files = true),
             (Question::DeleteApp(exe, _), 1) => {
-                for r in self.dialogs.usage.known.borrow_mut().iter_mut().filter(|r| r.app.exe == exe) {
-                    r.recorded = false;
-                }
                 self.ask_usage(Ask::ForgetApp(exe));
             }
             (Question::DeleteApp(exe, _), 0) => self.change_usage(|u| u.except(&exe, false)),

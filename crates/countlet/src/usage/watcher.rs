@@ -13,6 +13,8 @@ const MINUTE: i64 = 60_000;
 const MOST_ROWS: usize = 10_000;
 /// Smaller differences between the clocks are only rounding.
 const SLEPT: i64 = 2000;
+/// The time of the last input is worked out from two clocks that do not tick together.
+const JITTER: i64 = 100;
 
 /// What a window shows about its program.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -227,7 +229,7 @@ impl Watcher {
 
     /// The user was away and is back.
     pub fn returned(&mut self, input: i64) -> bool {
-        let back = self.away.is_some_and(|since| input > since);
+        let back = self.away.is_some_and(|since| input > since + JITTER);
         if back {
             self.away = None;
         }
@@ -236,16 +238,18 @@ impl Watcher {
 
     /// Something still has to be written, now or later.
     pub fn has_news(&self) -> bool {
-        self.tracker.is_open() || !(self.untold.is_empty() && self.periods.is_empty() && self.details.is_empty())
+        self.tracker.is_busy() || !(self.untold.is_empty() && self.periods.is_empty() && self.details.is_empty())
     }
 
+    /// `input` is the last sign of the user, or `i64::MAX` if nothing can be dated back any more.
     /// Hands over everything new. What could not be written is kept for the next time.
     pub fn flush(
         &mut self,
         at: Stamp,
+        input: i64,
         write: impl FnOnce(&[RunInfo], &[Period], &[Detail]) -> Result<(), Fault>,
     ) -> Result<(), Fault> {
-        let (periods, details) = self.tracker.take(at);
+        let (periods, details) = self.tracker.take(at, input.max(self.heard));
         self.periods.extend(periods.into_iter().map(|p| (p.key, p)));
         self.details.extend(details.into_iter().map(|d| (d.key, d)));
         while self.periods.len() > MOST_ROWS {
@@ -272,7 +276,7 @@ impl Watcher {
     /// Before data is deleted: the open period must not bring the deleted time back.
     pub fn forget_unwritten(&mut self, at: Stamp) {
         self.finish(Ended::Switched, at);
-        self.tracker.take(at);
+        self.tracker.take(at, i64::MAX);
         self.forget_told();
         self.tell_all_runs();
     }
@@ -310,7 +314,7 @@ mod tests {
 
     fn written(w: &mut Watcher, ms: i64) -> Written {
         let mut all = Written::default();
-        w.flush(at(ms), |r, p, d| {
+        w.flush(at(ms), i64::MAX, |r, p, d| {
             all = (r.to_vec(), p.to_vec(), d.to_vec());
             Ok(())
         })
@@ -363,6 +367,8 @@ mod tests {
         assert_eq!(periods(&mut w, 312_000), [(0, 10_000, id, Away)]);
         // A window that opens by itself does not bring the user back.
         assert!(!w.returned(10_000));
+        // Nor does the difference between two clocks.
+        assert!(!w.returned(10_016));
         assert_eq!(show(&mut w, &app(2, "b.exe"), 320_000), None);
         assert_eq!(periods(&mut w, 321_000), []);
         assert!(w.returned(400_000));
@@ -461,7 +467,7 @@ mod tests {
         let (a, b) = (app(1, "a.exe"), app(2, "b.exe"));
         for i in 0..3 {
             show(&mut w, if i % 2 == 0 { &a } else { &b }, i * 10);
-            assert!(w.flush(at(i * 10 + 5), |_, _, _| Err(Fault::new(5, "busy"))).is_err());
+            assert!(w.flush(at(i * 10 + 5), i64::MAX, |_, _, _| Err(Fault::new(5, "busy"))).is_err());
         }
         assert!(w.has_news());
         let (runs, periods, _) = written(&mut w, 30);
@@ -474,7 +480,7 @@ mod tests {
         for i in 0..12_000 {
             show(&mut w, if i % 2 == 0 { &a } else { &b }, 100 + i);
         }
-        assert!(w.flush(at(20_000), |_, _, _| Err(Fault::new(5, "busy"))).is_err());
+        assert!(w.flush(at(20_000), i64::MAX, |_, _, _| Err(Fault::new(5, "busy"))).is_err());
         let kept = written(&mut w, 20_000).1;
         assert_eq!((kept.len(), kept.last().unwrap().stop), (MOST_ROWS, 20_000));
     }
