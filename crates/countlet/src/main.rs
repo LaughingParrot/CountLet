@@ -9,7 +9,12 @@ use app::App;
 use std::path::PathBuf;
 
 fn settings_path() -> PathBuf {
-    let base = std::env::var_os("APPDATA").map_or_else(std::env::temp_dir, PathBuf::from);
+    settings_in(std::env::var_os("APPDATA").map(PathBuf::from))
+}
+
+/// Without a usable folder, for example an empty one, settings must not land wherever Countlet was started.
+fn settings_in(folder: Option<PathBuf>) -> PathBuf {
+    let base = folder.filter(|f| f.is_absolute()).unwrap_or_else(std::env::temp_dir);
     base.join("Countlet").join("settings.json")
 }
 
@@ -58,4 +63,18 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_never_depend_on_the_current_folder() {
+        assert_eq!(settings_in(Some("C:\\data".into())), PathBuf::from("C:\\data\\Countlet\\settings.json"));
+        for bad in [None, Some(""), Some("data"), Some("\\data")] {
+            let path = settings_in(bad.map(PathBuf::from));
+            assert!(path.starts_with(std::env::temp_dir()), "{bad:?} gave {path:?}");
+        }
+    }
 }

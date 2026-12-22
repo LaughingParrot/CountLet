@@ -29,6 +29,8 @@ pub enum News {
     Key(Hotkey),
     /// The name of the file the user chose, nothing if they cancelled, or why it cannot be used.
     OwnSound(Result<Option<String>, &'static str>),
+    /// The user signs out or Windows shuts down. Given at once, because Countlet ends right after it.
+    Ending,
     /// The settings window lost the keyboard while recording.
     KeysLost,
 }
@@ -128,6 +130,16 @@ unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
             }
             draw_all();
             let _ = slint::invoke_from_event_loop(|| {});
+        }
+        // Sent to every window by programs that want Countlet to end, such as an installer.
+        WM_CLOSE => {
+            let _ = slint::quit_event_loop();
+        }
+        WM_ENDSESSION if w.0 != 0 => {
+            let listener = LISTENER.with_borrow(Clone::clone);
+            if let Some(f) = listener {
+                f(News::Ending);
+            }
         }
         OPENED_AGAIN => tell(News::OpenedAgain),
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },

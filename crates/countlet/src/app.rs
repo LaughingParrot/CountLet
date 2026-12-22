@@ -19,7 +19,7 @@ use countlet_core::{
 };
 use slint::{
     winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor},
-    ComponentHandle, Model, ModelRc, PhysicalPosition, SharedString, Timer, TimerMode, VecModel,
+    CloseRequestResponse, ComponentHandle, Model, ModelRc, PhysicalPosition, SharedString, Timer, TimerMode, VecModel,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -137,6 +137,11 @@ impl App {
         let f = self.link(|a, ()| a.release());
         self.ui.on_released(move || f(()));
         self.ui.on_hovered(self.link(App::hover));
+        // Without its widget Countlet would go on unseen.
+        self.ui.window().on_close_requested(|| {
+            let _ = slint::quit_event_loop();
+            CloseRequestResponse::KeepWindowShown
+        });
         let f = Rc::new(self.link(|a, ()| a.rescaled()));
         self.ui.window().on_winit_window_event(move |_, e| {
             if matches!(e, WindowEvent::ScaleFactorChanged { .. }) {
@@ -400,6 +405,9 @@ impl App {
             },
             News::Key(k) => self.key_pressed(k),
             News::OwnSound(result) => self.take_own_sound(result),
+            News::Ending => {
+                let _ = self.save_now();
+            }
             News::KeysLost => self.stop_recording(),
             News::Surroundings => {
                 self.apply_look();
