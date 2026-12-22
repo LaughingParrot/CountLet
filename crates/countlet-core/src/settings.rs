@@ -38,13 +38,14 @@ impl Command {
     }
 
     /// Ctrl+Alt types letters on many keyboard layouts, and the Windows key belongs to Windows.
-    /// These keys never type a symbol, and VS Code and its common extensions leave them free.
+    /// With Shift added, these main keys type nothing on the layouts that were checked,
+    /// and VS Code and its common extensions leave them free.
     fn default_key(self) -> Hotkey {
         let key = match self {
-            Command::StartPause => 0x20,  // Space
-            Command::Stop => 0x08,        // Backspace
-            Command::Restart => 0x24,     // Home
-            Command::SwitchShape => 0x23, // End
+            Command::StartPause => 0x20,         // Space
+            Command::Stop => 0x08,               // Backspace
+            Command::Restart => b'B'.into(),     // beginning
+            Command::SwitchShape => b'P'.into(), // pill
         };
         Hotkey { shift: true, ..Hotkey::ctrl_alt(key) }
     }
@@ -206,7 +207,7 @@ mod tests {
         assert_eq!((s.mode, s.duration_secs, s.shape, s.theme), (Mode::Timer, 1500, Shape::Pill, Theme::System));
         assert_eq!((s.alert_sound.as_deref(), s.alert_secs, s.position), (Some("Alarm01.wav"), 2, None));
         let keys: Vec<_> = Command::ALL.iter().map(|c| s.shortcuts[c].unwrap().labels().join("+")).collect();
-        let want = ["Space", "Backspace", "Home", "End"].map(|k| format!("Ctrl+Alt+Shift+{k}"));
+        let want = ["Space", "Backspace", "B", "P"].map(|k| format!("Ctrl+Alt+Shift+{k}"));
         assert_eq!(keys, want);
         assert!(Command::ALL.iter().all(|c| c.default_key().is_allowed()));
     }

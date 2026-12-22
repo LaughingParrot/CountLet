@@ -42,7 +42,7 @@ Pictures: `7-time-formats.png`, `8-time-animation.mp4`, `9-light-and-dark.png`.
 
 - **Pill:** the time and a status dot.
 - **Disc:** a ring for the time left, with the status dot in the centre.
-- `Ctrl+Alt+Shift+End`, or Shape in settings, switches between them.
+- `Ctrl+Alt+Shift+P`, or Shape in settings, switches between them.
 
 | Time | Shown as |
 |---|---|
@@ -112,11 +112,11 @@ Pictures: `6-click-and-hover-dark.png`, `6-click-and-hover-light.png`, `10-nothi
 |---|---|
 | Start / pause / resume | `Ctrl+Alt+Shift+Space` |
 | Stop | `Ctrl+Alt+Shift+Backspace` |
-| Restart | `Ctrl+Alt+Shift+Home` |
-| Switch shape | `Ctrl+Alt+Shift+End` |
-| Follow active window on/off | `Ctrl+Alt+Shift+Insert` |
+| Restart | `Ctrl+Alt+Shift+B` |
+| Switch shape | `Ctrl+Alt+Shift+P` |
+| Follow active window on/off | `Ctrl+Alt+Shift+F` |
 
-The defaults avoid Ctrl+Alt with a letter, which types symbols on many keyboard layouts, and the Windows key, which belongs to Windows. Their keys never type a symbol. They work in any app and can be changed or cleared. If another app already uses a combination, the row shows a warning and the old shortcut is kept.
+The defaults avoid Ctrl+Alt with a letter, which types symbols on many keyboard layouts, and the Windows key, which belongs to Windows. They use only the main part of the keyboard, not the number pad, and were checked against VS Code, Antigravity and PowerToys. They work in any app and can be changed or cleared. If another app already uses a combination, the row shows a warning and the old shortcut is kept.
 
 ## 7. Position
 

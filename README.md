@@ -31,8 +31,8 @@ They work in any app.
 |---|---|
 | Start, pause or resume | Ctrl + Alt + Shift + Space |
 | Stop | Ctrl + Alt + Shift + Backspace |
-| Restart | Ctrl + Alt + Shift + Home |
-| Switch between pill and disc | Ctrl + Alt + Shift + End |
+| Restart | Ctrl + Alt + Shift + B |
+| Switch between pill and disc | Ctrl + Alt + Shift + P |
 
 Clicks and shortcuts can be changed in Advanced settings.
 
