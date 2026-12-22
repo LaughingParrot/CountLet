@@ -79,9 +79,9 @@ Rules:
 
 1. The chosen Windows sound plays and the widget pulses red for the alert duration (default 2 s, range 1 to 30 s). A shorter sound repeats and a longer one is cut **(my call)**.
 2. The disc's ring breaks into waves: `((•))`.
-3. The widget returns to Ready by itself. A click during the alert starts again. Stop, as a shortcut, a button or Ctrl + click, ends the alert at once.
+3. The widget returns to Ready by itself. A click during the alert starts again. Stop, as a shortcut, a button or Ctrl + Click, ends the alert at once.
 
-Alert sounds come from `C:\Windows\Media`. The default is Windows Notify Calendar, a soft chime that plays once in the default 2 s. There is a preview button and a None option. The user can also choose any sound file (WAV, MP3, M4A, FLAC, WMA and others Windows can play). Countlet keeps its own copy of the first 30 seconds, so the original can be moved or deleted. If a sound is missing, the default plays instead.
+Alert sounds come from `C:\Windows\Media`. The default is Windows Notify Calendar, a soft chime that plays once in the default 2 s. There is a preview button, a Choose file button beside it, and a None option. The user can also choose any sound file (WAV, MP3, M4A, FLAC, WMA and others Windows can play). Countlet keeps its own copy of the first 30 seconds, so the original can be moved or deleted. If a sound is missing, the default plays instead.
 
 ## 5. Clicks
 
@@ -90,20 +90,20 @@ Pictures: `6-click-and-hover-dark.png`, `6-click-and-hover-light.png`, `10-nothi
 | | Running | Paused | Ready, stopped or time up |
 |---|---|---|---|
 | Click | Restart | Resume | Start |
-| Shift + click | Pause | Restart | "Nothing to pause" |
-| Ctrl + click | Stop | Stop | "Already stopped" |
-| Ctrl + Shift + click | Settings | Settings | Settings |
+| Shift + Click | Pause | Restart | "Timer is not running" |
+| Ctrl + Click | Stop | Stop | "Timer is not running" |
+| Ctrl + Shift + Click | Settings | Settings | Settings |
 
 - "Settings" opens the quick panel (section 9).
-- When there is nothing to do, the hover icon is grey. Clicking pulses the widget twice and shows the small message for about 2 s, below the widget, or above it at the bottom of the screen. If the user set another click to No action, the message is "No action set" **(my call)**.
+- When there is nothing to do, the hover icon is grey. Clicking pulses the widget twice and shows the small message for about 2 s, below the widget, or above it at the bottom of the screen. If the user set another click to No Action, the message is "No action assigned" **(my call)**. Messages name the mode, for example "Stopwatch is not running".
 - Pressing and moving more than a few pixels is a drag, not a click.
 
 **Customising**
-- Every cell can be: Start, Resume, Pause, Restart, Stop, Switch shape, Settings or No action.
-- "Apply to" is **All modes** or **Per mode**, which has Timer and Stopwatch tabs.
-- Switching to Per mode copies the current setup. Going back asks which setup to keep if they differ.
+- Every cell can be: Start, Resume, Pause, Restart, Stop, Switch Shape, Settings or No Action.
+- "Click profile" is **Shared** or **Separate**, which has Timer and Stopwatch tabs.
+- Switching to Separate copies the current profile. Going back asks which profile to keep if they differ.
 - Changed cells have a green outline and each changed row has a reset arrow.
-- Resets: "Reset Timer", "Reset Stopwatch" and "Reset all modes" in Per mode, "Restore defaults" in All modes. Each offers Undo for a few seconds.
+- Resets: "Reset Timer", "Reset Stopwatch" and "Reset both" when Separate, "Restore defaults" when Shared. Each offers Undo for a few seconds.
 - The tray icon always opens the quick panel, so Settings can never be locked out.
 
 ## 6. Shortcuts
@@ -113,7 +113,7 @@ Pictures: `6-click-and-hover-dark.png`, `6-click-and-hover-light.png`, `10-nothi
 | Start / pause / resume | `Ctrl+Alt+Shift+Space` |
 | Stop | `Ctrl+Alt+Shift+Backspace` |
 | Restart | `Ctrl+Alt+Shift+B` |
-| Switch shape | `Ctrl+Alt+Shift+P` |
+| Switch Shape | `Ctrl+Alt+Shift+P` |
 | Follow active window on/off | `Ctrl+Alt+Shift+F` |
 
 The defaults avoid Ctrl+Alt with a letter, which types symbols on many keyboard layouts, and the Windows key, which belongs to Windows. They use only the main part of the keyboard, not the number pad, and were checked against VS Code, Antigravity and PowerToys. They work in any app and can be changed or cleared. If another app already uses a combination, the row shows a warning and the old shortcut is kept.
@@ -188,11 +188,11 @@ When Move out of the way is off, the widget stays fully visible everywhere, incl
 
 Pictures: `4-settings-from-tray.png`, `5-start-menu.png`, `16-settings-dark.png`, `17-settings-light.png`, `18-live-status.png`, `19-quick-panel.png`.
 
-**Quick panel:** clicking the tray icon opens a small panel beside the tray. It has live status with pause, restart and stop, then Mode, Duration, Shape, Alert sound with preview, Snap to title bar, Follow active window, Advanced settings and Quit. It closes when the user clicks elsewhere **(my call)**.
+**Quick panel:** clicking the tray icon opens a small panel beside the tray. It has live status with pause, restart and stop, then Mode, Duration, Shape, Alert sound with preview, the shortcuts (each can be changed there), Snap to title bar, Follow active window, Advanced settings and Quit. It closes when the user clicks elsewhere **(my call)**.
 
 **Right click:** a right click on the tray icon opens Advanced settings directly, or brings the open window to the front. There is no menu.
 
-**Advanced settings:** a full window with a sidebar and solid background. Every page has the live status at the top, for example "24:18 left. Timer running, set to 40 minutes. Ends at 5:29 PM". It is green, amber, red or grey to match the state.
+**Advanced settings:** a full window with a sidebar and solid background. Every page has the live status at the top, for example "24:18 left. Timer running, set to 40 minutes. Ends at 5:29 PM". It is green, amber, red or grey to match the state, and turns red near the end of a timer as the widget's ring does. The first sidebar heading is the current mode.
 
 | Group | Page | Contents |
 |---|---|---|

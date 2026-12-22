@@ -17,7 +17,8 @@ component RoundButton inherits Rectangle {
 // The live state of the timer, in the colour of that state.
 export component StatusBanner inherits Rectangle {
     in property <bool> compact;
-    property <color> state-colour: Live.state == WidgetState.running ? Theme.green
+    // Red near the end, as on the widget.
+    property <color> state-colour: Live.state == WidgetState.running ? (Live.low ? Theme.red : Theme.green)
         : Live.state == WidgetState.paused ? #f5a623
         : Live.state == WidgetState.time-up ? Theme.red : #828c9c;
     property <length> button: compact ? 32px : 34px;

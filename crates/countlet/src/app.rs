@@ -334,7 +334,10 @@ impl App {
                 self.on_event(event);
                 self.refresh();
             }
-            Err(r) => self.refuse(refused_message(r)),
+            Err(r) => {
+                let mode = self.engine.borrow().mode();
+                self.refuse(refused_message(r, mode));
+            },
         }
     }
 
@@ -351,7 +354,7 @@ impl App {
                 let col = Column::from(self.view().state);
                 let mode = self.engine.borrow().mode();
                 let changed = self.settings.borrow().clicks.table(mode).is_changed(click, col);
-                self.refuse(no_action_message(click, changed));
+                self.refuse(no_action_message(click, changed, mode));
             }
         }
     }

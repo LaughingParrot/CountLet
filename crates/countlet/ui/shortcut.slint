@@ -1,0 +1,41 @@
+import { Theme } from "theme.slint";
+import { Live, ShortcutRow } from "live.slint";
+import { Label } from "controls.slint";
+
+component KeyCap inherits Rectangle {
+    in property <string> text;
+    in property <bool> compact;
+    width: compact ? max(24px, cap.preferred-width + 12px) : max(30px, cap.preferred-width + 18px);
+    height: compact ? 22px : 26px;
+    border-radius: 4px;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: Theme.field-edge;
+    cap := Label { text: root.text; font-size: compact ? 11px : 12px; strong: true; }
+}
+
+// The keys of one shortcut. A click starts or ends recording a new one.
+export component ShortcutKeys inherits Rectangle {
+    in property <ShortcutRow> shortcut;
+    in property <int> index;
+    in property <bool> compact;
+    property <bool> recording: Live.recording == index;
+    width: caps.preferred-width + 12px;
+    height: compact ? 30px : 38px;
+    border-radius: 6px;
+    background: touch.has-hover || recording ? Theme.picked : transparent;
+    border-width: recording ? 1.6px : 0px;
+    border-color: Theme.green;
+    accessible-role: button;
+    accessible-label: "Change the shortcut for " + shortcut.name;
+    caps := HorizontalLayout {
+        x: 6px;
+        y: compact ? 4px : 6px;
+        height: compact ? 22px : 26px;
+        spacing: compact ? 4px : 5px;
+        if recording: Label { text: "  Press a shortcut  "; font-size: 13px; }
+        if !recording && shortcut.keys.length == 0: Label { text: "  None  "; font-size: 13px; color: Theme.text2; }
+        for k in recording ? [] : shortcut.keys: KeyCap { text: k; compact: root.compact; }
+    }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Live.record(recording ? -1 : index); } }
+}

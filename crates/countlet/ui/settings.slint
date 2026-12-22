@@ -2,6 +2,7 @@ import { AboutSlint } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Live } from "live.slint";
 import { DropDown, DurationBoxes, Icon, IconButton, Label, Question, TextButton, Toggle, Stepper } from "controls.slint";
+import { ShortcutKeys } from "shortcut.slint";
 import { StatusBanner } from "status.slint";
 import { IconKind, WidgetFace, WidgetState } from "widget.slint";
 
@@ -81,7 +82,7 @@ component WorkingWidget inherits Rectangle {
 component General inherits Page {
     callback about();
     title: "General";
-    detail: "Set the timer and how Countlet looks.";
+    detail: Live.stopwatch ? "Set the stopwatch and how Countlet looks." : "Set the timer and how Countlet looks.";
     WorkingWidget { }
     Row {
         y: 180px;
@@ -142,33 +143,17 @@ component Alerts inherits Page {
         y: 180px;
         name: "Alert sound";
         detail: Live.stopwatch ? "Played at every interval" : "Played when time is up";
-        DropDown { x: parent.width - 188px; width: 150px; choices: Live.sounds; current: Live.sound; chosen(i) => { Live.choose-sound(i); } }
-        IconButton { x: parent.width - 32px; width: 32px; glyph: Live.previewing ? "\u{E71A}" : "\u{E768}"; enabled: Live.sound > 0; clicked => { Live.preview-sound(); } }
+        DropDown { x: play.x - self.width - 6px; width: 150px; choices: Live.sounds; current: Live.sound; chosen(i) => { Live.choose-sound(i); } }
+        play := IconButton { x: file.x - self.width - 6px; width: 32px; glyph: Live.previewing ? "\u{E71A}" : "\u{E768}"; enabled: Live.sound > 0; clicked => { Live.preview-sound(); } }
+        file := TextButton { x: parent.width - self.width; height: 30px; text: "Choose file"; clicked => { Live.own-sound(); } }
     }
     Row {
         y: 243px;
-        name: "Your own sound";
-        detail: "Any sound file. Countlet keeps its own copy";
-        TextButton { x: parent.width - self.width; height: 30px; text: "Choose file"; clicked => { Live.own-sound(); } }
-    }
-    Row {
-        y: 306px;
         name: "Alert duration";
         detail: Live.stopwatch ? "How long the sound and the glow last" : "How long the sound and red alert last";
         last: true;
         Stepper { x: parent.width - self.width; value: Live.alert-secs; minimum: 1; maximum: 30; unit: "sec"; changed-to(n) => { Live.set-alert(n); } }
     }
-}
-
-component KeyCap inherits Rectangle {
-    in property <string> text;
-    width: max(30px, cap.preferred-width + 18px);
-    height: 26px;
-    border-radius: 4px;
-    background: Theme.field;
-    border-width: 1px;
-    border-color: Theme.field-edge;
-    cap := Label { text: root.text; font-size: 12px; strong: true; }
 }
 
 component Shortcuts inherits Page {
@@ -180,27 +165,7 @@ component Shortcuts inherits Page {
         detail: s.warning != "" ? s.warning : Live.recording == i ? "Escape cancels, Backspace clears" : s.detail;
         detail-ink: s.warning != "" ? Theme.danger : Theme.text2;
         last: i == Live.shortcuts.length - 1;
-        keys := Rectangle {
-            x: parent.width - self.width;
-            width: caps.preferred-width + 12px;
-            height: 38px;
-            border-radius: 6px;
-            background: touch.has-hover || Live.recording == i ? Theme.picked : transparent;
-            border-width: Live.recording == i ? 1.6px : 0px;
-            border-color: Theme.green;
-            accessible-role: button;
-            accessible-label: "Change the shortcut for " + s.name;
-            caps := HorizontalLayout {
-                x: 6px;
-                y: 6px;
-                height: 26px;
-                spacing: 5px;
-                if Live.recording == i: Label { text: "  Press a shortcut  "; font-size: 13px; }
-                if Live.recording != i && s.keys.length == 0: Label { text: "  None  "; font-size: 13px; color: Theme.text2; }
-                for k in Live.recording == i ? [] : s.keys: KeyCap { text: k; }
-            }
-            touch := TouchArea { clicked => { Live.record(Live.recording == i ? -1 : i); } }
-        }
+        ShortcutKeys { x: parent.width - self.width; shortcut: s; index: i; }
     }
 }
 
@@ -211,9 +176,9 @@ component Clicks inherits Page {
     property <length> foot: table + 26px + 200px;
     Row {
         y: 80px;
-        name: "Apply to";
-        detail: "Use one setup, or a separate one for each mode";
-        DropDown { x: parent.width - self.width; choices: ["All modes", "Per mode"]; current: Live.per-mode ? 1 : 0; chosen(i) => { Live.choose-per-mode(i == 1); } }
+        name: "Click profile";
+        detail: "Share one profile, or give each mode its own";
+        DropDown { x: parent.width - self.width; choices: ["Shared", "Separate"]; current: Live.per-mode ? 1 : 0; chosen(i) => { Live.choose-per-mode(i == 1); } }
     }
     if Live.per-mode: Rectangle {
         y: 151px;
@@ -253,7 +218,7 @@ component Clicks inherits Page {
             y: 7px;
             width: 130px;
             marked: c.is-changed;
-            choices: ["Start", "Resume", "Pause", "Restart", "Stop", "Switch shape", "Settings", "No action"];
+            choices: ["Start", "Resume", "Pause", "Restart", "Stop", "Switch Shape", "Settings", "No Action"];
             current: c.action;
             chosen(a) => { Live.choose-click(i, j, a); }
         }
@@ -266,12 +231,12 @@ component Clicks inherits Page {
         alignment: end;
         if !Live.per-mode: TextButton { text: "Restore defaults"; clicked => { Live.reset-clicks(0); } }
         if Live.per-mode: TextButton { text: Live.click-tab == 0 ? "Reset Timer" : "Reset Stopwatch"; clicked => { Live.reset-clicks(0); } }
-        if Live.per-mode: TextButton { text: "Reset all modes"; clicked => { Live.reset-clicks(1); } }
+        if Live.per-mode: TextButton { text: "Reset both"; clicked => { Live.reset-clicks(1); } }
     }
     Label {
         x: 0px;
         y: foot + (Live.per-mode ? 62px : 27px) - self.height / 2;
-        text: Live.per-mode ? "Changed actions are outlined in green. The arrow resets that row." : "No action: Countlet pulses and shows a short message.";
+        text: Live.per-mode ? "Changed actions are outlined in green. The arrow resets that row." : "No Action: Countlet pulses and shows a short message.";
         font-size: 12.5px;
         color: Theme.text2;
     }
@@ -324,7 +289,7 @@ export component SettingsWindow inherits Window {
         background: Theme.side;
         Image { x: 17px; y: 19px; width: 18px; height: 18px; source: @image-url("../assets/tray.png"); image-rendering: smooth; }
         Label { x: 43px; y: 28px - self.height / 2; text: "Countlet"; font-size: 15px; strong: true; }
-        Group { y: 58px; text: "TIMER"; }
+        Group { y: 58px; text: Live.stopwatch ? "STOPWATCH" : "TIMER"; }
         NavItem { y: 76px; glyph: "\u{E713}"; text: "General"; current: page == 0; clicked => { page = 0; } }
         NavItem { y: 111px; glyph: "\u{EA8F}"; text: "Alerts"; current: page == 1; clicked => { page = 1; } }
         Group { y: 166px; text: "CONTROLS"; }
@@ -371,8 +336,8 @@ export component SettingsWindow inherits Window {
         answered(i) => { Live.answer-mode(i == 1); }
     }
     if Live.ask-keep: Question {
-        title: "Which setup should all modes use?";
-        detail: "The Timer and Stopwatch setups are different.";
+        title: "Which profile should be shared?";
+        detail: "The Timer and Stopwatch profiles are different.";
         first: "Keep Timer";
         second: "Keep Stopwatch";
         answered(i) => { Live.answer-keep(i); }

@@ -50,9 +50,9 @@ impl ClickAction {
             ClickAction::Pause => "Pause",
             ClickAction::Restart => "Restart",
             ClickAction::Stop => "Stop",
-            ClickAction::SwitchShape => "Switch shape",
+            ClickAction::SwitchShape => "Switch Shape",
             ClickAction::Settings => "Settings",
-            ClickAction::NoAction => "No action",
+            ClickAction::NoAction => "No Action",
         }
     }
 }
@@ -85,6 +85,15 @@ impl Click {
             (false, true) => Click::Shift,
             (true, false) => Click::Ctrl,
             (true, true) => Click::CtrlShift,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Click::Plain => "Click",
+            Click::Shift => "Shift + Click",
+            Click::Ctrl => "Ctrl + Click",
+            Click::CtrlShift => "Ctrl + Shift + Click",
         }
     }
 }
@@ -218,21 +227,23 @@ pub fn hover_icon(a: ClickAction, c: Click, s: State) -> HoverIcon {
     }
 }
 
-/// `was_changed`: the user set this click to No action, so the usual reason would be wrong.
-pub fn no_action_message(c: Click, was_changed: bool) -> &'static str {
+/// `was_changed`: the user set this click to No Action, so the usual reason would be wrong.
+pub fn no_action_message(c: Click, was_changed: bool, m: Mode) -> &'static str {
     match c {
-        Click::Shift if !was_changed => refused_message(Refused::NothingToPause),
-        Click::Ctrl if !was_changed => refused_message(Refused::AlreadyStopped),
-        _ => "No action set",
+        Click::Shift if !was_changed => refused_message(Refused::NothingToPause, m),
+        Click::Ctrl if !was_changed => refused_message(Refused::AlreadyStopped, m),
+        _ => "No action assigned",
     }
 }
 
-pub fn refused_message(r: Refused) -> &'static str {
-    match r {
-        Refused::NothingToPause => "Nothing to pause",
-        Refused::AlreadyStopped => "Already stopped",
-        Refused::NothingToResume => "Nothing to resume",
-        Refused::AlreadyRunning => "Already running",
+pub fn refused_message(r: Refused, m: Mode) -> &'static str {
+    match (r, m) {
+        (Refused::NothingToPause | Refused::AlreadyStopped, Mode::Timer) => "Timer is not running",
+        (Refused::NothingToPause | Refused::AlreadyStopped, Mode::Stopwatch) => "Stopwatch is not running",
+        (Refused::NothingToResume, Mode::Timer) => "Timer is not paused",
+        (Refused::NothingToResume, Mode::Stopwatch) => "Stopwatch is not paused",
+        (Refused::AlreadyRunning, Mode::Timer) => "Timer is already running",
+        (Refused::AlreadyRunning, Mode::Stopwatch) => "Stopwatch is already running",
     }
 }
 
@@ -266,15 +277,26 @@ mod tests {
     }
 
     #[test]
-    fn messages() {
-        assert_eq!(no_action_message(Click::Shift, false), "Nothing to pause");
-        assert_eq!(no_action_message(Click::Ctrl, false), "Already stopped");
-        assert_eq!(no_action_message(Click::Shift, true), "No action set");
-        assert_eq!(no_action_message(Click::Plain, true), "No action set");
-        assert_eq!(refused_message(Refused::NothingToPause), "Nothing to pause");
-        assert_eq!(refused_message(Refused::AlreadyStopped), "Already stopped");
-        assert_eq!(refused_message(Refused::NothingToResume), "Nothing to resume");
-        assert_eq!(refused_message(Refused::AlreadyRunning), "Already running");
+    fn messages_name_the_mode() {
+        use Mode::{Stopwatch, Timer};
+        for (r, timer, stopwatch) in [
+            (Refused::NothingToPause, "Timer is not running", "Stopwatch is not running"),
+            (Refused::AlreadyStopped, "Timer is not running", "Stopwatch is not running"),
+            (Refused::NothingToResume, "Timer is not paused", "Stopwatch is not paused"),
+            (Refused::AlreadyRunning, "Timer is already running", "Stopwatch is already running"),
+        ] {
+            assert_eq!(refused_message(r, Timer), timer);
+            assert_eq!(refused_message(r, Stopwatch), stopwatch);
+        }
+        assert_eq!(no_action_message(Click::Shift, false, Timer), "Timer is not running");
+        assert_eq!(no_action_message(Click::Ctrl, false, Stopwatch), "Stopwatch is not running");
+        assert_eq!(no_action_message(Click::Shift, true, Timer), "No action assigned");
+        assert_eq!(no_action_message(Click::Plain, true, Stopwatch), "No action assigned");
+    }
+
+    #[test]
+    fn click_names_start_every_word_with_a_capital() {
+        assert_eq!(Click::ALL.map(Click::name), ["Click", "Shift + Click", "Ctrl + Click", "Ctrl + Shift + Click"]);
     }
 
     #[test]
@@ -340,6 +362,6 @@ mod tests {
     fn every_action_has_its_own_name() {
         let names: std::collections::BTreeSet<_> = ClickAction::ALL.iter().map(|a| a.name()).collect();
         assert_eq!(names.len(), 8);
-        assert_eq!(ClickAction::NoAction.name(), "No action");
+        assert_eq!(ClickAction::NoAction.name(), "No Action");
     }
 }

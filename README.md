@@ -17,9 +17,9 @@ The finished program is `target\release\countlet.exe`. It is one file and needs 
 | | Running | Paused | Ready |
 |---|---|---|---|
 | Click | Restart | Resume | Start |
-| Shift + click | Pause | Restart | No action |
-| Ctrl + click | Stop | Stop | No action |
-| Ctrl + Shift + click | Quick panel | Quick panel | Quick panel |
+| Shift + Click | Pause | Restart | No Action |
+| Ctrl + Click | Stop | Stop | No Action |
+| Ctrl + Shift + Click | Quick panel | Quick panel | Quick panel |
 
 Drag it to move it. A left click on the tray icon opens the quick panel. A right click opens the full **Advanced settings** window. The widget is hidden while that window is open and returns to the same place afterwards.
 
@@ -34,7 +34,7 @@ They work in any app.
 | Restart | Ctrl + Alt + Shift + B |
 | Switch between pill and disc | Ctrl + Alt + Shift + P |
 
-Clicks and shortcuts can be changed in Advanced settings.
+Shortcuts can be changed in the quick panel or in Advanced settings, and clicks in Advanced settings.
 
 ## Settings file
 

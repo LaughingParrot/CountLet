@@ -24,7 +24,9 @@ use std::{
 };
 use windows::Win32::Foundation::HWND;
 
-const PANEL: (f32, f32) = (384.0, 366.0);
+const PANEL: (f32, f32) = (384.0, 546.0);
+/// The panel without its shortcuts, for a very low screen.
+const SHORT_PANEL: f32 = 366.0;
 const SETTINGS: (f32, f32) = (860.0, 690.0);
 const UNDO_TIME: Duration = Duration::from_secs(5);
 /// A tray click first takes the focus, which closes the panel. The same click must not reopen it.
@@ -131,7 +133,11 @@ impl App {
         // The panel opens on the main screen, whose scale may differ from the widget's.
         let scale = window::main_scale();
         let px = |v: f32| (v * scale).round() as i32;
-        let spot = geometry::panel_spot((px(PANEL.0), px(PANEL.1)), area, px(12.0));
+        let margin = px(12.0);
+        let full = px(PANEL.1) + 2 * margin <= area.h;
+        p.set_with_shortcuts(full);
+        let height = if full { PANEL.1 } else { SHORT_PANEL };
+        let spot = geometry::panel_spot((px(PANEL.0), px(height)), area, margin);
         self.present(&p, spot, |_| {});
         d.panel.replace(Some(p));
         self.fill();
@@ -139,6 +145,7 @@ impl App {
 
     fn close_panel(&self) {
         if let Some(p) = self.dialogs.panel.take() {
+            self.record(-1);
             let _ = p.hide();
             // The panel may be running the code that closes it.
             Timer::single_shot(Duration::ZERO, move || drop(p));
@@ -415,7 +422,6 @@ impl App {
     }
 
     fn fill_clicks(&self) {
-        const NAMES: [&str; 4] = ["Click", "Shift + click", "Ctrl + click", "Ctrl + Shift\n+ click"];
         let (s, d) = (self.settings().borrow(), &self.dialogs);
         let table = s.clicks.table(self.tab_mode());
         let mut cells = d.click_cells.borrow_mut();
@@ -426,7 +432,9 @@ impl App {
                 put(&cells[i], j, ClickCell { action, is_changed: table.is_changed(click, col) });
             }
             let is_changed = Column::ALL.iter().any(|c| table.is_changed(click, *c));
-            put(&d.click_rows, i, ClickRow { name: NAMES[i].into(), cells: cells[i].clone().into(), is_changed });
+            // The longest name takes two lines.
+            let name = if click == Click::CtrlShift { "Ctrl + Shift\n+ Click" } else { click.name() };
+            put(&d.click_rows, i, ClickRow { name: name.into(), cells: cells[i].clone().into(), is_changed });
         }
     }
 
@@ -642,7 +650,7 @@ impl App {
         let per_mode = self.settings().borrow().clicks.per_mode;
         let text = match (per_mode, both, mode) {
             (false, ..) => "Defaults restored",
-            (_, true, _) => "All modes reset",
+            (_, true, _) => "Both profiles reset",
             (_, _, Mode::Timer) => "Timer reset",
             (_, _, Mode::Stopwatch) => "Stopwatch reset",
         };

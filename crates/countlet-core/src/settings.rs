@@ -25,10 +25,10 @@ impl Command {
 
     pub fn name(self) -> &'static str {
         match self {
-            Command::StartPause => "Start / pause",
+            Command::StartPause => "Start / Pause",
             Command::Stop => "Stop",
             Command::Restart => "Restart",
-            Command::SwitchShape => "Switch shape",
+            Command::SwitchShape => "Switch Shape",
         }
     }
 
@@ -229,6 +229,11 @@ mod tests {
             fs::write(dir.join("settings.json"), t).unwrap();
         }
         dir.join("settings.json")
+    }
+
+    #[test]
+    fn shortcut_names_start_every_word_with_a_capital() {
+        assert_eq!(Command::ALL.map(Command::name), ["Start / Pause", "Stop", "Restart", "Switch Shape"]);
     }
 
     #[test]

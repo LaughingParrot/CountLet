@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Live } from "live.slint";
 import { DropDown, DurationBoxes, Icon, IconButton, Label, Question } from "controls.slint";
+import { ShortcutKeys } from "shortcut.slint";
 import { StatusBanner } from "status.slint";
 
 component FooterButton inherits Rectangle {
@@ -32,9 +33,13 @@ export component PanelWindow inherits Window {
     always-on-top: true;
     background: Theme.base;
     width: 384px;
-    height: 366px;
+    // Left out on a very low screen.
+    in property <bool> with-shortcuts: true;
+    property <length> foot: with-shortcuts ? 494px : 314px;
+    height: foot + 52px;
     default-font-family: Theme.font;
     init => { Theme.window-height = self.height; keys.focus(); }
+    changed height => { Theme.window-height = self.height; }
 
     keys := FocusScope {
         key-pressed(e) => {
@@ -77,8 +82,31 @@ export component PanelWindow inherits Window {
             IconButton { x: parent.width - 30px; glyph: Live.previewing ? "\u{E71A}" : "\u{E768}"; enabled: Live.sound > 0; clicked => { Live.preview-sound(); } }
         }
 
+        if with-shortcuts: Rectangle {
+            y: 312px;
+            height: 182px;
+            Rectangle { x: 20px; y: 2px; width: 344px; height: 1px; background: Theme.line; }
+            Label { x: 20px; y: 22px - self.height / 2; text: "Shortcuts"; font-size: 12.5px; strong: true; color: Theme.text2; }
+            Label {
+                x: 364px - self.width;
+                y: 22px - self.height / 2;
+                text: Live.recording >= 0 ? "Escape cancels, Backspace clears" : "Select one to change it";
+                font-size: 12px;
+                color: Theme.text3;
+            }
+            for s[i] in Live.shortcuts: Rectangle {
+                x: 20px;
+                y: 38px + i * 35px;
+                width: 344px;
+                height: 34px;
+                Label { x: 0px; y: (s.warning == "" ? 17px : 9px) - self.height / 2; text: s.name; }
+                if s.warning != "": Label { x: 0px; y: 25px - self.height / 2; width: keys-box.x - 6px; text: s.warning; font-size: 11px; color: Theme.danger; overflow: elide; }
+                keys-box := ShortcutKeys { x: parent.width - self.width + 6px; compact: true; shortcut: s; index: i; }
+            }
+        }
+
         Rectangle {
-            y: 314px;
+            y: foot;
             height: 52px;
             background: Theme.side;
             Rectangle { y: 0; height: 1px; background: Theme.line; }
