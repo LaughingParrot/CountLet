@@ -2,16 +2,15 @@
 
 use crate::{
     app::App,
-    win::{clock, dialog, sound, startup, theme, window},
+    win::{clock, dialog, own_sound, sound, startup, theme, window},
     ClickCell, ClickRow, Live, PanelWindow, SettingsWindow, ShortcutRow, Tray, WidgetState,
 };
 use countlet_core::{
     clicks::{Click, ClickAction, ClickSetup, ClickTable, Column, Keep},
     engine::{Action, Mode, State, View},
-    format::time_text,
     geometry::{self, Rect},
     hotkey::Hotkey,
-    settings::{duration_from_parts, Command, Recorded, Shape, Theme, MAX_ALERT_SECS},
+    settings::{duration_from_parts, Command, Recorded, Shape, Theme, MAX_ALERT_SECS, OWN_SOUND},
     status::status,
 };
 use slint::{
@@ -50,6 +49,8 @@ pub struct Dialogs {
     undo_end: Timer,
     previewing: Cell<bool>,
     preview_end: Timer,
+    /// The window for choosing a sound file is open, or its file is being read.
+    choosing: Cell<bool>,
     shortcut_rows: Rc<VecModel<ShortcutRow>>,
     click_rows: Rc<VecModel<ClickRow>>,
     click_cells: RefCell<Vec<Rc<VecModel<ClickCell>>>>,
@@ -149,6 +150,7 @@ impl App {
         let Ok(s) = SettingsWindow::new() else { return };
         d.stopwatch_tab.set(self.mode() == Mode::Stopwatch);
         self.connect_live(&s.global::<Live>());
+        self.hover_face(false);
         let f = self.link(|a, ()| a.close_settings());
         s.on_dismiss(move || f(()));
         let weak = s.as_weak();
@@ -187,6 +189,7 @@ impl App {
     fn close_settings(&self) {
         if let Some(s) = self.dialogs.settings.take() {
             self.record(-1);
+            self.hover_face(false);
             let _ = s.hide();
             Timer::single_shot(Duration::ZERO, move || drop(s));
             self.end_questions();
@@ -211,7 +214,49 @@ impl App {
         self.fill();
     }
 
-    // ---- Trying the alert sound ----
+    // ---- Alert sounds ----
+
+    /// The user's own sound first, if there is one, then those of Windows.
+    fn list_sounds(&self) {
+        let own = self.settings().borrow().own_sound.clone().map(|name| (OWN_SOUND.to_string(), name));
+        *self.dialogs.sounds.borrow_mut() = own.into_iter().chain(sound::list()).collect();
+    }
+
+    fn sound_names(&self) -> ModelRc<SharedString> {
+        let sounds = self.dialogs.sounds.borrow();
+        let names = std::iter::once("None".into()).chain(sounds.iter().map(|(_, n)| n.into()));
+        ModelRc::new(VecModel::from(names.collect::<Vec<SharedString>>()))
+    }
+
+    fn choose_own_sound(&self) {
+        let d = &self.dialogs;
+        let Some(owner) = self.settings_in_view() else { return };
+        if d.choosing.get() {
+            return;
+        }
+        // The copy may be playing, and could not be replaced then.
+        self.silence();
+        d.choosing.set(own_sound::choose(owner, self.own_sound()));
+    }
+
+    pub fn take_own_sound(&self, result: Result<Option<String>, &'static str>) {
+        self.dialogs.choosing.set(false);
+        match result {
+            Ok(None) => {}
+            Ok(Some(name)) => {
+                {
+                    let mut s = self.settings().borrow_mut();
+                    s.own_sound = Some(name);
+                    s.alert_sound = Some(OWN_SOUND.into());
+                }
+                self.list_sounds();
+                let names = self.sound_names();
+                self.each_live(|l| l.set_sounds(names.clone()));
+                self.changed();
+            }
+            Err(why) => self.show_message(why),
+        }
+    }
 
     /// Plays the chosen sound as long as the alert would, or stops it.
     fn preview(&self) {
@@ -222,14 +267,14 @@ impl App {
         let s = self.settings().borrow();
         let Some(file) = &s.alert_sound else { return };
         let length = Duration::from_secs(s.alert_secs.into());
-        sound::play_for(file, length);
+        sound::play_for(file, &self.own_sound(), length);
         let f = self.link(|a, ()| a.end_preview());
         d.preview_end.start(TimerMode::SingleShot, length, move || f(()));
         self.show_preview(true);
     }
 
     /// A real alert that is sounding goes on.
-    fn end_preview(&self) {
+    pub fn end_preview(&self) {
         if self.dialogs.previewing.get() {
             self.silence();
         }
@@ -268,7 +313,7 @@ impl App {
 
     // ---- What the windows show ----
 
-    fn each_live(&self, f: impl Fn(&Live)) {
+    pub fn each_live(&self, f: impl Fn(&Live)) {
         if let Some(p) = self.dialogs.panel.borrow().as_ref() {
             f(&p.global::<Live>());
         }
@@ -303,6 +348,7 @@ impl App {
         }
         let d = &self.dialogs;
         self.fill_status(&self.view());
+        self.show_face();
         self.fill_shortcuts();
         self.fill_clicks();
         let s = self.settings().borrow();
@@ -316,7 +362,6 @@ impl App {
         let secs = s.duration_secs as i32;
         let (hr, min, sec) = d.typed.get().unwrap_or((secs / 3600, secs / 60 % 60, secs % 60));
         let stopwatch = self.mode() == Mode::Stopwatch;
-        let sample = time_text(if stopwatch { 0 } else { s.duration_secs.into() });
         let sound = match &s.alert_sound {
             None => 0,
             Some(f) => d.sounds.borrow().iter().position(|(n, _)| n == f).map_or(-1, |i| i as i32 + 1),
@@ -324,8 +369,6 @@ impl App {
         let startup = startup::is_on();
         self.each_live(|l| {
             l.set_stopwatch(stopwatch);
-            l.set_preview_digits(sample.digits.as_str().into());
-            l.set_preview_unit(sample.unit.into());
             l.set_hours(hr);
             l.set_minutes(min);
             l.set_seconds(sec);
@@ -387,10 +430,8 @@ impl App {
     // ---- What the user changes ----
 
     fn connect_live(&self, l: &Live<'_>) {
-        *self.dialogs.sounds.borrow_mut() = sound::list();
-        let names = self.dialogs.sounds.borrow().iter().map(|(_, n)| n.into()).collect::<Vec<SharedString>>();
-        let names: Vec<_> = std::iter::once("None".into()).chain(names).collect();
-        l.set_sounds(ModelRc::new(VecModel::from(names)));
+        self.list_sounds();
+        l.set_sounds(self.sound_names());
         l.set_shortcuts(self.dialogs.shortcut_rows.clone().into());
         l.set_clicks(self.dialogs.click_rows.clone().into());
 
@@ -432,6 +473,11 @@ impl App {
         }));
         let f = self.link(|a, ()| a.preview());
         l.on_preview_sound(move || f(()));
+        let f = self.link(|a, ()| a.choose_own_sound());
+        l.on_own_sound(move || f(()));
+        let f = self.link(|a, ()| a.click_face());
+        l.on_face_clicked(move || f(()));
+        l.on_face_hovered(self.link(App::hover_face));
         l.on_set_alert(self.link(|a, n: i32| {
             a.set_alert(n.clamp(1, MAX_ALERT_SECS.into()) as u8);
             a.changed();

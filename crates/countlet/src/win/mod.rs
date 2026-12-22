@@ -4,6 +4,7 @@ pub mod clock;
 pub mod dialog;
 pub mod hotkeys;
 pub mod hub;
+pub mod own_sound;
 pub mod single;
 pub mod sound;
 pub mod startup;

@@ -7,6 +7,8 @@ use std::{collections::BTreeMap, fs, io, path::Path, thread, time::Duration};
 /// 99:59:59
 pub const MAX_DURATION_SECS: u32 = 359_999;
 pub const MAX_ALERT_SECS: u8 = 30;
+/// Stands for the user's own sound. No file can have this name.
+pub const OWN_SOUND: &str = "<own>";
 /// Farther than any screen, and small enough for safe sums.
 const MAX_PLACE: i32 = 100_000;
 
@@ -84,8 +86,10 @@ pub struct Settings {
     pub duration_secs: u32,
     pub shape: Shape,
     pub theme: Theme,
-    /// A file name in the Windows sound folder. `None` is silent.
+    /// A file name in the Windows sound folder, or `OWN_SOUND`. `None` is silent.
     pub alert_sound: Option<String>,
+    /// The name of the file the user chose. Its sound is kept beside the settings file.
+    pub own_sound: Option<String>,
     pub alert_secs: u8,
     /// `None` means the user cleared that shortcut.
     pub shortcuts: BTreeMap<Command, Option<Hotkey>>,
@@ -103,6 +107,7 @@ impl Default for Settings {
             shape: Shape::Pill,
             theme: Theme::System,
             alert_sound: Some("Windows Notify Calendar.wav".into()),
+            own_sound: None,
             alert_secs: 2,
             shortcuts: Command::ALL.iter().map(|c| (*c, Some(c.default_key()))).collect(),
             clicks: ClickSetup::default(),
@@ -127,6 +132,9 @@ impl Settings {
         s.duration_secs = s.duration_secs.clamp(1, MAX_DURATION_SECS);
         s.alert_secs = s.alert_secs.clamp(1, MAX_ALERT_SECS);
         s.position = s.position.map(|(x, y)| (x.clamp(-MAX_PLACE, MAX_PLACE), y.clamp(-MAX_PLACE, MAX_PLACE)));
+        if s.alert_sound.as_deref() == Some(OWN_SOUND) && s.own_sound.is_none() {
+            s.own_sound = Some("Your sound".into());
+        }
         s.repair_shortcuts();
         (s, false)
     }
@@ -320,6 +328,54 @@ mod tests {
         assert_eq!(s.position, Some((100_000, -100_000)));
         let (s, _) = Settings::load(&file("near", Some(r#"{"position":[-1280,40]}"#)));
         assert_eq!(s.position, Some((-1280, 40)));
+    }
+
+    #[test]
+    fn the_users_own_sound_always_has_a_name() {
+        let own = |json: &str| Settings::load(&file("own", Some(json))).0;
+        let s = own(r#"{"alert_sound":"<own>","own_sound":"Bell.mp3"}"#);
+        assert_eq!((s.alert_sound.as_deref(), s.own_sound.as_deref()), (Some(OWN_SOUND), Some("Bell.mp3")));
+        assert_eq!(own(r#"{"alert_sound":"<own>"}"#).own_sound.as_deref(), Some("Your sound"));
+        assert_eq!(own(r#"{"alert_sound":"tada.wav"}"#).own_sound, None);
+        // Older files know nothing about it.
+        assert_eq!(own("{}").own_sound, None);
+    }
+
+    /// No file, however broken, may stop Countlet from starting or give values it cannot use.
+    #[test]
+    fn a_thousand_broken_files_load_safely() {
+        let good = serde_json::to_string(&Settings { position: Some((5, 5)), ..Default::default() }).unwrap();
+        let path = file("broken", None);
+        let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut next = |n: usize| {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            (x % n as u64) as usize
+        };
+        for round in 0..1000 {
+            let mut bytes = good.clone().into_bytes();
+            for _ in 0..=next(4) {
+                let at = next(bytes.len());
+                match round % 4 {
+                    0 => bytes[at] = next(256) as u8,
+                    1 => bytes.truncate(at.max(1)),
+                    2 => bytes.insert(at, b"-9{}[],\":"[next(9)]),
+                    _ => {
+                        bytes.remove(at);
+                    }
+                }
+            }
+            fs::write(&path, &bytes).unwrap();
+            let (s, in_the_way) = Settings::load(&path);
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(!in_the_way, "{text}");
+            assert!((1..=MAX_DURATION_SECS).contains(&s.duration_secs), "{text}");
+            assert!((1..=MAX_ALERT_SECS).contains(&s.alert_secs), "{text}");
+            assert!(s.position.is_none_or(|(x, y)| x.abs() <= MAX_PLACE && y.abs() <= MAX_PLACE), "{text}");
+            assert_eq!(s.shortcuts.len(), Command::ALL.len(), "{text}");
+            assert!(s.shortcuts.values().flatten().all(Hotkey::is_allowed), "{text}");
+        }
     }
 
     #[test]

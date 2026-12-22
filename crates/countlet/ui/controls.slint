@@ -195,12 +195,13 @@ export component IconButton inherits Field {
 export component TextButton inherits Field {
     in property <string> text;
     in property <bool> main;
+    in property <bool> enabled: true;
     callback clicked();
     width: label.preferred-width + 28px;
     accessible-role: button;
-    background: main ? (touch.has-hover ? #0f9d70 : #0d8c64) : touch.has-hover ? Theme.picked : Theme.field;
-    label := Label { text: root.text; font-size: 13px; color: main ? white : Theme.text; }
-    touch := TouchArea { clicked => { root.clicked(); } }
+    background: main ? (touch.has-hover ? #0f9d70 : #0d8c64) : touch.has-hover && enabled ? Theme.picked : Theme.field;
+    label := Label { text: root.text; font-size: 13px; color: main ? white : enabled ? Theme.text : Theme.disabled; }
+    touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
 
 export component Stepper inherits Field {

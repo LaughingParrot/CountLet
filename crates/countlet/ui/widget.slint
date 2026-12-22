@@ -137,7 +137,8 @@ export component Arc inherits Path {
     }
 }
 
-export component WidgetWindow inherits Window {
+// The pill or disc itself, used on the desktop and in the settings window.
+export component WidgetFace inherits Rectangle {
     in property <[string]> digits;
     in property <length> time-width;
     in property <string> unit;
@@ -147,24 +148,17 @@ export component WidgetWindow inherits Window {
     in property <bool> disc;
     in property <string> final-text;
     in property <IconKind> action;
-    in property <bool> left;
-    in property <bool> dark <=> Theme.dark;
 
     callback pressed();
     callback dragged();
     callback released();
+    callback clicked();
     callback hovered(bool);
-    // Flipping this redraws everything, needed after Windows uncovers a new part of the window.
-    in property <bool> redraw;
 
-    // Room around the shape for the glow and the final time.
-    out property <length> side: 24px;
-    out property <length> top: 20px;
     out property <length> shape-w: disc ? 44px : 63px + time-width + unit-w;
-    out property <length> shape-x: left ? side : root.width - side - shape-w;
     out property <bool> label: disc && final-text != "";
-
     out property <length> unit-w: unit == "" ? 0px : measure.preferred-width + 5px;
+    out property <length> label-w: final-measure.preferred-width + 16px;
     property <bool> time-up: state == WidgetState.time-up;
     property <color> state-colour: time-up ? Theme.red
         : state == WidgetState.paused ? Theme.amber
@@ -185,26 +179,18 @@ export component WidgetWindow inherits Window {
     }
 
     animate shape-w { duration: 320ms; easing: ease-in-out; }
-
-    title: "Countlet";
-    no-frame: true;
-    always-on-top: true;
-    background: transparent;
-    width: 218px;
-    height: 100px;
-    default-font-family: Theme.font;
+    width: shape-w;
+    height: 44px;
 
     measure := Text { visible: false; text: unit; font-size: 13px; }
-
-    // Too faint to see. Its only purpose is `redraw`.
-    Rectangle { background: redraw ? #00000001 : #01000001; }
+    final-measure := Text { visible: false; text: final-text; font-size: 12px; font-weight: 600; }
 
     // Red glow: two rings that grow and fade.
     for shift in time-up ? [0, 0.4] : []: Rectangle {
         property <float> q: beat - shift;
         visible: q > 0;
-        x: shape-x - q * 16px;
-        y: top - q * 16px;
+        x: -q * 16px;
+        y: -q * 16px;
         width: shape-w + q * 32px;
         height: 44px + q * 32px;
         border-radius: self.height / 2;
@@ -212,8 +198,8 @@ export component WidgetWindow inherits Window {
     }
 
     body := Rectangle {
-        x: shape-x - bump * 2px;
-        y: top - bump * 2px;
+        x: -bump * 2px;
+        y: -bump * 2px;
         width: shape-w + bump * 4px;
         height: 44px + bump * 4px;
         border-radius: self.height / 2;
@@ -223,8 +209,6 @@ export component WidgetWindow inherits Window {
     }
 
     content := Rectangle {
-        x: shape-x;
-        y: top;
         width: shape-w;
         height: 44px;
         clip: true;
@@ -305,11 +289,9 @@ export component WidgetWindow inherits Window {
         }
     }
 
-    out property <length> label-w: final-measure.preferred-width + 16px;
-    final-measure := Text { visible: false; text: final-text; font-size: 12px; font-weight: 600; }
     if label: Rectangle {
-        x: shape-x + 22px - self.width / 2;
-        y: top + 48px;
+        x: 22px - self.width / 2;
+        y: 48px;
         width: self.preferred-width;
         height: 20px;
         border-radius: 10px;
@@ -324,17 +306,74 @@ export component WidgetWindow inherits Window {
     }
 
     TouchArea {
-        x: shape-x;
-        y: top;
         width: shape-w;
         height: 44px;
         changed has-hover => { hovered(self.has-hover); }
         moved => { dragged(); }
+        clicked => { root.clicked(); }
         pointer-event(e) => {
             if (e.button == PointerEventButton.left) {
                 if (e.kind == PointerEventKind.down) { pressed(); }
                 if (e.kind == PointerEventKind.up) { released(); }
             }
         }
+    }
+}
+
+export component WidgetWindow inherits Window {
+    in property <[string]> digits;
+    in property <length> time-width;
+    in property <string> unit;
+    in property <float> fraction: 1;
+    in property <WidgetState> state;
+    in property <bool> low;
+    in property <bool> disc;
+    in property <string> final-text;
+    in property <IconKind> action;
+    in property <bool> left;
+    in property <bool> dark <=> Theme.dark;
+
+    callback pressed();
+    callback dragged();
+    callback released();
+    callback hovered(bool);
+    // Flipping this redraws everything, needed after Windows uncovers a new part of the window.
+    in property <bool> redraw;
+
+    // Room around the shape for the glow and the final time.
+    out property <length> side: 24px;
+    out property <length> top: 20px;
+    out property <bool> label: face.label;
+    out property <length> label-w: face.label-w;
+    out property <length> unit-w: face.unit-w;
+    public function nudge() { face.nudge(); }
+
+    title: "Countlet";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: 218px;
+    height: 100px;
+    default-font-family: Theme.font;
+
+    // Too faint to see. Its only purpose is `redraw`.
+    Rectangle { background: redraw ? #00000001 : #01000001; }
+
+    face := WidgetFace {
+        x: left ? side : root.width - side - self.width;
+        y: top;
+        digits: root.digits;
+        time-width: root.time-width;
+        unit: root.unit;
+        fraction: root.fraction;
+        state: root.state;
+        low: root.low;
+        disc: root.disc;
+        final-text: root.final-text;
+        action: root.action;
+        pressed => { root.pressed(); }
+        dragged => { root.dragged(); }
+        released => { root.released(); }
+        hovered(on) => { root.hovered(on); }
     }
 }

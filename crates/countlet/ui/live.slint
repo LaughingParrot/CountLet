@@ -1,4 +1,4 @@
-import { WidgetState } from "widget.slint";
+import { IconKind, WidgetState } from "widget.slint";
 
 export struct ShortcutRow { name: string, detail: string, keys: [string], warning: string }
 export struct ClickCell { action: int, is-changed: bool }
@@ -12,8 +12,15 @@ export global Live {
     in property <float> fraction;
     in property <WidgetState> state;
     in property <bool> stopwatch;
-    in property <string> preview-digits;
-    in property <string> preview-unit;
+    // The working widget in the settings window.
+    in property <[string]> digits;
+    in property <length> time-width;
+    in property <string> unit;
+    in property <bool> low;
+    in property <string> final-text;
+    in property <IconKind> action;
+    // Counts up each time the widget should pulse.
+    in property <int> nudges;
     out property <bool> busy: state == WidgetState.running || state == WidgetState.paused;
 
     in property <int> hours;
@@ -48,6 +55,9 @@ export global Live {
     callback choose-theme(int);
     callback choose-sound(int);
     callback preview-sound();
+    callback own-sound();
+    callback face-clicked();
+    callback face-hovered(bool);
     callback set-alert(int);
     callback set-startup(bool);
     callback open-settings();

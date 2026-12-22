@@ -1,6 +1,6 @@
 //! Alert sounds from the Windows sound folder.
 
-use countlet_core::settings::Settings;
+use countlet_core::settings::{Settings, OWN_SOUND};
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
@@ -58,8 +58,10 @@ fn find(folder: &Path, file: &str) -> Option<PathBuf> {
 }
 
 /// Repeats a short sound and cuts a long one. Without any sound file, Windows plays its own.
-pub fn play_for(file: &str, length: Duration) {
-    let started = find(&folder(), file).is_some_and(|path| {
+/// `own` is the copy of the user's own sound.
+pub fn play_for(file: &str, own: &Path, length: Duration) {
+    let own = Some(own.to_path_buf()).filter(|p| file == OWN_SOUND && p.is_file());
+    let started = own.or_else(|| find(&folder(), file)).is_some_and(|path| {
         let path = HSTRING::from(path.as_os_str());
         unsafe { PlaySoundW(&path, None, SND_ASYNC | SND_LOOP | SND_FILENAME | SND_NODEFAULT) }.as_bool()
     });

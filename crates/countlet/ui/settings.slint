@@ -3,7 +3,7 @@ import { Theme } from "theme.slint";
 import { Live } from "live.slint";
 import { DropDown, DurationBoxes, Icon, IconButton, Label, Question, TextButton, Toggle, Stepper } from "controls.slint";
 import { StatusBanner } from "status.slint";
-import { Arc, Circle } from "widget.slint";
+import { IconKind, WidgetFace, WidgetState } from "widget.slint";
 
 component NavItem inherits Rectangle {
     in property <string> glyph;
@@ -51,54 +51,37 @@ component Page inherits Rectangle {
     @children
 }
 
-component SamplePill inherits Rectangle {
-    in property <string> digits;
-    in property <string> unit;
-    in property <color> ink: Theme.text;
-    in property <color> dot: #969eac;
-    width: 56px + d.preferred-width + (unit == "" ? 0px : u.preferred-width + 5px);
-    height: 40px;
-    border-radius: 20px;
-    background: Theme.base;
-    border-width: 1px;
-    border-color: Theme.off;
-    d := Label { x: 17px; text: digits; font-size: 21px; strong: true; color: ink; }
-    u := Label { x: 22px + d.preferred-width; y: (parent.height - self.height) / 2 + 3px; text: unit; font-size: 12px; color: Theme.text2; }
-    Rectangle { x: parent.width - 23px; width: 9px; height: 9px; border-radius: 4.5px; background: dot; }
-}
-
-component SampleDisc inherits Rectangle {
-    in property <bool> alarm;
-    in property <bool> empty;
-    width: 44px;
-    height: 44px;
-    border-radius: 22px;
-    background: Theme.base;
-    border-width: 1px;
-    border-color: Theme.off;
-    if !alarm: Circle { across: 32px; stroke-width: 3.6px; stroke: empty ? Theme.track : Theme.green; }
-    if alarm: Arc { r: 9.5; from: -48deg; sweep-by: 96deg; stroke: Theme.red; stroke-width: 2.8px; }
-    if alarm: Arc { r: 9.5; from: 132deg; sweep-by: 96deg; stroke: Theme.red; stroke-width: 2.8px; }
-    if alarm: Arc { r: 16; from: -48deg; sweep-by: 96deg; stroke: Theme.red; stroke-width: 2.8px; }
-    if alarm: Arc { r: 16; from: 132deg; sweep-by: 96deg; stroke: Theme.red; stroke-width: 2.8px; }
-    Rectangle { width: 8px; height: 8px; border-radius: 4px; background: alarm ? Theme.red : #969eac; }
-}
-
-component PreviewBox inherits Rectangle {
+// The widget itself. It works here as it does on the desktop, where it is hidden meanwhile.
+component WorkingWidget inherits Rectangle {
     y: 84px;
     height: 86px;
     border-radius: 8px;
     background: Theme.box;
+    face := WidgetFace {
+        property <int> nudges: Live.nudges;
+        x: (parent.width - self.width) / 2;
+        y: self.label ? 9px : 21px;
+        digits: Live.digits;
+        time-width: Live.time-width;
+        unit: Live.unit;
+        fraction: Live.fraction;
+        // Trying the sound also shows how the alert looks.
+        state: Live.previewing ? WidgetState.time-up : Live.state;
+        low: Live.low;
+        disc: Live.shape == 1;
+        final-text: Live.final-text;
+        action: Live.action;
+        clicked => { Live.face-clicked(); }
+        hovered(on) => { Live.face-hovered(on); }
+        changed nudges => { self.nudge(); }
+    }
 }
 
 component General inherits Page {
     callback about();
     title: "General";
     detail: "Set the timer and how Countlet looks.";
-    PreviewBox {
-        SamplePill { x: parent.width / 2 - 70px - self.width / 2; digits: Live.preview-digits; unit: Live.preview-unit; }
-        SampleDisc { x: parent.width / 2 + 60px - self.width / 2; empty: Live.stopwatch; }
-    }
+    WorkingWidget { }
     Row {
         y: 180px;
         name: "Mode";
@@ -155,10 +138,7 @@ component General inherits Page {
 component Alerts inherits Page {
     title: "Alerts";
     detail: Live.stopwatch ? "The stopwatch has no alert. These apply in timer mode." : "Choose what happens when time is up.";
-    PreviewBox {
-        SamplePill { x: parent.width / 2 - 60px - self.width / 2; digits: "0"; unit: "sec"; ink: Theme.danger; dot: Theme.red; }
-        SampleDisc { x: parent.width / 2 + 50px - self.width / 2; alarm: true; }
-    }
+    WorkingWidget { }
     Row {
         y: 180px;
         name: "Alert sound";
@@ -169,6 +149,13 @@ component Alerts inherits Page {
     }
     Row {
         y: 243px;
+        name: "Your own sound";
+        detail: "Any sound file. Countlet keeps its own copy";
+        enabled: !Live.stopwatch;
+        TextButton { x: parent.width - self.width; height: 30px; enabled: !Live.stopwatch; text: "Choose file"; clicked => { Live.own-sound(); } }
+    }
+    Row {
+        y: 306px;
         name: "Alert duration";
         detail: "How long the sound and red alert last";
         enabled: !Live.stopwatch;
@@ -324,7 +311,7 @@ export component SettingsWindow inherits Window {
     property <bool> about;
     init => { Theme.window-height = root.height; }
     changed height => { Theme.window-height = root.height; }
-    changed page => { Live.record(-1); view.content-y = 0px; }
+    changed page => { Live.record(-1); Live.face-hovered(false); view.content-y = 0px; }
 
     // Clicking an empty place ends typing.
     back := FocusScope {

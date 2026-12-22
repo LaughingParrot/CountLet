@@ -16,7 +16,7 @@ use windows::{
     },
 };
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum News {
     Hotkey(i32),
     /// Monitors, resolution, taskbar, theme, or waking from sleep.
@@ -27,6 +27,8 @@ pub enum News {
     OpenedAgain,
     /// A key pressed while recording a shortcut.
     Key(Hotkey),
+    /// The name of the file the user chose, nothing if they cancelled, or why it cannot be used.
+    OwnSound(Result<Option<String>, &'static str>),
     /// The settings window lost the keyboard while recording.
     KeysLost,
 }

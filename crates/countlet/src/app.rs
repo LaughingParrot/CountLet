@@ -64,6 +64,9 @@ pub struct App {
     hidden: Cell<bool>,
     drag: RefCell<Option<Drag>>,
     hovered: Cell<bool>,
+    /// The mouse is over the working widget in the settings window.
+    face_hovered: Cell<bool>,
+    nudges: Cell<i32>,
     message: RefCell<Option<MessageWindow>>,
     hotkeys: RefCell<Hotkeys>,
     tick: Timer,
@@ -99,6 +102,8 @@ impl App {
             hidden: Cell::new(false),
             drag: RefCell::default(),
             hovered: Cell::new(false),
+            face_hovered: Cell::new(false),
+            nudges: Cell::new(0),
             message: RefCell::default(),
             hotkeys: Hotkeys::new(None).into(),
             tick: Timer::default(),
@@ -246,10 +251,24 @@ impl App {
         let last = v.final_time.map(time_text).map(|t| format!("{} {}", t.digits, t.unit).trim_end().to_string());
         self.ui.set_final_text(last.unwrap_or_default().into());
         self.take_size();
+        self.show_face();
+    }
+
+    /// The same widget in the settings window.
+    pub fn show_face(&self) {
+        let ui = &self.ui;
+        self.each_live(|l| {
+            l.set_digits(ui.get_digits());
+            l.set_time_width(ui.get_time_width());
+            l.set_unit(ui.get_unit());
+            l.set_low(ui.get_low());
+            l.set_final_text(ui.get_final_text());
+            l.set_nudges(self.nudges.get());
+        });
     }
 
     fn show_icon(&self, state: State) {
-        let icon = if self.hovered.get() {
+        let icon = if self.hovered.get() || self.face_hovered.get() {
             let click = self.held_click();
             let action = self.settings.borrow().clicks.table(self.engine.borrow().mode()).get(click, state);
             match hover_icon(action, click, state) {
@@ -267,6 +286,7 @@ impl App {
             IconKind::Dot
         };
         self.ui.set_action(icon);
+        self.each_live(|l| l.set_action(icon));
     }
 
     // ---- Actions ----
@@ -277,7 +297,7 @@ impl App {
                 self.silence();
                 let s = self.settings.borrow();
                 if let Some(file) = &s.alert_sound {
-                    sound::play_for(file, secs(s.alert_secs));
+                    sound::play_for(file, &self.own_sound(), secs(s.alert_secs));
                 }
             }
             Some(Event::AlertOver) => self.silence(),
@@ -379,6 +399,7 @@ impl App {
                 None => self.ui.invoke_nudge(),
             },
             News::Key(k) => self.key_pressed(k),
+            News::OwnSound(result) => self.take_own_sound(result),
             News::KeysLost => self.stop_recording(),
             News::Surroundings => {
                 self.apply_look();
@@ -410,15 +431,40 @@ impl App {
     }
 
     fn hover(&self, on: bool) {
-        self.hovered.set(on);
+        if self.hovered.replace(on) != on {
+            self.watch_keys();
+        }
+    }
+
+    /// The working widget in the settings window.
+    pub fn hover_face(&self, on: bool) {
+        if self.face_hovered.replace(on) != on {
+            self.watch_keys();
+        }
+    }
+
+    pub fn click_face(&self) {
+        self.end_preview();
+        self.click();
+    }
+
+    /// While the mouse is over the widget, its icon follows the keys that are held.
+    fn watch_keys(&self) {
         self.show_icon(self.view().state);
-        if on {
+        if self.hovered.get() || self.face_hovered.get() {
             let f = self.link(|a, ()| {
                 // Windows can miss the moment the mouse leaves, which would keep this check running.
-                if a.drag.borrow().is_none() && !a.shape.get().contains(window::cursor(), a.px(4.0)) {
-                    a.hover(false);
-                } else {
-                    a.show_icon(a.view().state);
+                let mouse = window::cursor();
+                if a.hovered.get() && a.drag.borrow().is_none() && !a.shape.get().contains(mouse, a.px(4.0)) {
+                    a.hovered.set(false);
+                }
+                let settings = a.settings_in_view().and_then(window::bounds);
+                if !settings.is_some_and(|s| s.contains(mouse, 0)) {
+                    a.face_hovered.set(false);
+                }
+                a.show_icon(a.view().state);
+                if !a.hovered.get() && !a.face_hovered.get() {
+                    a.key_check.stop();
                 }
             });
             self.key_check.start(TimerMode::Repeated, Duration::from_millis(50), move || f(()));
@@ -463,11 +509,15 @@ impl App {
         if d.moving {
             self.end_move();
         } else {
-            let click = self.held_click();
-            let state = self.view().state;
-            let action = self.settings.borrow().clicks.table(self.engine.borrow().mode()).get(click, state);
-            self.run(action, click);
+            self.click();
         }
+    }
+
+    fn click(&self) {
+        let click = self.held_click();
+        let state = self.view().state;
+        let action = self.settings.borrow().clicks.table(self.engine.borrow().mode()).get(click, state);
+        self.run(action, click);
     }
 
     fn end_move(&self) {
@@ -480,6 +530,8 @@ impl App {
 
     fn refuse(&self, text: &str) {
         self.ui.invoke_nudge();
+        self.nudges.set(self.nudges.get().wrapping_add(1));
+        self.show_face();
         self.show_message(text);
     }
 
@@ -691,6 +743,11 @@ impl App {
         s.fixed_edge = self.anchor();
         s.position = Some(self.shape.get().fixed_edge(s.fixed_edge));
         s.save(&self.path)
+    }
+
+    /// Where the copy of the user's own sound is kept.
+    pub fn own_sound(&self) -> PathBuf {
+        self.path.with_file_name("own-sound.wav")
     }
 
     pub fn settings(&self) -> &RefCell<Settings> {
