@@ -3,7 +3,7 @@
 use crate::{
     app::App,
     win::{clock, dialog, own_sound, sound, startup, theme, window},
-    ClickCell, ClickRow, Live, PanelWindow, SettingsWindow, ShortcutRow, Tray, TrayMenu, WidgetState,
+    ClickCell, ClickRow, Live, PanelWindow, SettingsWindow, ShortcutRow, Tray, WidgetState,
 };
 use countlet_core::{
     clicks::{Click, ClickAction, ClickSetup, ClickTable, Column, Keep},
@@ -25,7 +25,6 @@ use std::{
 use windows::Win32::Foundation::HWND;
 
 const PANEL: (f32, f32) = (384.0, 366.0);
-const MENU: (f32, f32) = (276.0, 418.0);
 const SETTINGS: (f32, f32) = (860.0, 690.0);
 const UNDO_TIME: Duration = Duration::from_secs(5);
 /// A tray click first takes the focus, which closes the panel. The same click must not reopen it.
@@ -36,7 +35,6 @@ pub struct Dialogs {
     tray: RefCell<Option<Tray>>,
     panel: RefCell<Option<PanelWindow>>,
     settings: RefCell<Option<SettingsWindow>>,
-    menu: RefCell<Option<TrayMenu>>,
     panel_closed: Cell<Option<Instant>>,
     sounds: RefCell<Vec<(String, String)>>,
     /// Hours, minutes and seconds exactly as typed, until the user leaves the boxes.
@@ -99,51 +97,11 @@ impl App {
         Ok(())
     }
 
-    /// The menu of the tray icon, at the mouse.
-    pub fn open_menu(&self) {
-        self.close_menu();
-        self.close_panel();
-        let Ok(m) = window::as_panel(TrayMenu::new) else { return };
-        self.connect_live(&m.global::<Live>());
-        let f = self.link(|a, ()| a.close_menu());
-        m.on_dismiss(move || f(()));
-        let lost = Rc::new(self.link(|a, ()| {
-            let menu = a.dialogs.menu.borrow().as_ref().and_then(|m| window::handle(m.window()));
-            if !menu.is_some_and(window::in_front) {
-                a.close_menu();
-            }
-        }));
-        m.window().on_winit_window_event(move |_, e| {
-            if matches!(e, WindowEvent::Focused(false)) {
-                let lost = lost.clone();
-                Timer::single_shot(Duration::ZERO, move || lost(()));
-            }
-            EventResult::Propagate
-        });
-        let mouse = window::cursor();
-        let scale = window::scale_at(mouse);
-        let size = ((MENU.0 * scale).round() as i32, (MENU.1 * scale).round() as i32);
-        let areas = window::work_areas();
-        let area = geometry::nearest(Rect::new(mouse.0, mouse.1, 0, 0), &areas).unwrap_or(Rect::new(0, 0, 1280, 720));
-        self.present(&m, geometry::menu_spot(mouse, size, area), |_| {});
-        self.dialogs.menu.replace(Some(m));
-        self.fill();
-    }
-
-    fn close_menu(&self) {
-        if let Some(m) = self.dialogs.menu.take() {
-            let _ = m.hide();
-            // The menu may be running the code that closes it.
-            Timer::single_shot(Duration::ZERO, move || drop(m));
-        }
-    }
-
     // ---- Opening and closing ----
 
     /// Opens the quick panel beside the tray, or closes it.
     pub fn open_panel(&self) {
         let d = &self.dialogs;
-        self.close_menu();
         if d.panel.borrow().is_some() {
             return self.close_panel();
         }
@@ -191,7 +149,6 @@ impl App {
     /// Opens the settings window, or brings the open one to the front.
     pub fn open_settings(&self) {
         let d = &self.dialogs;
-        self.close_menu();
         self.close_panel();
         if let Some(h) = d.settings.borrow().as_ref().and_then(|s| window::handle(s.window())) {
             return window::focus(h);
@@ -369,14 +326,11 @@ impl App {
         if let Some(s) = self.dialogs.settings.borrow().as_ref() {
             f(&s.global::<Live>());
         }
-        if let Some(m) = self.dialogs.menu.borrow().as_ref() {
-            f(&m.global::<Live>());
-        }
     }
 
     fn any_open(&self) -> bool {
         let d = &self.dialogs;
-        d.panel.borrow().is_some() || d.settings.borrow().is_some() || d.menu.borrow().is_some()
+        d.panel.borrow().is_some() || d.settings.borrow().is_some()
     }
 
     /// The live status. Runs each time the widget changes.
@@ -412,9 +366,6 @@ impl App {
         if let Some(w) = d.settings.borrow().as_ref() {
             w.set_dark(dark);
         }
-        if let Some(m) = d.menu.borrow().as_ref() {
-            m.set_dark(dark);
-        }
         let stopwatch = self.mode() == Mode::Stopwatch;
         let secs = if stopwatch { s.stopwatch_every_secs } else { s.duration_secs } as i32;
         let (hr, min, sec) = d.typed.get().unwrap_or((secs / 3600, secs / 60 % 60, secs % 60));
@@ -423,11 +374,6 @@ impl App {
             Some(f) => d.sounds.borrow().iter().position(|(n, _)| n == f).map_or(-1, |i| i as i32 + 1),
         };
         let startup = startup::is_on();
-        let keys = |c: Command| -> SharedString {
-            let key = s.shortcuts.get(&c).copied().flatten().filter(|_| self.hotkeys().borrow().is_active(c));
-            key.map(|k| k.labels().join("+")).unwrap_or_default().into()
-        };
-        let (run, restart, stop) = (keys(Command::StartPause), keys(Command::Restart), keys(Command::Stop));
         self.each_live(|l| {
             l.set_stopwatch(stopwatch);
             l.set_hours(hr);
@@ -438,9 +384,6 @@ impl App {
             l.set_sound(sound);
             l.set_alert_secs(s.alert_secs.into());
             l.set_startup(startup);
-            l.set_run_keys(run.clone());
-            l.set_restart_keys(restart.clone());
-            l.set_stop_keys(stop.clone());
             l.set_recording(d.recording.get().map_or(-1, |c| c as i32));
             l.set_per_mode(s.clicks.per_mode);
             l.set_click_tab(d.stopwatch_tab.get().into());
@@ -511,17 +454,6 @@ impl App {
                 a.set_mode(m);
             }
             a.fill();
-        }));
-        l.on_quick_time(self.link(|a, minutes: i32| {
-            let secs = duration_from_parts(0, minutes.max(0) as u32, 0);
-            a.dialogs.typed.set(None);
-            if a.mode() == Mode::Stopwatch {
-                a.set_every(secs);
-            } else if !matches!(a.view().state, State::Running | State::Paused) {
-                a.set_duration(secs);
-                a.act(Action::Restart);
-            }
-            a.changed();
         }));
         let f = self.link(|a, (h, m, s)| a.type_duration(h, m, s));
         l.on_type_duration(move |h, m, s| f((h, m, s)));

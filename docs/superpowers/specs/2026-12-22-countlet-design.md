@@ -190,7 +190,7 @@ Pictures: `4-settings-from-tray.png`, `5-start-menu.png`, `16-settings-dark.png`
 
 **Quick panel:** clicking the tray icon opens a small panel beside the tray. It has live status with pause, restart and stop, then Mode, Duration, Shape, Alert sound with preview, Snap to title bar, Follow active window, Advanced settings and Quit. It closes when the user clicks elsewhere **(my call)**.
 
-**Tray menu:** a right click on the tray icon opens a menu in Countlet's own style: the live status; Start, Pause or Resume, Restart and Stop with their shortcuts; one-click times (in stopwatch mode, intervals); Timer or Stopwatch; Pill or Disc; Advanced settings; Quit. The times and the mode cannot end a running timer by accident: they are greyed out until it is stopped. Arrow keys, Enter and Escape work **(my call)**.
+**Right click:** a right click on the tray icon opens Advanced settings directly, or brings the open window to the front. There is no menu.
 
 **Advanced settings:** a full window with a sidebar and solid background. Every page has the live status at the top, for example "24:18 left. Timer running, set to 40 minutes. Ends at 5:29 PM". It is green, amber, red or grey to match the state.
 

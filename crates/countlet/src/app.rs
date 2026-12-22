@@ -411,7 +411,7 @@ impl App {
                     None => {}
                 }
             }
-            News::TrayMenu => self.open_menu(),
+            News::TrayRightClick => self.open_settings(),
             News::Overdue => self.refresh(),
             News::OpenedAgain => match self.settings_in_view() {
                 Some(h) => window::focus(h),

@@ -84,13 +84,13 @@ unsafe extern "system" fn no_frame(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: u
     }
 }
 
-/// Slint can only show the plain menu of Windows for the tray icon. This takes over the right click
+/// Slint can only answer a right click on the tray icon with a plain menu of Windows. This takes over the right click
 /// and returns whether that worked; otherwise the plain menu stays.
 pub fn watch_tray() -> bool {
     const FROM_ICON: u32 = WM_APP + 1;
     unsafe extern "system" fn on_tray(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
         if msg == FROM_ICON && matches!(l.0 as u32 & 0xFFFF, WM_RBUTTONUP | WM_CONTEXTMENU) {
-            tell(News::TrayMenu);
+            tell(News::TrayRightClick);
             return LRESULT(0);
         }
         unsafe { DefSubclassProc(h, msg, w, l) }

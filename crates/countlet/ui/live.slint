@@ -37,9 +37,6 @@ export global Live {
     in property <bool> startup;
 
     in property <[ShortcutRow]> shortcuts;
-    in property <string> run-keys;
-    in property <string> restart-keys;
-    in property <string> stop-keys;
     in property <int> recording: -1;
     in property <[ClickRow]> clicks;
     in property <bool> per-mode;
@@ -54,7 +51,6 @@ export global Live {
     callback stop();
     callback choose-mode(int);
     callback answer-mode(bool);
-    callback quick-time(int);
     callback type-duration(int, int, int);
     callback end-duration();
     callback choose-shape(int);
