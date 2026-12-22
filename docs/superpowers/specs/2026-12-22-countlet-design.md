@@ -79,7 +79,7 @@ Rules:
 
 1. The chosen Windows sound plays and the widget pulses red for the alert duration (default 2 s, range 1 to 30 s). A shorter sound repeats and a longer one is cut **(my call)**.
 2. The disc's ring breaks into waves: `((•))`.
-3. The widget returns to Ready by itself. A click during the alert starts again.
+3. The widget returns to Ready by itself. A click during the alert starts again. Stop, as a shortcut, a button or Ctrl + click, ends the alert at once.
 
 Alert sounds come from `C:\Windows\Media`. The default is Alarm 1. There is a preview button and a None option.
 

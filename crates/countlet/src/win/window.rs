@@ -10,14 +10,17 @@ use slint::winit_030::{
     WinitWindowAccessor,
 };
 use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
-use windows::Win32::{
-    Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-    Graphics::Gdi::*,
-    UI::{
-        HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
-        Input::{KeyboardAndMouse::*, *},
-        Shell::{DefSubclassProc, SetWindowSubclass},
-        WindowsAndMessaging::*,
+use windows::{
+    core::{w, HSTRING},
+    Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+        Graphics::Gdi::*,
+        UI::{
+            HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
+            Input::{KeyboardAndMouse::*, *},
+            Shell::{DefSubclassProc, SetWindowSubclass},
+            WindowsAndMessaging::*,
+        },
     },
 };
 
@@ -161,6 +164,20 @@ pub fn cursor() -> (i32, i32) {
 pub fn keys() -> (bool, bool) {
     let held = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0.into()) } < 0;
     (held(VK_CONTROL), held(VK_SHIFT))
+}
+
+/// Whether the main mouse button is down right now.
+pub fn button_held() -> bool {
+    unsafe {
+        let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        GetAsyncKeyState(button.0.into()) < 0
+    }
+}
+
+/// Tells the user why Countlet did not start. There is no other place to show it.
+pub fn report_failure(why: &str) {
+    let text = HSTRING::from(format!("Countlet could not start.\n\n{why}"));
+    unsafe { MessageBoxW(None, &text, w!("Countlet"), MB_OK | MB_ICONERROR) };
 }
 
 /// Display scale of the main screen, which always holds the point (0, 0).

@@ -46,7 +46,7 @@ export component StatusBanner inherits Rectangle {
     for b[i] in [
         { glyph: Live.state == WidgetState.running ? "\u{E769}" : "\u{E768}", on: true },
         { glyph: "\u{E72C}", on: Live.busy },
-        { glyph: "\u{E71A}", on: Live.busy },
+        { glyph: "\u{E71A}", on: Live.busy || Live.state == WidgetState.time-up },
     ]: RoundButton {
         x: root.width - (compact ? 131px : 151px) + i * step;
         y: compact ? 36px : 46px;

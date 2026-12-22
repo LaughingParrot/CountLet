@@ -122,8 +122,12 @@ impl ClickTable {
         self.0[c as usize][col as usize]
     }
 
+    /// Ctrl + click also ends the alert, unless the user chose something else for it.
     pub fn get(&self, c: Click, s: State) -> ClickAction {
-        self.cell(c, s.into())
+        match self.cell(c, s.into()) {
+            ClickAction::NoAction if c == Click::Ctrl && s == State::TimeUp => ClickAction::Stop,
+            a => a,
+        }
     }
 
     pub fn set(&mut self, c: Click, col: Column, a: ClickAction) {
@@ -200,7 +204,7 @@ pub fn hover_icon(a: ClickAction, c: Click, s: State) -> HoverIcon {
         ClickAction::Restart => HoverIcon::Restart,
         ClickAction::Pause if ready => HoverIcon::GreyPause,
         ClickAction::Pause => HoverIcon::Pause,
-        ClickAction::Stop if ready => HoverIcon::GreyStop,
+        ClickAction::Stop if s == State::Ready => HoverIcon::GreyStop,
         ClickAction::Stop => HoverIcon::Stop,
         ClickAction::SwitchShape => HoverIcon::Shape,
         ClickAction::Settings => HoverIcon::Gear,
@@ -247,7 +251,8 @@ mod tests {
         ] {
             let got = [S::Running, S::Paused, S::Ready].map(|s| t.get(click, s));
             assert_eq!(got, want, "{click:?}");
-            assert_eq!(t.get(click, S::TimeUp), want[2]);
+            let time_up = if click == Click::Ctrl { A::Stop } else { want[2] };
+            assert_eq!(t.get(click, S::TimeUp), time_up);
         }
     }
 
@@ -273,7 +278,7 @@ mod tests {
     #[test]
     fn icons() {
         assert_eq!(hover_icon(A::NoAction, Click::Shift, S::Ready), HoverIcon::GreyPause);
-        assert_eq!(hover_icon(A::NoAction, Click::Ctrl, S::TimeUp), HoverIcon::GreyStop);
+        assert_eq!(hover_icon(A::NoAction, Click::Ctrl, S::Ready), HoverIcon::GreyStop);
         assert_eq!(hover_icon(A::NoAction, Click::Plain, S::Ready), HoverIcon::GreyDot);
         assert_eq!(hover_icon(A::NoAction, Click::Shift, S::Running), HoverIcon::GreyDot);
         assert_eq!(hover_icon(A::Start, Click::Plain, S::Ready), HoverIcon::Play);
@@ -281,6 +286,14 @@ mod tests {
         assert_eq!(hover_icon(A::Pause, Click::Shift, S::Running), HoverIcon::Pause);
         assert_eq!(hover_icon(A::Pause, Click::Plain, S::Ready), HoverIcon::GreyPause);
         assert_eq!(hover_icon(A::Stop, Click::Plain, S::Ready), HoverIcon::GreyStop);
+        assert_eq!(hover_icon(A::Stop, Click::Ctrl, S::TimeUp), HoverIcon::Stop);
+    }
+
+    #[test]
+    fn a_chosen_ctrl_click_wins_over_ending_the_alert() {
+        let mut t = ClickTable::default();
+        t.set(Click::Ctrl, Column::Ready, A::Start);
+        assert_eq!(t.get(Click::Ctrl, S::TimeUp), A::Start);
     }
 
     #[test]

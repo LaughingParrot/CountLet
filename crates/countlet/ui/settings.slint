@@ -315,8 +315,11 @@ export component SettingsWindow inherits Window {
     icon: @image-url("../assets/countlet.png");
     no-frame: true;
     background: Theme.base;
-    preferred-width: 860px;
-    preferred-height: 690px;
+    // A fixed size also means that Windows cannot maximise or snap the window.
+    in property <length> fixed-width: 860px;
+    in property <length> fixed-height: 690px;
+    width: fixed-width;
+    height: fixed-height;
     default-font-family: Theme.font;
     property <bool> about;
     init => { Theme.window-height = root.height; }

@@ -158,7 +158,8 @@ impl Engine {
                 let final_time = (self.mode == Mode::Stopwatch).then(|| self.used(now));
                 self.phase = Phase::Ready { final_time };
             }
-            (Action::Stop, _) => return Err(Refused::AlreadyStopped),
+            (Action::Stop, Phase::TimeUp { .. }) => self.phase = Phase::Ready { final_time: None },
+            (Action::Stop, Phase::Ready { .. }) => return Err(Refused::AlreadyStopped),
         }
         Ok(None)
     }
@@ -295,6 +296,16 @@ mod tests {
             assert_eq!(e.apply(a, s(5.0)), Ok(Some(Event::TimeUp)));
             assert_eq!(e.view(s(5.0)).state, State::TimeUp);
         }
+    }
+
+    #[test]
+    fn stop_ends_the_alert() {
+        let mut e = timer(5.0, 0.0);
+        e.tick(s(5.0));
+        assert_eq!(e.apply(Action::Stop, s(5.5)), Ok(None));
+        assert_eq!((e.view(s(5.5)).secs, e.view(s(5.5)).state), (5, State::Ready));
+        assert_eq!(e.next_change(s(5.5)), None);
+        assert_eq!(e.apply(Action::Stop, s(5.6)), Err(Refused::AlreadyStopped));
     }
 
     #[test]

@@ -13,10 +13,16 @@ fn settings_path() -> PathBuf {
     base.join("Countlet").join("settings.json")
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() {
     if !win::single::claim() {
-        return Ok(());
+        return;
     }
+    if let Err(e) = run() {
+        win::window::report_failure(&e.to_string());
+    }
+}
+
+fn run() -> Result<(), Box<dyn std::error::Error>> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("software".into())
@@ -26,6 +32,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = App::new(settings_path())?;
     app.show()?;
     app.show_tray()?;
+    win::startup::repair();
     slint::run_event_loop_until_quit()?;
     app.save_now();
     Ok(())

@@ -159,7 +159,8 @@ impl App {
         // On a low screen the window is shorter and its page scrolls.
         let margin = self.px(16.0);
         let size = (self.px(SETTINGS.0).min(area.w - margin), self.px(SETTINGS.1).min(area.h - margin));
-        s.window().set_size(slint::PhysicalSize::new(size.0 as u32, size.1 as u32));
+        s.set_fixed_width(size.0 as f32 / self.scale());
+        s.set_fixed_height(size.1 as f32 / self.scale());
         let spot = Rect::new(area.x + (area.w - size.0) / 2, area.y + (area.h - size.1) / 2, size.0, size.1);
         self.present(&s, spot, dialog::attach);
         d.settings.replace(Some(s));

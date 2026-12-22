@@ -25,7 +25,7 @@ use std::{
     cell::{Cell, RefCell},
     path::PathBuf,
     rc::{Rc, Weak},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use windows::Win32::Foundation::HWND;
 
@@ -33,6 +33,8 @@ use windows::Win32::Foundation::HWND;
 const PLACES: usize = 9;
 const HEIGHT: f32 = 44.0;
 const DRAG_START: f32 = 4.0;
+/// A release normally arrives at once. After this long it is lost, for example to a lock screen.
+const RELEASE_LOST: Duration = Duration::from_millis(150);
 const MESSAGE_TIME: Duration = Duration::from_millis(2000);
 const MESSAGE_FADE: Duration = Duration::from_millis(300);
 
@@ -40,6 +42,8 @@ struct Drag {
     mouse: (i32, i32),
     shape: Rect,
     moving: bool,
+    /// When the button was first seen up although no release had arrived.
+    up_since: Option<Instant>,
 }
 
 pub struct App {
@@ -391,12 +395,24 @@ impl App {
     }
 
     fn press(&self) {
-        *self.drag.borrow_mut() = Some(Drag { mouse: window::cursor(), shape: self.shape.get(), moving: false });
+        *self.drag.borrow_mut() =
+            Some(Drag { mouse: window::cursor(), shape: self.shape.get(), moving: false, up_since: None });
     }
 
     fn drag(&self) {
         let mut drag = self.drag.borrow_mut();
         let Some(d) = drag.as_mut() else { return };
+        if window::button_held() {
+            d.up_since = None;
+        } else if d.up_since.get_or_insert_with(Instant::now).elapsed() > RELEASE_LOST {
+            let moving = d.moving;
+            *drag = None;
+            drop(drag);
+            if moving {
+                self.end_move();
+            }
+            return;
+        }
         let mouse = window::cursor();
         let (dx, dy) = (mouse.0 - d.mouse.0, mouse.1 - d.mouse.1);
         let far = (DRAG_START * self.scale()) as i32;
@@ -412,19 +428,23 @@ impl App {
     fn release(&self) {
         let Some(d) = self.drag.take() else { return };
         if d.moving {
-            let before = self.anchor();
-            self.settle(self.shape.get());
-            if let (true, Some(h)) = (before != self.anchor(), self.handle()) {
-                window::draw_now(h);
-            }
-            self.place();
-            self.save();
+            self.end_move();
         } else {
             let click = self.held_click();
             let state = self.view().state;
             let action = self.settings.borrow().clicks.table(self.engine.borrow().mode()).get(click, state);
             self.run(action, click);
         }
+    }
+
+    fn end_move(&self) {
+        let before = self.anchor();
+        self.settle(self.shape.get());
+        if let (true, Some(h)) = (before != self.anchor(), self.handle()) {
+            window::draw_now(h);
+        }
+        self.place();
+        self.save();
     }
 
     // ---- The small message ----
@@ -480,7 +500,7 @@ impl App {
 
     // ---- Position ----
 
-    fn scale(&self) -> f32 {
+    pub fn scale(&self) -> f32 {
         self.ui.window().scale_factor()
     }
 
