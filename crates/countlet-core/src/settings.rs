@@ -1,8 +1,8 @@
 //! The user's choices, and the file that keeps them.
 
-use crate::{clicks::ClickSetup, engine::Mode, hotkey::Hotkey};
+use crate::{clicks::ClickSetup, engine::Mode, geometry::Anchor, hotkey::Hotkey};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io, path::Path};
+use std::{collections::BTreeMap, fs, io, path::Path, thread, time::Duration};
 
 /// 99:59:59
 pub const MAX_DURATION_SECS: u32 = 359_999;
@@ -84,8 +84,9 @@ pub struct Settings {
     /// `None` means the user cleared that shortcut.
     pub shortcuts: BTreeMap<Command, Option<Hotkey>>,
     pub clicks: ClickSetup,
-    /// Top left of the visible shape, in physical pixels.
+    /// The top corner of the visible shape on its fixed edge, in physical pixels.
     pub position: Option<(i32, i32)>,
+    pub fixed_edge: Anchor,
 }
 
 impl Default for Settings {
@@ -100,19 +101,22 @@ impl Default for Settings {
             shortcuts: Command::ALL.iter().map(|c| (*c, Some(c.default_key()))).collect(),
             clicks: ClickSetup::default(),
             position: None,
+            fixed_edge: Anchor::default(),
         }
     }
 }
 
 impl Settings {
-    /// The flag is true when a damaged file was set aside and defaults are in use.
+    /// Gives defaults when there is no usable file; a damaged one is set aside.
+    /// The flag is true when a file is still there that could not be read or moved:
+    /// call `set_aside` before saving, or its contents are lost.
     pub fn load(path: &Path) -> (Settings, bool) {
-        let Ok(text) = fs::read_to_string(path) else {
-            return (Settings::default(), false);
+        let bytes = match read_patiently(path) {
+            Ok(b) => b,
+            Err(e) => return (Settings::default(), e.kind() != io::ErrorKind::NotFound),
         };
-        let Ok(mut s) = serde_json::from_str::<Settings>(&text) else {
-            let _ = fs::rename(path, path.with_file_name("settings.damaged.json"));
-            return (Settings::default(), true);
+        let Ok(mut s) = serde_json::from_slice::<Settings>(&bytes) else {
+            return (Settings::default(), set_aside(path).is_err());
         };
         s.duration_secs = s.duration_secs.clamp(1, MAX_DURATION_SECS);
         s.alert_secs = s.alert_secs.clamp(1, MAX_ALERT_SECS);
@@ -151,6 +155,25 @@ impl Settings {
 
     pub fn same_shortcut(&self, h: Hotkey, except: Command) -> Option<Command> {
         self.shortcuts.iter().find(|(c, k)| **c != except && **k == Some(h)).map(|(c, _)| *c)
+    }
+}
+
+/// Another program, such as a virus scanner, may hold the file for a moment.
+fn read_patiently(path: &Path) -> io::Result<Vec<u8>> {
+    for _ in 0..20 {
+        match fs::read(path) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => thread::sleep(Duration::from_millis(50)),
+            done => return done,
+        }
+    }
+    fs::read(path)
+}
+
+/// Keeps a file that could not be read, under another name.
+pub fn set_aside(path: &Path) -> io::Result<()> {
+    match fs::rename(path, path.with_file_name("settings.damaged.json")) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
     }
 }
 
@@ -213,9 +236,43 @@ mod tests {
     #[test]
     fn damaged_file() {
         let path = file("damaged", Some("{oops"));
-        assert_eq!(Settings::load(&path), (Settings::default(), true));
+        assert_eq!(Settings::load(&path), (Settings::default(), false));
         assert!(!path.exists());
         assert_eq!(fs::read_to_string(path.with_file_name("settings.damaged.json")).unwrap(), "{oops");
+    }
+
+    #[test]
+    fn a_file_that_is_not_text_is_set_aside() {
+        let path = file("not-text", Some(""));
+        fs::write(&path, b"{\xff\xfe").unwrap();
+        assert_eq!(Settings::load(&path), (Settings::default(), false));
+        assert_eq!(fs::read(path.with_file_name("settings.damaged.json")).unwrap(), b"{\xff\xfe");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_in_use_is_never_lost() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let path = file("in-use", Some(r#"{"duration_secs":60}"#));
+        let lock = |p: &Path| fs::OpenOptions::new().read(true).share_mode(0).open(p).unwrap();
+
+        // Free again after a moment: read as usual.
+        let held = lock(&path);
+        let free = std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(150));
+            drop(held);
+        });
+        let (s, in_the_way) = Settings::load(&path);
+        free.join().unwrap();
+        assert_eq!((s.duration_secs, in_the_way), (60, false));
+
+        // Never free: the caller learns that the file must be set aside before saving.
+        let held = lock(&path);
+        assert_eq!(Settings::load(&path), (Settings::default(), true));
+        assert!(set_aside(&path).is_err());
+        drop(held);
+        set_aside(&path).unwrap();
+        assert!(fs::read_to_string(path.with_file_name("settings.damaged.json")).unwrap().contains("60"));
     }
 
     #[test]

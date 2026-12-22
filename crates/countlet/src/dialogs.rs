@@ -113,7 +113,10 @@ impl App {
             EventResult::Propagate
         });
         let area = window::work_areas().first().copied().unwrap_or(Rect::new(0, 0, 1280, 720));
-        let spot = geometry::panel_spot((self.px(PANEL.0), self.px(PANEL.1)), area, self.px(12.0));
+        // The panel opens on the main screen, whose scale may differ from the widget's.
+        let scale = window::main_scale();
+        let px = |v: f32| (v * scale).round() as i32;
+        let spot = geometry::panel_spot((px(PANEL.0), px(PANEL.1)), area, px(12.0));
         self.present(&p, spot, |_| {});
         d.panel.replace(Some(p));
         self.fill();

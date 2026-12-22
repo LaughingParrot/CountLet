@@ -15,7 +15,7 @@ use countlet_core::{
     engine::{Action, Engine, Event, Mode, Refused, State, View},
     format::time_text,
     geometry::{self, Anchor, Rect},
-    settings::{Command, Settings, Shape},
+    settings::{set_aside, Command, Settings, Shape},
 };
 use slint::{
     winit_030::WinitWindowAccessor, ComponentHandle, Model, ModelRc, PhysicalPosition, SharedString, Timer, TimerMode,
@@ -49,6 +49,8 @@ pub struct App {
     engine: RefCell<Engine>,
     settings: RefCell<Settings>,
     path: PathBuf,
+    /// An unreadable settings file is still in place and must be moved before saving.
+    in_the_way: Cell<bool>,
     /// The visible shape at its full width, in physical pixels.
     shape: Cell<Rect>,
     outline: RefCell<Vec<(Rect, i32)>>,
@@ -70,7 +72,7 @@ fn secs(n: impl Into<u64>) -> Duration {
 
 impl App {
     pub fn new(path: PathBuf) -> Result<Rc<Self>, Box<dyn std::error::Error>> {
-        let (settings, _) = Settings::load(&path);
+        let (settings, in_the_way) = Settings::load(&path);
         let ui = window::quietly(WidgetWindow::new)?;
         let digits = Rc::new(VecModel::from(vec![SharedString::new(); PLACES]));
         ui.set_digits(ModelRc::from(digits.clone()));
@@ -82,6 +84,7 @@ impl App {
             engine: engine.into(),
             settings: settings.into(),
             path,
+            in_the_way: Cell::new(in_the_way),
             shape: Cell::new(Rect::new(0, 0, 0, 0)),
             outline: RefCell::default(),
             drag: RefCell::default(),
@@ -135,15 +138,7 @@ impl App {
     pub fn show(&self) -> Result<(), slint::PlatformError> {
         self.apply_look();
         self.refresh();
-        let areas = window::work_areas();
-        let main = areas.first().copied().unwrap_or(Rect::new(0, 0, 1280, 720));
-        let scale = self.scale();
-        let size = self.shape_size();
-        let wanted = match self.settings.borrow().position {
-            Some((x, y)) => Rect::new(x, y, size.0, size.1),
-            None => geometry::first_position(size, main, (24.0 * scale) as i32),
-        };
-        self.settle(geometry::keep_visible(wanted, &areas));
+        self.settle(self.start_place());
         let (x, y) = self.window_spot(self.shape.get());
         self.ui.window().set_position(PhysicalPosition::new(x, y));
         self.ui.show()?;
@@ -156,13 +151,25 @@ impl App {
                     window::ignore_raw_input();
                 }
                 // The real scale is known only now.
-                app.settle(geometry::keep_visible(app.with_size(app.shape.get()), &window::work_areas()));
+                app.settle(app.start_place());
                 app.place();
-                app.update_outline();
             }
         })
         .map_err(|e| slint::PlatformError::Other(e.to_string()))?;
         Ok(())
+    }
+
+    /// The saved place, or the top right of the main screen, at the size known so far.
+    fn start_place(&self) -> Rect {
+        let areas = window::work_areas();
+        let main = areas.first().copied().unwrap_or(Rect::new(0, 0, 1280, 720));
+        let size = self.shape_size();
+        let s = self.settings.borrow();
+        let wanted = match s.position {
+            Some(p) => Rect::from_edge(p, size, s.fixed_edge),
+            None => geometry::first_position(size, main, self.px(24.0)),
+        };
+        geometry::keep_visible(wanted, &areas)
     }
 
     // ---- What is shown ----
@@ -218,8 +225,7 @@ impl App {
         self.ui.set_state(v.state.into());
         let last = v.final_time.map(time_text).map(|t| format!("{} {}", t.digits, t.unit).trim_end().to_string());
         self.ui.set_final_text(last.unwrap_or_default().into());
-        self.shape.set(self.with_size(self.shape.get()));
-        self.update_outline();
+        self.take_size();
     }
 
     fn show_icon(&self, state: State) {
@@ -307,8 +313,7 @@ impl App {
             s.shape = if s.shape == Shape::Pill { Shape::Disc } else { Shape::Pill };
         }
         self.apply_look();
-        self.shape.set(self.with_size(self.shape.get()));
-        self.update_outline();
+        self.take_size();
         self.save();
     }
 
@@ -354,7 +359,7 @@ impl App {
             News::Surroundings => {
                 self.apply_look();
                 self.refresh();
-                self.settle(geometry::keep_visible(self.with_size(self.shape.get()), &window::work_areas()));
+                self.settle(self.fitted());
                 self.place();
             }
         }
@@ -496,8 +501,31 @@ impl App {
 
     /// The same place with today's size; the fixed edge stays put.
     fn with_size(&self, r: Rect) -> Rect {
-        let (w, h) = self.shape_size();
-        Rect { h, ..geometry::resize(r, w, self.anchor()) }
+        geometry::resize(r, self.shape_size(), self.anchor())
+    }
+
+    /// Today's size, moved only as far as needed to stay on screen.
+    fn fitted(&self) -> Rect {
+        geometry::fit(self.shape.get(), self.shape_size(), self.anchor(), &window::work_areas())
+    }
+
+    /// Follows a change of size.
+    fn take_size(&self) {
+        let same_edge = self.with_size(self.shape.get());
+        if same_edge != self.shape.get() {
+            let r = self.fitted();
+            if r == same_edge {
+                self.shape.set(r);
+            } else if self.drag.borrow().is_some() {
+                // The edge is chosen again when the drag ends.
+                self.shape.set(r);
+                self.place();
+            } else {
+                self.settle(r);
+                self.place();
+            }
+        }
+        self.update_outline();
     }
 
     fn anchor(&self) -> Anchor {
@@ -578,9 +606,15 @@ impl App {
 
     pub fn save_now(&self) {
         self.save_soon.stop();
+        if self.in_the_way.get() {
+            if set_aside(&self.path).is_err() {
+                return;
+            }
+            self.in_the_way.set(false);
+        }
         let mut s = self.settings.borrow_mut();
-        let r = self.shape.get();
-        s.position = Some((r.x, r.y));
+        s.fixed_edge = self.anchor();
+        s.position = Some(self.shape.get().fixed_edge(s.fixed_edge));
         let _ = s.save(&self.path);
     }
 

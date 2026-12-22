@@ -1,5 +1,7 @@
 //! Where things go on the screens. Everything is in physical pixels.
 
+use serde::{Deserialize, Serialize};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Rect {
     pub x: i32,
@@ -9,15 +11,26 @@ pub struct Rect {
 }
 
 /// The edge that stays still when the widget changes width.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Anchor {
     Right,
+    #[default]
     Left,
 }
 
 impl Rect {
     pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
         Rect { x, y, w, h }
+    }
+
+    /// The top corner that stays still when the width changes.
+    pub fn fixed_edge(self, a: Anchor) -> (i32, i32) {
+        (if a == Anchor::Left { self.x } else { self.x + self.w }, self.y)
+    }
+
+    /// The opposite of `fixed_edge`, for any size.
+    pub fn from_edge((x, y): (i32, i32), (w, h): (i32, i32), a: Anchor) -> Self {
+        Rect::new(if a == Anchor::Left { x } else { x - w }, y, w, h)
     }
 
     pub fn contains(self, (x, y): (i32, i32), margin: i32) -> bool {
@@ -61,12 +74,13 @@ pub fn anchor_for(widget: Rect, area: Rect) -> Anchor {
     }
 }
 
-pub fn resize(widget: Rect, new_w: i32, a: Anchor) -> Rect {
-    let x = match a {
-        Anchor::Left => widget.x,
-        Anchor::Right => widget.x + widget.w - new_w,
-    };
-    Rect { x, w: new_w, ..widget }
+pub fn resize(widget: Rect, size: (i32, i32), a: Anchor) -> Rect {
+    Rect::from_edge(widget.fixed_edge(a), size, a)
+}
+
+/// The fixed edge stays put unless the new size would then reach past the screen.
+pub fn fit(widget: Rect, size: (i32, i32), a: Anchor, work_areas: &[Rect]) -> Rect {
+    keep_visible(resize(widget, size, a), work_areas)
 }
 
 /// Below the widget, or above it when there is no room.
@@ -125,8 +139,26 @@ mod tests {
     fn anchors() {
         assert_eq!(anchor_for(w(5, 50), A), Anchor::Left);
         assert_eq!(anchor_for(w(500, 50), A), Anchor::Right);
-        assert_eq!(resize(w(500, 50), 90, Anchor::Right), Rect::new(530, 50, 90, 44));
-        assert_eq!(resize(w(5, 50), 90, Anchor::Left), Rect::new(5, 50, 90, 44));
+        assert_eq!(resize(w(500, 50), (90, 44), Anchor::Right), Rect::new(530, 50, 90, 44));
+        assert_eq!(resize(w(5, 50), (90, 44), Anchor::Left), Rect::new(5, 50, 90, 44));
+    }
+
+    #[test]
+    fn a_new_size_stays_on_screen() {
+        // A disc near the left edge becomes a pill.
+        assert_eq!(fit(Rect::new(20, 50, 55, 55), (153, 55), Anchor::Right, &[A, B]), Rect::new(0, 50, 153, 55));
+        assert_eq!(fit(w(500, 50), (90, 44), Anchor::Right, &[A]), Rect::new(530, 50, 90, 44));
+        assert_eq!(fit(w(5, 50), (150, 44), Anchor::Left, &[A]), Rect::new(5, 50, 150, 44));
+    }
+
+    #[test]
+    fn a_saved_edge_gives_the_same_place_at_any_width() {
+        let saved = w(1000, 50).fixed_edge(Anchor::Right);
+        assert_eq!(saved, (1120, 50));
+        assert_eq!(Rect::from_edge(saved, (120, 44), Anchor::Right), w(1000, 50));
+        assert_eq!(Rect::from_edge(saved, (150, 55), Anchor::Right), Rect::new(970, 50, 150, 55));
+        assert_eq!(w(5, 50).fixed_edge(Anchor::Left), (5, 50));
+        assert_eq!(Rect::from_edge((5, 50), (150, 55), Anchor::Left), Rect::new(5, 50, 150, 55));
     }
 
     #[test]

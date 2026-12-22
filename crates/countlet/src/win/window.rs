@@ -14,6 +14,7 @@ use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::*,
     UI::{
+        HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
         Input::{KeyboardAndMouse::*, *},
         Shell::{DefSubclassProc, SetWindowSubclass},
         WindowsAndMessaging::*,
@@ -160,6 +161,16 @@ pub fn cursor() -> (i32, i32) {
 pub fn keys() -> (bool, bool) {
     let held = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0.into()) } < 0;
     (held(VK_CONTROL), held(VK_SHIFT))
+}
+
+/// Display scale of the main screen, which always holds the point (0, 0).
+pub fn main_scale() -> f32 {
+    let (mut x, mut y) = (96, 96);
+    let _ = unsafe {
+        let main = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
+        GetDpiForMonitor(main, MDT_EFFECTIVE_DPI, &mut x, &mut y)
+    };
+    x as f32 / 96.0
 }
 
 /// Usable screen areas without taskbars, the main screen first.
