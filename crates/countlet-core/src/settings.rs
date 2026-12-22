@@ -100,7 +100,7 @@ impl Default for Settings {
             duration_secs: 25 * 60,
             shape: Shape::Pill,
             theme: Theme::System,
-            alert_sound: Some("Alarm01.wav".into()),
+            alert_sound: Some("Windows Notify Calendar.wav".into()),
             alert_secs: 2,
             shortcuts: Command::ALL.iter().map(|c| (*c, Some(c.default_key()))).collect(),
             clicks: ClickSetup::default(),
@@ -205,7 +205,10 @@ mod tests {
     fn defaults() {
         let s = Settings::default();
         assert_eq!((s.mode, s.duration_secs, s.shape, s.theme), (Mode::Timer, 1500, Shape::Pill, Theme::System));
-        assert_eq!((s.alert_sound.as_deref(), s.alert_secs, s.position), (Some("Alarm01.wav"), 2, None));
+        assert_eq!(
+            (s.alert_sound.as_deref(), s.alert_secs, s.position),
+            (Some("Windows Notify Calendar.wav"), 2, None)
+        );
         let keys: Vec<_> = Command::ALL.iter().map(|c| s.shortcuts[c].unwrap().labels().join("+")).collect();
         let want = ["Space", "Backspace", "B", "P"].map(|k| format!("Ctrl+Alt+Shift+{k}"));
         assert_eq!(keys, want);
