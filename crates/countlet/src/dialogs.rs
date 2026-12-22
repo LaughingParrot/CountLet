@@ -31,13 +31,6 @@ const UNDO_TIME: Duration = Duration::from_secs(5);
 /// A tray click first takes the focus, which closes the panel. The same click must not reopen it.
 const SAME_CLICK: Duration = Duration::from_millis(400);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Page {
-    General,
-    #[allow(dead_code)]
-    Alerts,
-}
-
 #[derive(Default)]
 pub struct Dialogs {
     tray: RefCell<Option<Tray>>,
@@ -136,14 +129,13 @@ impl App {
     }
 
     /// Opens the settings window, or brings the open one to the front.
-    pub fn open_settings(&self, page: Page) {
+    pub fn open_settings(&self) {
         let d = &self.dialogs;
         self.close_panel();
         if let Some(h) = d.settings.borrow().as_ref().and_then(|s| window::handle(s.window())) {
             return window::focus(h);
         }
         let Ok(s) = SettingsWindow::new() else { return };
-        s.set_page(page as i32);
         d.stopwatch_tab.set(self.mode() == Mode::Stopwatch);
         self.connect_live(&s.global::<Live>());
         let f = self.link(|a, ()| a.close_settings());
@@ -387,7 +379,7 @@ impl App {
             let _ = startup::set(on);
             a.fill();
         }));
-        let f = self.link(|a, ()| a.open_settings(Page::General));
+        let f = self.link(|a, ()| a.open_settings());
         l.on_open_settings(move || f(()));
         l.on_quit(|| {
             let _ = slint::quit_event_loop();
@@ -397,7 +389,11 @@ impl App {
         let f = self.link(|a, (r, c, action): (i32, i32, i32)| {
             let mode = a.tab_mode();
             let table = &mut a.settings().borrow_mut().clicks;
-            table.table_mut(mode).set(Click::ALL[r as usize], Column::ALL[c as usize], ClickAction::ALL[action as usize]);
+            table.table_mut(mode).set(
+                Click::ALL[r as usize],
+                Column::ALL[c as usize],
+                ClickAction::ALL[action as usize],
+            );
             a.dialogs.undo.take();
         });
         let done = self.link(|a, ()| a.changed());

@@ -26,10 +26,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = App::new(settings_path())?;
     app.show()?;
     app.show_tray()?;
-    let args: Vec<String> = std::env::args().collect();
-    if let Some(n) = args.iter().position(|a| a == "--demo").and_then(|i| args.get(i + 1)?.parse().ok()) {
-        app.demo(n);
-    }
     slint::run_event_loop_until_quit()?;
     app.save_now();
     Ok(())

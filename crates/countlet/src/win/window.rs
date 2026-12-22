@@ -127,12 +127,8 @@ pub fn set_outline(h: HWND, shapes: &[(Rect, i32)]) {
 /// The window library asks for every raw mouse and keyboard event. Countlet uses none of them,
 /// and they stop the shortcut recorder from working.
 pub fn ignore_raw_input() {
-    let remove = |usage| RAWINPUTDEVICE {
-        usUsagePage: 1,
-        usUsage: usage,
-        dwFlags: RIDEV_REMOVE,
-        hwndTarget: HWND::default(),
-    };
+    let remove =
+        |usage| RAWINPUTDEVICE { usUsagePage: 1, usUsage: usage, dwFlags: RIDEV_REMOVE, hwndTarget: HWND::default() };
     let (mouse, keyboard) = (remove(2), remove(6));
     let _ = unsafe { RegisterRawInputDevices(&[mouse, keyboard], size_of::<RAWINPUTDEVICE>() as u32) };
 }

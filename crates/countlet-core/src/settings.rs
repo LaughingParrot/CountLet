@@ -178,10 +178,7 @@ mod tests {
     fn defaults() {
         let s = Settings::default();
         assert_eq!((s.mode, s.duration_secs, s.shape, s.theme), (Mode::Timer, 1500, Shape::Pill, Theme::System));
-        assert_eq!(
-            (s.alert_sound.as_deref(), s.alert_secs, s.position),
-            (Some("Alarm01.wav"), 2, None)
-        );
+        assert_eq!((s.alert_sound.as_deref(), s.alert_secs, s.position), (Some("Alarm01.wav"), 2, None));
         let keys: Vec<_> = Command::ALL.iter().map(|c| s.shortcuts[c].unwrap().labels().join("+")).collect();
         assert_eq!(keys, ["Ctrl+Alt+Space", "Ctrl+Alt+S", "Ctrl+Alt+R", "Ctrl+Alt+M"]);
     }

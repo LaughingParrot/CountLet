@@ -360,12 +360,6 @@ impl App {
         }
     }
 
-    /// For looks and timing checks only.
-    pub fn demo(&self, duration: u32) {
-        self.engine.borrow_mut().set_duration(secs(duration));
-        self.act(Action::Restart);
-    }
-
     // ---- Hover and clicks ----
 
     fn held_click(&self) -> Click {
