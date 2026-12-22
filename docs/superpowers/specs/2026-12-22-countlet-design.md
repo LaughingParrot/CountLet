@@ -1,0 +1,268 @@
+# Countlet: design
+
+Date: 2026-12-22. Status: approved by the user on 2026-12-22.
+
+Countlet is a small floating timer and stopwatch for Windows. It stays above other windows as a **pill** (numbers) or a **disc** (ring), and can sit in the empty part of a title bar or the taskbar.
+
+Pictures and videos of this design are in `design-preview/`. If a picture and this document disagree, this document is right. Points marked **(my call)** were not discussed in detail and can be changed.
+
+## 1. Purpose
+
+- **Why:** to time yourself while working in other apps, without opening a clock app or losing sight of the time.
+- **Success:** the time is visible at a glance, one click or shortcut controls it, movement is very smooth, and it never gets in the way.
+
+**Goals**
+- Start, pause, resume, restart and stop from the widget, from anywhere with shortcuts, or from the tray.
+- Smooth animation and a professional look that is Countlet's own, not a copy of Windows Settings.
+- Very little processor and memory use.
+
+**Not included**
+- Mac and Android. They are later ideas, so Windows code stays separate from the rest.
+- Showing the time of day, several timers at once, history or statistics, accounts, or anything online.
+- A show/hide button. The disc is the small form.
+- See-through settings backgrounds (Mica), and guessing whether an app is "busy".
+
+**It has failed if** it flickers, takes keyboard focus, hides something and will not move, jumps around often, or makes a game or video worse.
+
+## 2. Approaches considered
+
+| Approach | Trade-off |
+|---|---|
+| **Rust + Slint (chosen)** | Small and quick, no separate runtime to install, custom drawing suits the pill. Title bar and taskbar features need direct Windows calls. |
+| C# with WPF | Mature on Windows, but needs .NET and usually uses more memory. |
+| C# with WinUI 3 | Matches Windows 11, but small transparent always-on-top windows take more work, and it brings a larger runtime. |
+| Tauri | Easy to style, but runs a web view, which is heavy for a tiny widget. |
+| Flutter | Smooth, but transparent overlay windows on the desktop depend on add-ons, and the app is larger. |
+
+The user asked for Rust + Slint, and it remains the best fit. Slint's free licence requires credit: a small "Made with Slint" About link goes at the bottom of the General page **(my call)**.
+
+## 3. Shapes and time
+
+Pictures: `7-time-formats.png`, `8-time-animation.mp4`, `9-light-and-dark.png`.
+
+- **Pill:** the time and a status dot.
+- **Disc:** a ring for the time left, with the status dot in the centre.
+- `Ctrl+Alt+M`, or Shape in settings, switches between them.
+
+| Time | Shown as |
+|---|---|
+| 1 hour or more | `1:02:45` |
+| 10 to 59 minutes | `24:18` |
+| 1 to 9 minutes | `9:05` |
+| Under a minute | `45 sec`, `7 sec` |
+
+- Digits that change slide for about 0.32 s. The pill changes width smoothly.
+- The right edge normally stays fixed. At the left end of the taskbar or the left edge of the screen, the left edge stays fixed instead.
+- The ring turns red in the last 20% of a timer.
+- Theme is System, Light or Dark.
+
+**Colours:** green running, amber paused, grey ready, red time up.
+
+**Hover icons:** the dot becomes the action a click would do, taking held keys into account. Restart is violet, pause amber, play blue, stop a red disc the same size as the dot, and settings a blue 12-tooth gear.
+
+## 4. Modes
+
+Picture: `13-operating-modes.png`.
+
+**Timer** counts down from a set duration, which starts at 25 minutes. Allowed range: 1 second to 99:59:59 **(my call)**.
+
+**Stopwatch** counts up from `0 sec`. The ring fills once a minute and stays green. There is no alert. Stop freezes the final time, and the next click starts from zero. The disc shows the final time in a small label below it.
+
+Rules:
+- Changing mode while running or paused asks first.
+- Duration and alerts are greyed out in stopwatch mode.
+- A new duration set while running applies from the next start or restart **(my call)**.
+- Time is measured against the real clock. If the computer sleeps past the end, the alert happens on waking **(my call)**.
+- Quitting ends the current run. Settings and position are kept **(my call)**.
+
+### Time is up
+
+1. The chosen Windows sound plays and the widget pulses red for the alert duration (default 2 s, range 1 to 30 s). A shorter sound repeats and a longer one is cut **(my call)**.
+2. The disc's ring breaks into waves: `((•))`.
+3. The widget returns to Ready by itself. A click during the alert starts again.
+
+Alert sounds come from `C:\Windows\Media`. The default is Alarm 1. There is a preview button and a None option.
+
+## 5. Clicks
+
+Pictures: `6-click-and-hover-dark.png`, `6-click-and-hover-light.png`, `10-nothing-to-pause-message.mp4`, `14-click-actions.png`.
+
+| | Running | Paused | Ready, stopped or time up |
+|---|---|---|---|
+| Click | Restart | Resume | Start |
+| Shift + click | Pause | Restart | "Nothing to pause" |
+| Ctrl + click | Stop | Stop | "Already stopped" |
+| Ctrl + Shift + click | Settings | Settings | Settings |
+
+- "Settings" opens the quick panel (section 9).
+- When there is nothing to do, the hover icon is grey. Clicking pulses the widget twice and shows the small message for about 2 s, below the widget, or above it at the bottom of the screen. If the user set another click to No action, the message is "No action set" **(my call)**.
+- Pressing and moving more than a few pixels is a drag, not a click.
+
+**Customising**
+- Every cell can be: Start, Resume, Pause, Restart, Stop, Switch shape, Settings or No action.
+- "Apply to" is **All modes** or **Per mode**, which has Timer and Stopwatch tabs.
+- Switching to Per mode copies the current setup. Going back asks which setup to keep if they differ.
+- Changed cells have a green outline and each changed row has a reset arrow.
+- Resets: "Reset Timer", "Reset Stopwatch" and "Reset all modes" in Per mode, "Restore defaults" in All modes. Each offers Undo for a few seconds.
+- The tray icon always opens the quick panel, so Settings can never be locked out.
+
+## 6. Shortcuts
+
+| Action | Default |
+|---|---|
+| Start / pause / resume | `Ctrl+Alt+Space` |
+| Stop | `Ctrl+Alt+S` |
+| Restart | `Ctrl+Alt+R` |
+| Switch shape | `Ctrl+Alt+M` |
+| Follow active window on/off | `Ctrl+Alt+F` |
+
+They work in any app and can be changed or cleared. If another app already uses a combination, the row shows a warning and the old shortcut is kept.
+
+## 7. Position
+
+Pictures: `1-pill-on-title-bar.png`, `2-disc-on-title-bar.png`, `3-stick-or-drag.png`, `11-snapped-look.png`, `12-snap-animation.mp4`, `15-snap-to-taskbar.png`.
+
+### Dragging
+- It can be dragged from any point, and always stays fully on screen and on one monitor.
+- It remembers its position. If a monitor or resolution changes, it moves to the nearest visible spot.
+- It does not snap to plain screen edges.
+- The very first position is the active window's title bar if it fits, otherwise the top right **(my call)**.
+
+### Snap to title bar (default On)
+To find free space in a window's title bar, Countlet:
+1. asks the app through UI Automation, the Windows accessibility service;
+2. asks Windows where the window buttons are;
+3. finds the gaps, and uses the last spot chosen for that app or the nearest gap;
+4. snaps only if it is sure. **Otherwise it stays where it is on the screen.**
+
+- Dragging near a title bar shows an outline where it will land. It can slide along the bar, and pulling it down detaches it.
+- In a narrow gap it becomes a disc, and returns to the chosen shape when there is room.
+- It moves with its window.
+- **Snapped look:** tinted and quiet, filling like a battery. Hover brings back the normal look. Time up is always fully visible.
+- If the user pulls it off, it stays floating until it is dropped on a bar again **(my call)**.
+
+### Follow active window (default On, needs Snap to title bar)
+- **On:** it moves to each window the user switches to, after about 0.2 s of settling. Small pop-up dialogs are ignored.
+- **No usable gap in the new window:** it stays at the same spot on the screen, even though that can be over the new window's title bar. It takes the floating look, no longer belongs to the old window, and the fading rules in section 8 apply. It snaps again at the next window with a suitable gap **(the details are my call; staying put is the user's decision)**.
+- **Off:** it stays with its window, and stays visible if another window covers that one **(my call)**.
+- If its window closes or is minimised and there is no other suitable window, it slides out and fades in at its last floating position.
+- The shortcut shows "Follow on" or "Follow off".
+
+**Movement between windows:** slides up out of the old title bar, then down into the new one, about 0.34 s in total. It does not move if the spot is the same. It is instant if Windows animations are off.
+
+### Snap to taskbar (default On)
+- It finds free areas of the taskbar through UI Automation, becomes a disc in a narrow gap, and never covers icons, the tray or the clock.
+- It stays there when the user switches windows, and hides together with an auto-hidden taskbar.
+- When this is off, the widget stops just above the taskbar.
+- **Flicker risk:** the taskbar may briefly cover it. First method: come back to the front when covered. If that flickers, second method: make the taskbar the owner of the widget's window. It is never placed inside the taskbar itself. If both fail, it sits just above the taskbar.
+
+## 8. Staying out of the way
+
+Picture: `20-staying-out-of-the-way.png`. The main switch is **Move out of the way** (default On).
+
+### When floating
+- **Fade only (default):** it goes faint while the user works right beside it. Hover restores it.
+- **Fade and move (optional, built last):** after several seconds of work right beside it, Countlet looks once for a clearly quiet, plain spot. It waits for a pause of about 2 s, then fades out and in at the new spot. It does not move while the mouse is near, moves at most once per window, and a drag by the user always wins.
+
+Both use only the positions of the mouse and text cursor. Keys typed are never read.
+
+### When the screen is full
+Only real full screen counts, such as a video, game or presentation. A maximised window does not.
+
+With several monitors, these rules apply only when the full-screen app is on the same monitor as the widget. A full-screen video on another monitor changes nothing, and Follow active window does not pull the widget onto it **(my call)**.
+
+- **Show faintly (default):** it fades after about 3 s, with no sliding digits or pop-ups, and never moves by itself.
+  - The last 20% is red but still faint. Time up is fully visible with its sound.
+  - Hover restores it, and shortcuts show it for about 1 s.
+  - It remembers where it was dragged for each app. The first time, if it would be in the middle, it starts at the top right.
+  - On leaving full screen, it returns to its snapped place.
+- **Notify only (timer):** it hides until the end, then plays its sound and sends a Windows notification: "Time is up: 25 min timer", with **Start again**. If the sound is None, the red alert also appears briefly. Do Not Disturb may hide the notification. A stopwatch stays faint instead.
+
+**One-time message:** the first time a timer is running in full screen, Countlet asks "Only notify me when time is up?" with **Keep showing** and **Notify**. It closes after about 8 s if ignored, and is never shown again.
+
+**Known limit:** some older games take over the screen completely, and Countlet cannot appear above them. It will not inject itself into games.
+
+When Move out of the way is off, the widget stays fully visible everywhere, including full screen.
+
+## 9. Tray, quick panel and settings
+
+Pictures: `4-settings-from-tray.png`, `5-start-menu.png`, `16-settings-dark.png`, `17-settings-light.png`, `18-live-status.png`, `19-quick-panel.png`.
+
+**Quick panel:** clicking the tray icon opens a small panel beside the tray. It has live status with pause, restart and stop, then Mode, Duration, Shape, Alert sound with preview, Snap to title bar, Follow active window, Advanced settings and Quit. It closes when the user clicks elsewhere **(my call)**.
+
+**Advanced settings:** a full window with a sidebar and solid background. Every page has the live status at the top, for example "24:18 left. Timer running, set to 40 minutes. Ends at 5:29 PM". It is green, amber, red or grey to match the state.
+
+| Group | Page | Contents |
+|---|---|---|
+| Timer | General | Mode, Duration, Shape, Theme, Launch at startup (default Off) |
+| Timer | Alerts | Alert sound, Alert duration |
+| Widget | Position | Snap to title bar, Follow active window, Snap to taskbar, Move out of the way, When floating, When the screen is full |
+| Controls | Shortcuts | The five shortcuts |
+| Controls | Click actions | The click table |
+
+- Changes apply at once; there is no Save button. Quit Countlet is at the bottom of the sidebar.
+- Sub-options are greyed out when their main switch is off, and keep their values.
+
+**App:** installed for the current user without administrator rights **(my call)**, listed in the Start menu, and only one copy runs. Opening it again pulses the existing widget **(my call)**. Windows 11 is the supported version **(my call)**.
+
+## 10. Structure
+
+Three parts with clear borders:
+
+1. **Timer core** (plain Rust): modes, states, time formats, click table and settings rules. It knows nothing about Windows or the screen, so it is fully covered by automatic tests.
+2. **Interface** (Slint): pill, disc, quick panel and settings.
+3. **Windows part:** window behaviour, shortcuts, tray, sounds, notifications, title bar and taskbar gaps, full-screen detection. The gap-finding calculation is kept separate so it can be tested with recorded layouts.
+
+Rules:
+- The widget never takes keyboard focus, and clicks on its transparent area go to the app below.
+- Questions to other apps run in the background with a time limit, so a slow app cannot freeze Countlet.
+- Settings are saved as one file in the user's app data folder. A damaged file is set aside and defaults are used **(my call)**.
+- Per-app spots store only the program name and position. Nothing leaves the computer.
+
+### Off means off
+A feature that is switched off runs no checks, timers or Windows event listeners, and keeps no working memory. The Settings window's memory is released when it closes. Two things can remain: the feature's code in the program file, and shared Windows components already loaded, until Countlet restarts.
+
+## 11. Limits to meet
+
+These are targets, not measurements. **Smooth movement matters as much as low resource use.** Efficiency is improved as far as possible without making any animation less smooth.
+
+| | Target |
+|---|---|
+| Animation and dragging | 60 frames per second, with no visible stutter |
+| Response to a click or shortcut | under 50 ms |
+| Processor, timer running | under 0.5% |
+| Processor, ready | about 0% |
+| Memory, Settings closed | under 60 MB |
+| Installed size | 15 to 25 MB |
+
+The screen is redrawn only when something visible changes. The quick panel and Settings are created when opened and released when closed.
+
+**Drawing method:** the throwaway test compares Slint's graphics-card and processor drawing for smoothness, memory and processor use. Smoothness decides first; if both are equally smooth, the lighter one is used.
+
+## 12. Checks
+
+- Automatic tests for the timer core, time formats, click table, settings file and gap-finding.
+- By hand: VS Code, Chrome, File Explorer, and SumatraPDF, which reports no title bar details and so must leave the widget where it is.
+- Two monitors, different display scales, unplugging a monitor, an auto-hidden taskbar, restarting Explorer, sleep and wake.
+- Full-screen video, a presentation and a borderless game.
+- Each feature turned off, Countlet restarted, and its processor and memory use compared with the basic app.
+
+Already checked on this computer: UI Automation read the taskbar in 98 ms and found free space, and read VS Code's title bar in 72 ms. Chrome had no wide gap in its title bar.
+
+## 13. Build order
+
+0. **Throwaway test:** install Rust, then try a see-through window, the tray panel, the widget above the taskbar, and both drawing methods. This settles the riskiest points first, and the test code is not kept.
+1. Timer core, time formats, pill and disc.
+2. Clicks, hover icons, messages and dragging.
+3. Quick panel, settings, shortcuts, tray, sounds and themes.
+4. Title bar snapping and Follow active window.
+5. Taskbar snapping.
+6. Fade, full screen and Notify only.
+7. Installer and Start menu.
+8. Fade and move.
+
+If the test shows that a feature cannot work well, building stops there and the user decides what changes.
+
+## 14. Left to the builder
+
+Libraries, file layout, exact easing, pixel distances, fade strength, fallback sizes, installer tool, and the exact way each Windows check is made, as long as sections 10 and 11 hold.
