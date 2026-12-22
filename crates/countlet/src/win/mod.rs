@@ -7,6 +7,7 @@ pub mod hub;
 pub mod own_sound;
 pub mod single;
 pub mod sound;
+pub mod sqlite;
 pub mod startup;
 pub mod theme;
 pub mod window;

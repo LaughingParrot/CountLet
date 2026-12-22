@@ -57,6 +57,8 @@ pub struct Period {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detail {
     pub key: u64,
+    /// The key of the period it belongs to.
+    pub period: u64,
     pub start: i64,
     pub stop: i64,
     pub text: String,
@@ -144,9 +146,7 @@ impl Tracker {
 
     /// The file in front, or nothing. Ignored while no app, or an excepted one, is in front.
     pub fn detail(&mut self, d: Option<(String, Option<u32>)>, at: Stamp) {
-        if self.open.as_ref().is_none_or(|p| p.row.run.is_none()) {
-            return;
-        }
+        let Some(period) = self.open.as_ref().filter(|p| p.row.run.is_some()).map(|p| p.row.key) else { return };
         let same = match (&d, self.shown.last().filter(|_| self.showing)) {
             (Some((text, page)), Some(now)) => now.row.text == *text && now.row.page == *page,
             (None, None) => true,
@@ -157,7 +157,7 @@ impl Tracker {
         }
         self.close_detail(at);
         if let Some((text, page)) = d {
-            let row = Detail { key: self.key(), start: at.wall, stop: at.wall, text, page };
+            let row = Detail { key: self.key(), period, start: at.wall, stop: at.wall, text, page };
             self.shown.push(Entry::new(row, at));
             self.showing = true;
         }
@@ -280,7 +280,7 @@ mod tests {
         t.front(EXCEPTED, false, at(4000));
         let (p, d) = t.take(at(9000));
         assert_eq!((p[0].stop, p[1].start, p[1].run), (4000, 4000, None));
-        assert_eq!((d.len(), d[0].stop), (1, 4000));
+        assert_eq!((d.len(), d[0].stop, d[0].period), (1, 4000, p[0].key));
     }
 
     #[test]

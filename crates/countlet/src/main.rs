@@ -2,6 +2,9 @@
 
 mod app;
 mod dialogs;
+// Used by the interface from the next steps on.
+#[allow(dead_code)]
+mod usage;
 mod win;
 slint::include_modules!();
 

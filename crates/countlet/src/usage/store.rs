@@ -1,0 +1,614 @@
+//! The usage database: writing, reading, keeping time and deleting.
+
+use crate::win::sqlite::{Db, Fault, Value};
+use countlet_core::usage::{Detail, Ended, Period};
+use std::{
+    collections::HashMap,
+    fs, io,
+    path::{Path, PathBuf},
+};
+
+const VERSION: i64 = 1;
+const TABLES: [&str; 7] = [
+    "CREATE TABLE app (id INTEGER PRIMARY KEY, file TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL) STRICT",
+    "CREATE TABLE run (id INTEGER PRIMARY KEY, app INTEGER NOT NULL REFERENCES app, opened INTEGER NOT NULL, \
+     closed INTEGER) STRICT",
+    "CREATE TABLE focus (id INTEGER PRIMARY KEY, start INTEGER NOT NULL, stop INTEGER NOT NULL, \
+     run INTEGER REFERENCES run, ended TEXT NOT NULL) STRICT",
+    "CREATE TABLE text (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, text TEXT NOT NULL, UNIQUE (kind, text)) STRICT",
+    "CREATE TABLE detail (id INTEGER PRIMARY KEY, start INTEGER NOT NULL, stop INTEGER NOT NULL, \
+     focus INTEGER NOT NULL REFERENCES focus, text INTEGER NOT NULL REFERENCES text, page INTEGER) STRICT",
+    "CREATE INDEX focus_start ON focus(start)",
+    "CREATE INDEX detail_start ON detail(start)",
+];
+const FILE: &str = "file";
+/// No single period is longer, so older ones need not be looked at.
+const LONGEST_PERIOD: i64 = 7 * 86_400_000;
+
+/// One running program.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunInfo {
+    pub id: u64,
+    pub exe: String,
+    pub name: String,
+    pub opened: i64,
+    pub closed: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct KnownApp {
+    pub exe: String,
+    pub name: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Today {
+    pub secs: u64,
+    /// How many times the user came to an app.
+    pub visits: u32,
+}
+
+/// Which rows belong to what is in memory. Its numbers start again each time Countlet runs.
+#[derive(Default, Clone)]
+struct Known {
+    runs: HashMap<u64, (RunInfo, Option<i64>)>,
+    periods: HashMap<u64, i64>,
+    /// Period and row of each detail.
+    details: HashMap<u64, (u64, i64)>,
+}
+
+pub struct Store {
+    db: Db,
+    known: Known,
+    /// Deleted text may still be in the files, because another program was reading them.
+    unclean: bool,
+}
+
+impl Store {
+    /// Makes the file if needed. A damaged one is set aside, so that recording can go on.
+    pub fn open(path: &Path) -> Result<Store, Fault> {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(file_fault)?;
+        }
+        match Self::open_once(path) {
+            Err(f) if f.is_damage() => {
+                fs::rename(path, damaged(path)).map_err(file_fault)?;
+                for side in side_files(path) {
+                    remove(&side)?;
+                }
+                Self::open_once(path)
+            }
+            done => done,
+        }
+    }
+
+    fn open_once(path: &Path) -> Result<Store, Fault> {
+        let db = Db::open(path)?;
+        let version = db.number("PRAGMA user_version", &[])?.unwrap_or(0);
+        if version != 0 && version != VERSION {
+            return Err(Fault::new(-1, "made by another version of Countlet"));
+        }
+        if db.rows("PRAGMA quick_check(1)", &[], |r| r.text(0))? != [Some("ok".to_owned())] {
+            return Err(Fault::new(11, "damaged"));
+        }
+        for pragma in ["journal_mode = WAL", "synchronous = NORMAL", "secure_delete = ON"] {
+            db.run(&format!("PRAGMA {pragma}"), &[])?;
+        }
+        if version == 0 {
+            whole(&db, || {
+                TABLES.iter().try_for_each(|t| db.run(t, &[]))?;
+                db.run(&format!("PRAGMA user_version = {VERSION}"), &[])
+            })?;
+        }
+        Ok(Store { db, known: Known::default(), unclean: false })
+    }
+
+    /// Writes all of it, or nothing. After a fault the same call can simply be made again.
+    pub fn write(&mut self, runs: &[RunInfo], periods: &[Period], details: &[Detail]) -> Result<(), Fault> {
+        let mut known = self.known.clone();
+        whole(&self.db, || known.write(&self.db, runs, periods, details))?;
+        self.known = known;
+        if self.unclean {
+            self.clean_files();
+        }
+        Ok(())
+    }
+
+    pub fn forget_older(&mut self, before: i64) -> Result<(), Fault> {
+        self.forget("DELETE FROM focus WHERE stop < ?1", &[Value::Int(before)])
+    }
+
+    pub fn forget_app(&mut self, exe: &str) -> Result<(), Fault> {
+        self.forget(
+            "DELETE FROM focus WHERE run IN (SELECT r.id FROM run r JOIN app a ON a.id = r.app WHERE a.file = ?1)",
+            &[Value::Text(exe)],
+        )
+    }
+
+    pub fn forget_files(&mut self) -> Result<(), Fault> {
+        self.forget("DELETE FROM detail WHERE text IN (SELECT id FROM text WHERE kind = ?1)", &[Value::Text(FILE)])
+    }
+
+    /// Deletes, then everything that nothing points to any more, then the traces in the files.
+    fn forget(&mut self, sql: &str, values: &[Value]) -> Result<(), Fault> {
+        whole(&self.db, || {
+            self.db.run(sql, values)?;
+            for unused in [
+                "DELETE FROM detail WHERE focus NOT IN (SELECT id FROM focus)",
+                "DELETE FROM text WHERE id NOT IN (SELECT text FROM detail)",
+                "DELETE FROM run WHERE id NOT IN (SELECT run FROM focus WHERE run IS NOT NULL)",
+                "DELETE FROM app WHERE id NOT IN (SELECT app FROM run)",
+            ] {
+                self.db.run(unused, &[])?;
+            }
+            Ok(())
+        })?;
+        self.known.check(&self.db)?;
+        self.clean_files();
+        Ok(())
+    }
+
+    fn clean_files(&mut self) {
+        // The first number is 1 while another program reads.
+        self.unclean = self.db.number("PRAGMA wal_checkpoint(TRUNCATE)", &[]) != Ok(Some(0));
+    }
+
+    pub fn has_files(&self) -> Result<bool, Fault> {
+        let found = self.db.number("SELECT 1 FROM text WHERE kind = ?1 LIMIT 1", &[Value::Text(FILE)])?;
+        Ok(found.is_some())
+    }
+
+    pub fn apps(&self) -> Result<Vec<KnownApp>, Fault> {
+        self.db.rows("SELECT file, name FROM app ORDER BY name COLLATE NOCASE", &[], |r| KnownApp {
+            exe: r.text(0).unwrap_or_default(),
+            name: r.text(1).unwrap_or_default(),
+        })
+    }
+
+    /// Time and visits from `start` on. A period that began earlier counts from `start`.
+    pub fn since(&self, start: i64) -> Result<Today, Fault> {
+        let sql = "SELECT sum(stop - max(start, ?1)), count(*) FILTER (WHERE app IS NOT before) FROM \
+                   (SELECT f.start, f.stop, r.app, lag(r.app) OVER (ORDER BY f.start, f.id) AS before \
+                    FROM focus f LEFT JOIN run r ON r.id = f.run \
+                    WHERE f.start > ?2 AND f.stop > ?1 AND f.stop > f.start) \
+                   WHERE app IS NOT NULL";
+        let values = [Value::Int(start), Value::Int(start.saturating_sub(LONGEST_PERIOD))];
+        let found = self.db.rows(sql, &values, |r| (r.int(0).unwrap_or(0), r.int(1).unwrap_or(0)))?;
+        let (ms, visits) = found.into_iter().next().unwrap_or_default();
+        Ok(Today { secs: (ms.max(0) / 1000) as u64, visits: visits.clamp(0, u32::MAX.into()) as u32 })
+    }
+}
+
+impl Known {
+    fn write(&mut self, db: &Db, runs: &[RunInfo], periods: &[Period], details: &[Detail]) -> Result<(), Fault> {
+        for r in runs {
+            let row = self.runs.get(&r.id).and_then(|(_, row)| *row);
+            if let Some(row) = row {
+                db.run("UPDATE run SET closed = ?1 WHERE id = ?2", &[r.closed.into(), Value::Int(row)])?;
+            }
+            self.runs.insert(r.id, (r.clone(), row));
+        }
+        // What is finished stays known until the end, because its details come after it.
+        let mut finished = Vec::new();
+        let mut emptied = false;
+        for p in periods {
+            let run = match p.run {
+                Some(id) => self.run_row(db, id)?,
+                None => None,
+            };
+            let span = [Value::Int(p.stop), Value::Text(p.ended.code())];
+            let row = self.periods.get(&p.key).copied();
+            let done = p.ended != Ended::Unfinished;
+            let row = match row {
+                Some(row) if done && p.stop <= p.start => {
+                    db.run("DELETE FROM focus WHERE id = ?1", &[Value::Int(row)])?;
+                    db.run("DELETE FROM detail WHERE focus = ?1", &[Value::Int(row)])?;
+                    emptied = true;
+                    None
+                }
+                Some(row) => {
+                    let [stop, ended] = span;
+                    db.run("UPDATE focus SET stop = ?1, ended = ?2 WHERE id = ?3", &[stop, ended, Value::Int(row)])?;
+                    Some(row)
+                }
+                None => {
+                    let [stop, ended] = span;
+                    let values = [Value::Int(p.start), stop, run.into(), ended];
+                    Some(db.insert("INSERT INTO focus (start, stop, run, ended) VALUES (?1, ?2, ?3, ?4)", &values)?)
+                }
+            };
+            match row {
+                Some(row) => self.periods.insert(p.key, row),
+                None => self.periods.remove(&p.key),
+            };
+            if done {
+                finished.push(p.key);
+            }
+        }
+        for d in details {
+            // The period can be missing after a long time without a working database.
+            let Some(&focus) = self.periods.get(&d.period) else { continue };
+            if let Some(&(_, row)) = self.details.get(&d.key) {
+                if d.stop <= d.start {
+                    db.run("DELETE FROM detail WHERE id = ?1", &[Value::Int(row)])?;
+                    emptied = true;
+                } else {
+                    db.run("UPDATE detail SET stop = ?1 WHERE id = ?2", &[Value::Int(d.stop), Value::Int(row)])?;
+                }
+                continue;
+            }
+            let name = [Value::Text(FILE), Value::Text(&d.text)];
+            db.run("INSERT INTO text (kind, text) VALUES (?1, ?2) ON CONFLICT DO NOTHING", &name)?;
+            let text = db.number("SELECT id FROM text WHERE kind = ?1 AND text = ?2", &name)?;
+            let values = [d.start.into(), d.stop.into(), Some(focus), text, d.page.map(i64::from)].map(Value::from);
+            let row = db.insert(
+                "INSERT INTO detail (start, stop, focus, text, page) VALUES (?1, ?2, ?3, ?4, ?5)",
+                &values,
+            )?;
+            self.details.insert(d.key, (d.period, row));
+        }
+        if emptied {
+            db.run("DELETE FROM text WHERE id NOT IN (SELECT text FROM detail)", &[])?;
+        }
+        self.periods.retain(|key, _| !finished.contains(key));
+        self.details.retain(|_, (period, _)| !finished.contains(period));
+        self.runs.retain(|_, (r, row)| r.closed.is_none() || row.is_none());
+        Ok(())
+    }
+
+    /// The row of a program, made when it is first needed.
+    fn run_row(&mut self, db: &Db, id: u64) -> Result<Option<i64>, Fault> {
+        let Some((r, row)) = self.runs.get_mut(&id) else { return Ok(None) };
+        if row.is_none() {
+            let app = [Value::Text(&r.exe), Value::Text(&r.name)];
+            db.run(
+                "INSERT INTO app (file, name) VALUES (?1, ?2) ON CONFLICT (file) DO UPDATE SET name = excluded.name",
+                &app,
+            )?;
+            let app = db.number("SELECT id FROM app WHERE file = ?1", &app[..1])?;
+            // Countlet may have been closed and opened again while the program kept running.
+            let known = [app.into(), Value::Int(r.opened)];
+            *row = match db.number("SELECT id FROM run WHERE app = ?1 AND opened = ?2", &known)? {
+                None => Some(db.insert(
+                    "INSERT INTO run (app, opened, closed) VALUES (?1, ?2, ?3)",
+                    &[app.into(), Value::Int(r.opened), r.closed.into()],
+                )?),
+                Some(old) => {
+                    db.run("UPDATE run SET closed = ?1 WHERE id = ?2", &[r.closed.into(), Value::Int(old)])?;
+                    Some(old)
+                }
+            };
+        }
+        Ok(*row)
+    }
+
+    /// Forgets rows that were just deleted. A program that still runs gets a new one when needed.
+    fn check(&mut self, db: &Db) -> Result<(), Fault> {
+        let gone = |table: &str, row: i64| {
+            db.number(&format!("SELECT 1 FROM {table} WHERE id = ?1"), &[Value::Int(row)]).map(|r| r.is_none())
+        };
+        for (_, row) in self.runs.values_mut() {
+            if let Some(r) = *row {
+                if gone("run", r)? {
+                    *row = None;
+                }
+            }
+        }
+        for (key, row) in self.periods.clone() {
+            if gone("focus", row)? {
+                self.periods.remove(&key);
+            }
+        }
+        for (key, (_, row)) in self.details.clone() {
+            if gone("detail", row)? {
+                self.details.remove(&key);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// All of the changes, or none of them.
+fn whole(db: &Db, change: impl FnOnce() -> Result<(), Fault>) -> Result<(), Fault> {
+    db.run("BEGIN IMMEDIATE", &[])?;
+    let done = change().and_then(|()| db.run("COMMIT", &[]));
+    if done.is_err() {
+        // SQLite may have ended it already; then this has nothing to do.
+        let _ = db.run("ROLLBACK", &[]);
+    }
+    done
+}
+
+/// Deletes every trace. If another program is reading, it gets an empty database instead of no file.
+pub fn delete_all(path: &Path) -> Result<(), Fault> {
+    if path.exists() {
+        match empty(path) {
+            Err(f) if !f.is_damage() => return Err(f),
+            _ => {}
+        }
+    }
+    remove(&damaged(path))?;
+    match remove(path) {
+        // In use, but empty by now.
+        Err(_) if empty(path).is_ok() => Ok(()),
+        Err(f) => Err(f),
+        Ok(()) => side_files(path).iter().try_for_each(|f| remove(f)),
+    }
+}
+
+fn empty(path: &Path) -> Result<(), Fault> {
+    let db = Db::open(path)?;
+    db.run("PRAGMA secure_delete = ON", &[])?;
+    let tables =
+        db.rows("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'", &[], |r| {
+            r.text(0).unwrap_or_default().replace('"', "\"\"")
+        })?;
+    whole(&db, || tables.iter().try_for_each(|t| db.run(&format!("DELETE FROM \"{t}\""), &[])))?;
+    db.run("VACUUM", &[])?;
+    db.run("PRAGMA wal_checkpoint(TRUNCATE)", &[])
+}
+
+fn damaged(path: &Path) -> PathBuf {
+    path.with_file_name("usage.damaged.db")
+}
+
+/// SQLite's own files beside the database.
+fn side_files(path: &Path) -> [PathBuf; 2] {
+    ["db-wal", "db-shm"].map(|end| path.with_extension(end))
+}
+
+fn remove(path: &Path) -> Result<(), Fault> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(file_fault(e)),
+        _ => Ok(()),
+    }
+}
+
+fn file_fault(e: io::Error) -> Fault {
+    Fault::new(-1, e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("countlet-store-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir.join("usage.db")
+    }
+
+    fn run(id: u64, exe: &str) -> RunInfo {
+        RunInfo { id, exe: exe.into(), name: exe.trim_end_matches(".exe").into(), opened: id as i64, closed: None }
+    }
+
+    fn period(key: u64, start: i64, stop: i64, run: Option<u64>, ended: Ended) -> Period {
+        Period { key, start, stop, run, ended }
+    }
+
+    fn detail(key: u64, period: u64, start: i64, stop: i64, text: &str) -> Detail {
+        Detail { key, period, start, stop, text: text.into(), page: Some(2) }
+    }
+
+    fn count(s: &Store, table: &str) -> i64 {
+        s.db.number(&format!("SELECT count(*) FROM {table}"), &[]).unwrap().unwrap()
+    }
+
+    fn apps(s: &Store) -> Vec<String> {
+        s.apps().unwrap().into_iter().map(|a| a.exe).collect()
+    }
+
+    /// Two apps, three periods and a file in each of the first two.
+    fn filled(path: &Path) -> Store {
+        let mut s = Store::open(path).unwrap();
+        s.write(
+            &[run(1, "a.exe"), run(2, "b.exe")],
+            &[
+                period(1, 1000, 5000, Some(1), Ended::Switched),
+                period(2, 5000, 7000, Some(2), Ended::Switched),
+                period(3, 7000, 8000, Some(1), Ended::Quit),
+            ],
+            &[detail(4, 1, 1000, 2000, "secret-name.pdf"), detail(5, 2, 5000, 6000, "other.txt")],
+        )
+        .unwrap();
+        s
+    }
+
+    #[test]
+    fn writes_and_reads_a_timeline() {
+        let mut s = filled(&folder("timeline"));
+        assert_eq!(s.since(0).unwrap(), Today { secs: 7, visits: 3 });
+        // Only the part after the start of the day.
+        assert_eq!(s.since(4000).unwrap(), Today { secs: 4, visits: 3 });
+        assert_eq!(s.since(8000).unwrap(), Today::default());
+        // Back from a break to the same app is not a new visit. An excepted app in between is.
+        s.write(&[], &[period(6, 9000, 10_000, Some(1), Ended::Switched)], &[]).unwrap();
+        assert_eq!(s.since(0).unwrap(), Today { secs: 8, visits: 3 });
+        s.write(
+            &[],
+            &[
+                period(7, 10_000, 20_000, None, Ended::Switched),
+                period(8, 20_000, 21_000, Some(1), Ended::Switched),
+            ],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(s.since(0).unwrap(), Today { secs: 9, visits: 4 });
+    }
+
+    #[test]
+    fn a_replaced_period_is_one_row() {
+        let mut s = Store::open(&folder("replaced")).unwrap();
+        s.write(&[run(1, "a.exe")], &[period(1, 0, 10, Some(1), Ended::Unfinished)], &[detail(2, 1, 0, 10, "x")])
+            .unwrap();
+        s.write(&[], &[period(1, 0, 25, Some(1), Ended::Switched)], &[detail(2, 1, 0, 20, "x")]).unwrap();
+        assert_eq!((count(&s, "focus"), count(&s, "detail")), (1, 1));
+        assert_eq!(s.db.number("SELECT stop FROM focus WHERE ended = 'switched'", &[]).unwrap(), Some(25));
+        assert_eq!(s.db.number("SELECT stop FROM detail", &[]).unwrap(), Some(20));
+        assert!(s.known.periods.is_empty() && s.known.details.is_empty(), "finished rows are forgotten");
+    }
+
+    #[test]
+    fn a_restart_keeps_the_same_run() {
+        let path = folder("restart");
+        for _ in 0..2 {
+            let mut s = Store::open(&path).unwrap();
+            s.write(&[run(1, "A.exe")], &[period(1, 0, 10, Some(1), Ended::Quit)], &[]).unwrap();
+        }
+        let mut s = Store::open(&path).unwrap();
+        assert_eq!((count(&s, "app"), count(&s, "run"), count(&s, "focus")), (1, 1, 2));
+        s.write(&[RunInfo { closed: Some(99), ..run(7, "a.exe") }], &[], &[]).unwrap();
+        assert_eq!(s.db.number("SELECT closed FROM run", &[]).unwrap(), None, "a run without a period is not written");
+        s.write(&[], &[period(9, 20, 30, Some(7), Ended::Quit)], &[]).unwrap();
+        assert_eq!(count(&s, "run"), 2);
+    }
+
+    #[test]
+    fn closing_is_written_later() {
+        let mut s = Store::open(&folder("closing")).unwrap();
+        s.write(&[run(1, "a.exe")], &[period(1, 0, 10, Some(1), Ended::Switched)], &[]).unwrap();
+        s.write(&[RunInfo { closed: Some(50), ..run(1, "a.exe") }], &[], &[]).unwrap();
+        assert_eq!((count(&s, "run"), s.db.number("SELECT closed FROM run", &[]).unwrap()), (1, Some(50)));
+        assert!(s.known.runs.is_empty(), "a closed program is forgotten");
+    }
+
+    #[test]
+    fn gaps_have_no_name() {
+        let mut s = Store::open(&folder("gaps")).unwrap();
+        s.write(&[], &[period(1, 0, 10, None, Ended::Switched)], &[]).unwrap();
+        assert_eq!((count(&s, "focus"), count(&s, "app")), (1, 0));
+        assert_eq!(s.since(0).unwrap(), Today::default());
+    }
+
+    #[test]
+    fn forgetting_old_rows() {
+        let mut s = filled(&folder("old"));
+        s.forget_older(7500).unwrap();
+        assert_eq!((count(&s, "focus"), count(&s, "detail"), count(&s, "text")), (1, 0, 0));
+        assert_eq!((apps(&s), count(&s, "run")), (vec!["a.exe".to_owned()], 1));
+        // A program that is still open can come to the front again.
+        s.write(&[], &[period(9, 9000, 9500, Some(2), Ended::Switched)], &[]).unwrap();
+        assert_eq!(apps(&s), ["a.exe", "b.exe"]);
+    }
+
+    #[test]
+    fn forgetting_an_app() {
+        let mut s = filled(&folder("app"));
+        s.forget_app("A.EXE").unwrap();
+        assert_eq!((apps(&s), count(&s, "focus"), count(&s, "detail")), (vec!["b.exe".to_owned()], 1, 1));
+        assert_eq!(s.db.rows("SELECT text FROM text", &[], |r| r.text(0)).unwrap(), [Some("other.txt".into())]);
+        s.forget_app("never-seen.exe").unwrap();
+    }
+
+    fn files_contain(path: &Path, text: &str) -> bool {
+        ["usage.db", "usage.db-wal"].iter().any(|f| {
+            fs::read(path.with_file_name(f))
+                .is_ok_and(|b| b.windows(text.len()).any(|w| w == text.as_bytes()))
+        })
+    }
+
+    #[test]
+    fn deleted_text_is_not_in_the_file() {
+        let path = folder("traces");
+        let mut s = filled(&path);
+        assert!(files_contain(&path, "secret-name.pdf"));
+        assert!(s.has_files().unwrap());
+        s.forget_files().unwrap();
+        assert!(!files_contain(&path, "secret-name.pdf"));
+        assert!(!s.has_files().unwrap());
+        assert_eq!(count(&s, "focus"), 3);
+        // While another program reads, the traces go with the next write after it has finished.
+        let mut s = filled(&path);
+        let reader = Db::read_only(&path).unwrap();
+        reader.run("BEGIN", &[]).unwrap();
+        reader.number("SELECT count(*) FROM text", &[]).unwrap();
+        s.forget_files().unwrap();
+        reader.run("COMMIT", &[]).unwrap();
+        s.write(&[], &[period(9, 1, 2, None, Ended::Quit)], &[]).unwrap();
+        assert!(!files_contain(&path, "secret-name.pdf"));
+    }
+
+    #[test]
+    fn delete_all_removes_the_files() {
+        let path = folder("delete");
+        drop(filled(&path));
+        delete_all(&path).unwrap();
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 0);
+        delete_all(&path).unwrap();
+        assert!(!path.exists(), "nothing to delete makes no file");
+    }
+
+    #[test]
+    fn delete_all_while_someone_reads() {
+        let path = folder("delete-read");
+        drop(filled(&path));
+        let reader = Db::read_only(&path).unwrap();
+        assert_eq!(reader.number("SELECT count(*) FROM focus", &[]).unwrap(), Some(3));
+        delete_all(&path).unwrap();
+        assert_eq!(reader.number("SELECT count(*) FROM focus", &[]).unwrap(), Some(0));
+        drop(reader);
+        assert!(!files_contain(&path, "secret-name.pdf"));
+    }
+
+    #[test]
+    fn a_damaged_file_is_set_aside() {
+        let path = folder("damaged");
+        fs::write(&path, "oops ".repeat(500)).unwrap();
+        let s = Store::open(&path).unwrap();
+        assert_eq!(count(&s, "focus"), 0);
+        assert!(fs::read_to_string(path.with_file_name("usage.damaged.db")).unwrap().starts_with("oops"));
+        // Delete all data means that file too.
+        drop(s);
+        delete_all(&path).unwrap();
+        assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_file_with_a_hole_is_set_aside() {
+        let path = folder("hole");
+        drop(filled(&path));
+        let mut bytes = fs::read(&path).unwrap();
+        bytes[4096..12_288].fill(0xAB);
+        fs::write(&path, bytes).unwrap();
+        assert_eq!(count(&Store::open(&path).unwrap(), "focus"), 0);
+        assert!(path.with_file_name("usage.damaged.db").exists());
+    }
+
+    #[test]
+    fn a_newer_database_is_left_alone() {
+        let path = folder("newer");
+        Db::open(&path).unwrap().run("PRAGMA user_version = 99", &[]).unwrap();
+        let before = fs::read(&path).unwrap();
+        assert!(Store::open(&path).is_err());
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn a_busy_database_gives_an_error_and_loses_nothing() {
+        let path = folder("busy");
+        let mut s = filled(&path);
+        let other = Db::open(&path).unwrap();
+        other.run("BEGIN IMMEDIATE", &[]).unwrap();
+        let new = (vec![run(3, "c.exe")], vec![period(9, 9000, 9500, Some(3), Ended::Quit)]);
+        assert_eq!(s.write(&new.0, &new.1, &[]).unwrap_err().code, 5);
+        other.run("ROLLBACK", &[]).unwrap();
+        s.write(&new.0, &new.1, &[]).unwrap();
+        assert_eq!((count(&s, "focus"), apps(&s).len()), (4, 3));
+    }
+
+    #[test]
+    fn no_folder_to_write_in_gives_an_error() {
+        let path = folder("no-folder");
+        fs::write(path.with_file_name("file"), "").unwrap();
+        assert!(Store::open(&path.with_file_name("file").join("usage.db")).is_err());
+    }
+
+    #[test]
+    fn text_is_never_run_as_sql() {
+        let mut s = Store::open(&folder("sql")).unwrap();
+        let exe = "x'); DROP TABLE app;--";
+        s.write(&[run(1, exe)], &[period(1, 0, 10, Some(1), Ended::Quit)], &[detail(2, 1, 0, 9, exe)]).unwrap();
+        assert_eq!(apps(&s), [exe]);
+    }
+}
