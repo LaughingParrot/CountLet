@@ -7,6 +7,8 @@ use std::{collections::BTreeMap, fs, io, path::Path, thread, time::Duration};
 /// 99:59:59
 pub const MAX_DURATION_SECS: u32 = 359_999;
 pub const MAX_ALERT_SECS: u8 = 30;
+/// Farther than any screen, and small enough for safe sums.
+const MAX_PLACE: i32 = 100_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Command {
@@ -124,10 +126,26 @@ impl Settings {
         };
         s.duration_secs = s.duration_secs.clamp(1, MAX_DURATION_SECS);
         s.alert_secs = s.alert_secs.clamp(1, MAX_ALERT_SECS);
-        for c in Command::ALL {
-            s.shortcuts.entry(c).or_insert(Some(c.default_key()));
-        }
+        s.position = s.position.map(|(x, y)| (x.clamp(-MAX_PLACE, MAX_PLACE), y.clamp(-MAX_PLACE, MAX_PLACE)));
+        s.repair_shortcuts();
         (s, false)
+    }
+
+    /// Fills in missing shortcuts and replaces ones the settings page would never accept.
+    fn repair_shortcuts(&mut self) {
+        for c in Command::ALL {
+            let key = self.shortcuts.entry(c).or_insert(Some(c.default_key()));
+            if key.is_some_and(|k| !k.is_allowed()) {
+                *key = Some(c.default_key());
+            }
+        }
+        // Windows gives a shortcut to one command only: the first keeps it.
+        for (i, c) in Command::ALL.into_iter().enumerate() {
+            let key = self.shortcuts[&c];
+            if key.is_some() && Command::ALL[..i].iter().any(|first| self.shortcuts[first] == key) {
+                self.shortcuts.insert(c, None);
+            }
+        }
     }
 
     /// Writes beside the old file first, so a crash cannot leave half a file.
@@ -293,6 +311,33 @@ mod tests {
             let (s, _) = Settings::load(&file("limits", Some(json)));
             assert_eq!((s.duration_secs, s.alert_secs), (secs, alert));
         }
+    }
+
+    #[test]
+    fn impossible_places_in_the_file_are_limited() {
+        let json = r#"{"position":[2147483647,-2147483648]}"#;
+        let (s, _) = Settings::load(&file("far", Some(json)));
+        assert_eq!(s.position, Some((100_000, -100_000)));
+        let (s, _) = Settings::load(&file("near", Some(r#"{"position":[-1280,40]}"#)));
+        assert_eq!(s.position, Some((-1280, 40)));
+    }
+
+    #[test]
+    fn unusable_shortcuts_in_the_file_are_replaced() {
+        let key =
+            |ctrl, shift, key| format!(r#"{{"ctrl":{ctrl},"alt":false,"shift":{shift},"win":false,"key":{key}}}"#);
+        // A plain letter, Shift with a letter, and a lock key would each spoil normal typing.
+        for bad in [key(false, false, 0x41), key(false, true, 0x41), key(true, false, 0x14), key(true, false, 0)] {
+            let json = format!(r#"{{"shortcuts":{{"Stop":{bad}}}}}"#);
+            let (s, _) = Settings::load(&file("bad-key", Some(&json)));
+            assert_eq!(s.shortcuts, Settings::default().shortcuts, "{bad}");
+        }
+        // The same shortcut twice: the first keeps it.
+        let good = key(true, false, 0x41);
+        let json = format!(r#"{{"shortcuts":{{"StartPause":{good},"Stop":{good}}}}}"#);
+        let (s, _) = Settings::load(&file("twice", Some(&json)));
+        assert!(s.shortcuts[&Command::StartPause].is_some());
+        assert_eq!(s.shortcuts[&Command::Stop], None);
     }
 
     #[test]

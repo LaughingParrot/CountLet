@@ -21,7 +21,7 @@ The finished program is `target\release\countlet.exe`. It is one file and needs 
 | Ctrl + click | Stop | Stop | No action |
 | Ctrl + Shift + click | Quick panel | Quick panel | Quick panel |
 
-Drag it to move it. The tray icon also opens the quick panel, and **Advanced settings** there opens the full window.
+Drag it to move it. The tray icon also opens the quick panel, and **Advanced settings** there opens the full window. The widget is hidden while that window is open and returns to the same place afterwards.
 
 ## Shortcuts
 

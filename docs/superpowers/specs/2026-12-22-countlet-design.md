@@ -200,10 +200,11 @@ Pictures: `4-settings-from-tray.png`, `5-start-menu.png`, `16-settings-dark.png`
 | Controls | Shortcuts | The five shortcuts |
 | Controls | Click actions | The click table |
 
+- While this window is open the widget is hidden, because everything it shows is already there. It returns to exactly the same place when the window is closed, and also while it is minimised, so a running time is never out of sight.
 - Changes apply at once; there is no Save button. Quit Countlet is at the bottom of the sidebar.
 - Sub-options are greyed out when their main switch is off, and keep their values.
 
-**App:** installed for the current user without administrator rights **(my call)**, listed in the Start menu, and only one copy runs. Opening it again pulses the existing widget **(my call)**. Windows 11 is the supported version **(my call)**.
+**App:** installed for the current user without administrator rights **(my call)**, listed in the Start menu, and only one copy runs. Opening it again pulses the existing widget, or brings the settings window to the front while that is open **(my call)**. Windows 11 is the supported version **(my call)**.
 
 ## 10. Structure
 

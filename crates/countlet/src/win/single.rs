@@ -6,7 +6,7 @@ use windows::{
     Win32::{
         Foundation::{GetLastError, ERROR_ALREADY_EXISTS, LPARAM, WPARAM},
         System::Threading::CreateMutexW,
-        UI::WindowsAndMessaging::{FindWindowW, PostMessageW},
+        UI::WindowsAndMessaging::{AllowSetForegroundWindow, FindWindowW, PostMessageW, ASFW_ANY},
     },
 };
 
@@ -19,6 +19,8 @@ pub fn claim() -> bool {
             return true;
         }
         if let Ok(other) = FindWindowW(hub::CLASS, None) {
+            // Lets that copy bring its settings window to the front.
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
             let _ = PostMessageW(Some(other), hub::OPENED_AGAIN, WPARAM(0), LPARAM(0));
         }
         false

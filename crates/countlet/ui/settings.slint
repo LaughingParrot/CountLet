@@ -165,7 +165,7 @@ component Alerts inherits Page {
         detail: "Played when time is up";
         enabled: !Live.stopwatch;
         DropDown { x: parent.width - 188px; width: 150px; enabled: !Live.stopwatch; choices: Live.sounds; current: Live.sound; chosen(i) => { Live.choose-sound(i); } }
-        IconButton { x: parent.width - 32px; width: 32px; glyph: "\u{E768}"; enabled: !Live.stopwatch && Live.sound > 0; clicked => { Live.preview-sound(); } }
+        IconButton { x: parent.width - 32px; width: 32px; glyph: Live.previewing ? "\u{E71A}" : "\u{E768}"; enabled: !Live.stopwatch && Live.sound > 0; clicked => { Live.preview-sound(); } }
     }
     Row {
         y: 243px;

@@ -79,8 +79,10 @@ pub fn resize(widget: Rect, size: (i32, i32), a: Anchor) -> Rect {
 }
 
 /// The fixed edge stays put unless the new size would then reach past the screen.
+/// The widget never changes to another screen by growing.
 pub fn fit(widget: Rect, size: (i32, i32), a: Anchor, work_areas: &[Rect]) -> Rect {
-    keep_visible(resize(widget, size, a), work_areas)
+    let grown = resize(widget, size, a);
+    nearest(widget, work_areas).map_or(grown, |home| grown.inside(home))
 }
 
 /// Below the widget, or above it when there is no room.

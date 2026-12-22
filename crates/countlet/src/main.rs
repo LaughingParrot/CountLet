@@ -17,9 +17,25 @@ fn main() {
     if !win::single::claim() {
         return;
     }
+    report_crashes();
     if let Err(e) = run() {
-        win::window::report_failure(&e.to_string());
+        win::window::report_failure("Countlet could not start.", &e.to_string());
     }
+}
+
+/// Without this, a fault would make the widget vanish without a word.
+fn report_crashes() {
+    let usual = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |fault| {
+        usual(fault);
+        let why = fault.to_string();
+        // On its own thread, so that no more of Countlet's code runs while the message is open.
+        let shown = std::thread::Builder::new()
+            .spawn(move || win::window::report_failure("Countlet had to close. Please open it again.", &why));
+        if let Ok(t) = shown {
+            let _ = t.join();
+        }
+    }));
 }
 
 fn run() -> Result<(), Box<dyn std::error::Error>> {
@@ -34,6 +50,12 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     app.show_tray()?;
     win::startup::repair();
     slint::run_event_loop_until_quit()?;
-    app.save_now();
+    // Nothing can be shown any more, so give a busy file a little more time.
+    for _ in 0..5 {
+        if app.save_now().is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     Ok(())
 }

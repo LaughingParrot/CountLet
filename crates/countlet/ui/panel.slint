@@ -77,7 +77,7 @@ export component PanelWindow inherits Window {
             text: "Alert sound";
             enabled: !Live.stopwatch;
             DropDown { x: parent.width - self.width - 36px; width: 150px; enabled: !Live.stopwatch; choices: Live.sounds; current: Live.sound; chosen(i) => { Live.choose-sound(i); } }
-            IconButton { x: parent.width - 30px; glyph: "\u{E768}"; enabled: !Live.stopwatch && Live.sound > 0; clicked => { Live.preview-sound(); } }
+            IconButton { x: parent.width - 30px; glyph: Live.previewing ? "\u{E71A}" : "\u{E768}"; enabled: !Live.stopwatch && Live.sound > 0; clicked => { Live.preview-sound(); } }
         }
 
         Rectangle {

@@ -200,10 +200,12 @@ impl ClickSetup {
 pub fn hover_icon(a: ClickAction, c: Click, s: State) -> HoverIcon {
     let ready = Column::from(s) == Column::Ready;
     match a {
+        ClickAction::Start | ClickAction::Resume if s == State::Running => HoverIcon::GreyDot,
+        ClickAction::Resume if ready => HoverIcon::GreyDot,
         ClickAction::Start | ClickAction::Resume => HoverIcon::Play,
         ClickAction::Restart => HoverIcon::Restart,
-        ClickAction::Pause if ready => HoverIcon::GreyPause,
-        ClickAction::Pause => HoverIcon::Pause,
+        ClickAction::Pause if s == State::Running => HoverIcon::Pause,
+        ClickAction::Pause => HoverIcon::GreyPause,
         ClickAction::Stop if s == State::Ready => HoverIcon::GreyStop,
         ClickAction::Stop => HoverIcon::Stop,
         ClickAction::SwitchShape => HoverIcon::Shape,

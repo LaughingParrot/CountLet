@@ -14,7 +14,7 @@ use windows::{
     core::{w, HSTRING},
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
-        Graphics::Gdi::*,
+        Graphics::{Dwm::*, Gdi::*},
         UI::{
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Input::{KeyboardAndMouse::*, *},
@@ -107,13 +107,6 @@ pub fn move_to(h: HWND, x: i32, y: i32) {
     }
 }
 
-/// Draws now instead of at the next turn, so a move and a redraw appear together.
-pub fn draw_now(h: HWND) {
-    unsafe {
-        let _ = RedrawWindow(Some(h), None, None, RDW_INVALIDATE | RDW_UPDATENOW);
-    }
-}
-
 /// Limits the window to these rounded shapes. Clicks anywhere else reach the app below.
 pub fn set_outline(h: HWND, shapes: &[(Rect, i32)]) {
     unsafe {
@@ -174,9 +167,31 @@ pub fn button_held() -> bool {
     }
 }
 
-/// Tells the user why Countlet did not start. There is no other place to show it.
-pub fn report_failure(why: &str) {
-    let text = HSTRING::from(format!("Countlet could not start.\n\n{why}"));
+/// Hides a window without closing it: it keeps its place and its contents, and clicks pass through.
+pub fn conceal(h: HWND, on: bool) {
+    let on = windows::core::BOOL::from(on);
+    let _ = unsafe { DwmSetWindowAttribute(h, DWMWA_CLOAK, (&raw const on).cast(), size_of_val(&on) as u32) };
+}
+
+/// Whether the user can see this window: it is shown and not minimised.
+pub fn is_open(h: HWND) -> bool {
+    unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() }
+}
+
+pub fn bounds(h: HWND) -> Option<Rect> {
+    let mut r = RECT::default();
+    unsafe { GetWindowRect(h, &mut r) }.ok()?;
+    Some(Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top))
+}
+
+/// Whether the window in use is this one.
+pub fn in_front(h: HWND) -> bool {
+    unsafe { GetForegroundWindow() == h }
+}
+
+/// Tells the user why Countlet stopped. There is no other place to show it.
+pub fn report_failure(what: &str, why: &str) {
+    let text = HSTRING::from(format!("{what}\n\n{why}"));
     unsafe { MessageBoxW(None, &text, w!("Countlet"), MB_OK | MB_ICONERROR) };
 }
 
@@ -207,4 +222,18 @@ pub fn work_areas() -> Vec<Rect> {
     }
     found.sort_by_key(|(main, _)| !main);
     found.into_iter().map(|(_, r)| r).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_main_screen_comes_first() {
+        let areas = work_areas();
+        assert!(areas.iter().all(|a| a.w > 0 && a.h > 0));
+        // The main screen holds (0, 0); a taskbar at the top or left can push its free area a little.
+        assert!(areas[0].contains((0, 0), 200), "{areas:?}");
+        assert!((1.0..=5.0).contains(&main_scale()));
+    }
 }

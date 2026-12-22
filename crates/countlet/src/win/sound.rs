@@ -1,8 +1,13 @@
 //! Alert sounds from the Windows sound folder.
 
-use std::{cell::RefCell, path::PathBuf, time::Duration};
+use countlet_core::settings::Settings;
+use std::{
+    cell::RefCell,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use windows::{
-    core::{HSTRING, PCWSTR},
+    core::{w, HSTRING, PCWSTR},
     Win32::Media::Audio::*,
 };
 
@@ -43,11 +48,23 @@ pub fn label(file: &str) -> String {
     }
 }
 
-/// Repeats a short sound and cuts a long one. A missing file is silent.
+/// The chosen sound, or the default one when the chosen one is gone.
+fn find(folder: &Path, file: &str) -> Option<PathBuf> {
+    // Only a plain file name is accepted, so the settings file cannot point outside the folder.
+    let plain = Path::new(file).file_name().is_some_and(|n| n == file);
+    let chosen = plain.then(|| file.to_string());
+    let sounds = chosen.into_iter().chain(Settings::default().alert_sound);
+    sounds.map(|f| folder.join(f)).find(|p| p.is_file())
+}
+
+/// Repeats a short sound and cuts a long one. Without any sound file, Windows plays its own.
 pub fn play_for(file: &str, length: Duration) {
-    let path = HSTRING::from(folder().join(file).as_os_str());
-    unsafe {
-        let _ = PlaySoundW(&path, None, SND_ASYNC | SND_LOOP | SND_FILENAME | SND_NODEFAULT);
+    let started = find(&folder(), file).is_some_and(|path| {
+        let path = HSTRING::from(path.as_os_str());
+        unsafe { PlaySoundW(&path, None, SND_ASYNC | SND_LOOP | SND_FILENAME | SND_NODEFAULT) }.as_bool()
+    });
+    if !started {
+        let _ = unsafe { PlaySoundW(w!("SystemAsterisk"), None, SND_ASYNC | SND_ALIAS) };
     }
     STOP.with_borrow(|t| t.start(slint::TimerMode::SingleShot, length, stop));
 }
@@ -67,6 +84,30 @@ mod tests {
         assert_eq!(label("Alarm01.wav"), "Alarm 1");
         assert_eq!(label("Ring10.wav"), "Ring 10");
         assert_eq!(label("Windows Notify.wav"), "Windows Notify");
+    }
+
+    #[test]
+    fn the_default_sound_is_on_this_computer_and_fits_the_alert() {
+        let s = countlet_core::settings::Settings::default();
+        let file = s.alert_sound.unwrap();
+        assert!(list().iter().any(|(name, _)| *name == file), "{file}");
+        // Played once: a wave file says its bytes per second at offset 28.
+        let wave = std::fs::read(folder().join(&file)).unwrap();
+        let rate = u32::from_le_bytes(wave[28..32].try_into().unwrap());
+        let length = wave.len() as f32 / rate as f32;
+        assert!(length > 1.0 && length < f32::from(s.alert_secs) + 0.1, "{length}");
+    }
+
+    #[test]
+    fn a_missing_sound_is_replaced() {
+        let name = |file: &str| find(&folder(), file).map(|p| p.file_name().unwrap().to_str().unwrap().to_string());
+        let default = countlet_core::settings::Settings::default().alert_sound;
+        assert_eq!(name("Alarm01.wav").as_deref(), Some("Alarm01.wav"));
+        // Gone, empty, a folder, or outside the Windows sound folder.
+        for bad in ["gone.wav", "", ".", "..", "..\\win.ini", "C:\\Windows\\win.ini", "a\0b.wav"] {
+            assert_eq!(name(bad), default, "{bad:?}");
+        }
+        assert_eq!(find(&folder().join("no such folder"), "Alarm01.wav"), None);
     }
 
     #[test]

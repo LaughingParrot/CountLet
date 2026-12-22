@@ -21,11 +21,17 @@ const NAME: i32 = 56;
 const BANNER: i32 = 100;
 const BUTTONS: i32 = 160;
 
+/// A key and the time in milliseconds when it was last seen down.
+type Held = Option<(u16, u32)>;
+/// Windows repeats a held key after one second at most. A longer silence means its release was lost,
+/// for example to the lock screen.
+const RELEASE_LOST: u32 = 1200;
+
 thread_local! {
     static HOOK: Cell<Option<HHOOK>> = const { Cell::new(None) };
     static RECORDING: Cell<bool> = const { Cell::new(false) };
     /// The recorded key until it is released, so holding it does not also run the new shortcut.
-    static HELD: Cell<Option<u16>> = const { Cell::new(None) };
+    static HELD: Cell<Held> = const { Cell::new(None) };
 }
 
 /// Receives key presses only between `record(true)` and `record(false)`.
@@ -51,23 +57,55 @@ fn unhook() {
 
 unsafe extern "system" fn on_key(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
-        let key = unsafe { (*(l.0 as *const KBDLLHOOKSTRUCT)).vkCode } as u16;
+        let (key, time) = unsafe {
+            let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
+            (k.vkCode as u16, k.time)
+        };
         let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-        if HELD.get() == Some(key) {
-            if down {
+        match judge(HELD.get(), key, down, RECORDING.get(), time) {
+            Verdict::Pass => {}
+            Verdict::Swallow => {
+                HELD.set(Some((key, time)));
                 return LRESULT(1);
             }
-            HELD.set(None);
-            if !RECORDING.get() {
-                unhook();
+            Verdict::Take => {
+                HELD.set(Some((key, time)));
+                tell(News::Key(pressed(key)));
+                return LRESULT(1);
             }
-        } else if down && RECORDING.get() && !is_modifier(key) {
-            HELD.set(Some(key));
-            tell(News::Key(pressed(key)));
-            return LRESULT(1);
+            Verdict::Forget => {
+                HELD.set(None);
+                if !RECORDING.get() {
+                    unhook();
+                }
+            }
         }
     }
     unsafe { CallNextHookEx(None, code, w, l) }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+    /// Not ours: other apps get the key.
+    Pass,
+    /// A repeat of the recorded key, which nobody should see.
+    Swallow,
+    /// Record it.
+    Take,
+    /// The recorded key is no longer held. Other apps get this event.
+    Forget,
+}
+
+fn judge(held: Held, key: u16, down: bool, recording: bool, time: u32) -> Verdict {
+    let same = held.filter(|h| h.0 == key);
+    match same {
+        Some(_) if !down => Verdict::Forget,
+        Some((_, seen)) if time.wrapping_sub(seen) <= RELEASE_LOST => Verdict::Swallow,
+        _ if down && recording && !is_modifier(key) => Verdict::Take,
+        // A new press ends the repeats of the old key, so there is nothing left to keep away.
+        _ if down && held.is_some() && !recording => Verdict::Forget,
+        _ => Verdict::Pass,
+    }
 }
 
 /// Ctrl, Alt, Shift, Win, and the lock keys, which must keep working.
@@ -121,6 +159,32 @@ unsafe extern "system" fn on_message(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_recorded_key_is_kept_until_released_and_a_lost_release_does_no_harm() {
+        use Verdict::*;
+        const A: u16 = 0x41;
+        const B: u16 = 0x42;
+        const CTRL: u16 = 0xA2;
+        let held = Some((A, 1000));
+        for (what, held, key, down, recording, time, want) in [
+            ("typing is never touched", None, A, true, false, 1000, Pass),
+            ("a key is recorded", None, A, true, true, 1000, Take),
+            ("Ctrl alone is not", None, CTRL, true, true, 1000, Pass),
+            ("releases pass", None, A, false, true, 1000, Pass),
+            ("holding the key repeats nothing", held, A, true, false, 2000, Swallow),
+            ("also while recording again", held, A, true, true, 1030, Swallow),
+            ("its release ends it", held, A, false, false, 1100, Forget),
+            ("the same key much later is new", held, A, true, false, 2300, Forget),
+            ("and can be recorded", held, A, true, true, 2300, Take),
+            ("another key ends the repeats", held, B, true, false, 1100, Forget),
+            ("another key can be recorded", held, B, true, true, 1100, Take),
+            ("Ctrl after it passes", held, CTRL, true, true, 1100, Pass),
+            ("the clock of Windows starts again", Some((A, u32::MAX - 10)), A, true, false, 20, Swallow),
+        ] {
+            assert_eq!(judge(held, key, down, recording, time), want, "{what}");
+        }
+    }
 
     #[test]
     fn header_drags_but_its_controls_do_not() {

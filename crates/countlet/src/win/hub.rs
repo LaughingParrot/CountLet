@@ -1,12 +1,17 @@
 //! One hidden window that receives news from Windows: shortcuts, screen and theme changes.
 
 use countlet_core::hotkey::Hotkey;
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
 use windows::{
-    core::{w, PCWSTR},
+    core::{w, BOOL, PCWSTR},
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        System::LibraryLoader::GetModuleHandleW,
+        Graphics::Gdi::{RedrawWindow, RDW_INTERNALPAINT, RDW_UPDATENOW},
+        System::{LibraryLoader::GetModuleHandleW, Threading::GetCurrentThreadId},
         UI::WindowsAndMessaging::*,
     },
 };
@@ -16,6 +21,8 @@ pub enum News {
     Hotkey(i32),
     /// Monitors, resolution, taskbar, theme, or waking from sleep.
     Surroundings,
+    /// The next change is overdue, because an open menu holds up the usual timer.
+    Overdue,
     /// Someone opened Countlet again.
     OpenedAgain,
     /// A key pressed while recording a shortcut.
@@ -28,7 +35,13 @@ pub const CLASS: PCWSTR = w!("CountletHub");
 pub const OPENED_AGAIN: u32 = WM_APP + 1;
 
 type Listener = Rc<dyn Fn(News)>;
-thread_local!(static LISTENER: RefCell<Option<Listener>> = const { RefCell::new(None) });
+thread_local! {
+    static LISTENER: RefCell<Option<Listener>> = const { RefCell::new(None) };
+    static WINDOW: Cell<Option<HWND>> = const { Cell::new(None) };
+}
+
+const BACKUP: usize = 1;
+const FRAMES: usize = 2;
 
 /// Must be called on the interface thread. The listener runs later, never inside a Windows callback.
 pub fn start(listener: impl Fn(News) + 'static) -> windows::core::Result<HWND> {
@@ -43,7 +56,25 @@ pub fn start(listener: impl Fn(News) + 'static) -> windows::core::Result<HWND> {
         };
         RegisterClassW(&class);
         // A normal hidden window, because message-only windows are not told about screen changes.
-        CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, CLASS, WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None)
+        let hub =
+            CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, CLASS, WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None)?;
+        WINDOW.set(Some(hub));
+        Ok(hub)
+    }
+}
+
+/// While a menu is open or a window is dragged by its header, the usual timers wait.
+/// A Windows timer still runs, so it steps in a moment after the next change was due.
+/// Normally it is set again before it fires and costs nothing.
+pub fn backup(next: Option<Duration>) {
+    let Some(hub) = WINDOW.get() else { return };
+    unsafe {
+        if let Some(wait) = next {
+            let ms = (wait + Duration::from_millis(200)).as_millis().min(i32::MAX as u128) as u32;
+            SetTimer(Some(hub), BACKUP, ms, None);
+        } else {
+            let _ = KillTimer(Some(hub), BACKUP);
+        }
     }
 }
 
@@ -56,10 +87,46 @@ pub fn tell(news: News) {
     });
 }
 
+/// Draws whatever has changed in Countlet's windows, without waiting for the event loop.
+fn draw_all() {
+    unsafe extern "system" fn draw(h: HWND, _: LPARAM) -> BOOL {
+        unsafe {
+            if IsWindowVisible(h).as_bool() {
+                let _ = RedrawWindow(Some(h), None, None, RDW_INTERNALPAINT | RDW_UPDATENOW);
+            }
+        }
+        true.into()
+    }
+    let _ = unsafe { EnumThreadWindows(GetCurrentThreadId(), Some(draw), LPARAM(0)) };
+}
+
+/// Whether a menu is open or a window is being dragged by its header.
+fn held_up() -> bool {
+    let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+    let known = unsafe { GetGUIThreadInfo(GetCurrentThreadId(), &mut info) }.is_ok();
+    known && info.flags.0 & (GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_INMOVESIZE).0 != 0
+}
+
 unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match msg {
         WM_HOTKEY => tell(News::Hotkey(w.0 as i32)),
         WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_POWERBROADCAST => tell(News::Surroundings),
+        WM_TIMER if w.0 == BACKUP => {
+            // Once only: the listener sets it again.
+            unsafe {
+                let _ = KillTimer(Some(hwnd), BACKUP);
+                SetTimer(Some(hwnd), FRAMES, 15, None);
+            }
+            tell(News::Overdue);
+        }
+        // Any call into the event loop moves its timers and animations on. Drawing must be asked for as well.
+        WM_TIMER if w.0 == FRAMES => {
+            if !held_up() {
+                let _ = unsafe { KillTimer(Some(hwnd), FRAMES) };
+            }
+            draw_all();
+            let _ = slint::invoke_from_event_loop(|| {});
+        }
         OPENED_AGAIN => tell(News::OpenedAgain),
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
     }

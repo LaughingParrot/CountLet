@@ -18,11 +18,12 @@ use countlet_core::{
     settings::{set_aside, Command, Settings, Shape},
 };
 use slint::{
-    winit_030::WinitWindowAccessor, ComponentHandle, Model, ModelRc, PhysicalPosition, SharedString, Timer, TimerMode,
-    VecModel,
+    winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor},
+    ComponentHandle, Model, ModelRc, PhysicalPosition, SharedString, Timer, TimerMode, VecModel,
 };
 use std::{
     cell::{Cell, RefCell},
+    io,
     path::PathBuf,
     rc::{Rc, Weak},
     time::{Duration, Instant},
@@ -37,6 +38,7 @@ const DRAG_START: f32 = 4.0;
 const RELEASE_LOST: Duration = Duration::from_millis(150);
 const MESSAGE_TIME: Duration = Duration::from_millis(2000);
 const MESSAGE_FADE: Duration = Duration::from_millis(300);
+const SAVE_AGAIN: Duration = Duration::from_millis(1500);
 
 struct Drag {
     mouse: (i32, i32),
@@ -58,6 +60,8 @@ pub struct App {
     /// The visible shape at its full width, in physical pixels.
     shape: Cell<Rect>,
     outline: RefCell<Vec<(Rect, i32)>>,
+    /// The settings window is open and shows everything the widget would.
+    hidden: Cell<bool>,
     drag: RefCell<Option<Drag>>,
     hovered: Cell<bool>,
     message: RefCell<Option<MessageWindow>>,
@@ -67,6 +71,7 @@ pub struct App {
     message_end: Timer,
     outline_end: Timer,
     save_soon: Timer,
+    failed_saves: Cell<u8>,
     pub dialogs: Dialogs,
 }
 
@@ -91,6 +96,7 @@ impl App {
             in_the_way: Cell::new(in_the_way),
             shape: Cell::new(Rect::new(0, 0, 0, 0)),
             outline: RefCell::default(),
+            hidden: Cell::new(false),
             drag: RefCell::default(),
             hovered: Cell::new(false),
             message: RefCell::default(),
@@ -100,6 +106,7 @@ impl App {
             message_end: Timer::default(),
             outline_end: Timer::default(),
             save_soon: Timer::default(),
+            failed_saves: Cell::new(0),
             dialogs: Dialogs::default(),
         });
         app.connect();
@@ -125,6 +132,14 @@ impl App {
         let f = self.link(|a, ()| a.release());
         self.ui.on_released(move || f(()));
         self.ui.on_hovered(self.link(App::hover));
+        let f = Rc::new(self.link(|a, ()| a.rescaled()));
+        self.ui.window().on_winit_window_event(move |_, e| {
+            if matches!(e, WindowEvent::ScaleFactorChanged { .. }) {
+                let f = f.clone();
+                Timer::single_shot(Duration::ZERO, move || f(()));
+            }
+            EventResult::Propagate
+        });
     }
 
     /// Receives shortcuts and news from Windows. A shortcut that is already taken is left out.
@@ -201,6 +216,7 @@ impl App {
         self.show_icon(v.state);
         self.fill_status(&v);
         let next = self.engine.borrow().next_change(now);
+        hub::backup(next);
         match next {
             // A little late is safer than a little early, which would need a second look.
             Some(wait) => {
@@ -258,12 +274,13 @@ impl App {
     fn on_event(&self, event: Option<Event>) {
         match event {
             Some(Event::TimeUp) => {
+                self.silence();
                 let s = self.settings.borrow();
                 if let Some(file) = &s.alert_sound {
                     sound::play_for(file, secs(s.alert_secs));
                 }
             }
-            Some(Event::AlertOver) => sound::stop(),
+            Some(Event::AlertOver) => self.silence(),
             None => {}
         }
     }
@@ -284,7 +301,7 @@ impl App {
         match result {
             Ok(event) => {
                 if was == State::TimeUp {
-                    sound::stop();
+                    self.silence();
                 }
                 self.on_event(event);
                 self.refresh();
@@ -323,9 +340,8 @@ impl App {
 
     /// Ends any current run.
     pub fn set_mode(&self, m: Mode) {
-        if self.view().state == State::TimeUp {
-            sound::stop();
-        }
+        // Also ends a preview, whose button cannot be used in stopwatch mode.
+        self.silence();
         self.engine.borrow_mut().set_mode(m);
         self.settings.borrow_mut().mode = m;
         self.refresh();
@@ -357,7 +373,11 @@ impl App {
                     None => {}
                 }
             }
-            News::OpenedAgain => self.ui.invoke_nudge(),
+            News::Overdue => self.refresh(),
+            News::OpenedAgain => match self.settings_in_view() {
+                Some(h) => window::focus(h),
+                None => self.ui.invoke_nudge(),
+            },
             News::Key(k) => self.key_pressed(k),
             News::KeysLost => self.stop_recording(),
             News::Surroundings => {
@@ -365,6 +385,19 @@ impl App {
                 self.refresh();
                 self.settle(self.fitted());
                 self.place();
+            }
+        }
+    }
+
+    /// The widget makes way for the open settings window, and returns to its place afterwards.
+    /// It also returns while that window is minimised, so that a running time is never out of sight.
+    pub fn show_or_hide(&self) {
+        let hide = self.settings_in_view().is_some();
+        let Some(h) = self.handle() else { return };
+        if self.hidden.replace(hide) != hide {
+            window::conceal(h, hide);
+            if hide {
+                self.hover(false);
             }
         }
     }
@@ -438,11 +471,7 @@ impl App {
     }
 
     fn end_move(&self) {
-        let before = self.anchor();
         self.settle(self.shape.get());
-        if let (true, Some(h)) = (before != self.anchor(), self.handle()) {
-            window::draw_now(h);
-        }
         self.place();
         self.save();
     }
@@ -460,7 +489,9 @@ impl App {
         m.set_dark(self.ui.get_dark());
         let scale = self.scale();
         let size = (self.px(m.get_full_width()), self.px(32.0));
-        let shape = self.shape.get();
+        // Beside the widget, or near the bottom of the settings window while that hides the widget.
+        let settings = self.settings_in_view().and_then(window::bounds);
+        let shape = settings.map_or(self.shape.get(), |s| Rect::new(s.x, s.y + s.h - self.px(56.0), s.w, 0));
         let areas = window::work_areas();
         let area = geometry::nearest(shape, &areas).unwrap_or(shape);
         let spot = geometry::message_spot(shape, size, area, (4.0 * scale) as i32);
@@ -548,6 +579,12 @@ impl App {
         self.update_outline();
     }
 
+    /// Another display scale: every size in pixels is different now.
+    fn rescaled(&self) {
+        self.take_size();
+        self.place();
+    }
+
     fn anchor(&self) -> Anchor {
         if self.ui.get_left() {
             Anchor::Left
@@ -620,22 +657,40 @@ impl App {
 
     /// Saves shortly after the last change, so quick changes are written once.
     pub fn save(&self) {
-        let f = self.link(|a, ()| a.save_now());
-        self.save_soon.start(TimerMode::SingleShot, Duration::from_millis(500), move || f(()));
+        self.save_after(Duration::from_millis(500));
     }
 
-    pub fn save_now(&self) {
+    fn save_after(&self, wait: Duration) {
+        let f = self.link(|a, ()| a.save_or_say());
+        self.save_soon.start(TimerMode::SingleShot, wait, move || f(()));
+    }
+
+    /// Another program may hold the file for a moment, so a failure is tried once more before it is shown.
+    fn save_or_say(&self) {
+        if self.save_now().is_ok() {
+            self.failed_saves.set(0);
+            return;
+        }
+        let failed = self.failed_saves.get().saturating_add(1);
+        self.failed_saves.set(failed);
+        match failed {
+            1 => self.save_after(SAVE_AGAIN),
+            2 => self.show_message("Settings could not be saved"),
+            // Shown already. The next change tries again.
+            _ => {}
+        }
+    }
+
+    pub fn save_now(&self) -> io::Result<()> {
         self.save_soon.stop();
         if self.in_the_way.get() {
-            if set_aside(&self.path).is_err() {
-                return;
-            }
+            set_aside(&self.path)?;
             self.in_the_way.set(false);
         }
         let mut s = self.settings.borrow_mut();
         s.fixed_edge = self.anchor();
         s.position = Some(self.shape.get().fixed_edge(s.fixed_edge));
-        let _ = s.save(&self.path);
+        s.save(&self.path)
     }
 
     pub fn settings(&self) -> &RefCell<Settings> {

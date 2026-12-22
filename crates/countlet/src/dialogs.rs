@@ -11,7 +11,7 @@ use countlet_core::{
     format::time_text,
     geometry::{self, Rect},
     hotkey::Hotkey,
-    settings::{duration_from_parts, Command, Recorded, Shape, Theme},
+    settings::{duration_from_parts, Command, Recorded, Shape, Theme, MAX_ALERT_SECS},
     status::status,
 };
 use slint::{
@@ -48,6 +48,8 @@ pub struct Dialogs {
     refused: RefCell<Option<(Command, String)>>,
     undo: RefCell<Option<(ClickSetup, &'static str)>>,
     undo_end: Timer,
+    previewing: Cell<bool>,
+    preview_end: Timer,
     shortcut_rows: Rc<VecModel<ShortcutRow>>,
     click_rows: Rc<VecModel<ClickRow>>,
     click_cells: RefCell<Vec<Rc<VecModel<ClickCell>>>>,
@@ -59,6 +61,11 @@ fn mode_at(i: i32) -> Mode {
     } else {
         Mode::Timer
     }
+}
+
+/// The entry at a position that came from the interface.
+fn at<T: Copy>(all: &[T], i: i32) -> Option<T> {
+    all.get(usize::try_from(i).ok()?).copied()
 }
 
 /// Changes only what differs, so open lists and the keyboard focus stay where they are.
@@ -99,7 +106,8 @@ impl App {
         let f = self.link(|a, ()| a.close_panel());
         p.on_dismiss(move || f(()));
         let lost = self.link(|a, ()| {
-            if !window::ours_in_front() {
+            let settings = a.dialogs.settings.borrow().as_ref().and_then(|s| window::handle(s.window()));
+            if !window::ours_in_front() || settings.is_some_and(window::in_front) {
                 a.dialogs.panel_closed.set(Some(Instant::now()));
                 a.close_panel();
             }
@@ -154,6 +162,15 @@ impl App {
             f(());
             CloseRequestResponse::HideWindow
         });
+        let f = Rc::new(self.link(|a, ()| a.show_or_hide()));
+        s.window().on_winit_window_event(move |_, e| {
+            // Opening, minimising and restoring all bring one of these.
+            if matches!(e, WindowEvent::Focused(_) | WindowEvent::Resized(_) | WindowEvent::Occluded(_)) {
+                let f = f.clone();
+                Timer::single_shot(Duration::ZERO, move || f(()));
+            }
+            EventResult::Propagate
+        });
         let areas = window::work_areas();
         let area = geometry::nearest(self.shape(), &areas).unwrap_or(Rect::new(0, 0, 1280, 720));
         // On a low screen the window is shorter and its page scrolls.
@@ -173,7 +190,14 @@ impl App {
             let _ = s.hide();
             Timer::single_shot(Duration::ZERO, move || drop(s));
             self.end_questions();
+            self.show_or_hide();
         }
+    }
+
+    /// The settings window, unless it is closed or minimised.
+    pub fn settings_in_view(&self) -> Option<HWND> {
+        let s = self.dialogs.settings.borrow();
+        window::handle(s.as_ref()?.window()).filter(|h| window::is_open(*h))
     }
 
     fn end_questions(&self) {
@@ -183,7 +207,44 @@ impl App {
         d.asked_keep.set(false);
         d.undo.take();
         d.undo_end.stop();
+        self.end_preview();
         self.fill();
+    }
+
+    // ---- Trying the alert sound ----
+
+    /// Plays the chosen sound as long as the alert would, or stops it.
+    fn preview(&self) {
+        let d = &self.dialogs;
+        if d.previewing.get() {
+            return self.end_preview();
+        }
+        let s = self.settings().borrow();
+        let Some(file) = &s.alert_sound else { return };
+        let length = Duration::from_secs(s.alert_secs.into());
+        sound::play_for(file, length);
+        let f = self.link(|a, ()| a.end_preview());
+        d.preview_end.start(TimerMode::SingleShot, length, move || f(()));
+        self.show_preview(true);
+    }
+
+    /// A real alert that is sounding goes on.
+    fn end_preview(&self) {
+        if self.dialogs.previewing.get() {
+            self.silence();
+        }
+    }
+
+    /// Stops the alert and any preview.
+    pub fn silence(&self) {
+        sound::stop();
+        self.dialogs.preview_end.stop();
+        self.show_preview(false);
+    }
+
+    fn show_preview(&self, on: bool) {
+        self.dialogs.previewing.set(on);
+        self.each_live(|l| l.set_previewing(on));
     }
 
     /// Shows a window at a place and gives it the keyboard.
@@ -364,24 +425,23 @@ impl App {
             a.save();
         }));
         l.on_choose_sound(self.link(|a, i: i32| {
+            a.end_preview();
             let file = a.dialogs.sounds.borrow().get((i - 1).max(0) as usize).map(|(f, _)| f.clone());
             a.settings().borrow_mut().alert_sound = if i > 0 { file } else { None };
             a.changed();
         }));
-        let f = self.link(|a, ()| {
-            let s = a.settings().borrow();
-            if let Some(f) = &s.alert_sound {
-                sound::play_for(f, Duration::from_secs(s.alert_secs.into()));
-            }
-        });
+        let f = self.link(|a, ()| a.preview());
         l.on_preview_sound(move || f(()));
         l.on_set_alert(self.link(|a, n: i32| {
-            a.set_alert(n as u8);
+            a.set_alert(n.clamp(1, MAX_ALERT_SECS.into()) as u8);
             a.changed();
         }));
         l.on_set_startup(self.link(|a, on| {
-            let _ = startup::set(on);
+            let failed = startup::set(on).is_err();
             a.fill();
+            if failed {
+                a.show_message("Windows did not allow this change");
+            }
         }));
         let f = self.link(|a, ()| a.open_settings());
         l.on_open_settings(move || f(()));
@@ -391,13 +451,10 @@ impl App {
 
         l.on_record(self.link(App::record));
         let f = self.link(|a, (r, c, action): (i32, i32, i32)| {
+            let choice = (at(&Click::ALL, r), at(&Column::ALL, c), at(&ClickAction::ALL, action));
+            let (Some(click), Some(col), Some(action)) = choice else { return };
             let mode = a.tab_mode();
-            let table = &mut a.settings().borrow_mut().clicks;
-            table.table_mut(mode).set(
-                Click::ALL[r as usize],
-                Column::ALL[c as usize],
-                ClickAction::ALL[action as usize],
-            );
+            a.settings().borrow_mut().clicks.table_mut(mode).set(click, col, action);
             a.dialogs.undo.take();
         });
         let done = self.link(|a, ()| a.changed());
@@ -406,8 +463,9 @@ impl App {
             done(());
         });
         l.on_reset_row(self.link(|a, r: i32| {
+            let Some(click) = at(&Click::ALL, r) else { return };
             let mode = a.tab_mode();
-            a.reset("Row reset", |s| s.table_mut(mode).reset_row(Click::ALL[r as usize]));
+            a.reset("Row reset", |s| s.table_mut(mode).reset_row(click));
         }));
         l.on_reset_clicks(self.link(|a, both| a.reset_clicks(both == 1)));
         l.on_choose_per_mode(self.link(App::choose_per_mode));
@@ -466,8 +524,8 @@ impl App {
             dialog::record(false);
             self.hotkeys().borrow_mut().resume();
         }
-        if let Some(c) = usize::try_from(row).ok().and_then(|i| Command::ALL.get(i)) {
-            d.recording.set(Some(*c));
+        if let Some(c) = at(&Command::ALL, row) {
+            d.recording.set(Some(c));
             self.hotkeys().borrow_mut().pause();
             dialog::record(true);
         }
@@ -553,5 +611,19 @@ impl App {
         });
         d.undo_end.start(TimerMode::SingleShot, UNDO_TIME, move || f(()));
         self.changed();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wrong_list_position_is_ignored() {
+        assert_eq!(at(&Click::ALL, 0), Some(Click::ALL[0]));
+        assert_eq!(at(&Click::ALL, 3), Some(Click::ALL[3]));
+        for i in [-1, 4, i32::MIN, i32::MAX] {
+            assert_eq!(at(&Click::ALL, i), None, "{i}");
+        }
     }
 }

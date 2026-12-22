@@ -11,7 +11,8 @@ pub struct Taken;
 /// Presses arrive at the given window as `WM_HOTKEY` with an id for [`Hotkeys::command`].
 pub struct Hotkeys {
     window: Option<HWND>,
-    active: BTreeMap<Command, (i32, Hotkey)>,
+    /// The id, the keys, and whether Windows really gave them to Countlet.
+    active: BTreeMap<Command, (i32, Hotkey, bool)>,
     next_id: i32,
 }
 
@@ -37,7 +38,7 @@ impl Hotkeys {
     /// Takes the new shortcut before giving up the old one, so a failure changes nothing.
     pub fn set(&mut self, c: Command, k: Option<Hotkey>) -> Result<(), Taken> {
         let old = self.active.get(&c).copied();
-        if old.map(|o| o.1) == k {
+        if old.map(|o| o.1) == k && old.is_none_or(|o| o.2) {
             return Ok(());
         }
         if let Some(k) = k {
@@ -46,11 +47,11 @@ impl Hotkeys {
                 return Err(Taken);
             }
             self.next_id += 1;
-            self.active.insert(c, (id, k));
+            self.active.insert(c, (id, k, true));
         } else {
             self.active.remove(&c);
         }
-        if let Some((id, _)) = old {
+        if let Some((id, _, true)) = old {
             release(self.window, id);
         }
         Ok(())
@@ -58,17 +59,22 @@ impl Hotkeys {
 
     /// Lets the settings page receive the keys while a new shortcut is recorded.
     pub fn pause(&mut self) {
-        self.active.values().for_each(|(id, _)| release(self.window, *id));
+        for (id, _, on) in self.active.values_mut() {
+            if std::mem::take(on) {
+                release(self.window, *id);
+            }
+        }
     }
 
+    /// Another app may have taken one meanwhile. It is then not active, and is tried again next time.
     pub fn resume(&mut self) {
-        self.active.values().for_each(|(id, k)| {
-            register(self.window, *id, *k);
-        });
+        for (id, k, on) in self.active.values_mut() {
+            *on = *on || register(self.window, *id, *k);
+        }
     }
 
     pub fn is_active(&self, c: Command) -> bool {
-        self.active.contains_key(&c)
+        self.active.get(&c).is_some_and(|a| a.2)
     }
 
     pub fn command(&self, id: i32) -> Option<Command> {
@@ -130,9 +136,34 @@ mod tests {
     }
 
     #[test]
+    fn a_shortcut_taken_while_recording_is_noticed_and_comes_back() {
+        const F10: u16 = 0x79;
+        let mut mine = Hotkeys::new(None);
+        mine.set(Command::Stop, Some(key(F10))).unwrap();
+        mine.pause();
+        let (ready, wait_ready) = std::sync::mpsc::channel();
+        let (done, wait_done) = std::sync::mpsc::channel::<()>();
+        let other = std::thread::spawn(move || {
+            assert!(register(None, 99, key(F10)));
+            ready.send(()).unwrap();
+            let _ = wait_done.recv();
+            release(None, 99);
+        });
+        wait_ready.recv().unwrap();
+        mine.resume();
+        assert!(!mine.is_active(Command::Stop), "the settings page must show that it does not work");
+        assert_eq!(mine.set(Command::Stop, Some(key(F10))), Err(Taken));
+        done.send(()).unwrap();
+        other.join().unwrap();
+        assert_eq!(mine.set(Command::Stop, Some(key(F10))), Ok(()));
+        assert!(mine.is_active(Command::Stop));
+        elsewhere(key(F10), |got| assert!(!got));
+    }
+
+    #[test]
     fn a_press_finds_its_command() {
         let mut mine = Hotkeys::new(None);
-        mine.set(Command::Restart, Some(key(0x79))).unwrap();
+        mine.set(Command::Restart, Some(key(0x78))).unwrap();
         let id = mine.active[&Command::Restart].0;
         assert_eq!(mine.command(id), Some(Command::Restart));
         assert_eq!(mine.command(12345), None);
