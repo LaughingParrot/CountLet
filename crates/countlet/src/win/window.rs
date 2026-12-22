@@ -1,5 +1,6 @@
 //! Window behaviour that Slint does not offer: no focus, clicks beside the shape, screen areas.
 
+use super::hub::{tell, News};
 use countlet_core::geometry::Rect;
 use slint::winit_030::{
     winit::{
@@ -15,6 +16,7 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{Dwm::*, Gdi::*},
+        System::Threading::GetCurrentThreadId,
         UI::{
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Input::{KeyboardAndMouse::*, *},
@@ -80,6 +82,42 @@ unsafe extern "system" fn no_frame(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: u
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         _ => unsafe { DefSubclassProc(h, msg, w, l) },
     }
+}
+
+/// Slint can only show the plain menu of Windows for the tray icon. This takes over the right click
+/// and returns whether that worked; otherwise the plain menu stays.
+pub fn watch_tray() -> bool {
+    const FROM_ICON: u32 = WM_APP + 1;
+    unsafe extern "system" fn on_tray(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
+        if msg == FROM_ICON && matches!(l.0 as u32 & 0xFFFF, WM_RBUTTONUP | WM_CONTEXTMENU) {
+            tell(News::TrayMenu);
+            return LRESULT(0);
+        }
+        unsafe { DefSubclassProc(h, msg, w, l) }
+    }
+    unsafe extern "system" fn find(h: HWND, found: LPARAM) -> windows::core::BOOL {
+        let mut name = [0; 32];
+        let n = unsafe { GetClassNameW(h, &mut name) } as usize;
+        if String::from_utf16_lossy(&name[..n]) == "SlintSystemTrayWindow" {
+            unsafe { *(found.0 as *mut Option<HWND>) = Some(h) };
+        }
+        true.into()
+    }
+    let mut tray: Option<HWND> = None;
+    unsafe {
+        let _ = EnumThreadWindows(GetCurrentThreadId(), Some(find), LPARAM(&raw mut tray as isize));
+        tray.is_some_and(|h| SetWindowSubclass(h, Some(on_tray), 3, 0).as_bool())
+    }
+}
+
+/// Display scale of the screen that holds a point.
+pub fn scale_at((x, y): (i32, i32)) -> f32 {
+    let (mut dx, mut dy) = (96, 96);
+    let _ = unsafe {
+        let screen = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
+        GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &mut dx, &mut dy)
+    };
+    dx as f32 / 96.0
 }
 
 /// Never takes focus and never shows in Alt+Tab or the taskbar.
@@ -197,12 +235,7 @@ pub fn report_failure(what: &str, why: &str) {
 
 /// Display scale of the main screen, which always holds the point (0, 0).
 pub fn main_scale() -> f32 {
-    let (mut x, mut y) = (96, 96);
-    let _ = unsafe {
-        let main = MonitorFromPoint(POINT::default(), MONITOR_DEFAULTTOPRIMARY);
-        GetDpiForMonitor(main, MDT_EFFECTIVE_DPI, &mut x, &mut y)
-    };
-    x as f32 / 96.0
+    scale_at((0, 0))
 }
 
 /// Usable screen areas without taskbars, the main screen first.

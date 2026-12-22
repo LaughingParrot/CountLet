@@ -13,7 +13,7 @@ pub struct Status {
     pub short_detail: String,
 }
 
-/// `run_secs` is the length of the current run, or of the next one when ready.
+/// `run_secs` is the length of the current run, or of the next one when ready, or the stopwatch's interval.
 /// `local_secs_of_day` is the clock on the wall, used only to say when the timer ends.
 pub fn status(v: &View, mode: Mode, run_secs: u32, local_secs_of_day: u32) -> Status {
     let time = time_text(v.secs);
@@ -33,11 +33,21 @@ pub fn status(v: &View, mode: Mode, run_secs: u32, local_secs_of_day: u32) -> St
             make(format!("{time} left"), format!("Timer paused, set to {length}"), "Paused".into())
         }
         (_, State::TimeUp) => same("Time is up".into(), format!("{length} finished")),
-        (Mode::Stopwatch, State::Running) => same(time, "Stopwatch running".into()),
-        (Mode::Stopwatch, State::Paused) => same(time, "Stopwatch paused".into()),
+        (Mode::Stopwatch, State::Running) => {
+            let every = every_text(run_secs);
+            make(time, format!("Stopwatch running, alert {every}"), format!("Alert {every}"))
+        }
+        (Mode::Stopwatch, State::Paused) => {
+            make(time, format!("Stopwatch paused, alert {}", every_text(run_secs)), "Paused".into())
+        }
         (Mode::Stopwatch, State::Ready) if v.final_time.is_some() => same(time, "Stopwatch stopped".into()),
         (Mode::Stopwatch, State::Ready) => {
-            make("Ready to start".into(), "Stopwatch starts from zero".into(), "Starts from zero".into())
+            let every = every_text(run_secs);
+            make(
+                "Ready to start".into(),
+                format!("Stopwatch starts from zero, alert {every}"),
+                format!("Alert {every}"),
+            )
         }
     }
 }
@@ -51,6 +61,12 @@ fn length_text(secs: u32) -> String {
         (h, 0, 0) => named(h, "hour"),
         _ => time_text(secs.into()).digits,
     }
+}
+
+/// "every 5 minutes", or "every minute" for a single one.
+fn every_text(secs: u32) -> String {
+    let length = length_text(secs);
+    format!("every {}", length.strip_prefix("1 ").unwrap_or(&length))
 }
 
 fn clock_text(secs: u64) -> String {
@@ -67,7 +83,7 @@ mod tests {
     const NOON: u32 = 12 * 3600;
 
     fn view(state: State, secs: u64) -> View {
-        View { secs, fraction: 0.5, state, low: false, final_time: None }
+        View { secs, fraction: 0.5, state, low: false, final_time: None, alerting: false }
     }
 
     fn check(s: Status, title: &str, detail: &str, short: &str) {
@@ -113,13 +129,13 @@ mod tests {
 
     #[test]
     fn stopwatch() {
-        let s = status(&view(State::Running, 75), Mode::Stopwatch, 1500, NOON);
-        check(s, "1:15", "Stopwatch running", "Stopwatch running");
-        let s = status(&view(State::Paused, 75), Mode::Stopwatch, 1500, NOON);
-        check(s, "1:15", "Stopwatch paused", "Stopwatch paused");
+        let s = status(&view(State::Running, 75), Mode::Stopwatch, 300, NOON);
+        check(s, "1:15", "Stopwatch running, alert every 5 minutes", "Alert every 5 minutes");
+        let s = status(&view(State::Paused, 75), Mode::Stopwatch, 60, NOON);
+        check(s, "1:15", "Stopwatch paused, alert every minute", "Paused");
         let stopped = View { final_time: Some(75), ..view(State::Ready, 75) };
-        check(status(&stopped, Mode::Stopwatch, 1500, NOON), "1:15", "Stopwatch stopped", "Stopwatch stopped");
-        let s = status(&view(State::Ready, 0), Mode::Stopwatch, 1500, NOON);
-        check(s, "Ready to start", "Stopwatch starts from zero", "Starts from zero");
+        check(status(&stopped, Mode::Stopwatch, 60, NOON), "1:15", "Stopwatch stopped", "Stopwatch stopped");
+        let s = status(&view(State::Ready, 0), Mode::Stopwatch, 90, NOON);
+        check(s, "Ready to start", "Stopwatch starts from zero, alert every 1:30", "Alert every 1:30");
     }
 }

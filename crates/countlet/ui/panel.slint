@@ -51,15 +51,13 @@ export component PanelWindow inherits Window {
         }
         Row {
             y: 166px;
-            text: "Duration";
-            enabled: !Live.stopwatch;
+            text: Live.stopwatch ? "Alert every" : "Duration";
             DurationBoxes {
                 x: parent.width - self.preferred-width;
                 y: 9px;
                 width: self.preferred-width;
                 height: 30px;
                 box-width: 60px;
-                enabled: !Live.stopwatch;
                 hours: Live.hours;
                 minutes: Live.minutes;
                 seconds: Live.seconds;
@@ -75,9 +73,8 @@ export component PanelWindow inherits Window {
         Row {
             y: 262px;
             text: "Alert sound";
-            enabled: !Live.stopwatch;
-            DropDown { x: parent.width - self.width - 36px; width: 150px; enabled: !Live.stopwatch; choices: Live.sounds; current: Live.sound; chosen(i) => { Live.choose-sound(i); } }
-            IconButton { x: parent.width - 30px; glyph: Live.previewing ? "\u{E71A}" : "\u{E768}"; enabled: !Live.stopwatch && Live.sound > 0; clicked => { Live.preview-sound(); } }
+            DropDown { x: parent.width - self.width - 36px; width: 150px; choices: Live.sounds; current: Live.sound; chosen(i) => { Live.choose-sound(i); } }
+            IconButton { x: parent.width - 30px; glyph: Live.previewing ? "\u{E71A}" : "\u{E768}"; enabled: Live.sound > 0; clicked => { Live.preview-sound(); } }
         }
 
         Rectangle {
@@ -110,6 +107,7 @@ export component PanelWindow inherits Window {
     }
 }
 
+// A right click opens `TrayMenu`. This plain menu is only for the case that it cannot.
 export component Tray inherits SystemTrayIcon {
     callback open();
     callback quit();

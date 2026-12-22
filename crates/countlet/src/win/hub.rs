@@ -23,6 +23,8 @@ pub enum News {
     Surroundings,
     /// The next change is overdue, because an open menu holds up the usual timer.
     Overdue,
+    /// A right click on the tray icon.
+    TrayMenu,
     /// Someone opened Countlet again.
     OpenedAgain,
     /// A key pressed while recording a shortcut.

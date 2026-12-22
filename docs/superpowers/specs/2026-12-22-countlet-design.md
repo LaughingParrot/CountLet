@@ -66,11 +66,11 @@ Picture: `13-operating-modes.png`.
 
 **Timer** counts down from a set duration, which starts at 25 minutes. Allowed range: 1 second to 99:59:59 **(my call)**.
 
-**Stopwatch** counts up from `0 sec`. The ring fills once a minute and stays green. There is no alert. Stop freezes the final time, and the next click starts from zero. The disc shows the final time in a small label below it.
+**Stopwatch** counts up from `0 sec`. The user chooses how often it alerts, one minute at first. The ring fills once per interval; then the alert sound plays and the widget glows green for the alert duration, or until the next interval if that is sooner, while the stopwatch goes on. Missed intervals, for example during sleep, give one alert. A sound of None gives only the glow. Stop freezes the final time, and the next click starts from zero. The disc shows the final time in a small label below it.
 
 Rules:
 - Changing mode while running or paused asks first.
-- Duration and alerts are greyed out in stopwatch mode.
+- In stopwatch mode, Duration becomes "Alert every". Both values are kept. The alert options apply to both modes. A new interval applies at once.
 - A new duration set while running applies from the next start or restart **(my call)**.
 - Time is measured against the real clock. If the computer sleeps past the end, the alert happens on waking **(my call)**.
 - Quitting ends the current run. Settings and position are kept **(my call)**.
@@ -81,7 +81,7 @@ Rules:
 2. The disc's ring breaks into waves: `((•))`.
 3. The widget returns to Ready by itself. A click during the alert starts again. Stop, as a shortcut, a button or Ctrl + click, ends the alert at once.
 
-Alert sounds come from `C:\Windows\Media`. The default is Windows Notify Calendar, a soft chime that plays once in the default 2 s. There is a preview button and a None option.
+Alert sounds come from `C:\Windows\Media`. The default is Windows Notify Calendar, a soft chime that plays once in the default 2 s. There is a preview button and a None option. The user can also choose any sound file (WAV, MP3, M4A, FLAC, WMA and others Windows can play). Countlet keeps its own copy of the first 30 seconds, so the original can be moved or deleted. If a sound is missing, the default plays instead.
 
 ## 5. Clicks
 
@@ -190,6 +190,8 @@ Pictures: `4-settings-from-tray.png`, `5-start-menu.png`, `16-settings-dark.png`
 
 **Quick panel:** clicking the tray icon opens a small panel beside the tray. It has live status with pause, restart and stop, then Mode, Duration, Shape, Alert sound with preview, Snap to title bar, Follow active window, Advanced settings and Quit. It closes when the user clicks elsewhere **(my call)**.
 
+**Tray menu:** a right click on the tray icon opens a menu in Countlet's own style: the live status; Start, Pause or Resume, Restart and Stop with their shortcuts; one-click times (in stopwatch mode, intervals); Timer or Stopwatch; Pill or Disc; Advanced settings; Quit. The times and the mode cannot end a running timer by accident: they are greyed out until it is stopped. Arrow keys, Enter and Escape work **(my call)**.
+
 **Advanced settings:** a full window with a sidebar and solid background. Every page has the live status at the top, for example "24:18 left. Timer running, set to 40 minutes. Ends at 5:29 PM". It is green, amber, red or grey to match the state.
 
 | Group | Page | Contents |
@@ -200,7 +202,8 @@ Pictures: `4-settings-from-tray.png`, `5-start-menu.png`, `16-settings-dark.png`
 | Controls | Shortcuts | The five shortcuts |
 | Controls | Click actions | The click table |
 
-- While this window is open the widget is hidden, because everything it shows is already there. It returns to exactly the same place when the window is closed, and also while it is minimised, so a running time is never out of sight.
+- General and Alerts show the working widget: same time, clicks, hover icons and alert as on the desktop.
+- While this window is open the widget on the desktop is hidden, because everything it shows is already there. It returns to exactly the same place when the window is closed, and also while it is minimised, so a running time is never out of sight.
 - Changes apply at once; there is no Save button. Quit Countlet is at the bottom of the sidebar.
 - Sub-options are greyed out when their main switch is off, and keep their values.
 

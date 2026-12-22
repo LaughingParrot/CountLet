@@ -88,7 +88,8 @@ impl App {
         let ui = window::quietly(WidgetWindow::new)?;
         let digits = Rc::new(VecModel::from(vec![SharedString::new(); PLACES]));
         ui.set_digits(ModelRc::from(digits.clone()));
-        let engine = Engine::new(settings.mode, secs(settings.duration_secs), secs(settings.alert_secs));
+        let mut engine = Engine::new(settings.mode, secs(settings.duration_secs), secs(settings.alert_secs));
+        engine.set_every(secs(settings.stopwatch_every_secs), clock::now());
         let app = Rc::new_cyclic(|me| App {
             me: me.clone(),
             ui,
@@ -252,6 +253,7 @@ impl App {
         // Steps of half a degree: smaller ones cannot be seen and would only cause drawing.
         self.ui.set_fraction((v.fraction * 720.0).round() / 720.0);
         self.ui.set_low(v.low);
+        self.ui.set_alerting(v.alerting);
         self.ui.set_state(v.state.into());
         let last = v.final_time.map(time_text).map(|t| format!("{} {}", t.digits, t.unit).trim_end().to_string());
         self.ui.set_final_text(last.unwrap_or_default().into());
@@ -267,6 +269,7 @@ impl App {
             l.set_time_width(ui.get_time_width());
             l.set_unit(ui.get_unit());
             l.set_low(ui.get_low());
+            l.set_alerting(ui.get_alerting());
             l.set_final_text(ui.get_final_text());
             l.set_nudges(self.nudges.get());
         });
@@ -298,11 +301,11 @@ impl App {
 
     fn on_event(&self, event: Option<Event>) {
         match event {
-            Some(Event::TimeUp) => {
+            Some(Event::TimeUp | Event::Interval) => {
                 self.silence();
                 let s = self.settings.borrow();
                 if let Some(file) = &s.alert_sound {
-                    sound::play_for(file, &self.own_sound(), secs(s.alert_secs));
+                    sound::play_for(file, &self.own_sound(), self.engine.borrow().alert_length());
                 }
             }
             Some(Event::AlertOver) => self.silence(),
@@ -311,21 +314,21 @@ impl App {
     }
 
     pub fn act(&self, a: Action) {
-        let was = self.view().state;
+        let was = self.view();
         let result = self.engine.borrow_mut().apply(a, clock::now());
         self.finish(was, result);
     }
 
     pub fn start_or_pause(&self) {
-        let was = self.view().state;
+        let was = self.view();
         let result = self.engine.borrow_mut().start_or_pause(clock::now());
         self.finish(was, result);
     }
 
-    fn finish(&self, was: State, result: Result<Option<Event>, Refused>) {
+    fn finish(&self, was: View, result: Result<Option<Event>, Refused>) {
         match result {
             Ok(event) => {
-                if was == State::TimeUp {
+                if was.state == State::TimeUp || was.alerting {
                     self.silence();
                 }
                 self.on_event(event);
@@ -365,7 +368,6 @@ impl App {
 
     /// Ends any current run.
     pub fn set_mode(&self, m: Mode) {
-        // Also ends a preview, whose button cannot be used in stopwatch mode.
         self.silence();
         self.engine.borrow_mut().set_mode(m);
         self.settings.borrow_mut().mode = m;
@@ -378,6 +380,17 @@ impl App {
         self.settings.borrow_mut().duration_secs = n;
         self.engine.borrow_mut().set_duration(secs(n));
         self.refresh();
+    }
+
+    /// How often the stopwatch alerts.
+    pub fn set_every(&self, n: u32) {
+        self.settings.borrow_mut().stopwatch_every_secs = n;
+        self.engine.borrow_mut().set_every(secs(n), clock::now());
+        self.refresh();
+    }
+
+    pub fn alert_length(&self) -> Duration {
+        self.engine.borrow().alert_length()
     }
 
     pub fn set_alert(&self, n: u8) {
@@ -398,6 +411,7 @@ impl App {
                     None => {}
                 }
             }
+            News::TrayMenu => self.open_menu(),
             News::Overdue => self.refresh(),
             News::OpenedAgain => match self.settings_in_view() {
                 Some(h) => window::focus(h),
@@ -687,8 +701,8 @@ impl App {
             Anchor::Left => self.px(ui.get_side()),
             Anchor::Right => ui.window().size().width as i32 - self.px(ui.get_side()) - w,
         };
-        // Enough for the double pulse, or for the red glow.
-        let edge = self.px(if ui.get_state() == WidgetState::TimeUp { 17.0 } else { 3.0 });
+        // Enough for the double pulse, or for the glow of an alert.
+        let edge = self.px(if ui.get_state() == WidgetState::TimeUp || ui.get_alerting() { 17.0 } else { 3.0 });
         let body = Rect::new(left - edge, self.px(ui.get_top()) - edge, w + 2 * edge, h + 2 * edge);
         let mut shapes = vec![(body, body.h / 2)];
         if ui.get_label() {

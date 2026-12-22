@@ -145,6 +145,8 @@ export component WidgetFace inherits Rectangle {
     in property <float> fraction: 1;
     in property <WidgetState> state;
     in property <bool> low;
+    // A stopwatch that has just reached its interval glows and goes on.
+    in property <bool> alerting;
     in property <bool> disc;
     in property <string> final-text;
     in property <IconKind> action;
@@ -160,13 +162,15 @@ export component WidgetFace inherits Rectangle {
     out property <length> unit-w: unit == "" ? 0px : measure.preferred-width + 5px;
     out property <length> label-w: final-measure.preferred-width + 16px;
     property <bool> time-up: state == WidgetState.time-up;
+    // Full while a stopwatch interval is announced.
+    property <float> ring: alerting ? 1 : fraction;
     property <color> state-colour: time-up ? Theme.red
         : state == WidgetState.paused ? Theme.amber
         : state == WidgetState.running ? Theme.green : Theme.ready;
     property <color> ring-colour: state == WidgetState.paused ? Theme.amber : low ? Theme.red : Theme.green;
 
     // Runs only during the alert.
-    property <float> beat: time-up ? mod(animation-tick(), 1s) / 1s : 0;
+    property <float> beat: time-up || alerting ? mod(animation-tick(), 1s) / 1s : 0;
 
     property <bool> nudging;
     property <duration> nudge-start;
@@ -185,8 +189,8 @@ export component WidgetFace inherits Rectangle {
     measure := Text { visible: false; text: unit; font-size: 13px; }
     final-measure := Text { visible: false; text: final-text; font-size: 12px; font-weight: 600; }
 
-    // Red glow: two rings that grow and fade.
-    for shift in time-up ? [0, 0.4] : []: Rectangle {
+    // The glow, red when time is up: two rings that grow and fade.
+    for shift in time-up || alerting ? [0, 0.4] : []: Rectangle {
         property <float> q: beat - shift;
         visible: q > 0;
         x: -q * 16px;
@@ -194,7 +198,7 @@ export component WidgetFace inherits Rectangle {
         width: shape-w + q * 32px;
         height: 44px + q * 32px;
         border-radius: self.height / 2;
-        background: Theme.red.with-alpha(0.4 * (1 - q));
+        background: (time-up ? Theme.red : Theme.green).with-alpha(0.4 * (1 - q));
     }
 
     body := Rectangle {
@@ -238,7 +242,7 @@ export component WidgetFace inherits Rectangle {
             }
         }
 
-        ring := Rectangle {
+        Rectangle {
             x: parent.width - 44px;
             width: 44px;
             opacity: disc ? 1 : 0;
@@ -247,10 +251,10 @@ export component WidgetFace inherits Rectangle {
             if !time-up: Circle {
                 across: 33px;
                 stroke-width: 4px;
-                stroke: fraction > 0.999 ? ring-colour : Theme.track;
+                stroke: ring > 0.999 ? ring-colour : Theme.track;
             }
-            if !time-up && fraction > 0.001 && fraction <= 0.999: Arc {
-                property <float> f: fraction;
+            if !time-up && ring > 0.001 && ring <= 0.999: Arc {
+                property <float> f: ring;
                 animate f { duration: 320ms; easing: ease-in-out; }
                 r: 16.5;
                 from: -90deg;
@@ -327,6 +331,8 @@ export component WidgetWindow inherits Window {
     in property <float> fraction: 1;
     in property <WidgetState> state;
     in property <bool> low;
+    // A stopwatch that has just reached its interval glows and goes on.
+    in property <bool> alerting;
     in property <bool> disc;
     in property <string> final-text;
     in property <IconKind> action;
@@ -368,6 +374,7 @@ export component WidgetWindow inherits Window {
         fraction: root.fraction;
         state: root.state;
         low: root.low;
+        alerting: root.alerting;
         disc: root.disc;
         final-text: root.final-text;
         action: root.action;

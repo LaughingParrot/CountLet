@@ -92,6 +92,13 @@ pub fn message_spot(widget: Rect, msg: (i32, i32), area: Rect, gap: i32) -> Rect
     Rect::new(widget.x + (widget.w - msg.0) / 2, y, msg.0, msg.1).inside(area)
 }
 
+/// A menu opened at the mouse: above and to the right when there is room, as Windows does beside the tray.
+pub fn menu_spot((x, y): (i32, i32), (w, h): (i32, i32), area: Rect) -> Rect {
+    let left = if x + w <= area.x + area.w { x } else { x - w };
+    let top = if y - h >= area.y { y - h } else { y };
+    Rect::new(left, top, w, h).inside(area)
+}
+
 /// The corner beside the tray.
 pub fn panel_spot(size: (i32, i32), area: Rect, margin: i32) -> Rect {
     Rect::new(area.x + area.w - size.0 - margin, area.y + area.h - size.1 - margin, size.0, size.1).inside(area)
@@ -175,6 +182,18 @@ mod tests {
         assert!(w(100, 100).contains((97, 146), 3));
         assert!(!w(100, 100).contains((96, 120), 3));
         assert!(!w(100, 100).contains((223, 120), 3));
+    }
+
+    #[test]
+    fn the_menu_opens_at_the_mouse_and_stays_on_screen() {
+        let at = |mouse| menu_spot(mouse, (260, 400), A);
+        assert_eq!(at((500, 900)), Rect::new(500, 500, 260, 400));
+        // Beside the clock: to the left, above the taskbar.
+        assert_eq!(at((1900, 1060)), Rect::new(1640, 632, 260, 400));
+        // A taskbar at the top: below the mouse.
+        assert_eq!(at((500, 10)), Rect::new(500, 10, 260, 400));
+        assert_eq!(at((-50, -50)), Rect::new(0, 0, 260, 400));
+        assert_eq!(menu_spot((5, 5), (260, 400), Rect::new(0, 0, 100, 100)), Rect::new(0, 0, 260, 400));
     }
 
     #[test]

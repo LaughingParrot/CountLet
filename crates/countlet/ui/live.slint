@@ -17,12 +17,14 @@ export global Live {
     in property <length> time-width;
     in property <string> unit;
     in property <bool> low;
+    in property <bool> alerting;
     in property <string> final-text;
     in property <IconKind> action;
     // Counts up each time the widget should pulse.
     in property <int> nudges;
     out property <bool> busy: state == WidgetState.running || state == WidgetState.paused;
 
+    // The timer's length, or how often the stopwatch alerts.
     in property <int> hours;
     in property <int> minutes;
     in property <int> seconds;
@@ -35,6 +37,9 @@ export global Live {
     in property <bool> startup;
 
     in property <[ShortcutRow]> shortcuts;
+    in property <string> run-keys;
+    in property <string> restart-keys;
+    in property <string> stop-keys;
     in property <int> recording: -1;
     in property <[ClickRow]> clicks;
     in property <bool> per-mode;
@@ -49,6 +54,7 @@ export global Live {
     callback stop();
     callback choose-mode(int);
     callback answer-mode(bool);
+    callback quick-time(int);
     callback type-duration(int, int, int);
     callback end-duration();
     callback choose-shape(int);

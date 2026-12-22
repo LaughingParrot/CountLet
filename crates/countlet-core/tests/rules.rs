@@ -85,6 +85,8 @@ fn random_use_never_breaks_the_rules() {
     for seed in 1..=60 {
         let mut dice = Dice(seed);
         let (mut mode, mut duration, mut alert) = (Mode::Timer, 5_000, 2_000);
+        // The stopwatch: its interval, the intervals announced, and how long the present alert has lasted.
+        let (mut every, mut reached, mut glow) = (60_000, 0, None::<u64>);
         let mut e = Engine::new(mode, ms(duration), ms(alert));
         let (mut state, mut run, mut used, mut up, mut last) = (State::Ready, duration, 0u64, 0u64, None);
         let mut now = 1_000_000;
@@ -98,6 +100,14 @@ fn random_use_never_breaks_the_rules() {
                     if mode == Mode::Timer && used >= run {
                         (state, up, event) = (State::TimeUp, 0, Some(Event::TimeUp));
                     }
+                    if mode == Mode::Stopwatch {
+                        glow = glow.map(|g| g + passed);
+                        if used / every > reached {
+                            (reached, glow, event) = (used / every, Some(0), Some(Event::Interval));
+                        } else if glow.is_some_and(|g| g >= alert.min(every)) {
+                            (glow, event) = (None, Some(Event::AlertOver));
+                        }
+                    }
                 }
                 State::TimeUp => {
                     up += passed;
@@ -109,7 +119,7 @@ fn random_use_never_breaks_the_rules() {
             }
             assert_eq!(e.tick(ms(now)), event, "seed {seed} step {step}");
 
-            match dice.below(9) {
+            match dice.below(10) {
                 0 => {
                     duration = 1_000 * (1 + dice.below(9));
                     e.set_duration(ms(duration));
@@ -117,13 +127,21 @@ fn random_use_never_breaks_the_rules() {
                 1 => {
                     let m = if dice.below(2) == 0 { Mode::Timer } else { Mode::Stopwatch };
                     if m != mode {
-                        (mode, state, last) = (m, State::Ready, None);
+                        (mode, state, last, glow) = (m, State::Ready, None, None);
                     }
                     e.set_mode(m);
                 }
                 2 => {
                     alert = 1_000 * (1 + dice.below(5));
                     e.set_alert(ms(alert));
+                }
+                9 => {
+                    every = [1_000, 3_000, 60_000, 7_000_000][dice.below(4) as usize];
+                    e.set_every(ms(every), ms(now));
+                    if state != State::Ready && mode == Mode::Stopwatch {
+                        reached = used / every;
+                    }
+                    // A shorter interval may also cut the present alert short: noticed at the next tick.
                 }
                 n => {
                     let a = ACTIONS[(n - 3) as usize % 5];
@@ -135,7 +153,7 @@ fn random_use_never_breaks_the_rules() {
                             true
                         }
                         _ if begins => {
-                            (state, run, used, last) = (State::Running, duration, 0, None);
+                            (state, run, used, last, reached) = (State::Running, duration, 0, None, 0);
                             true
                         }
                         (Action::Pause, State::Running) => {
@@ -150,11 +168,15 @@ fn random_use_never_breaks_the_rules() {
                         _ => false,
                     };
                     assert_eq!(ok, expected, "seed {seed} step {step} {a:?}");
+                    if ok {
+                        glow = None;
+                    }
                 }
             }
 
             let v = e.view(ms(now));
             assert_eq!(v.state, state, "seed {seed} step {step}");
+            assert_eq!(v.alerting, glow.is_some(), "seed {seed} step {step}");
             assert!((0.0..=1.0).contains(&v.fraction), "{}", v.fraction);
             let secs = match (mode, state) {
                 (Mode::Timer, State::Ready) => duration / 1_000,
@@ -181,6 +203,8 @@ fn random_use_never_breaks_the_rules() {
 fn shows_each_second_exactly_once() {
     for (mode, start) in [(Mode::Timer, 0), (Mode::Timer, 377), (Mode::Stopwatch, 0), (Mode::Stopwatch, 811)] {
         let mut e = Engine::new(mode, ms(90_000), ms(2_000));
+        // An alert is over at a full second, so it adds no extra step.
+        e.set_every(ms(100_000), ms(0));
         let mut now = 5_000 + start;
         e.apply(Action::Start, ms(now)).unwrap();
         let mut shown = vec![e.view(ms(now)).secs];

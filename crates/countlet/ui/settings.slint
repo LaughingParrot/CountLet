@@ -66,7 +66,8 @@ component WorkingWidget inherits Rectangle {
         unit: Live.unit;
         fraction: Live.fraction;
         // Trying the sound also shows how the alert looks.
-        state: Live.previewing ? WidgetState.time-up : Live.state;
+        state: Live.previewing && !Live.stopwatch ? WidgetState.time-up : Live.state;
+        alerting: Live.alerting || (Live.previewing && Live.stopwatch);
         low: Live.low;
         disc: Live.shape == 1;
         final-text: Live.final-text;
@@ -90,15 +91,13 @@ component General inherits Page {
     }
     Row {
         y: 243px;
-        name: "Duration";
-        detail: "How long the timer runs";
-        enabled: !Live.stopwatch;
+        name: Live.stopwatch ? "Alert every" : "Duration";
+        detail: Live.stopwatch ? "The ring fills and the alert sounds each time" : "How long the timer runs";
         DurationBoxes {
             x: parent.width - self.preferred-width;
             y: 15px;
             width: self.preferred-width;
             height: 30px;
-            enabled: !Live.stopwatch;
             hours: Live.hours;
             minutes: Live.minutes;
             seconds: Live.seconds;
@@ -137,30 +136,27 @@ component General inherits Page {
 
 component Alerts inherits Page {
     title: "Alerts";
-    detail: Live.stopwatch ? "The stopwatch has no alert. These apply in timer mode." : "Choose what happens when time is up.";
+    detail: Live.stopwatch ? "Choose what happens each time the stopwatch reaches its interval." : "Choose what happens when time is up.";
     WorkingWidget { }
     Row {
         y: 180px;
         name: "Alert sound";
-        detail: "Played when time is up";
-        enabled: !Live.stopwatch;
-        DropDown { x: parent.width - 188px; width: 150px; enabled: !Live.stopwatch; choices: Live.sounds; current: Live.sound; chosen(i) => { Live.choose-sound(i); } }
-        IconButton { x: parent.width - 32px; width: 32px; glyph: Live.previewing ? "\u{E71A}" : "\u{E768}"; enabled: !Live.stopwatch && Live.sound > 0; clicked => { Live.preview-sound(); } }
+        detail: Live.stopwatch ? "Played at every interval" : "Played when time is up";
+        DropDown { x: parent.width - 188px; width: 150px; choices: Live.sounds; current: Live.sound; chosen(i) => { Live.choose-sound(i); } }
+        IconButton { x: parent.width - 32px; width: 32px; glyph: Live.previewing ? "\u{E71A}" : "\u{E768}"; enabled: Live.sound > 0; clicked => { Live.preview-sound(); } }
     }
     Row {
         y: 243px;
         name: "Your own sound";
         detail: "Any sound file. Countlet keeps its own copy";
-        enabled: !Live.stopwatch;
-        TextButton { x: parent.width - self.width; height: 30px; enabled: !Live.stopwatch; text: "Choose file"; clicked => { Live.own-sound(); } }
+        TextButton { x: parent.width - self.width; height: 30px; text: "Choose file"; clicked => { Live.own-sound(); } }
     }
     Row {
         y: 306px;
         name: "Alert duration";
-        detail: "How long the sound and red alert last";
-        enabled: !Live.stopwatch;
+        detail: Live.stopwatch ? "How long the sound and the glow last" : "How long the sound and red alert last";
         last: true;
-        Stepper { x: parent.width - self.width; enabled: !Live.stopwatch; value: Live.alert-secs; minimum: 1; maximum: 30; unit: "sec"; changed-to(n) => { Live.set-alert(n); } }
+        Stepper { x: parent.width - self.width; value: Live.alert-secs; minimum: 1; maximum: 30; unit: "sec"; changed-to(n) => { Live.set-alert(n); } }
     }
 }
 

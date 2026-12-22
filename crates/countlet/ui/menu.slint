@@ -1,0 +1,184 @@
+import { Theme } from "theme.slint";
+import { Live } from "live.slint";
+import { Icon, Label } from "controls.slint";
+import { Arc, Circle, WidgetState } from "widget.slint";
+
+component Item inherits Rectangle {
+    in property <string> glyph;
+    in property <string> text;
+    in property <string> keys;
+    in property <bool> enabled: true;
+    in property <bool> danger;
+    in property <bool> current;
+    in property <color> ink: !enabled ? Theme.disabled : danger ? Theme.danger : Theme.text;
+    callback clicked();
+    callback entered();
+    width: 264px;
+    height: 34px;
+    border-radius: 5px;
+    background: current && enabled ? Theme.picked : transparent;
+    accessible-role: button;
+    accessible-label: text;
+    Icon { x: 11px; width: 16px; text: glyph; font-size: 14px; color: ink; }
+    Label { x: 39px; text: root.text; color: ink; }
+    Label { x: parent.width - self.width - 11px; text: keys; font-size: 11.5px; color: enabled ? Theme.text3 : Theme.disabled; }
+    touch := TouchArea {
+        changed has-hover => { if (self.has-hover) { entered(); } }
+        clicked => { if (root.enabled) { root.clicked(); } }
+    }
+}
+
+// Two choices side by side.
+component Pair inherits Rectangle {
+    in property <[string]> names;
+    in property <int> current;
+    in property <bool> enabled: true;
+    callback chosen(int);
+    height: 30px;
+    border-radius: 6px;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: Theme.field-edge;
+    for name[i] in names: Rectangle {
+        x: 2px + i * (parent.width - 4px) / 2;
+        y: 2px;
+        width: (parent.width - 4px) / 2;
+        height: 26px;
+        border-radius: 4.5px;
+        background: i == current ? (Theme.dark ? #ffffff24 : #141e3220) : touch.has-hover && enabled ? Theme.picked.with-alpha(0.05) : transparent;
+        accessible-role: button;
+        accessible-label: name;
+        Label { text: name; font-size: 13px; strong: i == current; color: i == current ? (enabled ? Theme.text : Theme.text2) : enabled ? Theme.text2 : Theme.disabled; }
+        touch := TouchArea { enabled: root.enabled; clicked => { if (i != current) { chosen(i); } } }
+    }
+}
+
+component Line inherits Rectangle {
+    height: 1px;
+    background: Theme.line;
+}
+
+// Opens with a right click on the tray icon.
+export component TrayMenu inherits Window {
+    in property <bool> dark <=> Theme.dark;
+    callback dismiss();
+    title: "Countlet menu";
+    no-frame: true;
+    always-on-top: true;
+    background: Theme.popup;
+    width: 276px;
+    height: 418px;
+    default-font-family: Theme.font;
+    init => { keys.focus(); }
+
+    property <color> state-colour: Live.state == WidgetState.running ? Theme.green
+        : Live.state == WidgetState.paused ? #f5a623
+        : Live.state == WidgetState.time-up ? Theme.red : #828c9c;
+    property <bool> can-stop: Live.busy || Live.state == WidgetState.time-up;
+    // The row under the mouse or chosen with the arrow keys; -1 is none.
+    property <int> at: -1;
+
+    function usable(i: int) -> bool { return i == 1 ? Live.busy : i == 2 ? can-stop : true; }
+    function step(by: int) {
+        at = at < 0 ? (by > 0 ? 0 : 4) : mod(at + by + 5, 5);
+        if (!usable(at)) { at = mod(at + by + 5, 5); }
+        if (!usable(at)) { at = mod(at + by + 5, 5); }
+    }
+    function act(i: int) {
+        if (!usable(i)) { return; }
+        // The window closes first, because an action may open another one.
+        root.dismiss();
+        if (i == 0) { Live.toggle-run(); }
+        if (i == 1) { Live.restart(); }
+        if (i == 2) { Live.stop(); }
+        if (i == 3) { Live.open-settings(); }
+        if (i == 4) { Live.quit(); }
+    }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.dismiss(); return accept; }
+            if (e.text == Key.DownArrow) { step(1); return accept; }
+            if (e.text == Key.UpArrow) { step(-1); return accept; }
+            if ((e.text == Key.Return || e.text == " ") && at >= 0) { act(at); return accept; }
+            return reject;
+        }
+    }
+
+    // The live status.
+    Rectangle {
+        y: 0px;
+        height: 64px;
+        background: state-colour.with-alpha(Theme.dark ? 0.22 : 0.18);
+        Rectangle {
+            x: 14px;
+            width: 44px;
+            height: 44px;
+            Circle { across: 32px; stroke-width: 4px; stroke: Live.fraction > 0.999 ? state-colour : Theme.track; }
+            if Live.fraction > 0.001 && Live.fraction <= 0.999: Arc {
+                r: 16;
+                from: -90deg;
+                sweep-by: Live.fraction * 360deg;
+                stroke: state-colour;
+                stroke-width: 4px;
+            }
+        }
+        Label { x: 70px; y: 24px - self.height / 2; text: Live.title; font-size: 16px; strong: true; }
+        Label { x: 70px; y: 44px - self.height / 2; width: parent.width - 80px; text: Live.short-detail; font-size: 12.5px; overflow: elide; color: Theme.dark ? #cdd4dc : Theme.text2; }
+    }
+
+    for item[i] in [
+        {
+            glyph: Live.state == WidgetState.running ? "\u{E769}" : "\u{E768}",
+            text: Live.state == WidgetState.running ? "Pause" : Live.state == WidgetState.paused ? "Resume" : "Start",
+            keys: Live.run-keys,
+        },
+        { glyph: "\u{E72C}", text: "Restart", keys: Live.restart-keys },
+        { glyph: "\u{E71A}", text: "Stop", keys: Live.stop-keys },
+    ]: Item {
+        x: 6px;
+        y: 70px + i * 34px;
+        glyph: item.glyph;
+        text: item.text;
+        keys: item.keys;
+        enabled: i == 0 || (i == 1 && Live.busy) || (i == 2 && can-stop);
+        current: at == i;
+        entered => { at = i; }
+        clicked => { act(i); }
+    }
+    Line { y: 178px; }
+
+    Label { x: 17px; y: 194px - self.height / 2; text: Live.stopwatch ? "Alert every" : "Start a timer"; font-size: 12px; color: Theme.text2; }
+    Label { x: parent.width - self.width - 17px; y: 194px - self.height / 2; text: Live.stopwatch || !Live.busy ? "minutes" : "stop first"; font-size: 12px; color: Theme.text3; }
+    for n[i] in [1, 5, 10, 15, 25, 45]: Rectangle {
+        property <bool> enabled: Live.stopwatch || !Live.busy;
+        property <bool> chosen: Live.hours * 60 + Live.minutes == n && Live.seconds == 0;
+        x: 14px + i * 42px;
+        y: 208px;
+        width: 38px;
+        height: 28px;
+        border-radius: 14px;
+        background: chip.has-hover && enabled ? Theme.picked : Theme.field;
+        border-width: chosen ? 1.6px : 1px;
+        border-color: chosen && enabled ? Theme.green : Theme.field-edge;
+        accessible-role: button;
+        accessible-label: n + " minutes";
+        Label { text: n; font-size: 13px; strong: chosen; color: enabled ? Theme.text : Theme.disabled; }
+        chip := TouchArea {
+            enabled: parent.enabled;
+            clicked => {
+                if (Live.stopwatch) { Live.quick-time(n); } else { root.dismiss(); Live.quick-time(n); }
+            }
+        }
+    }
+    Line { y: 250px; }
+
+    // Changing the mode ends a run, so it waits until the run is stopped.
+    Pair { x: 14px; y: 262px; width: parent.width - 28px; names: ["Timer", "Stopwatch"]; current: Live.stopwatch ? 1 : 0; enabled: !Live.busy; chosen(i) => { Live.choose-mode(i); } }
+    Pair { x: 14px; y: 298px; width: parent.width - 28px; names: ["Pill", "Disc"]; current: Live.shape; chosen(i) => { Live.choose-shape(i); } }
+    Line { y: 339px; }
+
+    Item { x: 6px; y: 344px; glyph: "\u{E713}"; text: "Advanced settings"; current: at == 3; entered => { at = 3; } clicked => { act(3); } }
+    Item { x: 6px; y: 378px; glyph: "\u{E7E8}"; text: "Quit Countlet"; danger: true; current: at == 4; entered => { at = 4; } clicked => { act(4); } }
+    Rectangle { border-width: 1px; border-color: Theme.dark ? #ffffff24 : #141e3230; border-radius: 8px; }
+}

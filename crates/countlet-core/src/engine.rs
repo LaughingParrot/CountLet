@@ -29,6 +29,8 @@ pub enum Action {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
     TimeUp,
+    /// The stopwatch has run for another interval. It goes on.
+    Interval,
     AlertOver,
 }
 
@@ -48,6 +50,8 @@ pub struct View {
     pub state: State,
     pub low: bool,
     pub final_time: Option<u64>,
+    /// The stopwatch has just reached an interval.
+    pub alerting: bool,
 }
 
 /// Times are kept as fixed points, never as a running count, so a late tick cannot cause drift.
@@ -77,13 +81,28 @@ pub struct Engine {
     run: Duration,
     alert: Duration,
     phase: Phase,
+    /// The stopwatch alerts each time it has run this long.
+    every: Duration,
+    /// How many intervals of this run are already announced.
+    reached: u128,
+    /// When the present interval alert began.
+    alert_since: Option<Duration>,
 }
 
 type Outcome = Result<Option<Event>, Refused>;
 
 impl Engine {
     pub fn new(mode: Mode, duration: Duration, alert: Duration) -> Self {
-        Engine { mode, duration, run: duration, alert, phase: Phase::Ready { final_time: None } }
+        Engine {
+            mode,
+            duration,
+            run: duration,
+            alert,
+            phase: Phase::Ready { final_time: None },
+            every: Duration::from_secs(60),
+            reached: 0,
+            alert_since: None,
+        }
     }
 
     pub fn mode(&self) -> Mode {
@@ -99,9 +118,29 @@ impl Engine {
         self.alert = d;
     }
 
+    /// How often the stopwatch alerts. Applies at once; intervals already passed stay silent.
+    pub fn set_every(&mut self, d: Duration, now: Duration) {
+        self.every = d.max(Duration::from_secs(1));
+        self.reached = self.intervals(now);
+    }
+
+    fn intervals(&self, now: Duration) -> u128 {
+        self.used(now).as_nanos() / self.every.as_nanos().max(1)
+    }
+
+    /// How long the sound and the glow last. A stopwatch alert ends before the next one is due.
+    pub fn alert_length(&self) -> Duration {
+        if self.mode == Mode::Stopwatch {
+            self.alert.min(self.every)
+        } else {
+            self.alert
+        }
+    }
+
     /// Stops the current run.
     pub fn set_mode(&mut self, m: Mode) {
         if m != self.mode {
+            self.alert_since = None;
             self.mode = m;
             self.phase = Phase::Ready { final_time: None };
         }
@@ -118,15 +157,29 @@ impl Engine {
 
     fn begin(&mut self, now: Duration) {
         self.run = self.duration;
+        self.reached = 0;
         self.phase = Phase::Running { since: now, used: Duration::ZERO };
     }
 
-    /// Notices the end of the timer or of the alert.
+    /// Notices the end of the timer or of an alert, and each interval of the stopwatch.
     pub fn tick(&mut self, now: Duration) -> Option<Event> {
         match self.phase {
             Phase::Running { .. } if self.mode == Mode::Timer && self.used(now) >= self.run => {
                 self.phase = Phase::TimeUp { since: now };
                 Some(Event::TimeUp)
+            }
+            Phase::Running { .. } if self.mode == Mode::Stopwatch => {
+                let reached = self.intervals(now);
+                if reached > self.reached {
+                    self.reached = reached;
+                    self.alert_since = Some(now);
+                    return Some(Event::Interval);
+                }
+                let over = self.alert_since.is_some_and(|t| now.saturating_sub(t) >= self.alert_length());
+                over.then(|| {
+                    self.alert_since = None;
+                    Event::AlertOver
+                })
             }
             Phase::TimeUp { since } if now.saturating_sub(since) >= self.alert => {
                 self.phase = Phase::Ready { final_time: None };
@@ -140,6 +193,10 @@ impl Engine {
         let event = self.tick(now);
         // A pause or stop that arrives as the timer ends must not swallow the alert.
         if event == Some(Event::TimeUp) && matches!(a, Action::Pause | Action::Stop) {
+            return Ok(event);
+        }
+        // Starting a running stopwatch changes nothing, but its alert must still be heard.
+        if event == Some(Event::Interval) && matches!(a, Action::Start | Action::Resume) {
             return Ok(event);
         }
         match (a, self.phase) {
@@ -161,6 +218,8 @@ impl Engine {
             (Action::Stop, Phase::TimeUp { .. }) => self.phase = Phase::Ready { final_time: None },
             (Action::Stop, Phase::Ready { .. }) => return Err(Refused::AlreadyStopped),
         }
+        // Whoever acts has noticed the alert.
+        self.alert_since = None;
         Ok(None)
     }
 
@@ -172,9 +231,11 @@ impl Engine {
         self.apply(a, now)
     }
 
-    /// Length of the current run, or of the next one when ready.
+    /// Length of the current run, or of the next one when ready. For a stopwatch, its interval.
     pub fn run_length(&self) -> Duration {
-        if matches!(self.phase, Phase::Ready { .. }) {
+        if self.mode == Mode::Stopwatch {
+            self.every
+        } else if matches!(self.phase, Phase::Ready { .. }) {
             self.duration
         } else {
             self.run
@@ -194,15 +255,17 @@ impl Engine {
                 Phase::Ready { final_time } => final_time.map(|d| d.as_secs()),
                 _ => None,
             };
-            let fraction = (used.as_secs_f64() % 60.0 / 60.0) as f32;
-            return View { secs: used.as_secs(), fraction, state, low: false, final_time };
+            let part = Duration::from_nanos_u128(used.as_nanos() % self.every.as_nanos().max(1));
+            let fraction = part.div_duration_f64(self.every) as f32;
+            let alerting = self.alert_since.is_some();
+            return View { secs: used.as_secs(), fraction, state, low: false, final_time, alerting };
         }
         let total = if state == State::Ready { self.duration } else { self.run };
         let left = total.saturating_sub(used);
         let secs = left.as_secs() + u64::from(left.subsec_nanos() > 0);
         let fraction = if total.is_zero() { 0.0 } else { left.div_duration_f64(total) as f32 };
         let low = matches!(state, State::Running | State::Paused) && left * 5 <= total;
-        View { secs, fraction, state, low, final_time: None }
+        View { secs, fraction, state, low, final_time: None, alerting: false }
     }
 
     /// How long until the view changes by itself. `None` means no timer is needed.
@@ -215,7 +278,9 @@ impl Engine {
                 let used = self.used(now);
                 let part = |d: Duration| Duration::from_nanos(d.subsec_nanos().into());
                 if self.mode == Mode::Stopwatch {
-                    return Some(SECOND - part(used));
+                    let second = SECOND - part(used);
+                    let over = self.alert_since.map(|t| (t + self.alert_length()).saturating_sub(now));
+                    return Some(over.map_or(second, |o| second.min(o)));
                 }
                 let left = self.run.saturating_sub(used);
                 let p = part(left);
@@ -358,7 +423,7 @@ mod tests {
         assert_eq!(e.view(s(30.0)).fraction, 0.5);
         assert_eq!(e.view(s(90.0)).fraction, 0.5);
         assert!(!e.view(s(58.0)).low);
-        assert_eq!(e.tick(s(100_000.0)), None);
+        assert_eq!(e.view(s(100_000.0)).state, State::Running);
         e.apply(Action::Restart, s(0.0)).unwrap();
         e.apply(Action::Stop, s(75.0)).unwrap();
         let v = e.view(s(200.0));
@@ -397,5 +462,113 @@ mod tests {
         assert_eq!(e.run_length(), s(1500.0));
         e.apply(Action::Stop, s(1.0)).unwrap();
         assert_eq!(e.run_length(), s(60.0));
+    }
+
+    /// A running stopwatch that alerts every `every` seconds, for `alert` seconds.
+    fn alerting(every: f64, alert: f64) -> Engine {
+        let mut e = Engine::new(Mode::Stopwatch, s(1500.0), s(alert));
+        e.set_every(s(every), s(0.0));
+        e.apply(Action::Start, s(0.0)).unwrap();
+        e
+    }
+
+    #[test]
+    fn a_stopwatch_alerts_at_every_interval_and_goes_on() {
+        let mut e = alerting(10.0, 2.0);
+        assert_eq!(e.tick(s(9.9)), None);
+        assert!((e.view(s(5.0)).fraction - 0.5).abs() < 1e-6);
+        for n in 1..=3 {
+            let at = f64::from(n) * 10.0;
+            assert_eq!(e.tick(s(at)), Some(Event::Interval));
+            assert_eq!(e.tick(s(at + 0.1)), None);
+            let v = e.view(s(at + 1.0));
+            assert_eq!((v.secs, v.state, v.alerting), (at as u64 + 1, State::Running, true));
+            assert_eq!(e.tick(s(at + 2.0)), Some(Event::AlertOver));
+            assert!(!e.view(s(at + 2.0)).alerting);
+        }
+    }
+
+    #[test]
+    fn a_long_alert_ends_before_the_next_interval() {
+        let mut e = alerting(3.0, 30.0);
+        assert_eq!(e.tick(s(3.0)), Some(Event::Interval));
+        assert_eq!(e.alert_length(), s(3.0));
+        assert_eq!(e.tick(s(5.9)), None);
+        assert_eq!(e.tick(s(6.0)), Some(Event::Interval));
+        assert!(e.view(s(6.0)).alerting);
+    }
+
+    #[test]
+    fn missed_intervals_give_one_alert() {
+        // The computer slept through six of them.
+        let mut e = alerting(10.0, 2.0);
+        assert_eq!(e.tick(s(65.0)), Some(Event::Interval));
+        assert_eq!(e.tick(s(66.0)), None);
+        assert_eq!(e.tick(s(67.0)), Some(Event::AlertOver));
+        assert_eq!(e.tick(s(70.0)), Some(Event::Interval));
+    }
+
+    #[test]
+    fn pausing_stopping_and_restarting_end_the_alert() {
+        for a in [Action::Pause, Action::Stop, Action::Restart] {
+            let mut e = alerting(10.0, 5.0);
+            e.tick(s(10.0));
+            assert_eq!(e.apply(a, s(11.0)), Ok(None));
+            assert!(!e.view(s(11.0)).alerting, "{a:?}");
+        }
+        // After a pause the next alert counts only running time.
+        let mut e = alerting(10.0, 2.0);
+        e.apply(Action::Pause, s(4.0)).unwrap();
+        assert_eq!(e.tick(s(500.0)), None);
+        e.apply(Action::Resume, s(500.0)).unwrap();
+        assert_eq!(e.tick(s(505.9)), None);
+        assert_eq!(e.tick(s(506.0)), Some(Event::Interval));
+        // A restart begins a new count.
+        e.apply(Action::Restart, s(507.0)).unwrap();
+        assert_eq!(e.tick(s(516.9)), None);
+        assert_eq!(e.tick(s(517.0)), Some(Event::Interval));
+    }
+
+    #[test]
+    fn an_action_at_the_very_moment_does_not_lose_the_alert() {
+        let mut e = alerting(10.0, 2.0);
+        assert_eq!(e.apply(Action::Start, s(10.0)), Ok(Some(Event::Interval)));
+        let mut e = alerting(10.0, 2.0);
+        // The user is there and stops it: nothing needs to sound.
+        assert_eq!(e.apply(Action::Pause, s(10.0)), Ok(None));
+        assert!(!e.view(s(10.0)).alerting);
+    }
+
+    #[test]
+    fn a_new_interval_applies_at_once_without_a_false_alert() {
+        let mut e = alerting(60.0, 2.0);
+        e.set_every(s(10.0), s(0.0));
+        assert_eq!(e.tick(s(0.5)), None);
+        let mut e = alerting(60.0, 2.0);
+        assert_eq!(e.tick(s(35.0)), None);
+        e.set_every(s(10.0), s(35.0));
+        assert_eq!(e.tick(s(35.0)), None);
+        assert_eq!(e.tick(s(40.0)), Some(Event::Interval));
+        // Zero would mean alerts without end.
+        e.set_every(Duration::ZERO, s(41.0));
+        assert_eq!(e.tick(s(41.5)), Some(Event::AlertOver));
+        assert!(e.view(s(41.5)).fraction.is_finite());
+        assert!(e.next_change(s(41.5)).is_some_and(|d| d > Duration::ZERO));
+    }
+
+    #[test]
+    fn a_timer_ignores_the_interval() {
+        let mut e = Engine::new(Mode::Timer, s(100.0), s(2.0));
+        e.set_every(s(10.0), s(0.0));
+        e.apply(Action::Start, s(0.0)).unwrap();
+        assert_eq!(e.tick(s(50.0)), None);
+        assert!(!e.view(s(50.0)).alerting);
+    }
+
+    #[test]
+    fn the_end_of_the_alert_is_never_missed() {
+        let mut e = alerting(10.0, 2.0);
+        e.tick(s(10.3));
+        assert_eq!(e.next_change(s(12.1)), Some(s(12.3) - s(12.1)));
     }
 }

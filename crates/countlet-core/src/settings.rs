@@ -84,6 +84,8 @@ pub enum Theme {
 pub struct Settings {
     pub mode: Mode,
     pub duration_secs: u32,
+    /// The stopwatch alerts, and its ring is full, each time it has run this long.
+    pub stopwatch_every_secs: u32,
     pub shape: Shape,
     pub theme: Theme,
     /// A file name in the Windows sound folder, or `OWN_SOUND`. `None` is silent.
@@ -104,6 +106,7 @@ impl Default for Settings {
         Settings {
             mode: Mode::Timer,
             duration_secs: 25 * 60,
+            stopwatch_every_secs: 60,
             shape: Shape::Pill,
             theme: Theme::System,
             alert_sound: Some("Windows Notify Calendar.wav".into()),
@@ -130,6 +133,7 @@ impl Settings {
             return (Settings::default(), set_aside(path).is_err());
         };
         s.duration_secs = s.duration_secs.clamp(1, MAX_DURATION_SECS);
+        s.stopwatch_every_secs = s.stopwatch_every_secs.clamp(1, MAX_DURATION_SECS);
         s.alert_secs = s.alert_secs.clamp(1, MAX_ALERT_SECS);
         s.position = s.position.map(|(x, y)| (x.clamp(-MAX_PLACE, MAX_PLACE), y.clamp(-MAX_PLACE, MAX_PLACE)));
         if s.alert_sound.as_deref() == Some(OWN_SOUND) && s.own_sound.is_none() {
@@ -259,6 +263,11 @@ mod tests {
     }
 
     #[test]
+    fn the_stopwatch_alerts_every_minute_at_first() {
+        assert_eq!(Settings::load(&file("no-interval", Some("{}"))).0.stopwatch_every_secs, 60);
+    }
+
+    #[test]
     fn missing_and_old_files() {
         assert_eq!(Settings::load(&file("missing", None)), (Settings::default(), false));
         let (s, damaged) = Settings::load(&file("old", Some(r#"{"duration_secs":60,"shortcuts":{"Stop":null}}"#)));
@@ -313,11 +322,12 @@ mod tests {
     #[test]
     fn limits() {
         for (json, secs, alert) in [
-            (r#"{"duration_secs":0,"alert_secs":0}"#, 1, 1),
+            (r#"{"duration_secs":0,"alert_secs":0,"stopwatch_every_secs":0}"#, 1, 1),
             (r#"{"duration_secs":400000,"alert_secs":99}"#, 359_999, 30),
         ] {
             let (s, _) = Settings::load(&file("limits", Some(json)));
             assert_eq!((s.duration_secs, s.alert_secs), (secs, alert));
+            assert!((1..=MAX_DURATION_SECS).contains(&s.stopwatch_every_secs));
         }
     }
 
