@@ -171,6 +171,15 @@ impl Engine {
         self.apply(a, now)
     }
 
+    /// Length of the current run, or of the next one when ready.
+    pub fn run_length(&self) -> Duration {
+        if matches!(self.phase, Phase::Ready { .. }) {
+            self.duration
+        } else {
+            self.run
+        }
+    }
+
     pub fn view(&self, now: Duration) -> View {
         let used = self.used(now);
         let state = match self.phase {
@@ -368,5 +377,14 @@ mod tests {
             e.start_or_pause(s(at)).unwrap();
             assert_eq!(e.view(s(at)).state, want);
         }
+    }
+
+    #[test]
+    fn run_length_belongs_to_the_current_run() {
+        let mut e = timer(1500.0, 0.0);
+        e.set_duration(s(60.0));
+        assert_eq!(e.run_length(), s(1500.0));
+        e.apply(Action::Stop, s(1.0)).unwrap();
+        assert_eq!(e.run_length(), s(60.0));
     }
 }

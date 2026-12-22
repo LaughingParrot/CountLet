@@ -1,5 +1,6 @@
 //! One hidden window that receives news from Windows: shortcuts, screen and theme changes.
 
+use countlet_core::hotkey::Hotkey;
 use std::{cell::RefCell, rc::Rc};
 use windows::{
     core::{w, PCWSTR},
@@ -17,6 +18,10 @@ pub enum News {
     Surroundings,
     /// Someone opened Countlet again.
     OpenedAgain,
+    /// A key pressed while recording a shortcut.
+    Key(Hotkey),
+    /// The settings window lost the keyboard while recording.
+    KeysLost,
 }
 
 pub const CLASS: PCWSTR = w!("CountletHub");
@@ -42,7 +47,7 @@ pub fn start(listener: impl Fn(News) + 'static) -> windows::core::Result<HWND> {
     }
 }
 
-fn tell(news: News) {
+pub fn tell(news: News) {
     let _ = slint::invoke_from_event_loop(move || {
         let listener = LISTENER.with_borrow(Clone::clone);
         if let Some(f) = listener {

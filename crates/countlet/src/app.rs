@@ -1,6 +1,7 @@
 //! Joins the rules, the interface and Windows.
 
 use crate::{
+    dialogs::Dialogs,
     win::{
         clock,
         hotkeys::Hotkeys,
@@ -60,6 +61,7 @@ pub struct App {
     message_end: Timer,
     outline_end: Timer,
     save_soon: Timer,
+    pub dialogs: Dialogs,
 }
 
 fn secs(n: impl Into<u64>) -> Duration {
@@ -91,6 +93,7 @@ impl App {
             message_end: Timer::default(),
             outline_end: Timer::default(),
             save_soon: Timer::default(),
+            dialogs: Dialogs::default(),
         });
         app.connect();
         app.listen()?;
@@ -98,7 +101,7 @@ impl App {
     }
 
     /// A callback that does nothing once the app is gone.
-    fn link<A: 'static>(&self, f: impl Fn(&App, A) + 'static) -> impl Fn(A) + 'static {
+    pub fn link<A: 'static>(&self, f: impl Fn(&App, A) + 'static) -> impl Fn(A) + 'static {
         let me = self.me.clone();
         move |a| {
             if let Some(app) = me.upgrade() {
@@ -150,6 +153,7 @@ impl App {
             if app.ui.window().winit_window().await.is_ok() {
                 if let Some(h) = window::handle(app.ui.window()) {
                     window::make_floating(h, false);
+                    window::ignore_raw_input();
                 }
                 // The real scale is known only now.
                 app.settle(geometry::keep_visible(app.with_size(app.shape.get()), &window::work_areas()));
@@ -168,10 +172,12 @@ impl App {
     }
 
     /// Theme and shape.
-    fn apply_look(&self) {
+    pub fn apply_look(&self) {
         let s = self.settings.borrow();
         self.ui.set_dark(theme::is_dark(s.theme));
         self.ui.set_disc(s.shape == Shape::Disc);
+        drop(s);
+        self.fill();
     }
 
     /// Brings everything visible up to date and sleeps until the next change.
@@ -182,6 +188,7 @@ impl App {
         let v = self.engine.borrow().view(now);
         self.show_time(&v);
         self.show_icon(v.state);
+        self.fill_status(&v);
         let next = self.engine.borrow().next_change(now);
         match next {
             // A little late is safer than a little early, which would need a second look.
@@ -208,12 +215,7 @@ impl App {
         // Steps of half a degree: smaller ones cannot be seen and would only cause drawing.
         self.ui.set_fraction((v.fraction * 720.0).round() / 720.0);
         self.ui.set_low(v.low);
-        self.ui.set_state(match v.state {
-            State::Ready => WidgetState::Ready,
-            State::Running => WidgetState::Running,
-            State::Paused => WidgetState::Paused,
-            State::TimeUp => WidgetState::TimeUp,
-        });
+        self.ui.set_state(v.state.into());
         let last = v.final_time.map(time_text).map(|t| format!("{} {}", t.digits, t.unit).trim_end().to_string());
         self.ui.set_final_text(last.unwrap_or_default().into());
         self.shape.set(self.with_size(self.shape.get()));
@@ -310,7 +312,29 @@ impl App {
         self.save();
     }
 
-    pub fn open_panel(&self) {}
+    /// Ends any current run.
+    pub fn set_mode(&self, m: Mode) {
+        if self.view().state == State::TimeUp {
+            sound::stop();
+        }
+        self.engine.borrow_mut().set_mode(m);
+        self.settings.borrow_mut().mode = m;
+        self.refresh();
+        self.fill();
+        self.save();
+    }
+
+    pub fn set_duration(&self, n: u32) {
+        self.settings.borrow_mut().duration_secs = n;
+        self.engine.borrow_mut().set_duration(secs(n));
+        self.refresh();
+    }
+
+    pub fn set_alert(&self, n: u8) {
+        self.settings.borrow_mut().alert_secs = n;
+        self.engine.borrow_mut().set_alert(secs(n));
+        self.refresh();
+    }
 
     pub fn news(&self, n: News) {
         match n {
@@ -325,6 +349,8 @@ impl App {
                 }
             }
             News::OpenedAgain => self.ui.invoke_nudge(),
+            News::Key(k) => self.key_pressed(k),
+            News::KeysLost => self.stop_recording(),
             News::Surroundings => {
                 self.apply_look();
                 self.refresh();
@@ -459,7 +485,7 @@ impl App {
         self.ui.window().scale_factor()
     }
 
-    fn px(&self, logical: f32) -> i32 {
+    pub fn px(&self, logical: f32) -> i32 {
         (logical * self.scale()).round() as i32
     }
 
@@ -564,8 +590,36 @@ impl App {
         let _ = s.save(&self.path);
     }
 
+    pub fn settings(&self) -> &RefCell<Settings> {
+        &self.settings
+    }
+
+    pub fn hotkeys(&self) -> &RefCell<Hotkeys> {
+        &self.hotkeys
+    }
+
+    /// The visible shape, in physical pixels.
+    pub fn shape(&self) -> Rect {
+        self.shape.get()
+    }
+
+    pub fn run_secs(&self) -> u32 {
+        self.engine.borrow().run_length().as_secs() as u32
+    }
+
     pub fn mode(&self) -> Mode {
         self.engine.borrow().mode()
+    }
+}
+
+impl From<State> for WidgetState {
+    fn from(s: State) -> Self {
+        match s {
+            State::Ready => WidgetState::Ready,
+            State::Running => WidgetState::Running,
+            State::Paused => WidgetState::Paused,
+            State::TimeUp => WidgetState::TimeUp,
+        }
     }
 }
 

@@ -19,6 +19,24 @@ pub enum Command {
 impl Command {
     pub const ALL: [Command; 4] = [Command::StartPause, Command::Stop, Command::Restart, Command::SwitchShape];
 
+    pub fn name(self) -> &'static str {
+        match self {
+            Command::StartPause => "Start / pause",
+            Command::Stop => "Stop",
+            Command::Restart => "Restart",
+            Command::SwitchShape => "Switch shape",
+        }
+    }
+
+    pub fn detail(self) -> &'static str {
+        match self {
+            Command::StartPause => "Start, pause or resume",
+            Command::Stop => "Stop and return to the start",
+            Command::Restart => "Start again from the beginning",
+            Command::SwitchShape => "Change between pill and disc",
+        }
+    }
+
     fn default_key(self) -> Hotkey {
         Hotkey::ctrl_alt(match self {
             Command::StartPause => 0x20,
@@ -27,6 +45,17 @@ impl Command {
             Command::SwitchShape => b'M'.into(),
         })
     }
+}
+
+/// What a key press means while a new shortcut is being recorded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Recorded {
+    /// Only Ctrl, Alt, Shift or Win so far.
+    Waiting,
+    Cancel,
+    Clear,
+    Refuse(String),
+    Accept(Hotkey),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,7 +78,6 @@ pub struct Settings {
     pub duration_secs: u32,
     pub shape: Shape,
     pub theme: Theme,
-    pub launch_at_startup: bool,
     /// A file name in the Windows sound folder. `None` is silent.
     pub alert_sound: Option<String>,
     pub alert_secs: u8,
@@ -67,7 +95,6 @@ impl Default for Settings {
             duration_secs: 25 * 60,
             shape: Shape::Pill,
             theme: Theme::System,
-            launch_at_startup: false,
             alert_sound: Some("Alarm01.wav".into()),
             alert_secs: 2,
             shortcuts: Command::ALL.iter().map(|c| (*c, Some(c.default_key()))).collect(),
@@ -105,6 +132,23 @@ impl Settings {
         fs::rename(new, path)
     }
 
+    pub fn record(&self, c: Command, h: Hotkey) -> Recorded {
+        const ESCAPE: u16 = 0x1B;
+        const BACKSPACE: u16 = 0x08;
+        let plain = !(h.ctrl || h.alt || h.shift || h.win);
+        match h.key {
+            0x10..=0x12 | 0x5B | 0x5C | 0xA0..=0xA5 => Recorded::Waiting,
+            ESCAPE if plain => Recorded::Cancel,
+            BACKSPACE if plain => Recorded::Clear,
+            _ if !(h.ctrl || h.alt || h.win) => Recorded::Refuse("Add Ctrl, Alt or Win".into()),
+            _ if !h.is_allowed() => Recorded::Refuse("This key cannot be used".into()),
+            _ => match self.same_shortcut(h, c) {
+                Some(other) => Recorded::Refuse(format!("Already used for {}", other.name())),
+                None => Recorded::Accept(h),
+            },
+        }
+    }
+
     pub fn same_shortcut(&self, h: Hotkey, except: Command) -> Option<Command> {
         self.shortcuts.iter().find(|(c, k)| **c != except && **k == Some(h)).map(|(c, _)| *c)
     }
@@ -135,8 +179,8 @@ mod tests {
         let s = Settings::default();
         assert_eq!((s.mode, s.duration_secs, s.shape, s.theme), (Mode::Timer, 1500, Shape::Pill, Theme::System));
         assert_eq!(
-            (s.launch_at_startup, s.alert_sound.as_deref(), s.alert_secs, s.position),
-            (false, Some("Alarm01.wav"), 2, None)
+            (s.alert_sound.as_deref(), s.alert_secs, s.position),
+            (Some("Alarm01.wav"), 2, None)
         );
         let keys: Vec<_> = Command::ALL.iter().map(|c| s.shortcuts[c].unwrap().labels().join("+")).collect();
         assert_eq!(keys, ["Ctrl+Alt+Space", "Ctrl+Alt+S", "Ctrl+Alt+R", "Ctrl+Alt+M"]);
@@ -207,5 +251,23 @@ mod tests {
         let stop = s.shortcuts[&Command::Stop].unwrap();
         assert_eq!(s.same_shortcut(stop, Command::Restart), Some(Command::Stop));
         assert_eq!(s.same_shortcut(stop, Command::Stop), None);
+    }
+
+    #[test]
+    fn recording_a_shortcut() {
+        let s = Settings::default();
+        let key = |ctrl, key| Hotkey { ctrl, alt: false, shift: false, win: false, key };
+        let try_it = |h| s.record(Command::Restart, h);
+        for held in [0x10, 0x11, 0x12, 0x5B, 0x5C] {
+            assert_eq!(try_it(key(true, held)), Recorded::Waiting);
+        }
+        assert_eq!(try_it(key(false, 0x1B)), Recorded::Cancel);
+        assert_eq!(try_it(key(false, 0x08)), Recorded::Clear);
+        assert_eq!(try_it(key(false, 0x41)), Recorded::Refuse("Add Ctrl, Alt or Win".into()));
+        assert_eq!(try_it(key(true, 0x14)), Recorded::Refuse("This key cannot be used".into()));
+        assert_eq!(try_it(Hotkey::ctrl_alt(b'S'.into())), Recorded::Refuse("Already used for Stop".into()));
+        assert_eq!(try_it(key(true, 0x41)), Recorded::Accept(key(true, 0x41)));
+        let own = Hotkey::ctrl_alt(b'R'.into());
+        assert_eq!(try_it(own), Recorded::Accept(own));
     }
 }

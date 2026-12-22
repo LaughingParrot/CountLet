@@ -15,6 +15,26 @@ export global Theme {
     out property <color> mute: dark ? #9ea7b7 : #647084;
     out property <color> track: dark ? #464d5c : #d4d9e2;
 
+    // Panel and settings window.
+    out property <color> base: dark ? #25272f : #f7f8fa;
+    out property <color> side: dark ? #00000038 : #141e320e;
+    out property <color> box: dark ? #00000046 : #141e3214;
+    out property <color> picked: dark ? #ffffff1a : #141e3218;
+    out property <color> field: dark ? #00000050 : #ffffffeb;
+    out property <color> field-edge: dark ? #ffffff16 : #141e322e;
+    out property <color> line: dark ? #ffffff12 : #141e3218;
+    out property <color> popup: dark ? #2f323b : #fafbfd;
+    out property <color> off: dark ? #5a5f6a : #b0b6c2;
+    out property <color> disabled: dark ? #626772 : #acb2be;
+    out property <color> text: dark ? #f2f3f5 : #1c2028;
+    out property <color> text2: dark ? #a9afbb : #5e6572;
+    out property <color> text3: dark ? #848a97 : #808794;
+    out property <color> danger: dark ? #ff5c7c : #d4284a;
+    out property <color> accent-text: dark ? #50dcaa : #087854;
+
+    // Set by each window, so lists can open upwards near the bottom.
+    in property <length> window-height: 600px;
+
     out property <string> font: "Segoe UI";
     out property <string> icons: "Segoe Fluent Icons";
 }

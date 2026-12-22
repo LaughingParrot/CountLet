@@ -1,0 +1,557 @@
+//! The tray icon, the quick panel and the settings window. Each window exists only while it is open.
+
+use crate::{
+    app::App,
+    win::{clock, dialog, sound, startup, theme, window},
+    ClickCell, ClickRow, Live, PanelWindow, SettingsWindow, ShortcutRow, Tray, WidgetState,
+};
+use countlet_core::{
+    clicks::{Click, ClickAction, ClickSetup, ClickTable, Column, Keep},
+    engine::{Action, Mode, State, View},
+    format::time_text,
+    geometry::{self, Rect},
+    hotkey::Hotkey,
+    settings::{duration_from_parts, Command, Recorded, Shape, Theme},
+    status::status,
+};
+use slint::{
+    winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor},
+    CloseRequestResponse, ComponentHandle, Model, ModelRc, PhysicalPosition, SharedString, Timer, TimerMode, VecModel,
+};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::{Duration, Instant},
+};
+use windows::Win32::Foundation::HWND;
+
+const PANEL: (f32, f32) = (384.0, 366.0);
+const SETTINGS: (f32, f32) = (860.0, 690.0);
+const UNDO_TIME: Duration = Duration::from_secs(5);
+/// A tray click first takes the focus, which closes the panel. The same click must not reopen it.
+const SAME_CLICK: Duration = Duration::from_millis(400);
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Page {
+    General,
+    #[allow(dead_code)]
+    Alerts,
+}
+
+#[derive(Default)]
+pub struct Dialogs {
+    tray: RefCell<Option<Tray>>,
+    panel: RefCell<Option<PanelWindow>>,
+    settings: RefCell<Option<SettingsWindow>>,
+    panel_closed: Cell<Option<Instant>>,
+    sounds: RefCell<Vec<(String, String)>>,
+    /// Hours, minutes and seconds exactly as typed, until the user leaves the boxes.
+    typed: Cell<Option<(i32, i32, i32)>>,
+    /// The mode to switch to once the user agrees to end the current run.
+    asked_mode: Cell<Option<Mode>>,
+    asked_keep: Cell<bool>,
+    stopwatch_tab: Cell<bool>,
+    recording: Cell<Option<Command>>,
+    refused: RefCell<Option<(Command, String)>>,
+    undo: RefCell<Option<(ClickSetup, &'static str)>>,
+    undo_end: Timer,
+    shortcut_rows: Rc<VecModel<ShortcutRow>>,
+    click_rows: Rc<VecModel<ClickRow>>,
+    click_cells: RefCell<Vec<Rc<VecModel<ClickCell>>>>,
+}
+
+fn mode_at(i: i32) -> Mode {
+    if i == 1 {
+        Mode::Stopwatch
+    } else {
+        Mode::Timer
+    }
+}
+
+/// Changes only what differs, so open lists and the keyboard focus stay where they are.
+fn put<T: Clone + PartialEq + 'static>(model: &VecModel<T>, i: usize, value: T) {
+    match model.row_data(i) {
+        None => model.push(value),
+        Some(old) if old != value => model.set_row_data(i, value),
+        _ => {}
+    }
+}
+
+impl App {
+    pub fn show_tray(&self) -> Result<(), slint::PlatformError> {
+        let tray = Tray::new()?;
+        let f = self.link(|a, ()| a.open_panel());
+        tray.on_open(move || f(()));
+        tray.on_quit(|| {
+            let _ = slint::quit_event_loop();
+        });
+        tray.show()?;
+        self.dialogs.tray.replace(Some(tray));
+        Ok(())
+    }
+
+    // ---- Opening and closing ----
+
+    /// Opens the quick panel beside the tray, or closes it.
+    pub fn open_panel(&self) {
+        let d = &self.dialogs;
+        if d.panel.borrow().is_some() {
+            return self.close_panel();
+        }
+        if d.panel_closed.take().is_some_and(|t| t.elapsed() < SAME_CLICK) {
+            return;
+        }
+        let Ok(p) = window::as_panel(PanelWindow::new) else { return };
+        self.connect_live(&p.global::<Live>());
+        let f = self.link(|a, ()| a.close_panel());
+        p.on_dismiss(move || f(()));
+        let lost = self.link(|a, ()| {
+            if !window::ours_in_front() {
+                a.dialogs.panel_closed.set(Some(Instant::now()));
+                a.close_panel();
+            }
+        });
+        let lost = Rc::new(lost);
+        p.window().on_winit_window_event(move |_, e| {
+            if matches!(e, WindowEvent::Focused(false)) {
+                let lost = lost.clone();
+                Timer::single_shot(Duration::ZERO, move || lost(()));
+            }
+            EventResult::Propagate
+        });
+        let area = window::work_areas().first().copied().unwrap_or(Rect::new(0, 0, 1280, 720));
+        let spot = geometry::panel_spot((self.px(PANEL.0), self.px(PANEL.1)), area, self.px(12.0));
+        self.present(&p, spot, |_| {});
+        d.panel.replace(Some(p));
+        self.fill();
+    }
+
+    fn close_panel(&self) {
+        if let Some(p) = self.dialogs.panel.take() {
+            let _ = p.hide();
+            // The panel may be running the code that closes it.
+            Timer::single_shot(Duration::ZERO, move || drop(p));
+            self.end_questions();
+        }
+    }
+
+    /// Opens the settings window, or brings the open one to the front.
+    pub fn open_settings(&self, page: Page) {
+        let d = &self.dialogs;
+        self.close_panel();
+        if let Some(h) = d.settings.borrow().as_ref().and_then(|s| window::handle(s.window())) {
+            return window::focus(h);
+        }
+        let Ok(s) = SettingsWindow::new() else { return };
+        s.set_page(page as i32);
+        d.stopwatch_tab.set(self.mode() == Mode::Stopwatch);
+        self.connect_live(&s.global::<Live>());
+        let f = self.link(|a, ()| a.close_settings());
+        s.on_dismiss(move || f(()));
+        let weak = s.as_weak();
+        s.on_minimise(move || {
+            if let Some(s) = weak.upgrade() {
+                s.window().set_minimized(true);
+            }
+        });
+        let f = self.link(|a, ()| a.close_settings());
+        s.window().on_close_requested(move || {
+            f(());
+            CloseRequestResponse::HideWindow
+        });
+        let areas = window::work_areas();
+        let area = geometry::nearest(self.shape(), &areas).unwrap_or(Rect::new(0, 0, 1280, 720));
+        // On a low screen the window is shorter and its page scrolls.
+        let margin = self.px(16.0);
+        let size = (self.px(SETTINGS.0).min(area.w - margin), self.px(SETTINGS.1).min(area.h - margin));
+        s.window().set_size(slint::PhysicalSize::new(size.0 as u32, size.1 as u32));
+        let spot = Rect::new(area.x + (area.w - size.0) / 2, area.y + (area.h - size.1) / 2, size.0, size.1);
+        self.present(&s, spot, dialog::attach);
+        d.settings.replace(Some(s));
+        self.fill();
+    }
+
+    fn close_settings(&self) {
+        if let Some(s) = self.dialogs.settings.take() {
+            self.record(-1);
+            let _ = s.hide();
+            Timer::single_shot(Duration::ZERO, move || drop(s));
+            self.end_questions();
+        }
+    }
+
+    fn end_questions(&self) {
+        let d = &self.dialogs;
+        d.typed.set(None);
+        d.asked_mode.set(None);
+        d.asked_keep.set(false);
+        d.undo.take();
+        d.undo_end.stop();
+        self.fill();
+    }
+
+    /// Shows a window at a place and gives it the keyboard.
+    fn present<W: ComponentHandle + 'static>(&self, w: &W, spot: Rect, ready: fn(HWND)) {
+        w.window().set_position(PhysicalPosition::new(spot.x, spot.y));
+        if w.show().is_err() {
+            return;
+        }
+        let weak = w.as_weak();
+        let _ = slint::spawn_local(async move {
+            // The native window exists only after the first turn of the event loop.
+            let Some(w) = weak.upgrade() else { return };
+            if w.window().winit_window().await.is_ok() {
+                if let Some(h) = window::handle(w.window()) {
+                    ready(h);
+                    window::focus(h);
+                }
+            }
+        });
+    }
+
+    // ---- What the windows show ----
+
+    fn each_live(&self, f: impl Fn(&Live)) {
+        if let Some(p) = self.dialogs.panel.borrow().as_ref() {
+            f(&p.global::<Live>());
+        }
+        if let Some(s) = self.dialogs.settings.borrow().as_ref() {
+            f(&s.global::<Live>());
+        }
+    }
+
+    fn any_open(&self) -> bool {
+        self.dialogs.panel.borrow().is_some() || self.dialogs.settings.borrow().is_some()
+    }
+
+    /// The live status. Runs each time the widget changes.
+    pub fn fill_status(&self, v: &View) {
+        if !self.any_open() {
+            return;
+        }
+        let s = status(v, self.mode(), self.run_secs(), clock::secs_of_day());
+        self.each_live(|l| {
+            l.set_title(s.title.as_str().into());
+            l.set_detail(s.detail.as_str().into());
+            l.set_short_detail(s.short_detail.as_str().into());
+            l.set_fraction((v.fraction * 720.0).round() / 720.0);
+            l.set_state(WidgetState::from(v.state));
+        });
+    }
+
+    /// Everything the windows show.
+    pub fn fill(&self) {
+        if !self.any_open() {
+            return;
+        }
+        let d = &self.dialogs;
+        self.fill_status(&self.view());
+        self.fill_shortcuts();
+        self.fill_clicks();
+        let s = self.settings().borrow();
+        let dark = theme::is_dark(s.theme);
+        if let Some(p) = d.panel.borrow().as_ref() {
+            p.set_dark(dark);
+        }
+        if let Some(w) = d.settings.borrow().as_ref() {
+            w.set_dark(dark);
+        }
+        let secs = s.duration_secs as i32;
+        let (hr, min, sec) = d.typed.get().unwrap_or((secs / 3600, secs / 60 % 60, secs % 60));
+        let stopwatch = self.mode() == Mode::Stopwatch;
+        let sample = time_text(if stopwatch { 0 } else { s.duration_secs.into() });
+        let sound = match &s.alert_sound {
+            None => 0,
+            Some(f) => d.sounds.borrow().iter().position(|(n, _)| n == f).map_or(-1, |i| i as i32 + 1),
+        };
+        let startup = startup::is_on();
+        self.each_live(|l| {
+            l.set_stopwatch(stopwatch);
+            l.set_preview_digits(sample.digits.as_str().into());
+            l.set_preview_unit(sample.unit.into());
+            l.set_hours(hr);
+            l.set_minutes(min);
+            l.set_seconds(sec);
+            l.set_shape(i32::from(s.shape == Shape::Disc));
+            l.set_theme(s.theme as i32);
+            l.set_sound(sound);
+            l.set_alert_secs(s.alert_secs.into());
+            l.set_startup(startup);
+            l.set_recording(d.recording.get().map_or(-1, |c| c as i32));
+            l.set_per_mode(s.clicks.per_mode);
+            l.set_click_tab(d.stopwatch_tab.get().into());
+            l.set_ask_mode(d.asked_mode.get().is_some());
+            l.set_ask_keep(d.asked_keep.get());
+            l.set_undo_text(d.undo.borrow().as_ref().map_or("", |u| u.1).into());
+        });
+    }
+
+    fn fill_shortcuts(&self) {
+        let (s, d) = (self.settings().borrow(), &self.dialogs);
+        for (i, c) in Command::ALL.into_iter().enumerate() {
+            let key = s.shortcuts.get(&c).copied().flatten();
+            let warning = match d.refused.borrow().as_ref() {
+                Some((which, text)) if *which == c => text.clone(),
+                _ if key.is_some() && !self.hotkeys().borrow().is_active(c) => "Used by another app".into(),
+                _ => String::new(),
+            };
+            let keys: Vec<SharedString> =
+                key.map(|k| k.labels()).unwrap_or_default().into_iter().map(Into::into).collect();
+            let row = ShortcutRow {
+                name: c.name().into(),
+                detail: c.detail().into(),
+                keys: ModelRc::new(VecModel::from(keys)),
+                warning: warning.into(),
+            };
+            put(&d.shortcut_rows, i, row);
+        }
+    }
+
+    fn fill_clicks(&self) {
+        const NAMES: [&str; 4] = ["Click", "Shift + click", "Ctrl + click", "Ctrl + Shift\n+ click"];
+        let (s, d) = (self.settings().borrow(), &self.dialogs);
+        let table = s.clicks.table(self.tab_mode());
+        let mut cells = d.click_cells.borrow_mut();
+        cells.resize_with(Click::ALL.len(), Rc::default);
+        for (i, click) in Click::ALL.into_iter().enumerate() {
+            for (j, col) in Column::ALL.into_iter().enumerate() {
+                let action = table.cell(click, col) as i32;
+                put(&cells[i], j, ClickCell { action, is_changed: table.is_changed(click, col) });
+            }
+            let is_changed = Column::ALL.iter().any(|c| table.is_changed(click, *c));
+            put(&d.click_rows, i, ClickRow { name: NAMES[i].into(), cells: cells[i].clone().into(), is_changed });
+        }
+    }
+
+    fn tab_mode(&self) -> Mode {
+        mode_at(self.dialogs.stopwatch_tab.get().into())
+    }
+
+    // ---- What the user changes ----
+
+    fn connect_live(&self, l: &Live<'_>) {
+        *self.dialogs.sounds.borrow_mut() = sound::list();
+        let names = self.dialogs.sounds.borrow().iter().map(|(_, n)| n.into()).collect::<Vec<SharedString>>();
+        let names: Vec<_> = std::iter::once("None".into()).chain(names).collect();
+        l.set_sounds(ModelRc::new(VecModel::from(names)));
+        l.set_shortcuts(self.dialogs.shortcut_rows.clone().into());
+        l.set_clicks(self.dialogs.click_rows.clone().into());
+
+        let f = self.link(|a, ()| a.start_or_pause());
+        l.on_toggle_run(move || f(()));
+        let f = self.link(|a, ()| a.act(Action::Restart));
+        l.on_restart(move || f(()));
+        let f = self.link(|a, ()| a.act(Action::Stop));
+        l.on_stop(move || f(()));
+        l.on_choose_mode(self.link(|a, i| a.choose_mode(mode_at(i))));
+        l.on_answer_mode(self.link(|a, yes| {
+            if let (Some(m), true) = (a.dialogs.asked_mode.take(), yes) {
+                a.set_mode(m);
+            }
+            a.fill();
+        }));
+        let f = self.link(|a, (h, m, s)| a.type_duration(h, m, s));
+        l.on_type_duration(move |h, m, s| f((h, m, s)));
+        let f = self.link(|a, ()| {
+            a.dialogs.typed.set(None);
+            a.fill();
+        });
+        l.on_end_duration(move || f(()));
+        l.on_choose_shape(self.link(|a, i| {
+            if (a.settings().borrow().shape as i32) != i {
+                a.switch_shape();
+            }
+        }));
+        l.on_choose_theme(self.link(|a, i: i32| {
+            a.settings().borrow_mut().theme = [Theme::System, Theme::Light, Theme::Dark][i.clamp(0, 2) as usize];
+            a.apply_look();
+            a.save();
+        }));
+        l.on_choose_sound(self.link(|a, i: i32| {
+            let file = a.dialogs.sounds.borrow().get((i - 1).max(0) as usize).map(|(f, _)| f.clone());
+            a.settings().borrow_mut().alert_sound = if i > 0 { file } else { None };
+            a.changed();
+        }));
+        let f = self.link(|a, ()| {
+            let s = a.settings().borrow();
+            if let Some(f) = &s.alert_sound {
+                sound::play_for(f, Duration::from_secs(s.alert_secs.into()));
+            }
+        });
+        l.on_preview_sound(move || f(()));
+        l.on_set_alert(self.link(|a, n: i32| {
+            a.set_alert(n as u8);
+            a.changed();
+        }));
+        l.on_set_startup(self.link(|a, on| {
+            let _ = startup::set(on);
+            a.fill();
+        }));
+        let f = self.link(|a, ()| a.open_settings(Page::General));
+        l.on_open_settings(move || f(()));
+        l.on_quit(|| {
+            let _ = slint::quit_event_loop();
+        });
+
+        l.on_record(self.link(App::record));
+        let f = self.link(|a, (r, c, action): (i32, i32, i32)| {
+            let mode = a.tab_mode();
+            let table = &mut a.settings().borrow_mut().clicks;
+            table.table_mut(mode).set(Click::ALL[r as usize], Column::ALL[c as usize], ClickAction::ALL[action as usize]);
+            a.dialogs.undo.take();
+        });
+        let done = self.link(|a, ()| a.changed());
+        l.on_choose_click(move |r, c, action| {
+            f((r, c, action));
+            done(());
+        });
+        l.on_reset_row(self.link(|a, r: i32| {
+            let mode = a.tab_mode();
+            a.reset("Row reset", |s| s.table_mut(mode).reset_row(Click::ALL[r as usize]));
+        }));
+        l.on_reset_clicks(self.link(|a, both| a.reset_clicks(both == 1)));
+        l.on_choose_per_mode(self.link(App::choose_per_mode));
+        l.on_choose_tab(self.link(|a, i| {
+            a.dialogs.stopwatch_tab.set(i == 1);
+            a.fill();
+        }));
+        l.on_answer_keep(self.link(|a, i| {
+            a.dialogs.asked_keep.set(false);
+            if i > 0 {
+                a.dialogs.undo.take();
+                a.settings().borrow_mut().clicks.use_all_modes(if i == 1 { Keep::Timer } else { Keep::Stopwatch });
+            }
+            a.changed();
+        }));
+        let f = self.link(|a, ()| {
+            if let Some((before, _)) = a.dialogs.undo.take() {
+                a.settings().borrow_mut().clicks = before;
+            }
+            a.changed();
+        });
+        l.on_undo(move || f(()));
+    }
+
+    fn changed(&self) {
+        self.fill();
+        self.save();
+    }
+
+    fn choose_mode(&self, m: Mode) {
+        if m == self.mode() {
+            return;
+        }
+        if matches!(self.view().state, State::Running | State::Paused) {
+            self.dialogs.asked_mode.set(Some(m));
+            self.fill();
+        } else {
+            self.set_mode(m);
+        }
+    }
+
+    fn type_duration(&self, h: i32, m: i32, s: i32) {
+        self.dialogs.typed.set(Some((h, m, s)));
+        let part = |n: i32| n.max(0) as u32;
+        self.set_duration(duration_from_parts(part(h), part(m), part(s)));
+        self.changed();
+    }
+
+    // ---- Shortcuts ----
+
+    /// Starts recording a shortcut for this row, or stops with -1.
+    fn record(&self, row: i32) {
+        let d = &self.dialogs;
+        d.refused.take();
+        if d.recording.take().is_some() {
+            dialog::record(false);
+            self.hotkeys().borrow_mut().resume();
+        }
+        if let Some(c) = usize::try_from(row).ok().and_then(|i| Command::ALL.get(i)) {
+            d.recording.set(Some(*c));
+            self.hotkeys().borrow_mut().pause();
+            dialog::record(true);
+        }
+        self.fill();
+    }
+
+    pub fn stop_recording(&self) {
+        if self.dialogs.recording.get().is_some() {
+            self.record(-1);
+        }
+    }
+
+    pub fn key_pressed(&self, k: Hotkey) {
+        let Some(c) = self.dialogs.recording.get() else { return };
+        let result = self.settings().borrow().record(c, k);
+        let new = match result {
+            Recorded::Waiting => return,
+            Recorded::Cancel => return self.record(-1),
+            Recorded::Clear => None,
+            Recorded::Accept(k) => Some(k),
+            Recorded::Refuse(why) => {
+                self.record(-1);
+                self.dialogs.refused.replace(Some((c, why)));
+                return self.fill();
+            }
+        };
+        self.record(-1);
+        let taken = self.hotkeys().borrow_mut().set(c, new).is_err();
+        if taken {
+            self.dialogs.refused.replace(Some((c, "Used by another app".into())));
+        } else {
+            self.settings().borrow_mut().shortcuts.insert(c, new);
+        }
+        self.changed();
+    }
+
+    // ---- Click actions ----
+
+    fn choose_per_mode(&self, on: bool) {
+        self.dialogs.undo.take();
+        {
+            let mut s = self.settings().borrow_mut();
+            if on && !s.clicks.per_mode {
+                s.clicks.use_per_mode();
+            } else if !on && s.clicks.needs_choice() {
+                self.dialogs.asked_keep.set(true);
+            } else if !on && s.clicks.per_mode {
+                s.clicks.use_all_modes(Keep::Timer);
+            }
+        }
+        self.changed();
+    }
+
+    fn reset_clicks(&self, both: bool) {
+        let mode = self.tab_mode();
+        let per_mode = self.settings().borrow().clicks.per_mode;
+        let text = match (per_mode, both, mode) {
+            (false, ..) => "Defaults restored",
+            (_, true, _) => "All modes reset",
+            (_, _, Mode::Timer) => "Timer reset",
+            (_, _, Mode::Stopwatch) => "Stopwatch reset",
+        };
+        self.reset(text, |s| {
+            *s.table_mut(mode) = ClickTable::default();
+            if both {
+                *s.table_mut(Mode::Timer) = ClickTable::default();
+                *s.table_mut(Mode::Stopwatch) = ClickTable::default();
+            }
+        });
+    }
+
+    /// Changes the click setup and offers Undo for a few seconds.
+    fn reset(&self, text: &'static str, change: impl FnOnce(&mut ClickSetup)) {
+        let d = &self.dialogs;
+        {
+            let mut s = self.settings().borrow_mut();
+            d.undo.replace(Some((s.clicks, text)));
+            change(&mut s.clicks);
+        }
+        let f = self.link(|a, ()| {
+            a.dialogs.undo.take();
+            a.fill();
+        });
+        d.undo_end.start(TimerMode::SingleShot, UNDO_TIME, move || f(()));
+        self.changed();
+    }
+}

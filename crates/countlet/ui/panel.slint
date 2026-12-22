@@ -1,0 +1,123 @@
+import { Theme } from "theme.slint";
+import { Live } from "live.slint";
+import { DropDown, DurationBoxes, Icon, IconButton, Label, Question } from "controls.slint";
+import { StatusBanner } from "status.slint";
+
+component FooterButton inherits Rectangle {
+    callback clicked();
+    height: 38px;
+    y: 7px;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.picked : transparent;
+    touch := TouchArea { clicked => { root.clicked(); } }
+    @children
+}
+
+component Row inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    x: 20px;
+    width: 344px;
+    height: 48px;
+    Label { x: 0px; text: root.text; color: enabled ? Theme.text : Theme.disabled; }
+    @children
+}
+
+// Opens beside the tray.
+export component PanelWindow inherits Window {
+    in property <bool> dark <=> Theme.dark;
+    callback dismiss();
+    title: "Countlet panel";
+    no-frame: true;
+    always-on-top: true;
+    background: Theme.base;
+    width: 384px;
+    height: 366px;
+    default-font-family: Theme.font;
+    init => { Theme.window-height = self.height; keys.focus(); }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { root.dismiss(); return accept; }
+            return reject;
+        }
+        TouchArea { clicked => { keys.focus(); } }
+        StatusBanner { compact: true; y: 0px; height: 104px; }
+
+        Row {
+            y: 118px;
+            text: "Mode";
+            DropDown { x: parent.width - self.width; choices: ["Timer", "Stopwatch"]; current: Live.stopwatch ? 1 : 0; chosen(i) => { Live.choose-mode(i); } }
+        }
+        Row {
+            y: 166px;
+            text: "Duration";
+            enabled: !Live.stopwatch;
+            DurationBoxes {
+                x: parent.width - self.preferred-width;
+                y: 9px;
+                width: self.preferred-width;
+                height: 30px;
+                box-width: 60px;
+                enabled: !Live.stopwatch;
+                hours: Live.hours;
+                minutes: Live.minutes;
+                seconds: Live.seconds;
+                typed(h, m, s) => { Live.type-duration(h, m, s); }
+                done => { Live.end-duration(); }
+            }
+        }
+        Row {
+            y: 214px;
+            text: "Shape";
+            DropDown { x: parent.width - self.width; choices: ["Pill", "Disc"]; current: Live.shape; chosen(i) => { Live.choose-shape(i); } }
+        }
+        Row {
+            y: 262px;
+            text: "Alert sound";
+            enabled: !Live.stopwatch;
+            DropDown { x: parent.width - self.width - 36px; width: 150px; enabled: !Live.stopwatch; choices: Live.sounds; current: Live.sound; chosen(i) => { Live.choose-sound(i); } }
+            IconButton { x: parent.width - 30px; glyph: "\u{E768}"; enabled: !Live.stopwatch && Live.sound > 0; clicked => { Live.preview-sound(); } }
+        }
+
+        Rectangle {
+            y: 314px;
+            height: 52px;
+            background: Theme.side;
+            Rectangle { y: 0; height: 1px; background: Theme.line; }
+            FooterButton {
+                x: 8px;
+                width: 198px;
+                Icon { x: 14px; width: 16px; text: "\u{E713}"; font-size: 15px; }
+                Label { x: 42px; text: "Advanced settings"; strong: true; }
+                Icon { x: 178px; width: 12px; text: "\u{E76C}"; font-size: 8px; color: Theme.text2; }
+                clicked => { Live.open-settings(); }
+            }
+            FooterButton {
+                x: parent.width - 84px;
+                width: 76px;
+                Icon { x: 10px; width: 16px; text: "\u{E7E8}"; font-size: 14px; color: Theme.danger; }
+                Label { x: 34px; text: "Quit"; color: Theme.danger; }
+                clicked => { Live.quit(); }
+            }
+        }
+    }
+    if Live.ask-mode: Question {
+        title: Live.stopwatch ? "Stop the current stopwatch?" : "Stop the current timer?";
+        detail: "Switching the mode ends it.";
+        first: "Stop and switch";
+        answered(i) => { Live.answer-mode(i == 1); }
+    }
+}
+
+export component Tray inherits SystemTrayIcon {
+    callback open();
+    callback quit();
+    icon: @image-url("../assets/tray.png");
+    tooltip: "Countlet";
+    clicked => { open(); }
+    Menu {
+        MenuItem { title: "Open"; activated => { open(); } }
+        MenuItem { title: "Quit"; activated => { quit(); } }
+    }
+}

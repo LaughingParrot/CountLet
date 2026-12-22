@@ -51,7 +51,7 @@ component Stroke inherits Path {
 }
 
 // Drawn as a path because small rounded rectangles do not come out round.
-component Circle inherits Stroke {
+export component Circle inherits Stroke {
     in property <length> across;
     size: across * 24 / 20;
     commands: "M 2 12 A 10 10 0 1 1 22 12 A 10 10 0 1 1 2 12 Z";
@@ -115,7 +115,7 @@ export component ActionIcon inherits Rectangle {
     }
 }
 
-component Arc inherits Path {
+export component Arc inherits Path {
     in property <angle> from;
     in property <angle> sweep-by;
     in property <float> r;

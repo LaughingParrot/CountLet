@@ -1,0 +1,63 @@
+import { WidgetState } from "widget.slint";
+
+export struct ShortcutRow { name: string, detail: string, keys: [string], warning: string }
+export struct ClickCell { action: int, is-changed: bool }
+export struct ClickRow { name: string, cells: [ClickCell], is-changed: bool }
+
+// Everything the panel and the settings window show and can ask for.
+export global Live {
+    in property <string> title;
+    in property <string> detail;
+    in property <string> short-detail;
+    in property <float> fraction;
+    in property <WidgetState> state;
+    in property <bool> stopwatch;
+    in property <string> preview-digits;
+    in property <string> preview-unit;
+    out property <bool> busy: state == WidgetState.running || state == WidgetState.paused;
+
+    in property <int> hours;
+    in property <int> minutes;
+    in property <int> seconds;
+    in property <int> shape;
+    in property <int> theme;
+    in property <[string]> sounds;
+    in property <int> sound;
+    in property <int> alert-secs;
+    in property <bool> startup;
+
+    in property <[ShortcutRow]> shortcuts;
+    in property <int> recording: -1;
+    in property <[ClickRow]> clicks;
+    in property <bool> per-mode;
+    in property <int> click-tab;
+    in property <string> undo-text;
+
+    in property <bool> ask-mode;
+    in property <bool> ask-keep;
+
+    callback toggle-run();
+    callback restart();
+    callback stop();
+    callback choose-mode(int);
+    callback answer-mode(bool);
+    callback type-duration(int, int, int);
+    callback end-duration();
+    callback choose-shape(int);
+    callback choose-theme(int);
+    callback choose-sound(int);
+    callback preview-sound();
+    callback set-alert(int);
+    callback set-startup(bool);
+    callback open-settings();
+    callback quit();
+
+    callback record(int);
+    callback choose-click(int, int, int);
+    callback reset-row(int);
+    callback reset-clicks(int);
+    callback choose-per-mode(bool);
+    callback choose-tab(int);
+    callback answer-keep(int);
+    callback undo();
+}

@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod dialogs;
 mod win;
 slint::include_modules!();
 
@@ -13,6 +14,9 @@ fn settings_path() -> PathBuf {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    if !win::single::claim() {
+        return Ok(());
+    }
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("software".into())
@@ -21,6 +25,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let app = App::new(settings_path())?;
     app.show()?;
+    app.show_tray()?;
     let args: Vec<String> = std::env::args().collect();
     if let Some(n) = args.iter().position(|a| a == "--demo").and_then(|i| args.get(i + 1)?.parse().ok()) {
         app.demo(n);

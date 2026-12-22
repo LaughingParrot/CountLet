@@ -1,0 +1,269 @@
+import { Theme } from "theme.slint";
+
+export component Icon inherits Text {
+    font-family: Theme.icons;
+    color: Theme.text;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+}
+
+export component Label inherits Text {
+    in property <bool> strong;
+    color: Theme.text;
+    font-size: 14px;
+    font-weight: strong ? 600 : 400;
+    vertical-alignment: center;
+}
+
+component Field inherits Rectangle {
+    in property <bool> marked;
+    height: 30px;
+    border-radius: 5px;
+    background: Theme.field;
+    border-width: marked ? 1.6px : 1px;
+    border-color: marked ? Theme.green : Theme.field-edge;
+}
+
+export component Toggle inherits Rectangle {
+    in property <bool> on;
+    callback switched(bool);
+    width: 38px;
+    height: 21px;
+    border-radius: self.height / 2;
+    background: on ? Theme.green : Theme.off;
+    animate background { duration: 150ms; }
+    forward-focus: keys;
+    accessible-role: switch;
+    accessible-checked: on;
+
+    Rectangle {
+        x: on ? 20px : 3px;
+        animate x { duration: 150ms; easing: ease-out; }
+        width: 15px;
+        height: 15px;
+        border-radius: 7.5px;
+        background: white;
+    }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == " ") { switched(!on); return accept; }
+            return reject;
+        }
+    }
+    if keys.has-focus: Rectangle { x: -3px; y: -3px; width: 44px; height: 27px; border-radius: 13.5px; border-width: 1.5px; border-color: Theme.text2; }
+    TouchArea { clicked => { switched(!on); } }
+}
+
+export component DropDown inherits Field {
+    in property <[string]> choices;
+    in property <int> current;
+    in property <bool> enabled: true;
+    callback chosen(int);
+    width: 140px;
+    forward-focus: keys;
+    accessible-role: combobox;
+
+    property <length> list-height: min(choices.length, 8) * 31px + 8px;
+    property <bool> upwards: root.absolute-position.y + 36px + list-height > Theme.window-height;
+
+    Label {
+        x: 11px;
+        width: parent.width - 34px;
+        text: current >= 0 && current < choices.length ? choices[current] : "";
+        font-size: 13px;
+        color: enabled ? Theme.text : Theme.disabled;
+        overflow: elide;
+    }
+    Icon { x: parent.width - 22px; width: 16px; text: "\u{E70D}"; font-size: 8px; color: enabled ? Theme.text2 : Theme.disabled; }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.DownArrow && current + 1 < choices.length) { chosen(current + 1); return accept; }
+            if (e.text == Key.UpArrow && current > 0) { chosen(current - 1); return accept; }
+            if (e.text == " " || e.text == Key.Return) { list.show(); return accept; }
+            return reject;
+        }
+    }
+    if keys.has-focus: Rectangle { border-radius: 5px; border-width: 1.5px; border-color: Theme.text2; }
+    TouchArea { enabled: root.enabled; clicked => { list.show(); } }
+
+    list := PopupWindow {
+        x: 0;
+        y: upwards ? -list-height - 4px : 34px;
+        width: root.width;
+        height: list-height;
+        Rectangle {
+            border-radius: 6px;
+            background: Theme.popup;
+            border-width: 1px;
+            border-color: Theme.dark ? #ffffff24 : #141e3238;
+            view := Flickable {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+                height: parent.height - 8px;
+                content-height: choices.length * 31px;
+                content-y: -max(0, min(current - 3, choices.length - 8)) * 31px;
+                for name[i] in choices: Rectangle {
+                    y: i * 31px;
+                    height: 31px;
+                    Rectangle { y: 1.5px; height: 28px; border-radius: 4px; background: touch.has-hover ? Theme.picked : transparent; }
+                    Label { x: 9px; width: parent.width - 30px; text: name; font-size: 13px; overflow: elide; }
+                    if i == current: Icon { x: parent.width - 22px; width: 14px; text: "\u{E73E}"; font-size: 10px; color: Theme.accent-text; }
+                    touch := TouchArea { clicked => { chosen(i); list.close(); } }
+                }
+            }
+            if view.content-height > view.height + 1px: Rectangle {
+                x: parent.width - 6px;
+                y: 4px + (-view.content-y / view.content-height) * view.height;
+                width: 3px;
+                height: view.height * (view.height / view.content-height);
+                border-radius: 1.5px;
+                background: Theme.off;
+            }
+        }
+    }
+}
+
+export component NumberBox inherits Field {
+    in property <int> value;
+    in property <string> unit;
+    in property <bool> enabled: true;
+    callback typed(int);
+    out property <bool> typing: input.has-focus;
+    width: 72px;
+    marked: input.has-focus;
+    forward-focus: input;
+
+    pure function two(n: int) -> string { return n < 10 ? "0" + n : n; }
+    changed value => { if (!input.has-focus) { input.text = two(value); } }
+    init => { input.text = two(value); }
+
+    input := TextInput {
+        x: 11px;
+        width: 26px;
+        enabled: root.enabled;
+        color: enabled ? Theme.text : Theme.disabled;
+        font-size: 14px;
+        vertical-alignment: center;
+        single-line: true;
+        input-type: number;
+        selection-background-color: Theme.green;
+        selection-foreground-color: white;
+        edited => {
+            if (self.text.character-count > 2) { self.text = two(value); }
+            typed(self.text.to-float());
+        }
+        accepted => { self.clear-focus(); }
+        changed has-focus => {
+            if (self.has-focus) { self.select-all(); } else { self.text = two(value); }
+        }
+    }
+    Label { x: parent.width - self.width - 10px; text: unit; font-size: 12px; color: enabled ? Theme.text2 : Theme.disabled; }
+    // Clicking the unit also starts typing.
+    TouchArea { x: 36px; width: parent.width - 36px; enabled: root.enabled; clicked => { input.focus(); } }
+}
+
+export component DurationBoxes inherits HorizontalLayout {
+    in property <int> hours;
+    in property <int> minutes;
+    in property <int> seconds;
+    in property <bool> enabled: true;
+    in property <length> box-width: 72px;
+    callback typed(int, int, int);
+    callback done();
+    spacing: 6px;
+    // Stays true while moving from one box to the next.
+    property <bool> typing: h.typing || m.typing || s.typing;
+    changed typing => { if (!typing) { done(); } }
+    h := NumberBox { width: box-width; value: hours; unit: "hr"; enabled: root.enabled; typed(n) => { root.typed(n, minutes, seconds); } }
+    m := NumberBox { width: box-width; value: minutes; unit: "min"; enabled: root.enabled; typed(n) => { root.typed(hours, n, seconds); } }
+    s := NumberBox { width: box-width; value: seconds; unit: "sec"; enabled: root.enabled; typed(n) => { root.typed(hours, minutes, n); } }
+}
+
+export component IconButton inherits Field {
+    in property <string> glyph;
+    in property <bool> enabled: true;
+    callback clicked();
+    width: 30px;
+    accessible-role: button;
+    background: touch.has-hover && enabled ? Theme.picked : Theme.field;
+    Icon { text: glyph; font-size: 12px; color: enabled ? Theme.text : Theme.disabled; }
+    touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+export component TextButton inherits Field {
+    in property <string> text;
+    in property <bool> main;
+    callback clicked();
+    width: label.preferred-width + 28px;
+    accessible-role: button;
+    background: main ? (touch.has-hover ? #0f9d70 : #0d8c64) : touch.has-hover ? Theme.picked : Theme.field;
+    label := Label { text: root.text; font-size: 13px; color: main ? white : Theme.text; }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component Stepper inherits Field {
+    in property <int> value;
+    in property <int> minimum;
+    in property <int> maximum;
+    in property <string> unit;
+    in property <bool> enabled: true;
+    callback changed-to(int);
+    width: 112px;
+    forward-focus: keys;
+    accessible-role: spinbox;
+    accessible-value: value;
+    function step(by: int) { changed-to(clamp(value + by, minimum, maximum)); }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.UpArrow) { step(1); return accept; }
+            if (e.text == Key.DownArrow) { step(-1); return accept; }
+            return reject;
+        }
+    }
+    if keys.has-focus: Rectangle { border-radius: 5px; border-width: 1.5px; border-color: Theme.text2; }
+    Label { x: 11px; text: value + " " + unit; font-size: 13px; color: enabled ? Theme.text : Theme.disabled; }
+    for glyph[i] in ["\u{E70E}", "\u{E70D}"]: Rectangle {
+        x: root.width - 50px + i * 24px;
+        width: 22px;
+        height: 24px;
+        border-radius: 4px;
+        background: touch.has-hover ? Theme.picked : transparent;
+        Icon { text: glyph; font-size: 8px; color: enabled ? Theme.text2 : Theme.disabled; }
+        touch := TouchArea { enabled: root.enabled; clicked => { step(i == 0 ? 1 : -1); } }
+    }
+}
+
+// A question over the window. The user must answer it.
+export component Question inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <string> first;
+    in property <string> second;
+    callback answered(int);
+    background: #00000088;
+    TouchArea { }
+    Rectangle {
+        width: 344px;
+        height: 152px;
+        border-radius: 8px;
+        background: Theme.popup;
+        border-width: 1px;
+        border-color: Theme.field-edge;
+        Label { x: 20px; y: 18px; text: title; font-size: 16px; strong: true; }
+        Label { x: 20px; y: 48px; width: parent.width - 40px; text: detail; font-size: 13px; color: Theme.text2; wrap: word-wrap; }
+        HorizontalLayout {
+            y: 104px;
+            x: 20px;
+            width: parent.width - 40px;
+            height: 30px;
+            spacing: 8px;
+            alignment: end;
+            TextButton { text: "Cancel"; clicked => { answered(0); } }
+            if second != "": TextButton { text: second; clicked => { answered(2); } }
+            TextButton { text: first; main: true; clicked => { answered(1); } }
+        }
+    }
+}

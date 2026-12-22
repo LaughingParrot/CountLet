@@ -3,40 +3,59 @@
 use countlet_core::geometry::Rect;
 use slint::winit_030::{
     winit::{
-        platform::windows::WindowAttributesExtWindows,
+        platform::windows::{CornerPreference, WindowAttributesExtWindows},
         raw_window_handle::{HasWindowHandle, RawWindowHandle},
         window::WindowAttributes,
     },
     WinitWindowAccessor,
 };
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use windows::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::Gdi::*,
     UI::{
-        Input::KeyboardAndMouse::*,
+        Input::{KeyboardAndMouse::*, *},
         Shell::{DefSubclassProc, SetWindowSubclass},
         WindowsAndMessaging::*,
     },
 };
 
-static QUIET: AtomicBool = AtomicBool::new(false);
+#[derive(Clone, Copy, PartialEq)]
+#[repr(u8)]
+enum Kind {
+    Normal,
+    Quiet,
+    Panel,
+}
+
+static KIND: AtomicU8 = AtomicU8::new(Kind::Normal as u8);
+
+fn create_as<T>(kind: Kind, create: impl FnOnce() -> T) -> T {
+    KIND.store(kind as u8, Relaxed);
+    let made = create();
+    KIND.store(Kind::Normal as u8, Relaxed);
+    made
+}
 
 /// Creates a window that will not take focus when it appears.
 pub fn quietly<T>(create: impl FnOnce() -> T) -> T {
-    QUIET.store(true, Relaxed);
-    let made = create();
-    QUIET.store(false, Relaxed);
-    made
+    create_as(Kind::Quiet, create)
+}
+
+/// Creates a window that takes focus but has no taskbar button.
+pub fn as_panel<T>(create: impl FnOnce() -> T) -> T {
+    create_as(Kind::Panel, create)
 }
 
 /// Slint calls this for every new window.
 pub fn attributes(a: WindowAttributes) -> WindowAttributes {
-    if QUIET.load(Relaxed) {
-        a.with_active(false).with_skip_taskbar(true)
-    } else {
-        a
+    let kind = KIND.load(Relaxed);
+    if kind == Kind::Quiet as u8 {
+        return a.with_active(false).with_skip_taskbar(true);
     }
+    a.with_skip_taskbar(kind == Kind::Panel as u8)
+        .with_undecorated_shadow(true)
+        .with_corner_preference(CornerPreference::Round)
 }
 
 /// `None` until Slint has really created the window.
@@ -103,6 +122,36 @@ pub fn set_outline(h: HWND, shapes: &[(Rect, i32)]) {
         // Windows owns `all` from here on.
         SetWindowRgn(h, Some(all), false);
     }
+}
+
+/// The window library asks for every raw mouse and keyboard event. Countlet uses none of them,
+/// and they stop the shortcut recorder from working.
+pub fn ignore_raw_input() {
+    let remove = |usage| RAWINPUTDEVICE {
+        usUsagePage: 1,
+        usUsage: usage,
+        dwFlags: RIDEV_REMOVE,
+        hwndTarget: HWND::default(),
+    };
+    let (mouse, keyboard) = (remove(2), remove(6));
+    let _ = unsafe { RegisterRawInputDevices(&[mouse, keyboard], size_of::<RAWINPUTDEVICE>() as u32) };
+}
+
+/// Brings a window to the front and gives it the keyboard.
+pub fn focus(h: HWND) {
+    unsafe {
+        if IsIconic(h).as_bool() {
+            let _ = ShowWindow(h, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(h);
+    }
+}
+
+/// Whether the window in use belongs to Countlet.
+pub fn ours_in_front() -> bool {
+    let mut id = 0;
+    unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut id)) };
+    id == std::process::id()
 }
 
 pub fn cursor() -> (i32, i32) {

@@ -1,0 +1,61 @@
+import { Theme } from "theme.slint";
+import { Live } from "live.slint";
+import { Icon, Label } from "controls.slint";
+import { Arc, Circle, WidgetState } from "widget.slint";
+
+component RoundButton inherits Rectangle {
+    in property <string> glyph;
+    in property <bool> enabled: true;
+    callback clicked();
+    border-radius: self.width / 2;
+    background: (Theme.dark ? white : enabled ? white : #ffffffa0).with-alpha((Theme.dark ? 0.13 : 0.66) + (touch.has-hover && enabled ? 0.12 : 0));
+    accessible-role: button;
+    Icon { text: glyph; font-size: 13px; color: enabled ? Theme.text : Theme.dark ? #9298a3 : #969daa; }
+    touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// The live state of the timer, in the colour of that state.
+export component StatusBanner inherits Rectangle {
+    in property <bool> compact;
+    property <color> state-colour: Live.state == WidgetState.running ? Theme.green
+        : Live.state == WidgetState.paused ? #f5a623
+        : Live.state == WidgetState.time-up ? Theme.red : #828c9c;
+    property <length> button: compact ? 32px : 34px;
+    property <length> step: compact ? 39px : 44px;
+
+    background: state-colour.with-alpha(Theme.dark ? 0.275 : 0.23);
+    clip: true;
+
+    Rectangle {
+        x: compact ? 24px : 35px;
+        y: compact ? 28px : 31px;
+        width: 44px;
+        height: 44px;
+        Circle { across: 42px; stroke-width: 5.5px; stroke: Live.fraction > 0.999 ? state-colour : Theme.track; }
+        if Live.fraction > 0.001 && Live.fraction <= 0.999: Arc {
+            r: 21;
+            from: -90deg;
+            sweep-by: Live.fraction * 360deg;
+            stroke: state-colour;
+            stroke-width: 5.5px;
+        }
+    }
+    Label { x: compact ? 86px : 98px; y: (compact ? 41px : 43px) - self.height / 2; text: Live.title; font-size: compact ? 20px : 21px; strong: true; }
+    Label { x: compact ? 86px : 98px; y: (compact ? 67px : 69px) - self.height / 2; text: compact ? Live.short-detail : Live.detail; font-size: 13px; color: Theme.dark ? #cdd4dc : Theme.text2; }
+
+    for b[i] in [
+        { glyph: Live.state == WidgetState.running ? "\u{E769}" : "\u{E768}", on: true },
+        { glyph: "\u{E72C}", on: Live.busy },
+        { glyph: "\u{E71A}", on: Live.busy },
+    ]: RoundButton {
+        x: root.width - (compact ? 131px : 151px) + i * step;
+        y: compact ? 36px : 46px;
+        width: button;
+        height: button;
+        glyph: b.glyph;
+        enabled: b.on;
+        clicked => {
+            if (i == 0) { Live.toggle-run(); } else if (i == 1) { Live.restart(); } else { Live.stop(); }
+        }
+    }
+}

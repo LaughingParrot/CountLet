@@ -31,6 +31,32 @@ pub enum ClickAction {
     NoAction,
 }
 
+impl ClickAction {
+    pub const ALL: [ClickAction; 8] = [
+        ClickAction::Start,
+        ClickAction::Resume,
+        ClickAction::Pause,
+        ClickAction::Restart,
+        ClickAction::Stop,
+        ClickAction::SwitchShape,
+        ClickAction::Settings,
+        ClickAction::NoAction,
+    ];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ClickAction::Start => "Start",
+            ClickAction::Resume => "Resume",
+            ClickAction::Pause => "Pause",
+            ClickAction::Restart => "Restart",
+            ClickAction::Stop => "Stop",
+            ClickAction::SwitchShape => "Switch shape",
+            ClickAction::Settings => "Settings",
+            ClickAction::NoAction => "No action",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HoverIcon {
     Play,
@@ -134,6 +160,15 @@ impl ClickSetup {
             (false, _) => &self.all,
             (true, Mode::Timer) => &self.timer,
             (true, Mode::Stopwatch) => &self.stopwatch,
+        }
+    }
+
+    /// The setup that an edit for this mode changes.
+    pub fn table_mut(&mut self, m: Mode) -> &mut ClickTable {
+        match (self.per_mode, m) {
+            (false, _) => &mut self.all,
+            (true, Mode::Timer) => &mut self.timer,
+            (true, Mode::Stopwatch) => &mut self.stopwatch,
         }
     }
 
@@ -273,5 +308,23 @@ mod tests {
         assert_eq!(c.table(Mode::Timer).get(Click::Plain, S::Running), A::Pause);
         c.use_all_modes(Keep::Stopwatch);
         assert_eq!(c.table(Mode::Timer).get(Click::Plain, S::Running), A::Stop);
+    }
+
+    #[test]
+    fn edits_reach_the_setup_in_use() {
+        let mut c = ClickSetup::default();
+        c.table_mut(Mode::Stopwatch).set(Click::Plain, Column::Ready, A::Stop);
+        assert_eq!(c.table(Mode::Timer).cell(Click::Plain, Column::Ready), A::Stop);
+        c.use_per_mode();
+        c.table_mut(Mode::Stopwatch).set(Click::Plain, Column::Ready, A::Pause);
+        assert_eq!(c.table(Mode::Timer).cell(Click::Plain, Column::Ready), A::Stop);
+        assert_eq!(c.table(Mode::Stopwatch).cell(Click::Plain, Column::Ready), A::Pause);
+    }
+
+    #[test]
+    fn every_action_has_its_own_name() {
+        let names: std::collections::BTreeSet<_> = ClickAction::ALL.iter().map(|a| a.name()).collect();
+        assert_eq!(names.len(), 8);
+        assert_eq!(ClickAction::NoAction.name(), "No action");
     }
 }

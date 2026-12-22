@@ -1,8 +1,11 @@
 //! Everything that talks to Windows.
 
 pub mod clock;
+pub mod dialog;
 pub mod hotkeys;
 pub mod hub;
+pub mod single;
 pub mod sound;
+pub mod startup;
 pub mod theme;
 pub mod window;

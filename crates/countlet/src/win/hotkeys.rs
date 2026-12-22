@@ -67,6 +67,10 @@ impl Hotkeys {
         });
     }
 
+    pub fn is_active(&self, c: Command) -> bool {
+        self.active.contains_key(&c)
+    }
+
     pub fn command(&self, id: i32) -> Option<Command> {
         self.active.iter().find(|(_, a)| a.0 == id).map(|(c, _)| *c)
     }
