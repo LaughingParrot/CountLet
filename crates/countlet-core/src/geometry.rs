@@ -1,0 +1,138 @@
+//! Where things go on the screens. Everything is in physical pixels.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+/// The edge that stays still when the widget changes width.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Anchor {
+    Right,
+    Left,
+}
+
+impl Rect {
+    pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
+        Rect { x, y, w, h }
+    }
+
+    /// Moves this inside `area`. If it is too big, its top left corner stays visible.
+    fn inside(self, area: Rect) -> Rect {
+        let fit = |v: i32, size: i32, start: i32, len: i32| v.min(start + len - size).max(start);
+        Rect { x: fit(self.x, self.w, area.x, area.w), y: fit(self.y, self.h, area.y, area.h), ..self }
+    }
+
+    /// Squared distance from this one's centre; zero when the centre is inside `area`.
+    fn distance(self, area: Rect) -> i64 {
+        let gap = |c: i32, start: i32, len: i32| i64::from((start - c).max(c - (start + len - 1)).max(0));
+        let (dx, dy) = (gap(self.x + self.w / 2, area.x, area.w), gap(self.y + self.h / 2, area.y, area.h));
+        dx * dx + dy * dy
+    }
+}
+
+/// The area that holds the widget's centre, or the closest one.
+pub fn nearest(widget: Rect, areas: &[Rect]) -> Option<Rect> {
+    areas.iter().copied().min_by_key(|a| widget.distance(*a))
+}
+
+/// Fully inside one screen: the one holding its centre, or the closest.
+pub fn keep_visible(widget: Rect, work_areas: &[Rect]) -> Rect {
+    nearest(widget, work_areas).map_or(widget, |a| widget.inside(a))
+}
+
+pub fn first_position(size: (i32, i32), primary: Rect, margin: i32) -> Rect {
+    Rect::new(primary.x + primary.w - size.0 - margin, primary.y + margin, size.0, size.1)
+}
+
+pub fn anchor_for(widget: Rect, area: Rect) -> Anchor {
+    if widget.x - area.x <= 8 {
+        Anchor::Left
+    } else {
+        Anchor::Right
+    }
+}
+
+pub fn resize(widget: Rect, new_w: i32, a: Anchor) -> Rect {
+    let x = match a {
+        Anchor::Left => widget.x,
+        Anchor::Right => widget.x + widget.w - new_w,
+    };
+    Rect { x, w: new_w, ..widget }
+}
+
+/// Below the widget, or above it when there is no room.
+pub fn message_spot(widget: Rect, msg: (i32, i32), area: Rect, gap: i32) -> Rect {
+    let below = widget.y + widget.h + gap;
+    let y = if below + msg.1 <= area.y + area.h { below } else { widget.y - gap - msg.1 };
+    Rect::new(widget.x + (widget.w - msg.0) / 2, y, msg.0, msg.1).inside(area)
+}
+
+/// The corner beside the tray.
+pub fn panel_spot(size: (i32, i32), area: Rect, margin: i32) -> Rect {
+    Rect::new(area.x + area.w - size.0 - margin, area.y + area.h - size.1 - margin, size.0, size.1).inside(area)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const A: Rect = Rect::new(0, 0, 1920, 1032);
+    const B: Rect = Rect::new(1920, 0, 2560, 1392);
+
+    fn w(x: i32, y: i32) -> Rect {
+        Rect::new(x, y, 120, 44)
+    }
+
+    #[test]
+    fn stays_inside() {
+        assert_eq!(keep_visible(w(1900, 1020), &[A]), w(1800, 988));
+        assert_eq!(keep_visible(w(-30, -9), &[A]), w(0, 0));
+        assert_eq!(keep_visible(w(700, 300), &[A]), w(700, 300));
+    }
+
+    #[test]
+    fn one_screen_only() {
+        assert_eq!(keep_visible(w(1880, 100), &[A, B]), w(1920, 100));
+        assert_eq!(keep_visible(w(1840, 100), &[A, B]), w(1800, 100));
+    }
+
+    #[test]
+    fn lost_monitor() {
+        assert_eq!(keep_visible(w(3000, 1300), &[A]), w(1800, 988));
+        assert_eq!(keep_visible(w(3000, 1300), &[]), w(3000, 1300));
+    }
+
+    #[test]
+    fn negative_monitor() {
+        assert_eq!(keep_visible(w(50, 50), &[Rect::new(-1280, 0, 1280, 984)]), w(-120, 50));
+    }
+
+    #[test]
+    fn first_spot_is_top_right() {
+        assert_eq!(first_position((120, 44), B, 24), Rect::new(4336, 24, 120, 44));
+    }
+
+    #[test]
+    fn anchors() {
+        assert_eq!(anchor_for(w(5, 50), A), Anchor::Left);
+        assert_eq!(anchor_for(w(500, 50), A), Anchor::Right);
+        assert_eq!(resize(w(500, 50), 90, Anchor::Right), Rect::new(530, 50, 90, 44));
+        assert_eq!(resize(w(5, 50), 90, Anchor::Left), Rect::new(5, 50, 90, 44));
+    }
+
+    #[test]
+    fn message_side() {
+        assert_eq!(message_spot(w(500, 50), (140, 30), A, 6), Rect::new(490, 100, 140, 30));
+        assert_eq!(message_spot(w(500, 988), (140, 30), A, 6), Rect::new(490, 952, 140, 30));
+        assert_eq!(message_spot(w(0, 50), (140, 30), A, 6), Rect::new(0, 100, 140, 30));
+    }
+
+    #[test]
+    fn panel() {
+        assert_eq!(panel_spot((384, 476), A, 12), Rect::new(1524, 544, 384, 476));
+    }
+}
