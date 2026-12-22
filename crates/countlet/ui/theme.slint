@@ -1,0 +1,20 @@
+// Colours shared by every window. Each window has its own copy, so Rust sets `dark` on each.
+export global Theme {
+    in property <bool> dark: true;
+
+    out property <color> green: #10b981;
+    out property <color> amber: #eaaa14;
+    out property <color> ready: #aab2c2;
+    out property <color> red: dark ? #ff5c7c : #f42254;
+    out property <color> violet: dark ? #a78bfa : #7c3aed;
+    out property <color> blue: dark ? #4da6ff : #0074d4;
+
+    out property <color> body: dark ? #262a33 : #f1f2f6;
+    out property <color> edge: dark ? #525968 : #cdd2dc;
+    out property <color> ink: dark ? #f0f3f8 : #1e293b;
+    out property <color> mute: dark ? #9ea7b7 : #647084;
+    out property <color> track: dark ? #464d5c : #d4d9e2;
+
+    out property <string> font: "Segoe UI";
+    out property <string> icons: "Segoe Fluent Icons";
+}

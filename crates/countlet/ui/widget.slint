@@ -1,0 +1,340 @@
+import { Theme } from "theme.slint";
+
+export enum WidgetState { ready, running, paused, time-up }
+export enum IconKind { dot, play, pause, restart, stop, gear, shape, grey-pause, grey-stop, grey-dot }
+
+// One character. The old one slides up and out while the new one follows it.
+component Slot inherits Rectangle {
+    in property <string> ch;
+    in property <color> ink;
+    property <string> shown;
+    property <string> old;
+    property <bool> flip;
+    property <float> pos: flip ? 1 : 0;
+    property <float> k: flip ? pos : 1 - pos;
+
+    width: ch == "" ? 0px : ch == ":" ? 6.5px : 13.2px;
+    height: 44px;
+    clip: true;
+    animate width, pos { duration: 320ms; easing: ease-in-out; }
+
+    init => { shown = ch; old = ch; }
+    changed ch => {
+        if (ch != shown) {
+            old = shown;
+            shown = ch;
+            flip = !flip;
+        }
+    }
+
+    for item in [{ t: old, y: -k * 26px, o: 1 - k }, { t: shown, y: (1 - k) * 26px, o: k }]: Text {
+        visible: item.o > 0;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + item.y - (item.t == ":" ? 2.4px : 1px);
+        text: item.t;
+        opacity: item.o;
+        color: root.ink;
+        font-family: Theme.font;
+        font-size: 23px;
+        font-weight: 600;
+    }
+}
+
+// Slint shrinks a path by its line width, so the line width is added back here.
+component Stroke inherits Path {
+    in property <length> size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    width: size + self.stroke-width;
+    height: size + self.stroke-width;
+    stroke-line-cap: round;
+}
+
+// Drawn as a path because small rounded rectangles do not come out round.
+component Circle inherits Stroke {
+    in property <length> across;
+    size: across * 24 / 20;
+    commands: "M 2 12 A 10 10 0 1 1 22 12 A 10 10 0 1 1 2 12 Z";
+}
+
+// The status dot, or the action a click would do.
+export component ActionIcon inherits Rectangle {
+    in property <IconKind> kind;
+    in property <color> dot;
+    width: 24px;
+    height: 24px;
+
+    if kind == IconKind.dot || kind == IconKind.stop || kind == IconKind.grey-dot: Circle {
+        across: 9.2px;
+        fill: kind == IconKind.stop ? Theme.red : kind == IconKind.grey-dot ? Theme.ready : dot;
+    }
+    if kind == IconKind.play: Stroke {
+        size: 19.2px;
+        commands: "M 7 5 L 19.5 12 L 7 19 Z";
+        fill: Theme.blue;
+    }
+    if kind == IconKind.pause || kind == IconKind.grey-pause: Rectangle {
+        for side in [-1, 1]: Rectangle {
+            x: parent.width / 2 + side * 3px - 1.6px;
+            width: 3.2px;
+            height: 11.2px;
+            border-radius: 1px;
+            background: kind == IconKind.pause ? Theme.amber : Theme.ready;
+        }
+    }
+    if kind == IconKind.grey-stop: Circle {
+        across: 8px;
+        stroke: Theme.ready;
+        stroke-width: 1.6px;
+    }
+    if kind == IconKind.restart: Rectangle {
+        Stroke {
+            size: 19.2px;
+            commands: "M 18.108 9.777 A 6.5 6.5 0 1 1 13.129 5.599";
+            stroke: Theme.violet;
+            stroke-width: 1.8px;
+        }
+        Stroke {
+            size: 19.2px;
+            commands: "M 12.462 1.467 L 19.062 6.267 L 12.462 10.267 Z";
+            fill: Theme.violet;
+        }
+    }
+    if kind == IconKind.gear: Stroke {
+        size: 20.8px;
+        commands: "M 18.30 12.00 L 20.70 12.00 M 17.46 15.15 L 19.53 16.35 M 15.15 17.46 L 16.35 19.53 M 12.00 18.30 L 12.00 20.70 M 8.85 17.46 L 7.65 19.53 M 6.54 15.15 L 4.47 16.35 M 5.70 12.00 L 3.30 12.00 M 6.54 8.85 L 4.47 7.65 M 8.85 6.54 L 7.65 4.47 M 12.00 5.70 L 12.00 3.30 M 15.15 6.54 L 16.35 4.47 M 17.46 8.85 L 19.53 7.65 M 18.3 12 A 6.3 6.3 0 1 1 5.7 12 A 6.3 6.3 0 1 1 18.3 12 M 13.85 12 A 1.85 1.85 0 1 1 10.15 12 A 1.85 1.85 0 1 1 13.85 12 M 10.00 12.00 L 5.80 12.00 M 13.00 13.73 L 15.10 17.37 M 13.00 10.27 L 15.10 6.63";
+        stroke: Theme.blue;
+        stroke-width: 1.3px;
+    }
+    if kind == IconKind.shape: Rectangle {
+        width: 15px;
+        height: 9px;
+        border-radius: 4.5px;
+        border-width: 1.6px;
+        border-color: Theme.blue;
+    }
+}
+
+component Arc inherits Path {
+    in property <angle> from;
+    in property <angle> sweep-by;
+    in property <float> r;
+    viewbox-width: 44;
+    viewbox-height: 44;
+    x: -self.stroke-width / 2;
+    y: -self.stroke-width / 2;
+    width: 44px + self.stroke-width;
+    height: 44px + self.stroke-width;
+    stroke-line-cap: round;
+    MoveTo { x: 22 + r * cos(from); y: 22 + r * sin(from); }
+    ArcTo {
+        x: 22 + r * cos(from + sweep-by);
+        y: 22 + r * sin(from + sweep-by);
+        radius-x: r;
+        radius-y: r;
+        sweep: true;
+        large-arc: sweep-by > 180deg;
+    }
+}
+
+export component WidgetWindow inherits Window {
+    in property <[string]> digits;
+    in property <length> time-width;
+    in property <string> unit;
+    in property <float> fraction: 1;
+    in property <WidgetState> state;
+    in property <bool> low;
+    in property <bool> disc;
+    in property <string> final-text;
+    in property <IconKind> action;
+    in property <bool> left;
+    in property <bool> dark <=> Theme.dark;
+
+    callback pressed();
+    callback dragged();
+    callback released();
+    callback hovered(bool);
+    // Flipping this redraws everything, needed after Windows uncovers a new part of the window.
+    in property <bool> redraw;
+
+    // Room around the shape for the glow and the final time.
+    out property <length> side: 24px;
+    out property <length> top: 20px;
+    out property <length> shape-w: disc ? 44px : 63px + time-width + unit-w;
+    out property <length> shape-x: left ? side : root.width - side - shape-w;
+    out property <bool> label: disc && final-text != "";
+
+    out property <length> unit-w: unit == "" ? 0px : measure.preferred-width + 5px;
+    property <bool> time-up: state == WidgetState.time-up;
+    property <color> state-colour: time-up ? Theme.red
+        : state == WidgetState.paused ? Theme.amber
+        : state == WidgetState.running ? Theme.green : Theme.ready;
+    property <color> ring-colour: state == WidgetState.paused ? Theme.amber : low ? Theme.red : Theme.green;
+
+    // Runs only during the alert.
+    property <float> beat: time-up ? mod(animation-tick(), 1s) / 1s : 0;
+
+    property <bool> nudging;
+    property <duration> nudge-start;
+    property <duration> nudge-time: nudging ? animation-tick() - nudge-start : 0ms;
+    property <float> bump: nudging ? abs(sin(nudge-time / 600ms * 360deg)) : 0;
+    changed nudge-time => { if (nudge-time > 600ms) { nudging = false; } }
+    public function nudge() {
+        nudge-start = animation-tick();
+        nudging = true;
+    }
+
+    animate shape-w { duration: 320ms; easing: ease-in-out; }
+
+    title: "Countlet";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: 218px;
+    height: 100px;
+    default-font-family: Theme.font;
+
+    measure := Text { visible: false; text: unit; font-size: 13px; }
+
+    // Too faint to see. Its only purpose is `redraw`.
+    Rectangle { background: redraw ? #00000001 : #01000001; }
+
+    // Red glow: two rings that grow and fade.
+    for shift in time-up ? [0, 0.4] : []: Rectangle {
+        property <float> q: beat - shift;
+        visible: q > 0;
+        x: shape-x - q * 16px;
+        y: top - q * 16px;
+        width: shape-w + q * 32px;
+        height: 44px + q * 32px;
+        border-radius: self.height / 2;
+        background: Theme.red.with-alpha(0.4 * (1 - q));
+    }
+
+    body := Rectangle {
+        x: shape-x - bump * 2px;
+        y: top - bump * 2px;
+        width: shape-w + bump * 4px;
+        height: 44px + bump * 4px;
+        border-radius: self.height / 2;
+        background: Theme.body;
+        border-width: 1px;
+        border-color: Theme.edge;
+    }
+
+    content := Rectangle {
+        x: shape-x;
+        y: top;
+        width: shape-w;
+        height: 44px;
+        clip: true;
+
+        time := Rectangle {
+            x: 17px;
+            width: time-width + unit-w;
+            opacity: disc ? 0 : 1;
+            visible: self.opacity > 0;
+            animate opacity { duration: 200ms; }
+            HorizontalLayout {
+                x: 0px;
+                width: self.preferred-width;
+                for d in digits: Slot { ch: d; ink: time-up ? Theme.red : Theme.ink; }
+                Rectangle {
+                    width: unit-w;
+                    animate width { duration: 320ms; easing: ease-in-out; }
+                    clip: true;
+                    Text {
+                        x: 5px;
+                        y: (parent.height - self.height) / 2 + 2.5px;
+                        text: unit;
+                        color: Theme.mute;
+                        font-size: 13px;
+                    }
+                }
+            }
+        }
+
+        ring := Rectangle {
+            x: parent.width - 44px;
+            width: 44px;
+            opacity: disc ? 1 : 0;
+            visible: self.opacity > 0;
+            animate opacity { duration: 200ms; }
+            if !time-up: Circle {
+                across: 33px;
+                stroke-width: 4px;
+                stroke: fraction > 0.999 ? ring-colour : Theme.track;
+            }
+            if !time-up && fraction > 0.001 && fraction <= 0.999: Arc {
+                property <float> f: fraction;
+                animate f { duration: 320ms; easing: ease-in-out; }
+                r: 16.5;
+                from: -90deg;
+                sweep-by: f * 360deg;
+                stroke: ring-colour;
+                stroke-width: 4px;
+            }
+            // The ring breaks into sound waves: ((•))
+            for a in time-up ? [0deg, 180deg] : []: Rectangle {
+                Arc {
+                    r: 16.85;
+                    from: a - 44deg;
+                    sweep-by: 88deg;
+                    stroke: Theme.red;
+                    stroke-width: 3.3px;
+                    opacity: 0.55 + 0.45 * abs(sin((beat - 0.15) * 180deg));
+                }
+                if action == IconKind.dot: Arc {
+                    r: 10.85;
+                    from: a - 40.5deg;
+                    sweep-by: 81deg;
+                    stroke: Theme.red;
+                    stroke-width: 2.7px;
+                    opacity: 0.55 + 0.45 * abs(sin(beat * 180deg));
+                }
+            }
+        }
+
+        ActionIcon {
+            property <length> inset: disc ? 22px : 21px;
+            animate inset { duration: 320ms; easing: ease-in-out; }
+            x: parent.width - inset - self.width / 2;
+            y: 10px;
+            kind: action;
+            dot: state-colour;
+        }
+    }
+
+    out property <length> label-w: final-measure.preferred-width + 16px;
+    final-measure := Text { visible: false; text: final-text; font-size: 12px; font-weight: 600; }
+    if label: Rectangle {
+        x: shape-x + 22px - self.width / 2;
+        y: top + 48px;
+        width: self.preferred-width;
+        height: 20px;
+        border-radius: 10px;
+        background: Theme.body;
+        border-width: 1px;
+        border-color: Theme.edge;
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            Text { text: final-text; color: Theme.ink; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+        }
+    }
+
+    TouchArea {
+        x: shape-x;
+        y: top;
+        width: shape-w;
+        height: 44px;
+        changed has-hover => { hovered(self.has-hover); }
+        moved => { dragged(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left) {
+                if (e.kind == PointerEventKind.down) { pressed(); }
+                if (e.kind == PointerEventKind.up) { released(); }
+            }
+        }
+    }
+}

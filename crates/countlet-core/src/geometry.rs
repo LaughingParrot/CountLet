@@ -20,6 +20,11 @@ impl Rect {
         Rect { x, y, w, h }
     }
 
+    pub fn contains(self, (x, y): (i32, i32), margin: i32) -> bool {
+        (self.x - margin..self.x + self.w + margin).contains(&x)
+            && (self.y - margin..self.y + self.h + margin).contains(&y)
+    }
+
     /// Moves this inside `area`. If it is too big, its top left corner stays visible.
     fn inside(self, area: Rect) -> Rect {
         let fit = |v: i32, size: i32, start: i32, len: i32| v.min(start + len - size).max(start);
@@ -129,6 +134,13 @@ mod tests {
         assert_eq!(message_spot(w(500, 50), (140, 30), A, 6), Rect::new(490, 100, 140, 30));
         assert_eq!(message_spot(w(500, 988), (140, 30), A, 6), Rect::new(490, 952, 140, 30));
         assert_eq!(message_spot(w(0, 50), (140, 30), A, 6), Rect::new(0, 100, 140, 30));
+    }
+
+    #[test]
+    fn contains_includes_the_margin() {
+        assert!(w(100, 100).contains((97, 146), 3));
+        assert!(!w(100, 100).contains((96, 120), 3));
+        assert!(!w(100, 100).contains((223, 120), 3));
     }
 
     #[test]

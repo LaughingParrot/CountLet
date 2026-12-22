@@ -1,0 +1,78 @@
+//! Alert sounds from the Windows sound folder.
+
+use std::{cell::RefCell, path::PathBuf, time::Duration};
+use windows::{
+    core::{HSTRING, PCWSTR},
+    Win32::Media::Audio::*,
+};
+
+thread_local!(static STOP: RefCell<slint::Timer> = RefCell::new(slint::Timer::default()));
+
+fn folder() -> PathBuf {
+    PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("Media")
+}
+
+/// File names with the label to show, alarms and ringtones first.
+pub fn list() -> Vec<(String, String)> {
+    let files = std::fs::read_dir(folder()).into_iter().flatten().flatten();
+    order(files.filter_map(|f| f.file_name().into_string().ok()).collect())
+}
+
+fn order(names: Vec<String>) -> Vec<(String, String)> {
+    let mut sounds: Vec<_> = names.into_iter().filter(|n| n.to_lowercase().ends_with(".wav")).collect();
+    let group = |n: &str| {
+        if n.starts_with("Alarm") {
+            0
+        } else if n.starts_with("Ring") {
+            1
+        } else {
+            2
+        }
+    };
+    sounds.sort_by_cached_key(|n| (group(n), n.to_lowercase()));
+    sounds.into_iter().map(|n| (label(&n), n)).map(|(l, n)| (n, l)).collect()
+}
+
+/// "Alarm01.wav" reads as "Alarm 1".
+pub fn label(file: &str) -> String {
+    let name = file.rsplit_once('.').map_or(file, |(n, _)| n);
+    let word = name.trim_end_matches(|c: char| c.is_ascii_digit());
+    match name[word.len()..].parse::<u32>() {
+        Ok(n) if !word.is_empty() && !word.ends_with(' ') => format!("{word} {n}"),
+        _ => name.to_string(),
+    }
+}
+
+/// Repeats a short sound and cuts a long one. A missing file is silent.
+pub fn play_for(file: &str, length: Duration) {
+    let path = HSTRING::from(folder().join(file).as_os_str());
+    unsafe {
+        let _ = PlaySoundW(&path, None, SND_ASYNC | SND_LOOP | SND_FILENAME | SND_NODEFAULT);
+    }
+    STOP.with_borrow(|t| t.start(slint::TimerMode::SingleShot, length, stop));
+}
+
+pub fn stop() {
+    unsafe {
+        let _ = PlaySoundW(PCWSTR::null(), None, SND_FLAGS(0));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn labels_are_readable() {
+        assert_eq!(label("Alarm01.wav"), "Alarm 1");
+        assert_eq!(label("Ring10.wav"), "Ring 10");
+        assert_eq!(label("Windows Notify.wav"), "Windows Notify");
+    }
+
+    #[test]
+    fn lists_alarms_first_and_only_sounds() {
+        let names = ["tada.wav", "Ring02.wav", "desktop.ini", "Alarm10.wav", "Alarm02.wav"].map(String::from);
+        let got: Vec<_> = order(names.into()).into_iter().map(|(_, l)| l).collect();
+        assert_eq!(got, ["Alarm 2", "Alarm 10", "Ring 2", "tada"]);
+    }
+}

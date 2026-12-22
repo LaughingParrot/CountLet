@@ -1,0 +1,29 @@
+import { Theme } from "theme.slint";
+
+// The small note beside the widget, such as "Nothing to pause".
+export component MessageWindow inherits Window {
+    in property <string> text;
+    in property <bool> dark <=> Theme.dark;
+    in property <bool> above;
+    in property <bool> shown;
+
+    title: "Countlet message";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    out property <length> full-width: label.preferred-width + 24px;
+    width: full-width;
+    height: 32px;
+
+    Rectangle {
+        property <float> k: shown ? 1 : 0;
+        animate k { duration: 280ms; easing: ease-out; }
+        y: 2px + (1 - k) * (above ? 6px : -6px);
+        height: 28px;
+        opacity: k;
+        border-radius: 7px;
+        background: Theme.dark ? #3e434e : #2b303a;
+        label := Text { text: root.text; color: white; font-size: 13px; font-weight: 600; }
+    }
+}
