@@ -33,6 +33,7 @@ impl Hotkey {
 fn key_name(key: u16) -> Option<String> {
     let fixed = match key {
         0x20 => "Space",
+        0x08 => "Backspace",
         0x09 => "Tab",
         0x0D => "Enter",
         0x21 => "Page Up",

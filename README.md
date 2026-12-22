@@ -29,10 +29,10 @@ They work in any app.
 
 | Action | Shortcut |
 |---|---|
-| Start, pause or resume | Ctrl + Alt + Space |
-| Stop | Ctrl + Alt + S |
-| Restart | Ctrl + Alt + R |
-| Switch between pill and disc | Ctrl + Alt + M |
+| Start, pause or resume | Ctrl + Alt + Shift + Space |
+| Stop | Ctrl + Alt + Shift + Backspace |
+| Restart | Ctrl + Alt + Shift + Enter |
+| Switch between pill and disc | Ctrl + Alt + Shift + Home |
 
 Clicks and shortcuts can be changed in Advanced settings.
 

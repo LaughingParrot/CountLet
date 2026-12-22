@@ -37,13 +37,16 @@ impl Command {
         }
     }
 
+    /// Ctrl+Alt types letters on many keyboard layouts, and the Windows key belongs to Windows.
+    /// These keys never type a symbol, so they take nothing away from the user.
     fn default_key(self) -> Hotkey {
-        Hotkey::ctrl_alt(match self {
-            Command::StartPause => 0x20,
-            Command::Stop => b'S'.into(),
-            Command::Restart => b'R'.into(),
-            Command::SwitchShape => b'M'.into(),
-        })
+        let key = match self {
+            Command::StartPause => 0x20,  // Space
+            Command::Stop => 0x08,        // Backspace
+            Command::Restart => 0x0D,     // Enter
+            Command::SwitchShape => 0x24, // Home
+        };
+        Hotkey { shift: true, ..Hotkey::ctrl_alt(key) }
     }
 }
 
@@ -203,7 +206,9 @@ mod tests {
         assert_eq!((s.mode, s.duration_secs, s.shape, s.theme), (Mode::Timer, 1500, Shape::Pill, Theme::System));
         assert_eq!((s.alert_sound.as_deref(), s.alert_secs, s.position), (Some("Alarm01.wav"), 2, None));
         let keys: Vec<_> = Command::ALL.iter().map(|c| s.shortcuts[c].unwrap().labels().join("+")).collect();
-        assert_eq!(keys, ["Ctrl+Alt+Space", "Ctrl+Alt+S", "Ctrl+Alt+R", "Ctrl+Alt+M"]);
+        let want = ["Space", "Backspace", "Enter", "Home"].map(|k| format!("Ctrl+Alt+Shift+{k}"));
+        assert_eq!(keys, want);
+        assert!(Command::ALL.iter().all(|c| c.default_key().is_allowed()));
     }
 
     #[test]
@@ -319,9 +324,9 @@ mod tests {
         assert_eq!(try_it(key(false, 0x08)), Recorded::Clear);
         assert_eq!(try_it(key(false, 0x41)), Recorded::Refuse("Add Ctrl, Alt or Win".into()));
         assert_eq!(try_it(key(true, 0x14)), Recorded::Refuse("This key cannot be used".into()));
-        assert_eq!(try_it(Hotkey::ctrl_alt(b'S'.into())), Recorded::Refuse("Already used for Stop".into()));
+        assert_eq!(try_it(Command::Stop.default_key()), Recorded::Refuse("Already used for Stop".into()));
         assert_eq!(try_it(key(true, 0x41)), Recorded::Accept(key(true, 0x41)));
-        let own = Hotkey::ctrl_alt(b'R'.into());
+        let own = Command::Restart.default_key();
         assert_eq!(try_it(own), Recorded::Accept(own));
     }
 }

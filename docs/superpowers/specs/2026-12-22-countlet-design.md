@@ -42,7 +42,7 @@ Pictures: `7-time-formats.png`, `8-time-animation.mp4`, `9-light-and-dark.png`.
 
 - **Pill:** the time and a status dot.
 - **Disc:** a ring for the time left, with the status dot in the centre.
-- `Ctrl+Alt+M`, or Shape in settings, switches between them.
+- `Ctrl+Alt+Shift+Home`, or Shape in settings, switches between them.
 
 | Time | Shown as |
 |---|---|
@@ -110,13 +110,13 @@ Pictures: `6-click-and-hover-dark.png`, `6-click-and-hover-light.png`, `10-nothi
 
 | Action | Default |
 |---|---|
-| Start / pause / resume | `Ctrl+Alt+Space` |
-| Stop | `Ctrl+Alt+S` |
-| Restart | `Ctrl+Alt+R` |
-| Switch shape | `Ctrl+Alt+M` |
-| Follow active window on/off | `Ctrl+Alt+F` |
+| Start / pause / resume | `Ctrl+Alt+Shift+Space` |
+| Stop | `Ctrl+Alt+Shift+Backspace` |
+| Restart | `Ctrl+Alt+Shift+Enter` |
+| Switch shape | `Ctrl+Alt+Shift+Home` |
+| Follow active window on/off | `Ctrl+Alt+Shift+End` |
 
-They work in any app and can be changed or cleared. If another app already uses a combination, the row shows a warning and the old shortcut is kept.
+The defaults avoid Ctrl+Alt with a letter, which types symbols on many keyboard layouts, and the Windows key, which belongs to Windows. Their keys never type a symbol. They work in any app and can be changed or cleared. If another app already uses a combination, the row shows a warning and the old shortcut is kept.
 
 ## 7. Position
 
