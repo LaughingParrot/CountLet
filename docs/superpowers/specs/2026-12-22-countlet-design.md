@@ -189,7 +189,7 @@ When Move out of the way is off, the widget stays fully visible everywhere, incl
 
 Pictures: `4-settings-from-tray.png`, `5-start-menu.png`, `16-settings-dark.png`, `17-settings-light.png`, `18-live-status.png`, `19-quick-panel.png`.
 
-**Quick panel:** clicking the tray icon opens a small panel beside the tray. It has live status with pause, restart and stop, then Mode, Duration, Shape, Alert sound with preview, the shortcuts (each can be changed there), Snap to title bar, Follow active window, Advanced settings and Quit. It closes when the user clicks elsewhere **(my call)**.
+**Quick panel:** clicking the tray icon opens a small panel beside the tray. It has live status with pause, restart and stop, then Mode, Duration, Shape, Alert sound with preview, Snap to title bar, Follow active window, Usage tracking, today's usage ring while tracking is on, Advanced settings and Quit. Shortcuts are only on their settings page. It closes when the user clicks elsewhere **(my call)**.
 
 **Right click:** a right click on the tray icon opens Advanced settings directly, or brings the open window to the front. There is no menu.
 

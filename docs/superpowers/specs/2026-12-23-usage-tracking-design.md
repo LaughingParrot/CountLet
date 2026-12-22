@@ -1,10 +1,10 @@
 # Usage tracking: design
 
-Status: draft for review. Nothing here is built.
+Status: approved by the user on 2026-12-23. Pictures: `22-quick-panel-with-usage-ring.png`, `23-general-with-two-rings.png`.
 
 ## 1. Purpose
 
-Countlet can show how time on the computer is spent: which app was in front, for how long, and how often the user switched. If the user wants, an AI app on the same computer can read this and suggest better screen habits.
+Countlet can show how time on the computer is spent: which app was in front, for how long, and how many times the user came to it. If the user wants, an AI app on the same computer can read this and suggest better screen habits.
 
 **Goals:** an exact timeline, almost no cost while running, and every kind of private detail left to the user's choice.
 
@@ -28,9 +28,9 @@ Countlet can show how time on the computer is spent: which app was in front, for
 | Each time in front | From, until, and why it ended: switched, closed, away, locked, sleep, paused, tracking turned off, Countlet closed |
 | Away time | No mouse or keyboard for 5 minutes (can be changed), counted from the last input. Not while the app in front plays sound, so watching a video is not away. The return is noticed within 10 seconds |
 
-Switches, returns and the time between them are worked out from this, not saved twice.
+**Visits** is how many times the user came to an app. Visits, returns and the time between them are worked out from this, not saved twice, and there is no option for them. Mouse clicks are never counted. Coming back to the same app after being away, locked or asleep, or after a pause, is not a new visit.
 
-Moving between two windows of the same app is not a switch. The taskbar, the Start menu and the Alt+Tab view are ignored, or every switch would count twice. The desktop is recorded as "Desktop".
+Moving between two windows of the same app is not a visit. The taskbar, the Start menu and the Alt+Tab view are ignored, or every switch would count twice. The desktop is recorded as "Desktop".
 
 ### Optional details
 
@@ -38,7 +38,6 @@ Each has its own switch. All are off at first, and turning one on shows its warn
 
 | Option | Saves | Warning |
 |---|---|---|
-| Clicks | The number of clicks in each app. Never where | "Countlet will receive all mouse input to count clicks. Some antivirus programs may object." |
 | Websites | The site, such as `youtube.com`, and when it was in front. Never the full address, which can contain searches and private links | "The sites you visit can reveal health, money, beliefs and relationships." |
 | Private windows | That a private or unknown browser window was in front, and for how long. **Never its site**, even when Websites is on | "This records that you used private browsing, and when." |
 | File names and pages | The name of the open file, when the app shows it in its title, and the page number in SumatraPDF. Never the folder or contents | "File names can reveal work, clients and personal matters." |
@@ -47,7 +46,7 @@ Each has its own switch. All are off at first, and turning one on shows its warn
 Rules:
 - If Countlet cannot tell whether a browser window is private, it saves it as "private or unknown", without a site.
 - Turning an option off stops it at once and offers to delete what it saved.
-- Never saved, with no option for it: typing, passwords, clipboard, screen pictures, the contents of pages, files or messages.
+- Never saved, with no option for it: mouse clicks, typing, passwords, clipboard, screen pictures, the contents of pages, files or messages.
 
 ### Exceptions
 
@@ -68,7 +67,7 @@ Rules:
 |---|---|
 | `app` | id, file, name |
 | `run` | id, app, opened, closed |
-| `focus` | start, stop, run (empty for "not recorded"), ended. Clicks are added with that option |
+| `focus` | start, stop, run (empty for "not recorded"), ended |
 | `text` | id, kind (site, private, file, title), text. Each name is saved once |
 | `detail` | start, stop, text, page. One row for each page or file, as these change while the app stays in front |
 
@@ -80,13 +79,37 @@ Measured with made-up data: 500 switches a day take 4 MB a year and 2,000 take 1
 - Works through MCP: the AI app starts `Countlet.exe --mcp`, which has no window, opens no network port, and ends with the AI app.
 - The AI can read the full timeline and change nothing: the database is opened read-only.
 - **Optional details are shared only if the user also ticks them for the AI**, one by one. Saving websites does not by itself show them to the AI.
-- For screen-time guidance it also offers ready answers: time per app and per day, longest stretch without a break, use late at night, and number of switches per hour. These are facts from the timeline. Advice comes from the AI and is not medical advice.
+- For screen-time guidance it also offers ready answers: time per app and per day, longest stretch without a break, use late at night, and number of visits per hour. These are facts from the timeline. Advice comes from the AI and is not medical advice.
 - Text such as site names and titles comes from outside, so it is marked for the AI as data, not as instructions.
 - The page shows when an AI last read the data.
 
-## 6. Usage page
+## 6. Rings and Usage report
 
-Today and the last 7 days: time per app, a timeline of the day, switches, and the longest stretch without a break. This works without any AI.
+**Usage report**, a settings page: today and the last 7 days, with time and visits per app, a timeline of the day, and the longest stretch without a break. This works without any AI.
+
+**Rings of today**, only while tracking is on:
+
+- The quick panel has one ring, for time, in place of the shortcuts. Names and times are beside it.
+- The General page has two rings, for time and for visits, with one list of names between them, beside the working widget.
+- Slices go clockwise from the top, largest first: the top 5 apps, then a grey "Other", always last.
+- An app has the same colour in both rings and in the report, whatever its place.
+- Pointing at a slice, or at its name, shows the app's time, share and visits. For a browser with Websites on, it also shows the top 3 sites, never more than the browser's own time.
+- A click anywhere in the ring area opens Usage report. The area can also be reached and opened with the keyboard.
+- With tracking off the ring area is gone and the panel is shorter. While paused it stays, marked "Paused".
+
+| Situation | What happens |
+|---|---|
+| No usage today | Empty ring, "Nothing yet today" |
+| One app | One full ring |
+| Long name | Shortened with "…" |
+| Midnight | Today starts again. A period across midnight is split between the days |
+| New data while pointing | Slices stay still until the mouse leaves |
+| App excepted or its data deleted | Gone from the rings at once |
+| Database damaged, locked or missing, disk full | "Usage can't be read". The timer is not affected |
+| Slow reading | The panel opens at once and the ring fills in after |
+| Small screen | The panel stays fully on the screen |
+
+The rings are read on the usage thread and refreshed only while they are visible.
 
 ## 7. Websites: the browser extension
 
@@ -94,7 +117,7 @@ A small extension for Chrome, Edge, Brave and other Chromium browsers, and one f
 
 - It tells Countlet the site of the tab in front, through the browser's own link to programs on the same computer (native messaging). It opens no network connection.
 - **In:** the site's tab is the active tab of the browser window in front. **Out:** another site, another tab, leaving the browser, away, lock, sleep or closing. Tabs in the background are not counted.
-- For each site this gives every in and out time, and from them the **total time** and the **number of switches** to it. Moving between pages of the same site is not a switch. Coming back from another site or app is.
+- For each site this gives every in and out time, and from them the **total time** and the **number of visits** to it. Moving between pages of the same site is not a visit. Coming back from another site or app is.
 - The browser shows its own permission question. It may say that the extension can read browsing history, because browsers have no smaller permission for knowing the site.
 - Only the site is passed on. The extension drops the rest of the address before sending anything.
 - Browsers keep extensions out of private windows unless the user allows them. Without that, the time is saved as "private or unknown".
@@ -104,24 +127,22 @@ A small extension for Chrome, Edge, Brave and other Chromium browsers, and one f
 ## 8. How it works
 
 - Windows reports when the front window changes, when a program ends and when the computer is locked. The tracker has its own thread, so it can never disturb the timer's movement. Nothing checks repeatedly, except: one timer for the moment the user would count as away, a look every 10 seconds while away, and a look at the page every 5 seconds while SumatraPDF is in front and that option is on. A page shown for less than 5 seconds can be missed.
-- Clicks need raw mouse input. Measured: about 1% of one processor core while the mouse moves nonstop, nothing otherwise.
 - File names come from window titles, with a rule for each known app. Only apps whose real titles were checked get a rule. For other apps nothing is saved. Tested with SumatraPDF: its title gives the file name, and its page box gives the page and the number of pages.
 
 ## 9. To test before building
 
 1. The extension: what it costs, how quickly a site change arrives, and whether each browser keeps it alive.
-2. Does Defender accept the program with click counting on?
-3. The real memory of the tracker and of `--mcp`.
+2. The real memory of the tracker and of `--mcp`.
 
 Estimates until then: 5 to 10 MB per browser for the extension, 2 to 5 MB for each connected AI app.
 
 ## 10. Order
 
 1. Main switch, timeline, exceptions, database, deleting and keeping time, file names and pages.
-2. Websites and private windows, with the browser extension.
-3. Usage page.
+2. Rings and Usage report.
+3. Websites and private windows, with the browser extension.
 4. AI access.
-5. Clicks, then window titles.
+5. Window titles.
 
 ## 11. Approaches considered
 

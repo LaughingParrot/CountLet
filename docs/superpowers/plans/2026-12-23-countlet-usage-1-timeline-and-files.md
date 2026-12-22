@@ -14,13 +14,13 @@
 
 | In this plan | Later plans, in order |
 |---|---|
-| Main switch, also in the quick panel; pause | 2. Websites and private windows, with the browser extension |
-| Timeline of apps: opened, in front, switched, came back, closed | 3. Usage page with charts and a timeline |
+| Main switch, also in the quick panel; pause | 2. Rings and Usage report |
+| Timeline of apps: opened, in front, switched, came back, closed | 3. Websites and private windows, with the browser extension |
 | Away, locked and sleep times | 4. AI access |
-| Exceptions, keeping time, deleting | 5. Clicks, window titles |
+| Exceptions, keeping time, deleting | 5. Window titles |
 | File names, and pages in SumatraPDF | |
 
-Until plan 3 the page shows only one line of results: the time and switches recorded today. Options from later plans are **left out**, not shown as switches that do nothing.
+Until plan 2 the page shows only one line of results: the time and visits recorded today. Options from later plans are **left out**, not shown as switches that do nothing.
 
 ## Global Constraints
 
@@ -185,7 +185,7 @@ impl Db {
 // usage/store.rs
 pub struct RunInfo { pub id: u64, pub exe: String, pub name: String, pub opened: i64, pub closed: Option<i64> }
 pub struct KnownApp { pub exe: String, pub name: String }
-pub struct Today { pub secs: u64, pub switches: u32 }
+pub struct Today { pub secs: u64, pub visits: u32 }
 impl Store {
     pub fn open(path: &Path) -> Result<Store, Fault>;
     pub fn write(&mut self, runs: &[RunInfo], periods: &[Period], details: &[Detail]) -> Result<(), Fault>;
@@ -216,7 +216,7 @@ The ids in memory start at 1 each time Countlet runs, so `Store` keeps a map fro
 
 | Test | Asserts |
 |---|---|
-| `writes_and_reads_a_timeline` | two runs, three periods: `since(0)` gives the right seconds and 2 switches |
+| `writes_and_reads_a_timeline` | two runs, three periods: `since(0)` gives the right seconds and 3 visits; the same app again after `Away` adds none |
 | `a_replaced_period_is_one_row` | same key as `Unfinished`, then `Switched`: one `focus` row |
 | `a_restart_keeps_the_same_run` | open the store twice with the same app and `opened`: one `run` row, new `focus` rows added |
 | `gaps_have_no_name` | a period with `run: None` adds no row to `app` |
@@ -335,7 +335,7 @@ Usage tracking
 Record which app is in front, and for how long. Stays on this computer.
 
 Usage tracking                                            ( off )
-Recorded today: 3 h 12 min, 48 switches
+Recorded today: 3 h 12 min, 48 visits
 
 Pause                                 [For an hour] [Until tomorrow]
 Stop recording for a while
@@ -368,10 +368,10 @@ Exact wording of the questions:
 
 In the first and last two, Cancel changes nothing. In the other two, Cancel also undoes the switch.
 
-**Choose apps** opens a list, on top of the page, of the apps recorded so far and those open now, each with a switch. While tracking is on, the tray tooltip is `Countlet, recording usage`; while paused, `Countlet, usage paused`. The quick panel gets one row, `Usage tracking`, with a switch, below Alert sound.
+**Choose apps** opens a list, on top of the page, of the apps recorded so far and those open now, each with a switch. While tracking is on, the tray tooltip is `Countlet, recording usage`; while paused, `Countlet, usage paused`. The quick panel gets one row, `Usage tracking`, with a switch, below Alert sound, and loses the shortcut rows.
 
-- [ ] **Step 1: Make a picture** of the page, the list, one question and the quick panel, in light and dark, and show it to the user. **Wait for their yes before building this task.**
-- [ ] **Step 2: Write the failing tests** for the wording helpers in `countlet-core`: `recorded_text(11_520, 48)` is `Recorded today: 3 h 12 min, 48 switches`; `(59, 1)` is `Recorded today: under a minute, 1 switch`; `keep_text` gives `1 year`, `2 years`, `forever`; `is_shorter(For(1, Years), For(11, Months))` is true, `is_shorter(Forever, For(999, Years))` is true, and equal times give false.
+- [ ] **Step 1: Make a picture** of the page, the list, one question and the quick panel, in light and dark, and compare it with the approved pictures and walkthrough. Approved by the user on 2026-12-23.
+- [ ] **Step 2: Write the failing tests** for the wording helpers in `countlet-core`: `recorded_text(11_520, 48)` is `Recorded today: 3 h 12 min, 48 visits`; `(59, 1)` is `Recorded today: under a minute, 1 visit`; `keep_text` gives `1 year`, `2 years`, `forever`; `is_shorter(For(1, Years), For(11, Months))` is true, `is_shorter(Forever, For(999, Years))` is true, and equal times give false.
 - [ ] **Step 3:** Run `cargo test -p countlet-core`. Expected: does not compile. Implement, run again, all pass.
 - [ ] **Step 4: Build the interface.** `App` owns `Usage`; `changed()` calls `usage.set`. `News::Surroundings` and one timer end a pause. `run()` in `main.rs` and `News::Ending` call `usage.end(Quit)`. All rows except the first and Your data are grey while tracking is off, and keep their values.
 - [ ] **Step 5:** Run all tests and clippy. Expected: pass, clean. Take pictures of every page at 100%, 125% and 150%, and compare them with the approved picture.
