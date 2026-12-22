@@ -20,12 +20,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .select()?;
 
     let app = App::new(settings_path())?;
-    let news = std::rc::Rc::downgrade(&app);
-    win::hub::start(move |n| {
-        if let Some(app) = news.upgrade() {
-            app.news(n);
-        }
-    })?;
     app.show()?;
     let args: Vec<String> = std::env::args().collect();
     if let Some(n) = args.iter().position(|a| a == "--demo").and_then(|i| args.get(i + 1)?.parse().ok()) {

@@ -1,15 +1,20 @@
 //! Joins the rules, the interface and Windows.
 
 use crate::{
-    win::{clock, hub::News, sound, theme, window},
+    win::{
+        clock,
+        hotkeys::Hotkeys,
+        hub::{self, News},
+        sound, theme, window,
+    },
     IconKind, MessageWindow, WidgetState, WidgetWindow,
 };
 use countlet_core::{
     clicks::{hover_icon, no_action_message, refused_message, Click, ClickAction, Column, HoverIcon},
-    engine::{Action, Engine, Event, Mode, State, View},
+    engine::{Action, Engine, Event, Mode, Refused, State, View},
     format::time_text,
     geometry::{self, Anchor, Rect},
-    settings::{Settings, Shape},
+    settings::{Command, Settings, Shape},
 };
 use slint::{
     winit_030::WinitWindowAccessor, ComponentHandle, Model, ModelRc, PhysicalPosition, SharedString, Timer, TimerMode,
@@ -49,6 +54,7 @@ pub struct App {
     drag: RefCell<Option<Drag>>,
     hovered: Cell<bool>,
     message: RefCell<Option<MessageWindow>>,
+    hotkeys: RefCell<Hotkeys>,
     tick: Timer,
     key_check: Timer,
     message_end: Timer,
@@ -61,7 +67,7 @@ fn secs(n: impl Into<u64>) -> Duration {
 }
 
 impl App {
-    pub fn new(path: PathBuf) -> Result<Rc<Self>, slint::PlatformError> {
+    pub fn new(path: PathBuf) -> Result<Rc<Self>, Box<dyn std::error::Error>> {
         let (settings, _) = Settings::load(&path);
         let ui = window::quietly(WidgetWindow::new)?;
         let digits = Rc::new(VecModel::from(vec![SharedString::new(); PLACES]));
@@ -79,6 +85,7 @@ impl App {
             drag: RefCell::default(),
             hovered: Cell::new(false),
             message: RefCell::default(),
+            hotkeys: Hotkeys::new(None).into(),
             tick: Timer::default(),
             key_check: Timer::default(),
             message_end: Timer::default(),
@@ -86,6 +93,7 @@ impl App {
             save_soon: Timer::default(),
         });
         app.connect();
+        app.listen()?;
         Ok(app)
     }
 
@@ -107,6 +115,17 @@ impl App {
         let f = self.link(|a, ()| a.release());
         self.ui.on_released(move || f(()));
         self.ui.on_hovered(self.link(App::hover));
+    }
+
+    /// Receives shortcuts and news from Windows. A shortcut that is already taken is left out.
+    fn listen(&self) -> windows::core::Result<()> {
+        let hub = hub::start(self.link(App::news))?;
+        let mut hotkeys = Hotkeys::new(Some(hub));
+        for (c, k) in &self.settings.borrow().shortcuts {
+            let _ = hotkeys.set(*c, *k);
+        }
+        self.hotkeys.replace(hotkeys);
+        Ok(())
     }
 
     /// Shows the widget where it was last time.
@@ -237,9 +256,19 @@ impl App {
         }
     }
 
-    fn act(&self, a: Action) {
+    pub fn act(&self, a: Action) {
         let was = self.view().state;
         let result = self.engine.borrow_mut().apply(a, clock::now());
+        self.finish(was, result);
+    }
+
+    pub fn start_or_pause(&self) {
+        let was = self.view().state;
+        let result = self.engine.borrow_mut().start_or_pause(clock::now());
+        self.finish(was, result);
+    }
+
+    fn finish(&self, was: State, result: Result<Option<Event>, Refused>) {
         match result {
             Ok(event) => {
                 if was == State::TimeUp {
@@ -285,7 +314,16 @@ impl App {
 
     pub fn news(&self, n: News) {
         match n {
-            News::Hotkey(_) => {}
+            News::Hotkey(id) => {
+                let command = self.hotkeys.borrow().command(id);
+                match command {
+                    Some(Command::StartPause) => self.start_or_pause(),
+                    Some(Command::Stop) => self.act(Action::Stop),
+                    Some(Command::Restart) => self.act(Action::Restart),
+                    Some(Command::SwitchShape) => self.switch_shape(),
+                    None => {}
+                }
+            }
             News::OpenedAgain => self.ui.invoke_nudge(),
             News::Surroundings => {
                 self.apply_look();

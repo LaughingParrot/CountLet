@@ -1,5 +1,83 @@
 //! Shortcuts that work in any app.
 
+use countlet_core::{hotkey::Hotkey, settings::Command};
+use std::collections::BTreeMap;
+use windows::Win32::{Foundation::HWND, UI::Input::KeyboardAndMouse::*};
+
+/// Another app already uses this shortcut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Taken;
+
+/// Presses arrive at the given window as `WM_HOTKEY` with an id for [`Hotkeys::command`].
+pub struct Hotkeys {
+    window: Option<HWND>,
+    active: BTreeMap<Command, (i32, Hotkey)>,
+    next_id: i32,
+}
+
+fn register(window: Option<HWND>, id: i32, k: Hotkey) -> bool {
+    let mut held = MOD_NOREPEAT;
+    for (on, m) in [(k.ctrl, MOD_CONTROL), (k.alt, MOD_ALT), (k.shift, MOD_SHIFT), (k.win, MOD_WIN)] {
+        if on {
+            held |= m;
+        }
+    }
+    unsafe { RegisterHotKey(window, id, held, k.key.into()) }.is_ok()
+}
+
+fn release(window: Option<HWND>, id: i32) {
+    let _ = unsafe { UnregisterHotKey(window, id) };
+}
+
+impl Hotkeys {
+    pub fn new(window: Option<HWND>) -> Self {
+        Hotkeys { window, active: BTreeMap::new(), next_id: 1 }
+    }
+
+    /// Takes the new shortcut before giving up the old one, so a failure changes nothing.
+    pub fn set(&mut self, c: Command, k: Option<Hotkey>) -> Result<(), Taken> {
+        let old = self.active.get(&c).copied();
+        if old.map(|o| o.1) == k {
+            return Ok(());
+        }
+        if let Some(k) = k {
+            let id = self.next_id;
+            if !register(self.window, id, k) {
+                return Err(Taken);
+            }
+            self.next_id += 1;
+            self.active.insert(c, (id, k));
+        } else {
+            self.active.remove(&c);
+        }
+        if let Some((id, _)) = old {
+            release(self.window, id);
+        }
+        Ok(())
+    }
+
+    /// Lets the settings page receive the keys while a new shortcut is recorded.
+    pub fn pause(&mut self) {
+        self.active.values().for_each(|(id, _)| release(self.window, *id));
+    }
+
+    pub fn resume(&mut self) {
+        self.active.values().for_each(|(id, k)| {
+            register(self.window, *id, *k);
+        });
+    }
+
+    pub fn command(&self, id: i32) -> Option<Command> {
+        self.active.iter().find(|(_, a)| a.0 == id).map(|(c, _)| *c)
+    }
+}
+
+impl Drop for Hotkeys {
+    fn drop(&mut self) {
+        self.pause();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
