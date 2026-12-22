@@ -12,4 +12,5 @@ pub mod sound;
 pub mod sqlite;
 pub mod startup;
 pub mod theme;
+pub mod titles;
 pub mod window;

@@ -1,6 +1,7 @@
 //! The usage database: writing, reading, keeping time and deleting.
 
-use crate::win::sqlite::{Db, Fault, Value};
+pub use crate::win::sqlite::Fault;
+use crate::win::sqlite::{Db, Value};
 use countlet_core::usage::{Detail, Ended, Period};
 use std::{
     collections::HashMap,

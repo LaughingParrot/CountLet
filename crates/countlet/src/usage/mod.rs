@@ -1,3 +1,239 @@
 //! Usage tracking: which app is in front, and for how long.
 
 pub mod store;
+mod watch;
+mod watcher;
+
+use countlet_core::{
+    settings::{Keep, UsageSettings},
+    usage::Ended,
+};
+use std::{
+    path::PathBuf,
+    sync::{
+        atomic::{AtomicIsize, Ordering},
+        mpsc::{channel, Receiver, Sender},
+        Arc, Mutex, PoisonError,
+    },
+    thread::Builder,
+    time::Duration,
+};
+use store::{KnownApp, Today};
+
+/// The user is waiting while Countlet closes.
+const LAST_WRITE: Duration = Duration::from_secs(2);
+
+/// An app for the list of exceptions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppRow {
+    pub app: KnownApp,
+    /// Something was recorded for it.
+    pub recorded: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Report {
+    Today(Today),
+    Apps(Vec<AppRow>),
+    HasFiles(bool),
+    /// Why nothing is being saved, or nothing once it works again.
+    Trouble(Option<&'static str>),
+    /// Whether deleting worked.
+    Deleted(bool),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ask {
+    Today,
+    Apps,
+    HasFiles,
+    ForgetApp(String),
+    ForgetFiles,
+    ForgetOlder(Keep),
+    DeleteAll,
+}
+
+enum Order {
+    Set(UsageSettings),
+    Ask(Ask),
+    End(Ended),
+}
+
+struct Running {
+    orders: Sender<Order>,
+    /// The window of the thread, or 0.
+    window: Arc<AtomicIsize>,
+    /// Closed when the thread has ended.
+    ended: Receiver<()>,
+}
+
+impl Running {
+    fn order(&self, o: Order) {
+        // The thread looks for orders by itself once its window exists.
+        if self.orders.send(o).is_ok() {
+            watch::wake(self.window.load(Ordering::SeqCst));
+        }
+    }
+}
+
+pub struct Usage<T> {
+    path: PathBuf,
+    tell: T,
+    running: Option<Running>,
+    /// Held by the one thread that may use the database.
+    turn: Arc<Mutex<()>>,
+}
+
+impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
+    pub fn new(path: PathBuf, tell: T) -> Self {
+        Usage { path, tell, running: None, turn: Arc::default() }
+    }
+
+    /// Starts, stops or updates the thread. Never waits.
+    pub fn set(&mut self, s: &UsageSettings, wall: i64) {
+        if !s.runs_at(wall) {
+            self.stop(if s.on { Ended::Paused } else { Ended::Off });
+            return;
+        }
+        if self.running.is_none() {
+            self.running = self.start();
+        }
+        if let Some(r) = &self.running {
+            r.order(Order::Set(s.clone()));
+        }
+    }
+
+    fn start(&self) -> Option<Running> {
+        let (orders, inbox) = channel();
+        let (alive, ended) = channel::<()>();
+        let window = Arc::new(AtomicIsize::new(0));
+        let (path, tell, turn, place) = (self.path.clone(), self.tell.clone(), self.turn.clone(), window.clone());
+        let thread = Builder::new().name("usage".into()).spawn(move || {
+            let _alive = alive;
+            let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+            watch::run(path, tell, inbox, &place);
+        });
+        if thread.is_err() {
+            (self.tell)(Report::Trouble(Some(watch::NOT_STARTED)));
+            return None;
+        }
+        Some(Running { orders, window, ended })
+    }
+
+    fn stop(&mut self, why: Ended) -> Option<Receiver<()>> {
+        let r = self.running.take()?;
+        r.order(Order::End(why));
+        Some(r.ended)
+    }
+
+    /// The answer comes as a report.
+    pub fn ask(&self, a: Ask) {
+        if let Some(r) = &self.running {
+            r.order(Order::Ask(a));
+            return;
+        }
+        let (path, tell, turn) = (self.path.clone(), self.tell.clone(), self.turn.clone());
+        let _ = Builder::new().name("usage question".into()).spawn(move || {
+            let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+            tell(watch::answer_alone(&path, a));
+        });
+    }
+
+    /// Countlet closes: writes what is left, and waits for it.
+    pub fn end(&mut self, why: Ended) {
+        if let Some(ended) = self.stop(why) {
+            let _ = ended.recv_timeout(LAST_WRITE);
+        }
+        // One that was turned off a moment ago may still be writing.
+        for _ in 0..20 {
+            match self.turn.try_lock() {
+                Err(std::sync::TryLockError::WouldBlock) => std::thread::sleep(LAST_WRITE / 20),
+                _ => break,
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::win::clock::utc;
+    use std::{fs, time::Instant};
+
+    fn usage(name: &str) -> (Usage<impl Fn(Report) + Send + Clone + 'static>, Receiver<Report>, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("countlet-usage-{}-{name}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let (send, reports) = channel();
+        let path = dir.join("usage.db");
+        (Usage::new(path.clone(), move |r| drop(send.send(r))), reports, path)
+    }
+
+    fn next(reports: &Receiver<Report>) -> Report {
+        reports.recv_timeout(Duration::from_secs(8)).unwrap()
+    }
+
+    fn on() -> UsageSettings {
+        UsageSettings { on: true, ..Default::default() }
+    }
+
+    #[test]
+    fn off_leaves_nothing_running() {
+        let (mut u, _reports, path) = usage("off");
+        u.set(&UsageSettings::default(), utc());
+        assert!(u.running.is_none());
+        u.set(&on(), utc());
+        let window = u.running.as_ref().unwrap().window.clone();
+        while window.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let first = window.load(Ordering::SeqCst);
+        u.set(&on(), utc());
+        assert_eq!(u.running.as_ref().unwrap().window.load(Ordering::SeqCst), first, "the same thread goes on");
+        // A pause ends it as well.
+        u.set(&UsageSettings { paused_until: Some(utc() + 60_000), ..on() }, utc());
+        assert!(u.running.is_none());
+        u.end(Ended::Quit);
+        assert!(u.turn.try_lock().is_ok(), "the thread is gone");
+        assert_eq!(window.load(Ordering::SeqCst), 0);
+        fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn questions_work_while_it_is_off_and_make_no_file() {
+        let (u, reports, path) = usage("ask");
+        u.ask(Ask::Today);
+        assert_eq!(next(&reports), Report::Today(Today::default()));
+        u.ask(Ask::HasFiles);
+        assert_eq!(next(&reports), Report::HasFiles(false));
+        for a in [Ask::ForgetFiles, Ask::ForgetApp("a.exe".into()), Ask::ForgetOlder(Keep::Forever), Ask::DeleteAll] {
+            u.ask(a);
+            assert_eq!(next(&reports), Report::Deleted(true));
+        }
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn delete_all_works_while_recording() {
+        let (mut u, reports, path) = usage("delete");
+        u.set(&on(), utc());
+        u.ask(Ask::Today);
+        assert!(matches!(next(&reports), Report::Today(_)));
+        u.ask(Ask::DeleteAll);
+        assert_eq!(next(&reports), Report::Deleted(true));
+        u.end(Ended::Quit);
+        fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_used_is_reported() {
+        let (mut u, reports, path) = usage("trouble");
+        fs::write(path.parent().unwrap(), "a file, not a folder").unwrap();
+        u.set(&on(), utc());
+        u.ask(Ask::Today);
+        assert_eq!(next(&reports), Report::Trouble(Some(watch::NOT_SAVED)));
+        let start = Instant::now();
+        u.end(Ended::Quit);
+        assert!(start.elapsed() < Duration::from_secs(3));
+        fs::remove_file(path.parent().unwrap()).unwrap();
+    }
+}

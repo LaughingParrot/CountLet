@@ -1,0 +1,644 @@
+//! The usage thread. It listens to Windows through a hidden window and writes about once a minute.
+
+use super::{
+    store::{delete_all, Fault, KnownApp, Store, Today},
+    watcher::{App, Now, Presence, Watcher},
+    AppRow, Ask, Order, Report,
+};
+use crate::win::{
+    audible::is_audible,
+    clock,
+    program::{behind, owner, Program, Seen},
+    titles::{sumatra_page, title},
+};
+use countlet_core::{
+    settings::{Keep, UsageSettings},
+    usage::{Ended, Stamp},
+};
+use std::{
+    cell::Cell,
+    collections::{BTreeMap, HashMap},
+    ffi::c_void,
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicIsize, Ordering},
+        mpsc::Receiver,
+    },
+};
+use windows::{
+    core::{w, BOOL, PCWSTR},
+    Win32::{
+        Foundation::{HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, WPARAM},
+        Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
+        System::{
+            Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED},
+            LibraryLoader::GetModuleHandleW,
+            RemoteDesktop::{
+                WTSRegisterSessionNotification, WTSUnRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION,
+            },
+            Threading::{RegisterWaitForSingleObject, UnregisterWaitEx, INFINITE, WT_EXECUTEONLYONCE},
+        },
+        UI::{
+            Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
+            WindowsAndMessaging::*,
+        },
+    },
+};
+
+pub const NOT_SAVED: &str = "Usage could not be saved. Countlet will try again.";
+pub const NEWER: &str = "This usage data belongs to a newer Countlet. Nothing is being saved.";
+pub const NOT_STARTED: &str = "Usage tracking could not start.";
+
+const CLASS: PCWSTR = w!("CountletUsage");
+const SUMATRA: &str = "SumatraPDF.exe";
+const DAY: i64 = 86_400_000;
+
+// Messages to the hidden window.
+const FRONT: u32 = WM_APP + 1;
+const NAMED: u32 = WM_APP + 2;
+const PROGRAM_ENDED: u32 = WM_APP + 3;
+const HEARD: u32 = WM_APP + 4;
+const ORDERS: u32 = WM_APP + 5;
+const SESSION: u32 = WM_APP + 6;
+const POWER: u32 = WM_APP + 7;
+
+// Its timers.
+const PRESENCE: usize = 1;
+const WRITE: usize = 2;
+const PAGE: usize = 3;
+const AGAIN: usize = 4;
+
+const WRITE_MS: u32 = 60_000;
+const PAGE_MS: u32 = 5000;
+const AGAIN_MS: u32 = 1000;
+const RETURN_MS: u32 = 10_000;
+/// A Store app can take a few seconds to appear in its frame.
+const TRIES: u8 = 5;
+
+thread_local! {
+    static WINDOW: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
+}
+
+fn post(window: isize, message: u32, w: usize, l: isize) {
+    if window != 0 {
+        let _ = unsafe { PostMessageW(Some(HWND(window as *mut c_void)), message, WPARAM(w), LPARAM(l)) };
+    }
+}
+
+pub fn wake(window: isize) {
+    post(window, ORDERS, 0, 0);
+}
+
+fn now() -> Now {
+    let up = clock::now().as_millis() as i64;
+    Now { at: Stamp { wall: clock::utc(), up }, awake: clock::awake().as_millis() as i64 }
+}
+
+/// When the user last did something, on the clock of `Stamp::up`.
+fn last_input() -> i64 {
+    now().at.up - clock::since_input().as_millis() as i64
+}
+
+/// Tells the window when a program ends.
+struct Ending {
+    wait: HANDLE,
+    news: *mut (isize, u64),
+    /// Must stay open as long as the wait.
+    _program: Program,
+}
+
+impl Ending {
+    fn new(window: isize, run: u64, program: Program) -> Option<Ending> {
+        unsafe extern "system" fn ended(news: *mut c_void, _: u8) {
+            let (window, run) = *(news as *const (isize, u64));
+            post(window, PROGRAM_ENDED, run as usize, 0);
+        }
+        let handle = program.handle()?;
+        let news = Box::into_raw(Box::new((window, run)));
+        let mut wait = HANDLE::default();
+        let ok = unsafe {
+            RegisterWaitForSingleObject(&mut wait, handle, Some(ended), Some(news.cast()), INFINITE, WT_EXECUTEONLYONCE)
+        };
+        if ok.is_err() {
+            drop(unsafe { Box::from_raw(news) });
+            return None;
+        }
+        Some(Ending { wait, news, _program: program })
+    }
+}
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        unsafe {
+            // Waits for `ended` if it is running just now.
+            if UnregisterWaitEx(self.wait, Some(INVALID_HANDLE_VALUE)).is_ok() {
+                drop(Box::from_raw(self.news));
+            }
+        }
+    }
+}
+
+struct Hook(HWINEVENTHOOK);
+
+impl Hook {
+    fn new(event: u32, pid: u32) -> Option<Hook> {
+        unsafe extern "system" fn news(
+            _: HWINEVENTHOOK, event: u32, window: HWND, object: i32, child: i32, _: u32, _: u32,
+        ) {
+            if object == OBJID_WINDOW.0 && child == 0 {
+                let message = if event == EVENT_SYSTEM_FOREGROUND { FRONT } else { NAMED };
+                post(WINDOW.get().0 as isize, message, 0, window.0 as isize);
+            }
+        }
+        let hook = unsafe { SetWinEventHook(event, event, None, Some(news), pid, 0, WINEVENT_OUTOFCONTEXT) };
+        (!hook.is_invalid()).then_some(Hook(hook))
+    }
+}
+
+impl Drop for Hook {
+    fn drop(&mut self) {
+        let _ = unsafe { UnhookWinEvent(self.0) };
+    }
+}
+
+/// Sent messages can arrive in the middle of other work, so they are only noted here.
+unsafe extern "system" fn on_message(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    match message {
+        WM_WTSSESSION_CHANGE => post(window.0 as isize, SESSION, w.0, 0),
+        WM_POWERBROADCAST => post(window.0 as isize, POWER, w.0, 0),
+        // Countlet's other window ends the program.
+        WM_CLOSE => {}
+        _ => return DefWindowProcW(window, message, w, l),
+    }
+    LRESULT(1)
+}
+
+fn hidden_window() -> windows::core::Result<HWND> {
+    unsafe {
+        let instance = GetModuleHandleW(None)?.into();
+        let class =
+            WNDCLASSW { lpfnWndProc: Some(on_message), hInstance: instance, lpszClassName: CLASS, ..Default::default() };
+        // Fails harmlessly when tracking is turned on for the second time.
+        RegisterClassW(&class);
+        let style = WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+        // Message-only windows are not told about sleep.
+        CreateWindowExW(style, CLASS, CLASS, WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None)
+    }
+}
+
+/// Ends when it is ordered to.
+pub fn run(path: PathBuf, tell: impl Fn(Report), orders: Receiver<Order>, place: &AtomicIsize) {
+    let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    match hidden_window() {
+        Ok(window) => {
+            WINDOW.set(window);
+            place.store(window.0 as isize, Ordering::SeqCst);
+            unsafe {
+                let _ = WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION);
+            }
+            let front = Hook::new(EVENT_SYSTEM_FOREGROUND, 0);
+            if front.is_none() {
+                tell(Report::Trouble(Some(NOT_STARTED)));
+            }
+            Thread::new(window, path, tell, orders).work();
+            drop(front);
+            place.store(0, Ordering::SeqCst);
+            WINDOW.set(HWND::default());
+            unsafe {
+                let _ = WTSUnRegisterSessionNotification(window);
+                let _ = DestroyWindow(window);
+            }
+        }
+        Err(_) => tell(Report::Trouble(Some(NOT_STARTED))),
+    }
+    if com {
+        unsafe { CoUninitialize() };
+    }
+}
+
+struct Thread<T> {
+    window: HWND,
+    path: PathBuf,
+    tell: T,
+    orders: Receiver<Order>,
+    watcher: Watcher,
+    /// Settings have arrived, so it is known what may be recorded.
+    ready: bool,
+    store: Option<Store>,
+    endings: HashMap<u64, Ending>,
+    /// The window that was last seen in front, and its process.
+    front: HWND,
+    pid: u32,
+    names: Option<(u32, Hook)>,
+    tries: u8,
+    listening: bool,
+    trouble: Option<&'static str>,
+    /// The day on which old rows were last deleted.
+    tidied: i64,
+}
+
+impl<T: Fn(Report)> Thread<T> {
+    fn new(window: HWND, path: PathBuf, tell: T, orders: Receiver<Order>) -> Self {
+        Thread {
+            window,
+            path,
+            tell,
+            orders,
+            watcher: Watcher::new(UsageSettings::default()),
+            ready: false,
+            store: None,
+            endings: HashMap::new(),
+            front: HWND::default(),
+            pid: 0,
+            names: None,
+            tries: 0,
+            listening: false,
+            trouble: None,
+            tidied: 0,
+        }
+    }
+
+    fn work(&mut self) {
+        if self.obey() {
+            return;
+        }
+        let mut m = MSG::default();
+        while unsafe { GetMessageW(&mut m, None, 0, 0) }.0 > 0 {
+            if m.hwnd != self.window {
+                unsafe { DispatchMessageW(&m) };
+                continue;
+            }
+            let slept = self.watcher.slept(now());
+            match m.message {
+                ORDERS => {
+                    if self.obey() {
+                        return;
+                    }
+                }
+                FRONT => self.look(),
+                NAMED if m.lParam.0 == self.front.0 as isize => self.read(),
+                PROGRAM_ENDED => {
+                    let run = m.wParam.0 as u64;
+                    self.endings.remove(&run);
+                    self.watcher.program_ended(run, now().at);
+                    self.look();
+                }
+                HEARD => {
+                    self.listening = false;
+                    let next = self.watcher.heard(m.wParam.0 != 0, last_input(), now().at);
+                    self.next_look(next);
+                }
+                SESSION => self.session(m.wParam.0 as u32),
+                POWER => self.power(m.wParam.0 as u32),
+                WM_TIMER => self.timer(m.wParam.0),
+                _ => {
+                    unsafe { DispatchMessageW(&m) };
+                }
+            }
+            if slept {
+                self.look();
+            }
+        }
+    }
+
+    fn set_timer(&self, id: usize, ms: Option<u32>) {
+        unsafe {
+            match ms {
+                Some(ms) => {
+                    SetTimer(Some(self.window), id, ms, None);
+                }
+                None => {
+                    let _ = KillTimer(Some(self.window), id);
+                }
+            }
+        }
+    }
+
+    fn timer(&mut self, id: usize) {
+        match id {
+            WRITE => {
+                // Also finds a change that Windows did not report.
+                self.look();
+                self.save();
+            }
+            PAGE => self.read(),
+            AGAIN => {
+                self.set_timer(AGAIN, None);
+                self.look();
+            }
+            PRESENCE if self.watcher.is_away() => self.look(),
+            PRESENCE => {
+                let next = self.watcher.presence(last_input(), now().at);
+                self.next_look(next);
+            }
+            _ => {}
+        }
+    }
+
+    fn next_look(&mut self, p: Presence) {
+        match p {
+            Presence::LookIn(ms) => self.set_timer(PRESENCE, Some(ms.clamp(50, 3_600_000) as u32 + 20)),
+            Presence::Away => {
+                self.set_timer(PRESENCE, Some(RETURN_MS));
+                self.follow_title();
+                self.save();
+            }
+            Presence::Listen => {
+                self.set_timer(PRESENCE, None);
+                let Some(exe) = self.watcher.exe().map(str::to_owned).filter(|_| !self.listening) else { return };
+                let window = self.window.0 as isize;
+                let helper = std::thread::Builder::new().name("usage sound".into()).spawn(move || {
+                    post(window, HEARD, is_audible(&exe) as usize, 0);
+                });
+                self.listening = helper.is_ok();
+                if !self.listening {
+                    self.set_timer(PRESENCE, Some(WRITE_MS));
+                }
+            }
+        }
+    }
+
+    /// Finds out what is in front now.
+    fn look(&mut self) {
+        if !self.ready {
+            return;
+        }
+        let input = last_input();
+        if self.watcher.is_away() && !self.watcher.returned(input) {
+            return;
+        }
+        let window = unsafe { GetForegroundWindow() };
+        let gone = !self.front.is_invalid()
+            && window != self.front
+            && !unsafe { IsWindowVisible(self.front) }.as_bool();
+        let own = owner(window) == Some(std::process::id());
+        let seen = if own { Seen::Shell } else { behind(window) };
+        let at = now().at;
+        match seen {
+            Seen::App(p) => {
+                self.tries = 0;
+                (self.front, self.pid) = (window, p.pid);
+                let app = App { pid: p.pid, exe: p.exe.clone(), opened: p.opened };
+                if let Some(run) = self.watcher.front(&app, || p.name(), gone, at) {
+                    self.endings.extend(Ending::new(self.window.0 as isize, run, p).map(|e| (run, e)));
+                }
+                self.follow_title();
+            }
+            Seen::Shell => self.covered(gone, at),
+            Seen::Nothing => {
+                self.covered(gone, at);
+                if self.tries < TRIES {
+                    self.tries += 1;
+                    self.set_timer(AGAIN, Some(AGAIN_MS));
+                }
+            }
+        }
+        if !self.listening {
+            let next = self.watcher.presence(input, at);
+            self.next_look(next);
+        }
+    }
+
+    fn covered(&mut self, gone: bool, at: Stamp) {
+        self.watcher.covered(gone, at);
+        if gone {
+            self.front = HWND::default();
+            self.follow_title();
+        }
+    }
+
+    /// Titles are followed only for the app in front, and only if its files may be saved.
+    fn follow_title(&mut self) {
+        if !self.watcher.wants_title() {
+            self.names = None;
+            self.set_timer(PAGE, None);
+            return;
+        }
+        if self.names.as_ref().is_none_or(|(pid, _)| *pid != self.pid) {
+            self.names = None;
+            self.names = Hook::new(EVENT_OBJECT_NAMECHANGE, self.pid).map(|h| (self.pid, h));
+        }
+        self.set_timer(PAGE, self.has_pages().then_some(PAGE_MS));
+        self.read();
+    }
+
+    fn has_pages(&self) -> bool {
+        self.watcher.exe().is_some_and(|e| e.eq_ignore_ascii_case(SUMATRA))
+    }
+
+    fn read(&mut self) {
+        if self.watcher.wants_title() {
+            let page = self.has_pages().then(|| sumatra_page(self.front)).flatten();
+            self.watcher.shown(&title(self.front), page, now().at);
+        }
+    }
+
+    fn session(&mut self, change: u32) {
+        match change {
+            WTS_SESSION_LOCK | WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT => {
+                self.watcher.locked(true, now().at);
+                self.follow_title();
+                self.save();
+                for id in [PRESENCE, WRITE, AGAIN] {
+                    self.set_timer(id, None);
+                }
+            }
+            WTS_SESSION_UNLOCK | WTS_CONSOLE_CONNECT | WTS_REMOTE_CONNECT => {
+                self.watcher.locked(false, now().at);
+                self.set_timer(WRITE, Some(WRITE_MS));
+                self.look();
+            }
+            _ => {}
+        }
+    }
+
+    fn power(&mut self, change: u32) {
+        match change {
+            PBT_APMSUSPEND => {
+                self.watcher.finish(Ended::Sleep, now().at);
+                self.follow_title();
+                self.save();
+            }
+            PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => self.look(),
+            _ => {}
+        }
+    }
+
+    /// Carries out the interface's orders. True when it was the last one.
+    fn obey(&mut self) -> bool {
+        loop {
+            match self.orders.try_recv() {
+                Ok(Order::Set(s)) => self.change(s),
+                Ok(Order::Ask(a)) => self.answer(a),
+                Ok(Order::End(why)) => {
+                    self.watcher.finish(why, now().at);
+                    self.save();
+                    return true;
+                }
+                Err(std::sync::mpsc::TryRecvError::Empty) => return false,
+                // The interface is gone without a word.
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.watcher.finish(Ended::Quit, now().at);
+                    self.save();
+                    return true;
+                }
+            }
+        }
+    }
+
+    fn change(&mut self, s: UsageSettings) {
+        let keep_changed = self.ready && s.keep != self.watcher.settings().keep;
+        self.watcher.change(s, now().at);
+        if !std::mem::replace(&mut self.ready, true) {
+            self.watcher.slept(now());
+            self.set_timer(WRITE, Some(WRITE_MS));
+        }
+        if keep_changed {
+            self.tidied = 0;
+        }
+        self.look();
+    }
+
+    /// Opens the database if needed and writes everything new.
+    fn save(&mut self) {
+        if self.watcher.has_news() {
+            let done = self.try_save();
+            self.report(done);
+        }
+    }
+
+    fn report(&mut self, done: Result<(), Fault>) -> bool {
+        let trouble = done.as_ref().err().map(|f| if f.text.contains("another version") { NEWER } else { NOT_SAVED });
+        if done.is_err_and(|f| f.is_damage()) {
+            // Opening it again sets the damaged file aside.
+            self.store = None;
+        }
+        if trouble != self.trouble {
+            self.trouble = trouble;
+            (self.tell)(Report::Trouble(trouble));
+        }
+        trouble.is_none()
+    }
+
+    fn try_save(&mut self) -> Result<(), Fault> {
+        let store = match &mut self.store {
+            Some(s) => s,
+            none => {
+                let new = none.insert(Store::open(&self.path)?);
+                self.watcher.tell_all_runs();
+                new
+            }
+        };
+        self.watcher.flush(now().at, |r, p, d| store.write(r, p, d))?;
+        let today = clock::day_start();
+        if self.tidied != today {
+            forget_older(store, self.watcher.settings().keep)?;
+            self.tidied = today;
+        }
+        Ok(())
+    }
+
+    fn answer(&mut self, a: Ask) {
+        let deletes = !matches!(a, Ask::Today | Ask::Apps | Ask::HasFiles);
+        if deletes {
+            self.watcher.finish(Ended::Switched, now().at);
+        }
+        let done = if a == Ask::DeleteAll {
+            self.watcher.forget_unwritten(now().at);
+            self.store = None;
+            delete_all(&self.path).map(|()| Report::Deleted(true))
+        } else {
+            self.try_save().and_then(|()| match &mut self.store {
+                Some(store) => answer(store, a),
+                None => Err(Fault::new(-1, "no database")),
+            })
+        };
+        match done {
+            Ok(r) => {
+                self.report(Ok(()));
+                (self.tell)(r);
+            }
+            Err(_) if deletes => (self.tell)(Report::Deleted(false)),
+            Err(f) => {
+                self.report(Err(f));
+            }
+        }
+        if deletes {
+            self.look();
+        }
+    }
+}
+
+fn forget_older(store: &mut Store, keep: Keep) -> Result<(), Fault> {
+    keep.days().map_or(Ok(()), |days| store.forget_older(clock::utc() - i64::from(days) * DAY))
+}
+
+fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
+    match a {
+        Ask::Today => return Ok(Report::Today(store.since(clock::day_start())?)),
+        Ask::Apps => return Ok(Report::Apps(app_rows(store.apps()?))),
+        Ask::HasFiles => return Ok(Report::HasFiles(store.has_files()?)),
+        Ask::ForgetApp(exe) => store.forget_app(&exe)?,
+        Ask::ForgetFiles => store.forget_files()?,
+        Ask::ForgetOlder(keep) => forget_older(store, keep)?,
+        Ask::DeleteAll => {}
+    }
+    Ok(Report::Deleted(true))
+}
+
+/// While tracking is off. Makes no file.
+pub fn answer_alone(path: &Path, a: Ask) -> Report {
+    let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let deletes = !matches!(a, Ask::Today | Ask::Apps | Ask::HasFiles);
+    let nothing = |a: &Ask| match a {
+        Ask::Today => Report::Today(Today::default()),
+        Ask::Apps => Report::Apps(app_rows(Vec::new())),
+        Ask::HasFiles => Report::HasFiles(false),
+        _ => Report::Deleted(true),
+    };
+    let report = if a == Ask::DeleteAll {
+        Report::Deleted(delete_all(path).is_ok())
+    } else if !path.exists() {
+        nothing(&a)
+    } else {
+        Store::open(path).and_then(|mut s| answer(&mut s, a.clone())).unwrap_or_else(|_| {
+            if deletes {
+                Report::Deleted(false)
+            } else {
+                nothing(&a)
+            }
+        })
+    };
+    if com {
+        unsafe { CoUninitialize() };
+    }
+    report
+}
+
+/// The apps in the database, and those that are open now.
+fn app_rows(known: Vec<KnownApp>) -> Vec<AppRow> {
+    unsafe extern "system" fn each(window: HWND, found: LPARAM) -> BOOL {
+        let found = &mut *(found.0 as *mut BTreeMap<String, AppRow>);
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(window, DWMWA_CLOAKED, (&raw mut cloaked).cast(), size_of::<u32>() as u32);
+        let tool = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
+        let own = owner(window) == Some(std::process::id());
+        if cloaked != 0 || tool || own || !IsWindowVisible(window).as_bool() || GetWindowTextLengthW(window) == 0 {
+            return true.into();
+        }
+        if let Seen::App(p) = behind(window) {
+            found
+                .entry(p.exe.to_lowercase())
+                .or_insert_with(|| AppRow { app: KnownApp { exe: p.exe.clone(), name: p.name() }, recorded: false });
+        }
+        true.into()
+    }
+    let mut found: BTreeMap<String, AppRow> =
+        known.into_iter().map(|app| (app.exe.to_lowercase(), AppRow { app, recorded: true })).collect();
+    unsafe {
+        let _ = EnumWindows(Some(each), LPARAM(&raw mut found as isize));
+    }
+    let mut rows: Vec<_> = found.into_values().collect();
+    rows.sort_by_key(|r| r.app.name.to_lowercase());
+    rows
+}
