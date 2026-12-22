@@ -1,6 +1,6 @@
 # Focus module: design
 
-Status: for review. Nothing here is built. Points marked **(my call)** were not decided by the user.
+Status: replaced by `2026-12-23-usage-tracking-design.md`. Kept only as a record; do not build from it.
 
 ## 1. What it is for
 
