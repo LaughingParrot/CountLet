@@ -134,6 +134,8 @@ A small extension for Chrome, Edge, Brave and other Chromium browsers, and one f
 1. The extension: what it costs, how quickly a site change arrives, and whether each browser keeps it alive.
 2. The real memory of the tracker and of `--mcp`.
 
+Measured on 2026-12-23 for step 1: tracking adds 0.3 MB of memory, no processor time that could be measured, and about 0.1 MB of disk writes in the first minute. 200 app changes in 15 seconds cost 0.11 seconds of processor time. The program grew by 0.5 MB.
+
 Estimates until then: 5 to 10 MB per browser for the extension, 2 to 5 MB for each connected AI app.
 
 ## 10. Order
