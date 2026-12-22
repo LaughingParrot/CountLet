@@ -83,13 +83,7 @@ type Outcome = Result<Option<Event>, Refused>;
 
 impl Engine {
     pub fn new(mode: Mode, duration: Duration, alert: Duration) -> Self {
-        Engine {
-            mode,
-            duration,
-            run: duration,
-            alert,
-            phase: Phase::Ready { final_time: None },
-        }
+        Engine { mode, duration, run: duration, alert, phase: Phase::Ready { final_time: None } }
     }
 
     pub fn mode(&self) -> Mode {
@@ -124,10 +118,7 @@ impl Engine {
 
     fn begin(&mut self, now: Duration) {
         self.run = self.duration;
-        self.phase = Phase::Running {
-            since: now,
-            used: Duration::ZERO,
-        };
+        self.phase = Phase::Running { since: now, used: Duration::ZERO };
     }
 
     /// Notices the end of the timer or of the alert.
@@ -156,15 +147,11 @@ impl Engine {
             (Action::Start | Action::Resume, Phase::Paused { used }) => {
                 self.phase = Phase::Running { since: now, used };
             }
-            (Action::Start | Action::Resume, Phase::Running { .. }) => {
-                return Err(Refused::AlreadyRunning)
-            }
+            (Action::Start | Action::Resume, Phase::Running { .. }) => return Err(Refused::AlreadyRunning),
             (Action::Start, _) => self.begin(now),
             (Action::Resume, _) => return Err(Refused::NothingToResume),
             (Action::Pause, Phase::Running { .. }) => {
-                self.phase = Phase::Paused {
-                    used: self.used(now),
-                };
+                self.phase = Phase::Paused { used: self.used(now) };
             }
             (Action::Pause, _) => return Err(Refused::NothingToPause),
             (Action::Stop, Phase::Running { .. } | Phase::Paused { .. }) => {
@@ -198,34 +185,14 @@ impl Engine {
                 _ => None,
             };
             let fraction = (used.as_secs_f64() % 60.0 / 60.0) as f32;
-            return View {
-                secs: used.as_secs(),
-                fraction,
-                state,
-                low: false,
-                final_time,
-            };
+            return View { secs: used.as_secs(), fraction, state, low: false, final_time };
         }
-        let total = if state == State::Ready {
-            self.duration
-        } else {
-            self.run
-        };
+        let total = if state == State::Ready { self.duration } else { self.run };
         let left = total.saturating_sub(used);
         let secs = left.as_secs() + u64::from(left.subsec_nanos() > 0);
-        let fraction = if total.is_zero() {
-            0.0
-        } else {
-            left.div_duration_f64(total) as f32
-        };
+        let fraction = if total.is_zero() { 0.0 } else { left.div_duration_f64(total) as f32 };
         let low = matches!(state, State::Running | State::Paused) && left * 5 <= total;
-        View {
-            secs,
-            fraction,
-            state,
-            low,
-            final_time: None,
-        }
+        View { secs, fraction, state, low, final_time: None }
     }
 
     /// How long until the view changes by itself. `None` means no timer is needed.
@@ -287,16 +254,10 @@ mod tests {
     fn restart_begins_again() {
         let mut e = timer(60.0, 0.0);
         e.apply(Action::Restart, s(30.0)).unwrap();
-        assert_eq!(
-            (e.view(s(30.0)).secs, e.view(s(30.0)).state),
-            (60, State::Running)
-        );
+        assert_eq!((e.view(s(30.0)).secs, e.view(s(30.0)).state), (60, State::Running));
         e.apply(Action::Pause, s(40.0)).unwrap();
         e.apply(Action::Restart, s(41.0)).unwrap();
-        assert_eq!(
-            (e.view(s(41.0)).secs, e.view(s(41.0)).state),
-            (60, State::Running)
-        );
+        assert_eq!((e.view(s(41.0)).secs, e.view(s(41.0)).state), (60, State::Running));
     }
 
     #[test]
@@ -304,16 +265,10 @@ mod tests {
         let mut e = timer(5.0, 0.0);
         assert_eq!(e.tick(s(4.9)), None);
         assert_eq!(e.tick(s(5.0)), Some(Event::TimeUp));
-        assert_eq!(
-            (e.view(s(5.0)).secs, e.view(s(5.0)).state),
-            (0, State::TimeUp)
-        );
+        assert_eq!((e.view(s(5.0)).secs, e.view(s(5.0)).state), (0, State::TimeUp));
         assert_eq!(e.tick(s(6.9)), None);
         assert_eq!(e.tick(s(7.0)), Some(Event::AlertOver));
-        assert_eq!(
-            (e.view(s(7.0)).secs, e.view(s(7.0)).state),
-            (5, State::Ready)
-        );
+        assert_eq!((e.view(s(7.0)).secs, e.view(s(7.0)).state), (5, State::Ready));
     }
 
     #[test]
@@ -359,10 +314,7 @@ mod tests {
         let mut e = timer(5.0, 0.0);
         e.tick(s(5.0));
         assert_eq!(e.apply(Action::Start, s(6.0)), Ok(None));
-        assert_eq!(
-            (e.view(s(6.0)).secs, e.view(s(6.0)).state),
-            (5, State::Running)
-        );
+        assert_eq!((e.view(s(6.0)).secs, e.view(s(6.0)).state), (5, State::Running));
         assert_eq!(e.tick(s(7.0)), None);
     }
 
@@ -390,10 +342,7 @@ mod tests {
         e.apply(Action::Restart, s(0.0)).unwrap();
         e.apply(Action::Stop, s(75.0)).unwrap();
         let v = e.view(s(200.0));
-        assert_eq!(
-            (v.state, v.secs, v.final_time),
-            (State::Ready, 75, Some(75))
-        );
+        assert_eq!((v.state, v.secs, v.final_time), (State::Ready, 75, Some(75)));
         e.apply(Action::Start, s(300.0)).unwrap();
         let v = e.view(s(300.0));
         assert_eq!((v.secs, v.final_time), (0, None));
@@ -415,11 +364,7 @@ mod tests {
     #[test]
     fn start_or_pause_follows_the_state() {
         let mut e = Engine::new(Mode::Timer, s(60.0), s(2.0));
-        for (at, want) in [
-            (0.0, State::Running),
-            (1.0, State::Paused),
-            (2.0, State::Running),
-        ] {
+        for (at, want) in [(0.0, State::Running), (1.0, State::Paused), (2.0, State::Running)] {
             e.start_or_pause(s(at)).unwrap();
             assert_eq!(e.view(s(at)).state, want);
         }
