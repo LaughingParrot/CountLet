@@ -2,11 +2,13 @@
 
 use crate::{clicks::ClickSetup, engine::Mode, geometry::Anchor, hotkey::Hotkey};
 use serde::{Deserialize, Serialize};
-use std::{collections::BTreeMap, fs, io, path::Path, thread, time::Duration};
+use std::{collections::{BTreeMap, BTreeSet}, fs, io, path::Path, thread, time::Duration};
 
 /// 99:59:59
 pub const MAX_DURATION_SECS: u32 = 359_999;
 pub const MAX_ALERT_SECS: u8 = 30;
+pub const MAX_AWAY_MINS: u8 = 60;
+pub const MAX_KEEP: u16 = 999;
 /// Stands for the user's own sound. No file can have this name.
 pub const OWN_SOUND: &str = "<own>";
 /// Farther than any screen, and small enough for safe sums.
@@ -79,6 +81,114 @@ pub enum Theme {
     Dark,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Unit {
+    Days,
+    Months,
+    Years,
+}
+
+/// How long usage data is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Keep {
+    Forever,
+    For(u16, Unit),
+}
+
+impl Keep {
+    /// `None` is forever.
+    pub fn days(self) -> Option<u32> {
+        match self {
+            Keep::Forever => None,
+            Keep::For(n, unit) => Some(
+                u32::from(n)
+                    * match unit {
+                        Unit::Days => 1,
+                        Unit::Months => 30,
+                        Unit::Years => 365,
+                    },
+            ),
+        }
+    }
+
+    /// Some data would be deleted at once.
+    pub fn is_shorter_than(self, old: Keep) -> bool {
+        self.days().unwrap_or(u32::MAX) < old.days().unwrap_or(u32::MAX)
+    }
+
+    pub fn text(self) -> String {
+        let Keep::For(n, unit) = self else { return "forever".into() };
+        let unit = match unit {
+            Unit::Days => "day",
+            Unit::Months => "month",
+            Unit::Years => "year",
+        };
+        format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
+    }
+
+    pub fn repaired(self) -> Keep {
+        match self {
+            Keep::For(n, unit) => Keep::For(n.clamp(1, MAX_KEEP), unit),
+            forever => forever,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UsageSettings {
+    pub on: bool,
+    /// UTC in milliseconds.
+    pub paused_until: Option<i64>,
+    pub away_mins: u8,
+    pub keep: Keep,
+    /// File names of programs that are never recorded, in lower case.
+    pub excepted: BTreeSet<String>,
+    pub files: bool,
+}
+
+impl Default for UsageSettings {
+    fn default() -> Self {
+        UsageSettings {
+            on: false,
+            paused_until: None,
+            away_mins: 5,
+            keep: Keep::For(1, Unit::Years),
+            excepted: BTreeSet::new(),
+            files: false,
+        }
+    }
+}
+
+impl UsageSettings {
+    pub fn is_excepted(&self, exe: &str) -> bool {
+        self.excepted.contains(&exe.to_lowercase())
+    }
+
+    pub fn except(&mut self, exe: &str, yes: bool) {
+        let exe = exe.to_lowercase();
+        if yes {
+            self.excepted.insert(exe);
+        } else {
+            self.excepted.remove(&exe);
+        }
+    }
+
+    pub fn is_paused(&self, wall: i64) -> bool {
+        self.paused_until.is_some_and(|until| wall < until)
+    }
+
+    pub fn runs_at(&self, wall: i64) -> bool {
+        self.on && !self.is_paused(wall)
+    }
+
+    fn repair(&mut self) {
+        self.away_mins = self.away_mins.clamp(1, MAX_AWAY_MINS);
+        self.keep = self.keep.repaired();
+        self.excepted = self.excepted.iter().map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty()).collect();
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -99,6 +209,7 @@ pub struct Settings {
     /// The top corner of the visible shape on its fixed edge, in physical pixels.
     pub position: Option<(i32, i32)>,
     pub fixed_edge: Anchor,
+    pub usage: UsageSettings,
 }
 
 impl Default for Settings {
@@ -116,6 +227,7 @@ impl Default for Settings {
             clicks: ClickSetup::default(),
             position: None,
             fixed_edge: Anchor::default(),
+            usage: UsageSettings::default(),
         }
     }
 }
@@ -140,6 +252,7 @@ impl Settings {
             s.own_sound = Some("Your sound".into());
         }
         s.repair_shortcuts();
+        s.usage.repair();
         (s, false)
     }
 
@@ -273,6 +386,58 @@ mod tests {
     }
 
     #[test]
+    fn tracking_is_off_at_first() {
+        for json in ["{}", r#"{"duration_secs":60,"alert_secs":2}"#, r#"{"usage":{}}"#] {
+            let u = Settings::load(&file("usage", Some(json))).0.usage;
+            assert_eq!(
+                (u.on, u.paused_until, u.away_mins, u.keep, u.excepted.len(), u.files),
+                (false, None, 5, Keep::For(1, Unit::Years), 0, false)
+            );
+        }
+    }
+
+    #[test]
+    fn limits_for_usage() {
+        let of = |json: &str| Settings::load(&file("usage-limits", Some(json))).0.usage;
+        let u = of(r#"{"usage":{"away_mins":0,"keep":{"For":[0,"Days"]},"excepted":["Discord.EXE"," "]}}"#);
+        assert_eq!((u.away_mins, u.keep), (1, Keep::For(1, Unit::Days)));
+        assert!(u.is_excepted("discord.exe") && u.excepted.len() == 1);
+        let u = of(r#"{"usage":{"away_mins":200,"keep":{"For":[5000,"Years"]}}}"#);
+        assert_eq!((u.away_mins, u.keep), (60, Keep::For(999, Unit::Years)));
+        assert_eq!(of(r#"{"usage":{"keep":"Forever"}}"#).keep, Keep::Forever);
+    }
+
+    #[test]
+    fn exceptions_ignore_capitals() {
+        let mut u = UsageSettings::default();
+        u.except("Discord.EXE", true);
+        assert!(u.is_excepted("discord.exe") && u.is_excepted("DISCORD.exe") && !u.is_excepted("chrome.exe"));
+        u.except("discord.EXE", false);
+        assert_eq!(u, UsageSettings::default());
+    }
+
+    #[test]
+    fn a_pause_ends_by_itself() {
+        let mut u = UsageSettings { on: true, paused_until: Some(1000), ..Default::default() };
+        assert_eq!([u.runs_at(999), u.runs_at(1000)], [false, true]);
+        u.on = false;
+        assert!(!u.runs_at(1000));
+    }
+
+    #[test]
+    fn keeping_time() {
+        use Unit::*;
+        let texts = [(1, Years), (2, Years), (1, Days), (11, Months)].map(|(n, u)| Keep::For(n, u).text());
+        assert_eq!(texts, ["1 year", "2 years", "1 day", "11 months"]);
+        assert_eq!(Keep::Forever.text(), "forever");
+        assert_eq!([Keep::For(2, Months).days(), Keep::Forever.days()], [Some(60), None]);
+        assert!(Keep::For(11, Months).is_shorter_than(Keep::For(1, Years)));
+        assert!(Keep::For(999, Years).is_shorter_than(Keep::Forever));
+        assert!(!Keep::For(1, Years).is_shorter_than(Keep::For(365, Days)));
+        assert!(!Keep::Forever.is_shorter_than(Keep::Forever));
+    }
+
+    #[test]
     fn missing_and_old_files() {
         assert_eq!(Settings::load(&file("missing", None)), (Settings::default(), false));
         let (s, damaged) = Settings::load(&file("old", Some(r#"{"duration_secs":60,"shortcuts":{"Stop":null}}"#)));
@@ -388,6 +553,8 @@ mod tests {
             assert!((1..=MAX_DURATION_SECS).contains(&s.duration_secs), "{text}");
             assert!((1..=MAX_ALERT_SECS).contains(&s.alert_secs), "{text}");
             assert!(s.position.is_none_or(|(x, y)| x.abs() <= MAX_PLACE && y.abs() <= MAX_PLACE), "{text}");
+            assert!((1..=MAX_AWAY_MINS).contains(&s.usage.away_mins), "{text}");
+            assert!(s.usage.keep == s.usage.keep.repaired(), "{text}");
             assert_eq!(s.shortcuts.len(), Command::ALL.len(), "{text}");
             assert!(s.shortcuts.values().flatten().all(Hotkey::is_allowed), "{text}");
         }
