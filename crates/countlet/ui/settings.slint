@@ -70,6 +70,7 @@ component WorkingWidget inherits Rectangle {
         state: Live.previewing && !Live.stopwatch ? WidgetState.time-up : Live.state;
         alerting: Live.alerting || (Live.previewing && Live.stopwatch);
         low: Live.low;
+        stopwatch: Live.stopwatch;
         disc: Live.shape == 1;
         final-text: Live.final-text;
         action: Live.action;
@@ -287,7 +288,7 @@ export component SettingsWindow inherits Window {
         x: 0px;
         width: 232px;
         background: Theme.side;
-        Image { x: 17px; y: 19px; width: 18px; height: 18px; source: @image-url("../assets/tray.png"); image-rendering: smooth; }
+        Image { x: 17px; y: 19px; width: 18px; height: 18px; source: @image-url("../assets/tray-32.png"); image-rendering: smooth; }
         Label { x: 43px; y: 28px - self.height / 2; text: "Countlet"; font-size: 15px; strong: true; }
         Group { y: 58px; text: Live.stopwatch ? "STOPWATCH" : "TIMER"; }
         NavItem { y: 76px; glyph: "\u{E713}"; text: "General"; current: page == 0; clicked => { page = 0; } }

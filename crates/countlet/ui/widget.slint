@@ -152,6 +152,7 @@ export component WidgetFace inherits Rectangle {
     in property <IconKind> action;
 
     callback pressed();
+    in property <bool> stopwatch;
     callback dragged();
     callback released();
     callback clicked();
@@ -257,7 +258,8 @@ export component WidgetFace inherits Rectangle {
                 property <float> f: ring;
                 animate f { duration: 320ms; easing: ease-in-out; }
                 r: 16.5;
-                from: -90deg;
+                // The moving end goes clockwise from 12: a timer empties behind it, a stopwatch fills.
+                from: stopwatch ? -90deg : 270deg - f * 360deg;
                 sweep-by: f * 360deg;
                 stroke: ring-colour;
                 stroke-width: 4px;
@@ -325,6 +327,7 @@ export component WidgetFace inherits Rectangle {
 }
 
 export component WidgetWindow inherits Window {
+    in property <bool> stopwatch;
     in property <[string]> digits;
     in property <length> time-width;
     in property <string> unit;
@@ -375,6 +378,7 @@ export component WidgetWindow inherits Window {
         state: root.state;
         low: root.low;
         alerting: root.alerting;
+        stopwatch: root.stopwatch;
         disc: root.disc;
         final-text: root.final-text;
         action: root.action;

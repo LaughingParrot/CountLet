@@ -41,7 +41,8 @@ The user asked for Rust + Slint, and it remains the best fit. Slint's free licen
 Pictures: `7-time-formats.png`, `8-time-animation.mp4`, `9-light-and-dark.png`.
 
 - **Pill:** the time and a status dot.
-- **Disc:** a ring for the time left, with the status dot in the centre.
+- **Disc:** a ring for the time left, with the status dot in the centre. The moving end of the ring goes clockwise from 12, like a clock hand: a timer empties behind it and a stopwatch fills.
+- **Icon:** a rounded square with the timer's ring at 65% left, which forms a C. The edge between its dark and white sides runs down from 12 and curves to the end of the ring, like an l: C and l for Countlet. Small sizes are drawn one by one.
 - `Ctrl+Alt+Shift+P`, or Shape in settings, switches between them.
 
 | Time | Shown as |

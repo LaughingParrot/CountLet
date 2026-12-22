@@ -253,6 +253,7 @@ impl App {
         // Steps of half a degree: smaller ones cannot be seen and would only cause drawing.
         self.ui.set_fraction((v.fraction * 720.0).round() / 720.0);
         self.ui.set_low(v.low);
+        self.ui.set_stopwatch(self.engine.borrow().mode() == Mode::Stopwatch);
         self.ui.set_alerting(v.alerting);
         self.ui.set_state(v.state.into());
         let last = v.final_time.map(time_text).map(|t| format!("{} {}", t.digits, t.unit).trim_end().to_string());
@@ -427,6 +428,7 @@ impl App {
             }
             News::KeysLost => self.stop_recording(),
             News::Surroundings => {
+                self.fit_tray();
                 self.apply_look();
                 self.refresh();
                 self.settle(self.fitted());

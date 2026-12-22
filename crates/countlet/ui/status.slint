@@ -35,7 +35,7 @@ export component StatusBanner inherits Rectangle {
         Circle { across: 42px; stroke-width: 5.5px; stroke: Live.fraction > 0.999 ? state-colour : Theme.track; }
         if Live.fraction > 0.001 && Live.fraction <= 0.999: Arc {
             r: 21;
-            from: -90deg;
+            from: Live.stopwatch ? -90deg : 270deg - Live.fraction * 360deg;
             sweep-by: Live.fraction * 360deg;
             stroke: state-colour;
             stroke-width: 5.5px;

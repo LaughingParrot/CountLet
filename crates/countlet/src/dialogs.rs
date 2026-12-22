@@ -90,6 +90,7 @@ impl App {
         });
         tray.show()?;
         self.dialogs.tray.replace(Some(tray));
+        self.fit_tray();
         // The icon's window may be made only after the first turn of the event loop.
         if !window::watch_tray() {
             Timer::single_shot(Duration::from_millis(500), || {
@@ -97,6 +98,13 @@ impl App {
             });
         }
         Ok(())
+    }
+
+    /// Picks the icon drawn for the display scale of the main screen.
+    pub fn fit_tray(&self) {
+        if let Some(t) = self.dialogs.tray.borrow().as_ref() {
+            t.set_size((window::main_scale() * 16.0).round() as i32);
+        }
     }
 
     // ---- Opening and closing ----

@@ -139,7 +139,12 @@ export component PanelWindow inherits Window {
 export component Tray inherits SystemTrayIcon {
     callback open();
     callback quit();
-    icon: @image-url("../assets/tray.png");
+    // The size Windows shows, in pixels. Each picture is drawn for its size, so its lines stay sharp.
+    in property <int> size: 16;
+    icon: size <= 16 ? @image-url("../assets/tray-16.png")
+        : size <= 20 ? @image-url("../assets/tray-20.png")
+        : size <= 24 ? @image-url("../assets/tray-24.png")
+        : size <= 28 ? @image-url("../assets/tray-28.png") : @image-url("../assets/tray-32.png");
     tooltip: "Countlet";
     clicked => { open(); }
     Menu {
