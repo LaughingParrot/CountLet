@@ -24,7 +24,7 @@ Countlet can show how time on the computer is spent: which app was in front, for
 | Fact | Notes |
 |---|---|
 | App name | The program's name only. Never its folder, which can contain the Windows user name |
-| Opened and closed | Only for apps that came to the front at least once |
+| Opened and closed | Only for apps that came to the front at least once. Background programs are never recorded |
 | Each time in front | From, until, and why it ended: switched, closed, away, locked, sleep, paused |
 | Away time | No mouse or keyboard for 5 minutes (can be changed), counted from the last input |
 
@@ -57,7 +57,7 @@ Rules:
 
 - SQLite, one file in `%LOCALAPPDATA%\Countlet`, using the copy included in Windows (`winsqlite3.dll`), so nothing is added to the program.
 - Kept in memory and written about once a minute, and at pause, lock, sleep and quit. A crash loses at most the last minute.
-- Kept for one year at first; older rows are deleted automatically. Choices: 1 month, 3 months, 1 year, forever.
+- **Keep data for:** the user types any number of days, months or years, or chooses forever. One year at first. Older rows are deleted automatically. A shorter time asks first, because it deletes data at once.
 - **Delete all data** removes the file. Deleted rows are overwritten, not only marked as free.
 - Not encrypted. Any program running as the same Windows user could read it, and could usually also get the key. The page says this plainly.
 
@@ -66,7 +66,8 @@ Rules:
 | `app` | id, name |
 | `run` | id, app, opened, closed |
 | `focus` | start, stop, run (empty for "not recorded"), ended, clicks |
-| `detail` | focus start, kind (site, private, file, title), text |
+| `text` | id, kind (site, private, file, title), text. Each name is saved once |
+| `detail` | start, stop, text. One row for each page or file, as these change while the app stays in front |
 
 Measured with made-up data: 500 switches a day take 4 MB a year and 2,000 take 16 MB, without optional details.
 
@@ -96,6 +97,7 @@ Today and the last 7 days: time per app, a timeline of the day, switches, and th
 1. Can the address and a private window be recognised reliably in Chrome, Edge, Brave and Firefox, and what does each look cost?
 2. Does Defender accept the program with click counting on?
 3. The real memory of the tracker and of `--mcp`.
+4. Whether reading the address makes the browser itself slower or larger. Browsers can switch on extra accessibility work when another program reads them.
 
 If a private window cannot be recognised in a browser, Websites is not offered for that browser.
 
