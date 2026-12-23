@@ -101,6 +101,8 @@ enum Order {
     Set(UsageSettings),
     Care(HealthSettings),
     Reply(Reply),
+    /// The app under the pause screen is about to be asked to close.
+    Closing,
     Ask(Ask),
     End(Ended),
 }
@@ -159,6 +161,12 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
     pub fn reply(&self, a: Reply) {
         if let Some(r) = &self.running {
             r.order(Order::Reply(a));
+        }
+    }
+
+    pub fn closes_covered(&self) {
+        if let Some(r) = &self.running {
+            r.order(Order::Closing);
         }
     }
 

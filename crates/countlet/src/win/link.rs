@@ -2,7 +2,7 @@
 //! no window to see and opens no network connection. It passes on the site, and nothing else.
 
 use super::program;
-use countlet_core::browser::{manifest, Message, Page, State, HOST, LONGEST_MESSAGE};
+use countlet_core::browser::{manifest, Message, Page, Shown, State, HOST, LONGEST_MESSAGE};
 use std::{
     cell::Cell,
     ffi::c_void,
@@ -32,11 +32,15 @@ const GONE: usize = PAGE + 1;
 const LOOK_AGAIN: u32 = WM_APP + 1;
 const FROM_BROWSER: u32 = WM_APP + 2;
 const ASK: u32 = WM_APP + 3;
+const HUSH: u32 = WM_APP + 4;
 /// Asks the extension what is in front now. It does not hear of every change from the browser.
 const QUESTION: &str = r#"{"look":true}"#;
 const ANSWER_MS: u32 = 2000;
 const RETRY: usize = 1;
 const RETRY_MS: u32 = 3000;
+/// Looks whether Countlet is still there, as long as tabs are muted for it.
+const ALIVE: usize = 2;
+const ALIVE_MS: u32 = 3000;
 const NOTHING: &[u8] = br#"{"is":"nothing"}"#;
 
 /// What arrived from a relay.
@@ -79,6 +83,24 @@ pub fn ask(relay: isize) {
     let _ = unsafe { PostMessageW(Some(HWND(relay as *mut c_void)), ASK, WPARAM(0), LPARAM(0)) };
 }
 
+/// Lets one browser mute the tabs of the site in front, or gives them their sound back.
+pub fn hush(relay: isize, site: &str, on: bool) {
+    let (relay, site) = (HWND(relay as *mut c_void), LPARAM(mark(site)));
+    let _ = unsafe { PostMessageW(Some(relay), HUSH, WPARAM(usize::from(on)), site) };
+}
+
+/// Gives all tabs of a browser their sound back.
+pub fn hush_none(relay: isize) {
+    let _ = unsafe { PostMessageW(Some(HWND(relay as *mut c_void)), HUSH, WPARAM(0), LPARAM(ALL)) };
+}
+
+const ALL: isize = 0;
+
+/// Stands for a site in a message. The browser may show another one by the time it arrives.
+fn mark(site: &str) -> isize {
+    site.bytes().fold(0xCBF2_9CE4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3)) as isize
+}
+
 /// A site as browsers write it: `münchen.de` is `xn--mnchen-3ya.de`.
 pub fn plain_name(site: &str) -> Option<String> {
     if site.is_ascii() {
@@ -105,6 +127,8 @@ struct Relay {
     page: Option<Vec<u8>>,
     /// Countlet was too busy to answer, and is asked again. Holds whether the extension waits for the answer.
     owed: Option<bool>,
+    /// The sites that are muted.
+    hushed: Vec<isize>,
 }
 
 impl Relay {
@@ -178,6 +202,42 @@ impl Relay {
     fn look_again(&mut self) -> bool {
         let said = self.page.clone().unwrap_or_else(|| br#"{"is":"ask"}"#.to_vec());
         self.pass(&said, false)
+    }
+
+    /// What the extension must hear so that the tabs of a site become quiet, or loud again.
+    fn hush_text(&self, on: bool, wanted: isize) -> Option<String> {
+        // An extension of an older version reads only the state.
+        let mut text = serde_json::to_value(self.told?).ok()?;
+        text["hush"] = on.into();
+        if !on && wanted == ALL {
+            return Some(text.to_string());
+        }
+        let page = self.page.as_ref()?;
+        let Some(Message::Page(Page::Shown(Shown::Site(site)))) = Message::parse(page) else { return None };
+        text["site"] = site.as_str().into();
+        (mark(&site) == wanted).then(|| text.to_string())
+    }
+
+    fn hush(&mut self, on: bool, wanted: isize) -> bool {
+        let Some(text) = self.hush_text(on, wanted) else { return true };
+        self.hushed.retain(|m| wanted != ALL && *m != wanted);
+        if on {
+            self.hushed.push(wanted);
+            unsafe { SetTimer(Some(self.window), ALIVE, ALIVE_MS, None) };
+        }
+        write(&mut io::stdout().lock(), &text).is_ok()
+    }
+
+    /// Countlet may have ended without a word. The extension gives the sound back when it hears that.
+    fn is_alive(&mut self) -> bool {
+        let gone = unsafe { FindWindowW(TRACKER, None) }.is_err();
+        if gone {
+            self.hushed.clear();
+        }
+        if self.hushed.is_empty() {
+            let _ = unsafe { KillTimer(Some(self.window), ALIVE) };
+        }
+        !gone || self.look_again()
     }
 
     fn ask(&mut self) -> bool {
@@ -256,17 +316,19 @@ pub fn relay() -> Result<()> {
             }
         }
     });
-    let mut r = Relay { window, browser: browser(), told: None, page: None, owed: None };
+    let mut r = Relay { window, browser: browser(), told: None, page: None, owed: None, hushed: Vec::new() };
     let mut m = MSG::default();
     while unsafe { GetMessageW(&mut m, None, 0, 0) }.0 > 0 && !STOP.get() {
         let goes_on = match m.message {
             FROM_BROWSER => news.try_iter().all(|said: Option<Vec<u8>>| said.is_some_and(|s| r.heard(s))),
             LOOK_AGAIN => r.look_again(),
+            WM_TIMER if m.wParam.0 == ALIVE => r.is_alive(),
             WM_TIMER => {
                 let _ = unsafe { KillTimer(Some(window), RETRY) };
                 r.owed.is_none() || r.look_again()
             }
             ASK => r.ask(),
+            HUSH => r.hush(m.wParam.0 != 0, m.lParam.0),
             _ => {
                 unsafe { DispatchMessageW(&m) };
                 true
@@ -384,7 +446,23 @@ pub fn write_extension(folder: &Path, firefox: bool) -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use countlet_core::browser::{Shown, CHROMIUM_ID, FIREFOX_ID};
+    use countlet_core::browser::{CHROMIUM_ID, FIREFOX_ID};
+
+    #[test]
+    fn only_the_site_in_front_is_made_quiet() {
+        let mut r = Relay { window: HWND::default(), browser: String::new(), told: None, page: None, owed: None, hushed: Vec::new() };
+        assert_eq!(r.hush_text(true, mark("a.org")), None);
+        r.told = Some(State { running: true, sites: true, private: false });
+        r.page = Some(br#"{"is":"site","site":"www.a.org"}"#.to_vec());
+        let text: serde_json::Value = serde_json::from_str(&r.hush_text(true, mark("a.org")).unwrap()).unwrap();
+        let want = serde_json::json!({ "running": true, "sites": true, "private": false, "hush": true, "site": "a.org" });
+        assert_eq!(text, want);
+        assert_eq!(r.hush_text(true, mark("b.org")), None, "another page has come to the front");
+        r.page = Some(NOTHING.to_vec());
+        assert_eq!(r.hush_text(false, mark("a.org")), None);
+        assert_eq!(r.hush_text(true, ALL), None);
+        assert!(r.hush_text(false, ALL).is_some_and(|t| t.contains(r#""hush":false"#) && !t.contains("site\"")));
+    }
 
     #[test]
     fn messages_of_the_browser() {
@@ -407,7 +485,7 @@ mod tests {
         let off = State { running: true, ..Default::default() };
         let page = Some(br#"{"is":"private"}"#.to_vec());
         let window = HWND::default();
-        let mut r = Relay { window, browser: String::new(), told: Some(on), page: page.clone(), owed: None };
+        let mut r = Relay { window, browser: String::new(), told: Some(on), page: page.clone(), owed: None, hushed: Vec::new() };
         assert_eq!(r.news_from(None, false), None);
         assert_eq!((r.told, &r.page, r.owed), (Some(on), &page, Some(false)));
         assert_eq!(r.news_from(Some(on), false), None);

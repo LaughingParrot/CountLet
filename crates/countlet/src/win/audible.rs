@@ -6,7 +6,7 @@ use windows::{
     core::{Interface, Result},
     Win32::{
         Media::Audio::{
-            eRender, AudioSessionStateActive, Endpoints::IAudioMeterInformation, IAudioSessionControl2,
+            eRender, AudioSessionStateActive, AudioSessionStateExpired, Endpoints::IAudioMeterInformation, IAudioSessionControl2,
             IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
         },
         System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED},
@@ -45,10 +45,20 @@ unsafe fn look(exe: &str) -> Result<bool> {
 }
 
 unsafe fn meters_of(exe: &str) -> Result<Vec<IAudioMeterInformation>> {
+    let active = |s: &IAudioSessionControl2| s.GetState().is_ok_and(|s| s == AudioSessionStateActive);
+    Ok(sessions_of(exe)?.iter().filter(|s| active(s)).filter_map(|s| s.cast().ok()).collect())
+}
+
+/// All sound of a program that has not ended, also what is silent now.
+pub fn sessions_of(exe: &str) -> Result<Vec<IAudioSessionControl2>> {
+    unsafe { find_sessions(exe) }
+}
+
+unsafe fn find_sessions(exe: &str) -> Result<Vec<IAudioSessionControl2>> {
     let programs = all();
     let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
     let devices = devices.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
-    let mut meters = Vec::new();
+    let mut found = Vec::new();
     for d in 0..devices.GetCount()? {
         // One broken device must not hide the others.
         let Ok(manager) = devices.Item(d).and_then(|d| d.Activate::<IAudioSessionManager2>(CLSCTX_ALL, None)) else {
@@ -57,13 +67,13 @@ unsafe fn meters_of(exe: &str) -> Result<Vec<IAudioMeterInformation>> {
         let Ok(sessions) = manager.GetSessionEnumerator() else { continue };
         for s in 0..sessions.GetCount().unwrap_or(0) {
             let Ok(session) = sessions.GetSession(s).and_then(|s| s.cast::<IAudioSessionControl2>()) else { continue };
-            let active = session.GetState().is_ok_and(|s| s == AudioSessionStateActive);
-            if active && session.GetProcessId().is_ok_and(|pid| belongs(pid, exe, &programs)) {
-                meters.extend(session.cast::<IAudioMeterInformation>());
+            let there = session.GetState().is_ok_and(|s| s != AudioSessionStateExpired);
+            if there && session.GetProcessId().is_ok_and(|pid| belongs(pid, exe, &programs)) {
+                found.push(session);
             }
         }
     }
-    Ok(meters)
+    Ok(found)
 }
 
 /// Apps built on Windows' browser play their sound in this helper, which they started.
@@ -87,6 +97,25 @@ fn belongs(mut pid: u32, exe: &str, programs: &HashMap<u32, Listed>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// For looking at one's own computer.
+    #[test]
+    #[ignore = "needs a program with sound"]
+    fn sound_of() {
+        let exe = std::env::var("COUNTLET_EXE").unwrap();
+        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.unwrap();
+        for s in sessions_of(&exe).unwrap() {
+            let v: windows::Win32::Media::Audio::ISimpleAudioVolume = s.cast().unwrap();
+            let c: windows::Win32::Media::Audio::IChannelAudioVolume = s.cast().unwrap();
+            let n = unsafe { c.GetChannelCount() }.unwrap();
+            if let Ok(to) = std::env::var("COUNTLET_LEVEL") {
+                (0..n).for_each(|i| unsafe { c.SetChannelVolume(i, to.parse().unwrap(), std::ptr::null()) }.unwrap());
+            }
+            let levels: Vec<f32> = (0..n).map(|i| unsafe { c.GetChannelVolume(i) }.unwrap()).collect();
+            let peak = unsafe { s.cast::<IAudioMeterInformation>().unwrap().GetPeakValue() }.unwrap();
+            println!("session muted={} levels {levels:?} peak {}", unsafe { v.GetMute() }.unwrap().as_bool(), peak > 0.0);
+        }
+    }
 
     #[test]
     fn silence_is_not_audible() {

@@ -94,6 +94,11 @@ impl Browsers {
         .collect()
     }
 
+    /// The connection that says what `exe` shows now.
+    pub fn telling(&self, exe: &str) -> Option<isize> {
+        self.relays.iter().find(|r| r.exe.eq_ignore_ascii_case(exe) && r.page != Page::Elsewhere).map(|r| r.window)
+    }
+
     /// Another period begins, so an earlier doubt no longer matters.
     pub fn starts_anew(&mut self) {
         self.unsure = None;
@@ -165,6 +170,7 @@ mod tests {
         b.heard(2, "chrome.exe", Some(site("work.org")));
         b.heard(3, "firefox.exe", Some(site("c.org")));
         assert_eq!(b.now(Some("chrome.exe"), false, at(1)), known("work.org", 1));
+        assert_eq!((b.telling("Chrome.exe"), b.telling("code.exe")), (Some(2), None));
         assert_eq!(b.names(), ["chrome.exe", "firefox.exe"]);
         assert!(b.gone(2) && !b.gone(2));
         assert_eq!(b.now(Some("chrome.exe"), false, at(2)), Now::Unsure);

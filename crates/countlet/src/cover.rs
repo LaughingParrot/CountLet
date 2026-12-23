@@ -24,6 +24,7 @@ const TABS: f32 = 88.0;
 /// The buttons always fit, even if the window is smaller.
 const LEAST: (f32, f32) = (290.0, 140.0);
 const CORNER: f32 = 8.0;
+const SOUND_BACK: std::time::Duration = std::time::Duration::from_millis(200);
 
 #[derive(Default)]
 pub struct CoverPage {
@@ -133,6 +134,16 @@ impl App {
     }
 
     fn close_covered_app(&self) {
+        self.usage().borrow().closes_covered();
+        let f = self.link(|a, ()| a.ask_covered_to_close());
+        // Its sound comes back first.
+        slint::Timer::single_shot(SOUND_BACK, move || f(()));
+    }
+
+    fn ask_covered_to_close(&self) {
+        if self.dialogs.cover.window.borrow().is_none() {
+            return;
+        }
         let app = HWND(self.dialogs.cover.under.get().0 as *mut c_void);
         // The cover goes as soon as the app is gone. Until then the app may ask whether to save.
         if !window::ask_to_close(app) {

@@ -11,6 +11,8 @@ pub mod hotkeys;
 pub mod hub;
 pub mod leave;
 pub mod link;
+pub mod hush;
+pub mod media;
 pub mod mic;
 pub mod own_sound;
 pub mod program;

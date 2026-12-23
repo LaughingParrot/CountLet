@@ -12,10 +12,13 @@ Countlet works on your computer only. It has no account, no advertising and no a
 - **Private browsing time**, only if you turn this on: that a private window was in use and when, never the website.
 - **Your limits and reminders**, only if you turn on Health reminders: the settings you choose, such as a daily limit for an app or website, and until when you lifted it. The reminders use your usage data on this computer.
 - **Your sleep schedule**, only if you turn it on: your bedtime and wake time, and the times of nights that you correct yourself. Countlet estimates your sleep from when this computer wasn't used. The estimates aren't saved, and they aren't medical information.
+- **A note about sound**, only while the pause screen keeps an app muted: the file name of that app. Windows remembers a muted app, so Countlet needs the note to turn its sound on again after a crash. It is deleted when the sound is back.
 - **A diagnostic log**: when Countlet was opened and closed, and which component failed, with an error number. It holds no app names and no websites. Lines are deleted after 14 days.
 - **A crash note**, if Countlet closes unexpectedly: the place in the program and the error message. It stays until you decide about the report.
 
 For Do not disturb, Countlet asks Windows whether an app is using the microphone. It never listens, and it doesn't save the answer.
+
+The pause screen pauses only the app or website that it covers. For this, Countlet asks Windows which app is playing, and compares the title of what a browser plays with the title of its window. Neither title is saved or shown. The browser extension mutes tabs of the covered website that go on playing. It leaves private windows and all other tabs alone.
 
 Some reminders appear in the Windows notification center. Windows keeps them for up to 12 hours, and can show them on your lock screen, depending on your Windows settings. They can contain the name of an app or website that has a limit. Countlet removes them when it closes.
 

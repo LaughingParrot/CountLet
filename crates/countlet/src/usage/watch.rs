@@ -11,7 +11,9 @@ use super::{
 use crate::diag;
 use crate::win::{
     audible::is_audible,
-    bars, clock, link, mic,
+    bars, clock,
+    hush::{self, Hush, Scene},
+    link, mic,
     program::{behind, owner, Program, Seen},
     window,
 };
@@ -84,6 +86,8 @@ const CHECKS: u8 = 60;
 const RETURN_MS: u32 = 10_000;
 /// As long as the pill can be seen.
 const PILL_MS: i64 = 5000;
+/// An app that is still open after that wants an answer first.
+const CLOSING_MS: i64 = 5000;
 /// A Store app can take a few seconds to appear in its frame.
 const TRIES: u8 = 5;
 
@@ -277,6 +281,12 @@ struct Thread<T> {
     pill: Option<(String, i64)>,
     /// The website or app, its name and the window under the pause screen.
     cover: Option<(bool, String, isize)>,
+    /// Works once there was something to make quiet.
+    hush: Option<Hush>,
+    /// The browser connections and sites whose tabs were muted.
+    quiet_sites: Vec<(isize, String)>,
+    /// The app under the pause screen was asked to close, and has its sound back until then.
+    closing: Option<i64>,
 }
 
 impl<T: Fn(Report)> Thread<T> {
@@ -305,6 +315,9 @@ impl<T: Fn(Report)> Thread<T> {
             stops: 0,
             pill: None,
             cover: None,
+            hush: None,
+            quiet_sites: Vec::new(),
+            closing: None,
         }
     }
 
@@ -491,6 +504,8 @@ impl<T: Fn(Report)> Thread<T> {
     }
 
     fn browser(&mut self, news: link::News) {
+        let relay = news.relay;
+        let gone = news.said.is_none();
         let changed = match news.said {
             None => self.browsers.gone(news.relay),
             Some((_, Message::Ask)) if !self.ready => false,
@@ -499,6 +514,11 @@ impl<T: Fn(Report)> Thread<T> {
         };
         if changed {
             (self.tell)(Report::Browsers(self.browsers.names()));
+            self.quiet_sites.retain(|(r, _)| *r != relay);
+            if !gone {
+                // An earlier Countlet may have left tabs muted.
+                link::hush_none(relay);
+            }
         }
         self.browse(false);
     }
@@ -554,10 +574,58 @@ impl<T: Fn(Report)> Thread<T> {
             (self.tell)(Report::Pill { secs, window: self.front.0 as isize });
         }
         self.cover(step.cover);
+        self.closing = self.closing.filter(|until| t.at.up < *until);
+        self.hush();
         if let Some(n) = step.notice {
             (self.tell)(Report::Notice(n));
         }
-        self.set_timer(CARE, step.next.map(|ms| ms.clamp(10, 3_600_000) as u32));
+        let next = step.next.into_iter().chain(self.closing.map(|until| until - t.at.up)).min();
+        self.set_timer(CARE, next.map(|ms| ms.clamp(10, 3_600_000) as u32));
+    }
+
+    /// Only what is under the pause screen becomes quiet. It stays so until that may be used again.
+    fn hush(&mut self) {
+        let front = self.watcher.in_front();
+        if let Some((app, site)) = front.as_ref().and_then(|f| Some((&f.exe, f.site.as_ref()?))) {
+            let covered = self.cover.as_ref().is_some_and(|c| c.0);
+            let known = self.browsers.telling(app).map(|relay| (relay, site.clone()));
+            if let Some(k) = known.filter(|k| self.quiet_sites.contains(k) != covered) {
+                link::hush(k.0, site, covered);
+                if covered {
+                    self.quiet_sites.push(k);
+                } else {
+                    self.quiet_sites.retain(|q| *q != k);
+                }
+            }
+        }
+        if self.hush.is_none() {
+            let Some(file) = self.path.parent().map(hush::file_in) else { return };
+            if self.cover.is_none() && !file.exists() {
+                return;
+            }
+            self.hush = Hush::start(file);
+        }
+        let scene = match (&self.cover, front) {
+            // The user is away. What played has stopped, so there is nothing to look after.
+            (_, None) => Scene::Away,
+            // Windows would open an app muted if it closes muted.
+            (Some(_), Some(f)) if self.closing.is_some() => Scene::Open(f.exe),
+            (Some(c), _) => Scene::Covered { window: c.2, site: c.0 },
+            (None, Some(f)) => Scene::Open(f.exe),
+        };
+        if let Some(h) = &mut self.hush {
+            h.show(scene);
+        }
+    }
+
+    /// Nothing is covered any more, whatever is in front.
+    fn give_sound_back(&mut self) {
+        for (relay, _) in self.quiet_sites.drain(..) {
+            link::hush_none(relay);
+        }
+        if let Some(h) = self.hush.take() {
+            h.end();
+        }
     }
 
     /// Tells it only when something changes.
@@ -611,6 +679,7 @@ impl<T: Fn(Report)> Thread<T> {
         if !self.health.is_active() {
             self.set_timer(CARE, None);
             self.cover(None);
+            self.give_sound_back();
         }
     }
 
@@ -660,9 +729,11 @@ impl<T: Fn(Report)> Thread<T> {
                 Ok(Order::Set(s)) => self.change(s),
                 Ok(Order::Care(s)) => self.mind(s),
                 Ok(Order::Reply(a)) => self.care.reply(&a, now().at.up),
+                Ok(Order::Closing) => self.closing = Some(now().at.up + CLOSING_MS),
                 Ok(Order::Ask(a)) => self.answer(a),
                 Ok(Order::End(why)) => {
                     self.cover(None);
+                    self.give_sound_back();
                     self.watcher.finish(why, now().at);
                     self.save_last();
                     return true;
@@ -670,6 +741,7 @@ impl<T: Fn(Report)> Thread<T> {
                 Err(std::sync::mpsc::TryRecvError::Empty) => return false,
                 // The interface is gone without a word.
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                    self.give_sound_back();
                     self.watcher.finish(Ended::Quit, now().at);
                     self.save_last();
                     return true;
