@@ -7,6 +7,7 @@ use super::{
     media,
     program::{all, behind, Seen},
 };
+use countlet_core::replace_file;
 use std::{
     collections::HashMap,
     ffi::c_void,
@@ -19,6 +20,7 @@ use windows::{
     core::Interface,
     Win32::{
         Foundation::HWND,
+        UI::WindowsAndMessaging::IsWindowVisible,
         Media::Audio::{IAudioSessionControl2, ISimpleAudioVolume},
         System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED},
     },
@@ -27,6 +29,8 @@ use windows::{
 const WHILE_COVERED: Duration = Duration::from_secs(2);
 /// An app that has just started makes its sound a little later.
 const UNTIL_FOUND: Duration = Duration::from_secs(1);
+/// An app whose window has closed is about to end, or goes on without it.
+const LEAVING: Duration = Duration::from_secs(3);
 const LAST_WORDS: Duration = Duration::from_millis(500);
 
 /// What is in front.
@@ -42,6 +46,8 @@ pub enum Scene {
 /// What this needs from Windows.
 trait Sound {
     fn exe_of(&self, window: isize) -> Option<String>;
+    fn is_shown(&self, window: isize) -> bool;
+    fn is_running(&self, exe: &str) -> bool;
     fn pause(&mut self, window: isize);
     fn is_audible(&mut self, exe: &str) -> bool;
     /// Leaves alone what was muted before.
@@ -55,13 +61,17 @@ struct Quiet<S> {
     file: PathBuf,
     muted: Vec<String>,
     scene: Scene,
+    /// The app and window that were covered last.
+    covered: Option<(String, isize)>,
+    /// An app that has its sound back because its window has closed.
+    leaving: Option<String>,
 }
 
 impl<S: Sound> Quiet<S> {
     fn new(sound: S, file: PathBuf) -> Self {
         let muted = fs::read_to_string(&file).unwrap_or_default();
         let muted = muted.lines().filter(|l| !l.trim().is_empty()).map(str::to_owned).collect();
-        Quiet { sound, file, muted, scene: Scene::Away }
+        Quiet { sound, file, muted, scene: Scene::Away, covered: None, leaving: None }
     }
 
     fn is_muted(&self, exe: &str) -> bool {
@@ -72,16 +82,32 @@ impl<S: Sound> Quiet<S> {
         if self.muted.is_empty() {
             return fs::remove_file(&self.file).is_ok() || !self.file.exists();
         }
-        fs::write(&self.file, self.muted.join("\n")).is_ok()
+        replace_file(&self.file, self.muted.join("\n").as_bytes()).is_ok()
     }
 
     /// Does what the scene asks for. Gives the time until it must be done again.
     fn act(&mut self) -> Option<Duration> {
+        let closed = self.covered.take_if(|(_, window)| !self.sound.is_shown(*window));
+        if let Some((exe, _)) = closed.filter(|(exe, _)| self.is_muted(exe)) {
+            // Windows opens an app muted if it ended muted, so its sound comes back while it still runs.
+            self.leaving = self.sound.unmute(&exe).then_some(exe);
+            if self.leaving.is_some() {
+                return Some(LEAVING);
+            }
+        }
+        if let Some(exe) = self.leaving.take() {
+            if self.sound.is_running(&exe) {
+                self.sound.mute(&exe);
+            } else {
+                self.forget(&exe);
+            }
+        }
         match self.scene.clone() {
             Scene::Covered(window) => {
                 self.sound.pause(window);
                 if let Some(exe) = self.sound.exe_of(window) {
                     self.quieten(&exe);
+                    self.covered = Some((exe, window));
                 }
                 Some(WHILE_COVERED)
             }
@@ -110,9 +136,13 @@ impl<S: Sound> Quiet<S> {
 
     fn give_back(&mut self, exe: &str) {
         if self.sound.unmute(exe) {
-            self.muted.retain(|m| !m.eq_ignore_ascii_case(exe));
-            self.save();
+            self.forget(exe);
         }
+    }
+
+    fn forget(&mut self, exe: &str) {
+        self.muted.retain(|m| !m.eq_ignore_ascii_case(exe));
+        self.save();
     }
 
     fn end(&mut self) {
@@ -146,6 +176,14 @@ impl Sound for Windows {
             Seen::App(p) => Some(p.exe.clone()),
             _ => None,
         }
+    }
+
+    fn is_shown(&self, window: isize) -> bool {
+        unsafe { IsWindowVisible(HWND(window as *mut c_void)) }.as_bool()
+    }
+
+    fn is_running(&self, exe: &str) -> bool {
+        all().values().any(|p| p.exe.eq_ignore_ascii_case(exe))
     }
 
     fn pause(&mut self, window: isize) {
@@ -244,6 +282,8 @@ mod tests {
     struct Fake {
         loud: bool,
         there: bool,
+        closed: bool,
+        ended: bool,
         mute: Vec<String>,
         paused: Vec<isize>,
     }
@@ -251,6 +291,12 @@ mod tests {
     impl Sound for Fake {
         fn exe_of(&self, window: isize) -> Option<String> {
             (window > 0).then(|| format!("App{window}.exe"))
+        }
+        fn is_shown(&self, _: isize) -> bool {
+            !self.closed
+        }
+        fn is_running(&self, _: &str) -> bool {
+            !self.ended
         }
         fn pause(&mut self, window: isize) {
             self.paused.push(window);
@@ -316,6 +362,29 @@ mod tests {
     }
 
     #[test]
+    fn an_app_that_closes_gets_its_sound_back_in_time() {
+        let mut q = quiet("closes", true);
+        see(&mut q, APP);
+        q.sound.closed = true;
+        assert_eq!(see(&mut q, Scene::Away), Some(LEAVING));
+        assert!(q.sound.mute.is_empty() && q.file.exists(), "noted until it is known to have ended");
+        q.sound.ended = true;
+        assert_eq!(q.act(), None);
+        assert!(!q.file.exists());
+    }
+
+    #[test]
+    fn an_app_that_goes_on_without_its_window_is_muted_again() {
+        let mut q = quiet("tray", true);
+        see(&mut q, APP);
+        q.sound.closed = true;
+        see(&mut q, Scene::Open("other.exe".into()));
+        q.act();
+        assert_eq!(q.sound.mute, ["App1.exe"]);
+        assert!(q.file.exists());
+    }
+
+    #[test]
     fn the_end_gives_all_sound_back() {
         let mut q = quiet("end", true);
         see(&mut q, APP);
@@ -328,7 +397,8 @@ mod tests {
     #[test]
     fn nothing_is_muted_that_could_not_be_noted() {
         let mut q = quiet("note", true);
-        q.file = q.file.join("no such folder").join("x");
+        fs::write(&q.file, "").unwrap();
+        q.file = q.file.join("in a file, not a folder");
         see(&mut q, APP);
         assert!(q.sound.mute.is_empty() && q.muted.is_empty());
     }

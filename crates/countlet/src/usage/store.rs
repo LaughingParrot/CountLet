@@ -148,7 +148,7 @@ impl Store {
         if db.rows("PRAGMA quick_check(1)", &[], |r| r.text(0))? != [Some("ok".to_owned())] {
             return Err(Fault::new(11, "damaged"));
         }
-        for pragma in ["journal_mode = WAL", "synchronous = NORMAL", "secure_delete = ON"] {
+        for pragma in ["journal_mode = WAL", "synchronous = FULL", "secure_delete = ON", "foreign_keys = ON"] {
             db.run(&format!("PRAGMA {pragma}"), &[])?;
         }
         if version == 0 {
@@ -249,9 +249,12 @@ impl Store {
         if age.is_some_and(|t| (t.as_millis() as i64) < before) {
             remove(&copy)?;
         }
-        self.db.run("DELETE FROM night WHERE stop < ?1", &[Value::Int(before)])?;
-        self.db.run("DELETE FROM break WHERE coalesce(stop, start) < ?1", &[Value::Int(before)])?;
-        self.forget("DELETE FROM focus WHERE stop < ?1", &[Value::Int(before)])
+        let old = [
+            "DELETE FROM night WHERE stop < ?1",
+            "DELETE FROM break WHERE coalesce(stop, start) < ?1",
+            "DELETE FROM focus WHERE stop < ?1",
+        ];
+        self.forget_all(&old, &[Value::Int(before)])
     }
 
     /// Deletes all apps or websites whose name in lower case is meant.
@@ -309,10 +312,25 @@ impl Store {
         Ok(self.db.number("SELECT 1 FROM text WHERE kind = ?1 LIMIT 1", &kind)?.is_some())
     }
 
-    /// Deletes, then everything that nothing points to any more, then the traces in the files.
     fn forget(&mut self, sql: &str, values: &[Value]) -> Result<(), Fault> {
+        self.forget_all(&[sql], values)
+    }
+
+    /// Deletes, then everything that nothing points to any more, then the traces in the files.
+    fn forget_all(&mut self, sql: &[&str], values: &[Value]) -> Result<(), Fault> {
+        // SQLite would search all rows again for each deleted one. They are checked once at the end instead.
+        self.db.run("PRAGMA foreign_keys = OFF", &[])?;
+        let done = self.forget_whole(sql, values);
+        self.db.run("PRAGMA foreign_keys = ON", &[])?;
+        done?;
+        self.known.check(&self.db)?;
+        self.clean_files();
+        Ok(())
+    }
+
+    fn forget_whole(&self, sql: &[&str], values: &[Value]) -> Result<(), Fault> {
         whole(&self.db, || {
-            self.db.run(sql, values)?;
+            sql.iter().try_for_each(|sql| self.db.run(sql, values))?;
             for unused in [
                 "DELETE FROM detail WHERE focus NOT IN (SELECT id FROM focus)",
                 "DELETE FROM text WHERE id NOT IN (SELECT text FROM detail)",
@@ -321,11 +339,11 @@ impl Store {
             ] {
                 self.db.run(unused, &[])?;
             }
-            Ok(())
-        })?;
-        self.known.check(&self.db)?;
-        self.clean_files();
-        Ok(())
+            match self.db.rows("PRAGMA foreign_key_check", &[], |_| ())?.is_empty() {
+                true => Ok(()),
+                false => Err(Fault::new(19, "a row points to nothing")),
+            }
+        })
     }
 
     fn clean_files(&mut self) {
@@ -688,6 +706,27 @@ mod tests {
         )
         .unwrap();
         assert_eq!(day(&s, 0), (9, 4));
+    }
+
+    #[test]
+    fn changes_are_whole_and_linked_and_on_the_disk() {
+        let path = folder("acid").join("usage.db");
+        let s = filled(&path);
+        let of = |p: &str| s.db.number(&format!("PRAGMA {p}"), &[]).unwrap();
+        assert_eq!((of("synchronous"), of("foreign_keys")), (Some(2), Some(1)));
+        let before = count(&s, "focus");
+        let half = whole(&s.db, || {
+            s.db.run("DELETE FROM detail", &[])?;
+            s.db.run("INSERT INTO focus (start, stop, run, ended) VALUES (1, 2, 999, 'quit')", &[])
+        });
+        assert!(half.is_err(), "no such run");
+        assert_eq!((count(&s, "focus"), count(&s, "detail")), (before, 2), "nothing of it stays");
+        // Another process sees whole changes only.
+        let other = Store::only_read(&path).unwrap();
+        s.db.run("BEGIN IMMEDIATE", &[]).unwrap();
+        s.db.run("DELETE FROM detail", &[]).unwrap();
+        assert_eq!(count(&other, "detail"), 2);
+        s.db.run("ROLLBACK", &[]).unwrap();
     }
 
     #[test]

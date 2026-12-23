@@ -625,12 +625,7 @@ impl Settings {
 
     /// Writes beside the old file first, so a crash cannot leave half a file.
     pub fn save(&self, path: &Path) -> io::Result<()> {
-        if let Some(dir) = path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let new = path.with_extension("new");
-        fs::write(&new, serde_json::to_string_pretty(self)?)?;
-        fs::rename(new, path)
+        crate::replace_file(path, serde_json::to_string_pretty(self)?.as_bytes())
     }
 
     pub fn record(&self, c: Command, h: Hotkey) -> Recorded {
