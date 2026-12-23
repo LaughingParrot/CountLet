@@ -3,8 +3,7 @@
 use crate::{
     app::App,
     diag,
-    win::{bars, clock, hub::{self, News}, program::{behind, Seen}, toast, window},
-    CardWindow,
+    win::{bars, clock, hub::{self, News}, program::{behind, Seen}, window},
 };
 use countlet_core::{
     away::{full_screen_spot, is_beside, quiet_spot, spot_in, Beside},
@@ -13,7 +12,7 @@ use countlet_core::{
     geometry::{keep_visible, nearest, Anchor, Rect},
     settings::{WhenFloating, WhenFull},
 };
-use slint::{ComponentHandle, PhysicalPosition, Timer, TimerMode};
+use slint::{Timer, TimerMode};
 use std::{
     cell::{Cell, RefCell},
     time::{Duration, Instant},
@@ -56,10 +55,6 @@ pub struct Away {
     moved_for: Cell<isize>,
     /// Shown fully until then, after a shortcut.
     shown_until: Cell<Option<Instant>>,
-    card: RefCell<Option<CardWindow>>,
-    card_end: Timer,
-    /// Goes to the notification centre if nobody answers the card.
-    missed: RefCell<Option<[String; 2]>>,
 }
 
 impl Away {
@@ -89,7 +84,7 @@ impl App {
         } else {
             let was_full = self.away.full.borrow().is_some();
             self.away.stop();
-            self.close_card();
+            self.card.close();
             if was_full {
                 self.leave_full_screen();
             }
@@ -120,11 +115,11 @@ impl App {
     fn look_beside(&self) {
         let floats = !self.snap.is_seated() && !self.full_screen_here() && !self.is_dragging() && !self.is_hidden();
         let now = clock::now();
-        let r = self.shape();
+        let r = self.body.shape();
         let mouse = window::cursor();
         let busy = clock::since_input() < WORKING;
         let caret = if floats && busy { window::caret() } else { None };
-        let close = |p| is_beside(r, p, self.px(CLOSE));
+        let close = |p| is_beside(r, p, self.body.px(CLOSE));
         let beside = floats && busy && (close(mouse) || caret.is_some_and(close)) && !r.contains(mouse, 0);
         let mut state = self.away.beside.get();
         // A short pause in the work keeps it faint, so it does not blink with every thought.
@@ -144,7 +139,7 @@ impl App {
         if front == 0 || self.away.moved_for.replace(front) == front || window::ours_in_front() {
             return;
         }
-        let (r, far, margin) = (self.shape(), self.px(FAR), self.px(12.0));
+        let (r, far, margin) = (self.body.shape(), self.body.px(FAR), self.body.px(12.0));
         let Some(area) = nearest(r, &window::work_areas()) else { return };
         let looks = std::thread::Builder::new().name("quiet place".into()).spawn(move || {
             let small = |v: i32| v / SMALLER;
@@ -166,7 +161,7 @@ impl App {
         if !same || self.is_dragging() || self.snap.is_seated() || self.full_screen_here() {
             return;
         }
-        if is_beside(self.shape(), window::cursor(), self.px(CLOSE)) || self.shape().contains(window::cursor(), 0) {
+        if is_beside(self.body.shape(), window::cursor(), self.body.px(CLOSE)) || self.body.shape().contains(window::cursor(), 0) {
             return;
         }
         let (w, h) = self.shape_size();
@@ -180,7 +175,7 @@ impl App {
         self.away.moved_for.set(window::front_window().0 as isize);
         let screen = self.away.full.borrow().as_ref().map(|f| (f.app.clone(), f.screen));
         if let Some((app, screen)) = screen {
-            let spot = spot_in(self.shape(), screen);
+            let spot = spot_in(self.body.shape(), screen);
             self.settings().borrow_mut().away.remember(&app, spot);
         }
     }
@@ -192,7 +187,7 @@ impl App {
         if can_wait(window::ours_in_front(), known) || self.is_dragging() {
             return;
         }
-        let r = self.shape();
+        let r = self.body.shape();
         let found = window::screen_at((r.x + r.w / 2, r.y + r.h / 2))
             .and_then(|s| bars::fills(s.all).map(|h| (h, s.all)));
         let known = self.away.full.borrow().as_ref().map(|f| (f.window, f.screen));
@@ -210,7 +205,7 @@ impl App {
             }
             None => {
                 self.away.full.take();
-                self.close_card();
+                self.card.close();
                 self.leave_full_screen();
             }
         }
@@ -222,10 +217,10 @@ impl App {
         let spot = self.settings().borrow().away.spot(&app);
         self.leave_seat();
         let r = self.floating_here();
-        let to = full_screen_spot(r, screen, spot, self.px(24.0));
+        let to = full_screen_spot(r, screen, spot, self.body.px(24.0));
         self.show_look();
         self.show_or_hide();
-        if to != self.shape() {
+        if to != self.body.shape() {
             self.hop_to(to);
         }
         self.ask_about_full_screen();
@@ -275,7 +270,7 @@ impl App {
             !s.away.asked && s.away.full == WhenFull::Faint
         };
         let running = self.mode() == Mode::Timer && self.view().state == State::Running;
-        if !ask || !running || !self.full_screen_here() || self.away.card.borrow().is_some() {
+        if !ask || !running || !self.full_screen_here() || self.card.is_open() {
             return;
         }
         self.settings().borrow_mut().away.asked = true;
@@ -306,12 +301,8 @@ impl App {
                 }
             });
             let when = format!("It ended at {}.", crate::rings::time_at(clock::utc()));
-            self.away.missed.replace(Some([name, when]));
+            self.card.keep_if_missed(name, when);
         }
-    }
-
-    pub fn is_card_open(&self) -> bool {
-        self.away.card.borrow().is_some()
     }
 
     /// Also while the switch for moving away is off.
@@ -319,62 +310,12 @@ impl App {
         self.full_screen_here() || window::screen_at((0, 0)).is_some_and(|s| bars::fills(s.all).is_some())
     }
 
+    /// `then` gets true for the last text, the main button.
     pub fn show_card(&self, texts: [&str; 4], time: Duration, then: impl Fn(&App, bool) + 'static) {
-        self.close_card();
-        let Ok(c) = window::quietly(CardWindow::new) else { return };
-        let [name, detail, first, second] = texts.map(Into::into);
-        c.set_dark(self.is_dark());
-        c.set_name(name);
-        c.set_detail(detail);
-        c.set_first(first);
-        c.set_second(second);
-        let f = self.link(move |a: &App, answer: i32| {
-            a.close_card();
-            then(a, answer == 1);
-        });
-        c.on_answered(f);
         // Otherwise on the main screen, above the taskbar.
         let full = self.away.full.borrow().as_ref().map(|f| f.screen);
-        let screen = full.or_else(|| window::work_areas().first().copied()).unwrap_or(self.shape());
-        let scale = window::scale_at((screen.x + screen.w / 2, screen.y + screen.h / 2));
-        let px = |v: f32| (v * scale).round() as i32;
-        let (w, h) = (px(350.0), px(if c.get_detail().is_empty() { 128.0 } else { 170.0 }));
-        let spot = (screen.x + screen.w - w - px(24.0), screen.y + screen.h - h - px(24.0));
-        c.window().set_position(PhysicalPosition::new(spot.0, spot.1));
-        if c.show().is_err() {
-            return;
-        }
-        let weak = c.as_weak();
-        let _ = slint::spawn_local(async move {
-            use slint::winit_030::WinitWindowAccessor;
-            let Some(c) = weak.upgrade() else { return };
-            if c.window().winit_window().await.is_ok() {
-                if let Some(h) = window::handle(c.window()) {
-                    window::make_floating(h, false);
-                    window::round_corners(h);
-                    window::move_to(h, spot.0, spot.1);
-                }
-            }
-        });
-        self.away.card.replace(Some(c));
-        self.away.card_end.start(TimerMode::SingleShot, time, self.callback(|a| {
-            let missed = a.away.missed.take();
-            a.close_card();
-            if let Some([title, text]) = missed.filter(|_| toast::is_ready()) {
-                let note = toast::Note { tag: "missed", title: &title, text: &text, buttons: ["", ""], silent: true };
-                let _ = toast::show(&note);
-            }
-        }));
-    }
-
-    fn close_card(&self) {
-        self.away.missed.take();
-        self.away.card_end.stop();
-        if let Some(c) = self.away.card.take() {
-            let _ = c.hide();
-            // It may be running the code that closes it.
-            Timer::single_shot(Duration::ZERO, move || drop(c));
-        }
+        let screen = full.or_else(|| window::work_areas().first().copied()).unwrap_or(self.body.shape());
+        self.card.show(texts, self.is_dark(), screen, time, self.link(then));
     }
 
     // ---- What the user chooses ----
@@ -403,9 +344,9 @@ impl App {
     }
 
     fn floating_here(&self) -> Rect {
-        let r = self.shape();
+        let r = self.body.shape();
         let (w, h) = self.shape_size();
-        let edge = if self.anchor() == Anchor::Left { r.x } else { r.x + r.w - w };
+        let edge = if self.body.anchor() == Anchor::Left { r.x } else { r.x + r.w - w };
         Rect::new(edge, r.y + r.h / 2 - h / 2, w, h)
     }
 }

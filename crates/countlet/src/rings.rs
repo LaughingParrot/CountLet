@@ -2,7 +2,7 @@
 
 use crate::{
     app::App,
-    dialogs::put,
+    lists::put_all,
     usage::{
         figures::{AppTime, Figures, Reach, SiteTime},
         Ask,
@@ -57,16 +57,6 @@ impl Rings {
     pub fn forget(&self) {
         self.today.take();
         self.report.take();
-    }
-}
-
-/// Changes only what differs.
-pub fn put_all<T: Clone + PartialEq + 'static>(model: &VecModel<T>, all: Vec<T>) {
-    while model.row_count() > all.len() {
-        model.remove(all.len());
-    }
-    for (i, row) in all.into_iter().enumerate() {
-        put(model, i, row);
     }
 }
 

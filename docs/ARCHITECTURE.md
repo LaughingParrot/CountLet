@@ -2,6 +2,15 @@
 
 Countlet is one program file. `crates/countlet-core` holds the rules and no Windows code, so all of it can be tested quickly. `crates/countlet` holds the interface (`ui`) and everything that talks to Windows (`src/win`).
 
+| Where | What it does | What it may use |
+|---|---|---|
+| `countlet-core` | Decides: time, clicks, settings, reminders, positions | Nothing of Windows or the interface |
+| `src/win` | Talks to Windows, one topic for each file | The rules |
+| `src/usage` | Records usage and keeps the database | The rules, `win` |
+| `src/parts` | One window or one job each, such as the pause screen, the settings file or dragging | The rules, `win`, but never `App`. A test checks this |
+| `src/*_page.rs` | One page of the settings window each. `PAGES` in `dialogs.rs` lists them | `App` |
+| `src/app.rs`, `snap.rs`, `away.rs` | `App` connects all of these | Everything |
+
 ```mermaid
 flowchart LR
   subgraph App["Countlet.exe"]

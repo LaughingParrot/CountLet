@@ -3,7 +3,7 @@
 use crate::{
     app::App,
     diag,
-    dialogs::put,
+    lists::put,
     usage_page::Question,
     win::{clock, window},
     ComponentRow, Live, SettingsWindow,
@@ -127,7 +127,7 @@ impl App {
     }
 
     fn tell_next(&self) {
-        if self.is_card_open() || self.screen_is_full() {
+        if self.card.is_open() || self.screen_is_full() {
             return self.tell_later(LATER);
         }
         let Some(note) = self.dialogs.help.notes.borrow_mut().pop_front() else { return };

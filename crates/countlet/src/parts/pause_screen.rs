@@ -1,19 +1,20 @@
 //! The pause screen: a cover over an app or website at its limit. It lies directly above that window, so other apps,
 //! the dialogs of the app and Countlet's own windows stay free.
 
+use super::popup;
 use crate::{
-    app::App,
-    win::{bars, clock, follow::Under, window},
+    win::{bars, follow::Under, window},
     CoverWindow,
 };
 use countlet_core::{
-    care::{about, Cover, Reply},
+    care::{about, Cover},
     geometry::Rect,
 };
-use slint::{winit_030::WinitWindowAccessor, ComponentHandle, PhysicalPosition, PhysicalSize};
+use slint::{ComponentHandle, PhysicalSize};
 use std::{
     cell::{Cell, RefCell},
     ffi::c_void,
+    rc::Rc,
 };
 use windows::Win32::Foundation::HWND;
 
@@ -24,10 +25,17 @@ const TABS: f32 = 88.0;
 /// The buttons always fit, even if the window is smaller.
 const LEAST: (f32, f32) = (290.0, 140.0);
 const CORNER: f32 = 8.0;
-const SOUND_BACK: std::time::Duration = std::time::Duration::from_millis(200);
+
+/// What the user wants to do about the limit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    More,
+    Unlimited,
+    CloseApp,
+}
 
 #[derive(Default)]
-pub struct CoverPage {
+pub struct PauseScreen {
     window: RefCell<Option<CoverWindow>>,
     /// The window of the app, and whether only its page is covered.
     under: Cell<(isize, bool)>,
@@ -47,61 +55,55 @@ fn title_height(found: i32, usual: i32) -> i32 {
     if (usual / 2..=usual * 2).contains(&found) { found } else { usual }
 }
 
-impl App {
-    pub fn show_cover(&self, wanted: Option<(Cover, isize)>) {
-        self.close_cover();
-        let Some((c, under)) = wanted else { return };
-        let page = &self.dialogs.cover;
-        page.under.set((under, c.site));
-        let Some(r) = self.cover_area() else { return };
+impl PauseScreen {
+    pub fn show(self: &Rc<Self>, c: &Cover, under: isize, dark: bool, chosen: impl Fn(Choice) + Clone + 'static) {
+        self.close();
+        self.under.set((under, c.site));
+        let Some(r) = self.area() else { return };
         let Ok(w) = window::quietly(CoverWindow::new) else { return };
-        w.set_dark(self.is_dark());
+        w.set_dark(dark);
         w.set_site(c.site);
         w.set_spent(format!("{}: {} today", c.title, about(c.spent)).into());
-        let (site, name) = (c.site, c.name.clone());
-        w.on_more(self.callback(move |a| {
-            a.close_cover();
-            a.reply(Reply::More { site, name: name.clone() });
-        }));
-        w.on_free(self.callback(move |a| {
-            a.close_cover();
-            a.set_free(c.site, &c.name, true);
-        }));
-        w.on_close_app(self.callback(|a| a.close_covered_app()));
-        w.window().set_position(PhysicalPosition::new(r.x, r.y));
+        let tell = |choice| {
+            let chosen = chosen.clone();
+            move || chosen(choice)
+        };
+        w.on_more(tell(Choice::More));
+        w.on_free(tell(Choice::Unlimited));
+        w.on_close_app(tell(Choice::CloseApp));
         w.window().set_size(PhysicalSize::new(r.w as u32, r.h as u32));
-        if w.show().is_err() {
-            return;
-        }
-        let weak = w.as_weak();
-        let f = self.link(|a, ()| a.place_cover());
-        let _ = slint::spawn_local(async move {
-            let Some(w) = weak.upgrade() else { return };
-            if w.window().winit_window().await.is_ok() {
-                if let Some(h) = window::handle(w.window()) {
-                    window::make_cover(h);
-                    f(());
-                }
+        let me = Rc::downgrade(self);
+        let shown = popup::show(&w, (r.x, r.y), move |_, h| {
+            window::make_cover(h);
+            if let Some(me) = me.upgrade() {
+                me.place();
             }
         });
-        page.window.replace(Some(w));
-        page.watch.replace(Some(Under::new(under)));
+        if shown {
+            self.window.replace(Some(w));
+            self.watch.replace(Some(Under::new(under)));
+        }
     }
 
-    pub fn close_cover(&self) {
-        let page = &self.dialogs.cover;
-        page.watch.take();
-        if let Some(w) = page.window.take() {
-            let _ = w.hide();
-            // It may be running the code that closes it.
-            slint::Timer::single_shot(std::time::Duration::ZERO, move || drop(w));
+    pub fn close(&self) {
+        self.watch.take();
+        if let Some(w) = self.window.take() {
+            popup::close(w);
         }
+    }
+
+    /// The window of the app below, while it is covered.
+    pub fn app(&self) -> Option<HWND> {
+        self.window.borrow().is_some().then(|| self.under())
+    }
+
+    fn under(&self) -> HWND {
+        HWND(self.under.get().0 as *mut c_void)
     }
 
     /// Nothing while the window cannot be seen.
-    fn cover_area(&self) -> Option<Rect> {
-        let (under, site) = self.dialogs.cover.under.get();
-        let app = HWND(under as *mut c_void);
+    fn area(&self) -> Option<Rect> {
+        let (app, site) = (self.under(), self.under.get().1);
         let frame = window::frame(app).filter(|_| window::is_open(app) && !bars::is_cloaked(app))?;
         let scale = window::scale_at((frame.x + frame.w / 2, frame.y + frame.h / 2));
         let px = |v: f32| (v * scale).round() as i32;
@@ -111,12 +113,11 @@ impl App {
     }
 
     /// Keeps it on its window. Hidden while that is minimised, or on another desktop.
-    pub fn place_cover(&self) {
+    pub fn place(&self) {
         Under::handled();
-        let page = &self.dialogs.cover;
-        let Some(h) = page.window.borrow().as_ref().and_then(|w| window::handle(w.window())) else { return };
-        let Some(r) = self.cover_area() else { return window::conceal(h, true) };
-        let app = HWND(page.under.get().0 as *mut c_void);
+        let Some(h) = self.window.borrow().as_ref().and_then(|w| window::handle(w.window())) else { return };
+        let Some(r) = self.area() else { return window::conceal(h, true) };
+        let app = self.under();
         window::lay_over(h, app, r);
         // Windows rounds the lower corners of the app.
         let round = if window::is_maximised(app) { 0 } else { (CORNER * window::scale_at((r.x, r.y))).round() as i32 };
@@ -124,36 +125,10 @@ impl App {
         window::conceal(h, false);
     }
 
-    pub fn dress_cover(&self) {
-        if let Some(w) = self.dialogs.cover.window.borrow().as_ref() {
-            w.set_dark(self.is_dark());
+    pub fn set_dark(&self, dark: bool) {
+        if let Some(w) = self.window.borrow().as_ref() {
+            w.set_dark(dark);
         }
-    }
-
-    fn close_covered_app(&self) {
-        self.usage().borrow().closes_covered();
-        // Its sound comes back first.
-        slint::Timer::single_shot(SOUND_BACK, self.callback(|a| a.ask_covered_to_close()));
-    }
-
-    fn ask_covered_to_close(&self) {
-        if self.dialogs.cover.window.borrow().is_none() {
-            return;
-        }
-        let app = HWND(self.dialogs.cover.under.get().0 as *mut c_void);
-        // The cover goes as soon as the app is gone. Until then the app may ask whether to save.
-        if !window::ask_to_close(app) {
-            self.show_message("Couldn't close this app. It may be waiting for an answer");
-        }
-    }
-
-    /// No limit until midnight, or the usual one again.
-    pub fn set_free(&self, site: bool, name: &str, free: bool) {
-        self.change_care(|h| {
-            for l in h.limits.iter_mut().filter(|l| l.site == site && l.name == name) {
-                l.free_until = free.then(clock::next_day);
-            }
-        });
     }
 }
 

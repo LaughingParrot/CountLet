@@ -2,23 +2,23 @@
 
 use crate::{
     app::App,
-    dialogs::at,
-    rings::{put_all, time_at},
+    lists::{at, put_all},
+    parts::{pause_screen::{Choice, PauseScreen}, pill::Pill},
+    rings::time_at,
     usage::{nights::date_number, Ask, Report},
     usage_page::{rules_text, Question},
     win::{clock, toast, window},
-    LimitRow, Live, NightPart, NightRow, ReportMark, SpentWindow,
+    LimitRow, Live, NightPart, NightRow, ReportMark,
 };
 use countlet_core::{
-    care::{in_words, minute_text, Notice, Reply},
-    geometry::Rect,
+    care::{minute_text, Cover, Notice, Reply},
     nights::{NightReport, Schedule, Summary},
     report::length,
     rules::{Kind, Rules},
     settings::{HealthSettings, Limit},
     status::{paused_text, short_length},
 };
-use slint::{winit_030::WinitWindowAccessor, ComponentHandle, ModelRc, PhysicalPosition, SharedString, Timer, TimerMode, VecModel};
+use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -34,17 +34,10 @@ const QUARTERS: u16 = 96;
 /// Minutes that can be chosen.
 const BREAKS: [u16; 7] = [20, 30, 40, 50, 60, 90, 120];
 const LIMITS: [u16; 11] = [15, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480];
-/// The pill opens, stays and leaves. The leaving matches `spent.slint`.
-const PILL_TIME: Duration = Duration::from_millis(3400);
-const PILL_LEAVES: Duration = Duration::from_millis(360);
-/// Size of its window, as in `spent.slint`.
-const PILL: (f32, f32) = (420.0, 52.0);
-/// Below the title bar of the app, which often holds the widget.
-const BELOW_TITLE: f32 = 52.0;
-const IN_FULL: f32 = 20.0;
 const NOTICE_TIME: Duration = Duration::from_secs(20);
 /// While another card is open.
 const NEXT_CARD: Duration = Duration::from_secs(10);
+const SOUND_BACK: Duration = Duration::from_millis(200);
 
 type Answered = Rc<dyn Fn(&App, bool)>;
 
@@ -59,8 +52,8 @@ pub struct CarePage {
     night_rows: Rc<VecModel<NightRow>>,
     /// The notes of Countlet are turned off in Windows.
     blocked: Cell<bool>,
-    pill: RefCell<Option<SpentWindow>>,
-    pill_end: Timer,
+    pub pill: Rc<Pill>,
+    pub pause_screen: Rc<PauseScreen>,
     /// What to do when a note in the notification centre is answered.
     said: RefCell<HashMap<&'static str, Answered>>,
     later: Timer,
@@ -166,14 +159,6 @@ pub fn set_choices(l: &Live<'_>) {
     l.set_clock_choices(strings((0..QUARTERS).map(|q| minute_text(q * 15))));
 }
 
-/// Where the pill belongs: in the middle near the top of the app.
-fn pill_spot(app: Rect, area: Rect, size: (i32, i32), below: i32, margin: i32) -> (i32, i32) {
-    let below = if app.h < size.1 + 2 * below { margin } else { below };
-    let x = app.x + (app.w - size.0) / 2;
-    let y = (app.y + below).min(area.y + area.h - size.1 - margin).max(area.y + margin);
-    (x.min(area.x + area.w - size.0).max(area.x), y)
-}
-
 impl App {
     // ---- What is said ----
 
@@ -206,7 +191,7 @@ impl App {
     }
 
     fn notice(&self, n: Notice) {
-        if !toast::is_ready() && self.is_card_open() {
+        if !toast::is_ready() && self.card.is_open() {
             self.dialogs.care.later.start(TimerMode::SingleShot, NEXT_CARD, self.callback(move |a| a.notice(n.clone())));
             return;
         }
@@ -247,73 +232,13 @@ impl App {
         }
     }
 
-    // ---- The pill of the regular reminder ----
-
-    fn show_pill(&self, secs: i64, app: HWND) {
-        let Some(frame) = window::frame(app).filter(|_| window::is_open(app)) else { return };
-        let middle = (frame.x + frame.w / 2, frame.y + frame.h / 2);
-        let Some(screen) = window::screen_at(middle) else { return };
-        let scale = window::scale_at(middle);
-        let px = |v: f32| (v * scale).round() as i32;
-        let whole = frame.w >= screen.all.w && frame.h >= screen.all.h;
-        let area = if whole { screen.all } else { screen.work };
-        let below = px(if whole { IN_FULL } else { BELOW_TITLE });
-        let spot = pill_spot(frame, area, (px(PILL.0), px(PILL.1)), below, px(8.0));
-        let care = &self.dialogs.care;
-        care.pill_end.start(TimerMode::SingleShot, PILL_TIME, self.callback(|a| a.close_pill()));
-        let text: SharedString = in_words(secs).into();
-        if let Some(p) = care.pill.borrow().as_ref() {
-            p.set_dark(self.is_dark());
-            p.set_time(text);
-            p.set_shown(true);
-            if let Some(h) = window::handle(p.window()) {
-                window::move_to(h, spot.0, spot.1);
-            }
-            return;
-        }
-        let Ok(p) = window::quietly(SpentWindow::new) else { return };
-        p.set_time(text);
-        p.set_dark(self.is_dark());
-        p.set_still(!window::animations());
-        p.window().set_position(PhysicalPosition::new(spot.0, spot.1));
-        if p.show().is_err() {
-            return;
-        }
-        let weak = p.as_weak();
-        let _ = slint::spawn_local(async move {
-            let Some(p) = weak.upgrade() else { return };
-            if p.window().winit_window().await.is_ok() {
-                if let Some(h) = window::handle(p.window()) {
-                    // Clicks reach the app below.
-                    window::make_floating(h, true);
-                    window::move_to(h, spot.0, spot.1);
-                }
-                p.set_shown(true);
-            }
-        });
-        care.pill.replace(Some(p));
-    }
-
-    fn close_pill(&self) {
-        let care = &self.dialogs.care;
-        let Some(p) = care.pill.borrow().as_ref().map(|p| p.as_weak()) else { return };
-        if let Some(p) = p.upgrade() {
-            p.set_shown(false);
-        }
-        care.pill_end.start(TimerMode::SingleShot, PILL_LEAVES, self.callback(|a| {
-            if let Some(p) = a.dialogs.care.pill.take() {
-                let _ = p.hide();
-            }
-        }));
-    }
-
     pub fn care_news(&self, r: Report) {
         let care = &self.dialogs.care;
         match r {
-            Report::Pill { secs, window } => return self.show_pill(secs, HWND(window as *mut c_void)),
-            Report::PillOver => return self.close_pill(),
+            Report::Pill { secs, window } => return care.pill.show(secs, HWND(window as *mut c_void), self.is_dark()),
+            Report::PillOver => return care.pill.close(),
             Report::Notice(n) => return self.notice(n),
-            Report::Cover(c) => return self.show_cover(c),
+            Report::Cover(c) => return self.show_pause_screen(c),
             Report::Spent(all) => drop(care.spent.replace(all)),
             Report::Nights(all) => drop(care.nights.replace(all)),
             // The schedule may have been turned on again meanwhile.
@@ -323,6 +248,55 @@ impl App {
             _ => {}
         }
         self.fill();
+    }
+
+    // ---- The pause screen ----
+
+    fn show_pause_screen(&self, wanted: Option<(Cover, isize)>) {
+        let screen = &self.dialogs.care.pause_screen;
+        let Some((c, under)) = wanted else { return screen.close() };
+        let (me, limit) = (self.weak(), c.clone());
+        screen.show(&c, under, self.is_dark(), move |choice| {
+            if let Some(a) = me.upgrade() {
+                a.chosen_at_limit(choice, &limit);
+            }
+        });
+    }
+
+    fn chosen_at_limit(&self, choice: Choice, c: &Cover) {
+        let screen = &self.dialogs.care.pause_screen;
+        match choice {
+            Choice::More => {
+                screen.close();
+                self.reply(Reply::More { site: c.site, name: c.name.clone() });
+            }
+            Choice::Unlimited => {
+                screen.close();
+                self.set_free(c.site, &c.name, true);
+            }
+            Choice::CloseApp => {
+                self.usage().borrow().closes_covered();
+                // Its sound comes back first.
+                Timer::single_shot(SOUND_BACK, self.callback(|a| a.ask_covered_to_close()));
+            }
+        }
+    }
+
+    fn ask_covered_to_close(&self) {
+        let app = self.dialogs.care.pause_screen.app();
+        // The cover goes as soon as the app is gone. Until then the app may ask whether to save.
+        if app.is_some_and(|app| !window::ask_to_close(app)) {
+            self.show_message("Couldn't close this app. It may be waiting for an answer");
+        }
+    }
+
+    /// No limit until midnight, or the usual one again.
+    fn set_free(&self, site: bool, name: &str, free: bool) {
+        self.change_care(|h| {
+            for l in h.limits.iter_mut().filter(|l| l.site == site && l.name == name) {
+                l.free_until = free.then(clock::next_day);
+            }
+        });
     }
 
     // ---- The pages ----
@@ -577,18 +551,6 @@ impl App {
 mod tests {
     use super::*;
     use countlet_core::nights::Night;
-
-    #[test]
-    fn the_pill_lies_in_the_middle_near_the_top() {
-        let area = Rect::new(0, 0, 1920, 1032);
-        let spot = |app| pill_spot(app, area, (420, 52), 52, 8);
-        assert_eq!(spot(Rect::new(0, 0, 1920, 1032)), (750, 52));
-        assert_eq!(spot(Rect::new(100, 200, 800, 600)), (290, 252));
-        assert_eq!(spot(Rect::new(100, 200, 800, 120)), (290, 208), "a low window");
-        // Partly outside the screen it still can be read.
-        assert_eq!(spot(Rect::new(-700, -300, 800, 600)), (0, 8));
-        assert_eq!(spot(Rect::new(1700, 1000, 800, 600)), (1500, 972));
-    }
 
     #[test]
     fn a_night_in_the_chart() {

@@ -3,14 +3,15 @@
 use crate::{
     app::App,
     care_page::CarePage,
-    cover::CoverPage,
     diag,
     help_page::HelpPage,
+    lists::{at, put},
+    parts::{self, shortcuts::Typed, sounds::Sounds},
     rings::Rings,
     rules_page::RulesPage,
     usage_page::UsagePage,
-    win::{clock, dialog, own_sound, sound, startup, theme, window},
-    ClickCell, ClickRow, Live, PanelWindow, SettingsWindow, ShortcutRow, Tray, WidgetState,
+    win::{clock, dialog, startup, theme, window},
+    ClickCell, ClickRow, Live, PanelWindow, SettingsWindow, Tray, WidgetState,
 };
 use countlet_core::{
     clicks::{Click, ClickAction, ClickSetup, ClickTable, Column, Keep},
@@ -18,12 +19,12 @@ use countlet_core::{
     health::Problem,
     geometry::{self, Rect},
     hotkey::Hotkey,
-    settings::{duration_from_parts, Command, Recorded, Shape, Theme, MAX_ALERT_SECS, OWN_SOUND},
+    settings::{duration_from_parts, Command, Shape, Theme, MAX_ALERT_SECS, OWN_SOUND},
     status::status,
 };
 use slint::{
     winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor},
-    CloseRequestResponse, ComponentHandle, Model, ModelRc, PhysicalPosition, SharedString, Timer, TimerMode, VecModel,
+    CloseRequestResponse, ComponentHandle, PhysicalPosition, Timer, TimerMode, VecModel,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -41,28 +42,36 @@ const UNDO_TIME: Duration = Duration::from_secs(5);
 /// A tray click first takes the focus, which closes the panel. The same click must not reopen it.
 const SAME_CLICK: Duration = Duration::from_millis(400);
 
+/// Pages of the settings window that take care of themselves. A new one needs one more line here.
+struct Page {
+    connect: fn(&App, &Live<'_>),
+    fill: fn(&App),
+    /// The user has left the window with the page.
+    leave: fn(&App),
+}
+
+const PAGES: [Page; 4] = [
+    Page { connect: App::connect_usage, fill: App::fill_usage, leave: App::leave_usage },
+    Page { connect: App::connect_rules, fill: App::fill_rules, leave: |_| {} },
+    Page { connect: App::connect_care, fill: App::fill_care, leave: App::end_regular },
+    Page { connect: App::connect_help, fill: App::fill_help, leave: |_| {} },
+];
+
 #[derive(Default)]
 pub struct Dialogs {
     tray: RefCell<Option<Tray>>,
     panel: RefCell<Option<PanelWindow>>,
     settings: RefCell<Option<SettingsWindow>>,
     panel_closed: Cell<Option<Instant>>,
-    sounds: RefCell<Vec<(String, String)>>,
+    sounds: Sounds,
     /// Hours, minutes and seconds exactly as typed, until the user leaves the boxes.
     typed: Cell<Option<(i32, i32, i32)>>,
     /// The mode to switch to once the user agrees to end the current run.
     asked_mode: Cell<Option<Mode>>,
     asked_keep: Cell<bool>,
     stopwatch_tab: Cell<bool>,
-    recording: Cell<Option<Command>>,
-    refused: RefCell<Option<(Command, String)>>,
     undo: RefCell<Option<(ClickSetup, &'static str)>>,
     undo_end: Timer,
-    previewing: Cell<bool>,
-    preview_end: Timer,
-    /// The window for choosing a sound file is open, or its file is being read.
-    choosing: Cell<bool>,
-    shortcut_rows: Rc<VecModel<ShortcutRow>>,
     click_rows: Rc<VecModel<ClickRow>>,
     click_cells: RefCell<Vec<Rc<VecModel<ClickCell>>>>,
     pub usage: UsagePage,
@@ -70,7 +79,6 @@ pub struct Dialogs {
     pub rules: RulesPage,
     pub help: HelpPage,
     pub care: CarePage,
-    pub cover: CoverPage,
 }
 
 fn mode_at(i: i32) -> Mode {
@@ -78,20 +86,6 @@ fn mode_at(i: i32) -> Mode {
         Mode::Stopwatch
     } else {
         Mode::Timer
-    }
-}
-
-/// The entry at a position that came from the interface.
-pub fn at<T: Copy>(all: &[T], i: i32) -> Option<T> {
-    all.get(usize::try_from(i).ok()?).copied()
-}
-
-/// Changes only what differs, so open lists and the keyboard focus stay where they are.
-pub fn put<T: Clone + PartialEq + 'static>(model: &VecModel<T>, i: usize, value: T) {
-    match model.row_data(i) {
-        None => model.push(value),
-        Some(old) if old != value => model.set_row_data(i, value),
-        _ => {}
     }
 }
 
@@ -160,7 +154,7 @@ impl App {
         });
         let (spot, ring) = self.panel_spot();
         p.set_ring(ring);
-        self.present(&p, spot, |_| {});
+        parts::show(&p, (spot.x, spot.y), |_, h| window::focus(h));
         d.panel.replace(Some(p));
         self.fill();
     }
@@ -243,14 +237,17 @@ impl App {
             EventResult::Propagate
         });
         let areas = window::work_areas();
-        let area = geometry::nearest(self.shape(), &areas).unwrap_or(Rect::new(0, 0, 1280, 720));
+        let area = geometry::nearest(self.body.shape(), &areas).unwrap_or(Rect::new(0, 0, 1280, 720));
         // On a low screen the window is shorter and its page scrolls.
-        let margin = self.px(16.0);
-        let size = (self.px(SETTINGS.0).min(area.w - margin), self.px(SETTINGS.1).min(area.h - margin));
-        s.set_fixed_width(size.0 as f32 / self.scale());
-        s.set_fixed_height(size.1 as f32 / self.scale());
+        let margin = self.body.px(16.0);
+        let size = (self.body.px(SETTINGS.0).min(area.w - margin), self.body.px(SETTINGS.1).min(area.h - margin));
+        s.set_fixed_width(size.0 as f32 / self.body.scale());
+        s.set_fixed_height(size.1 as f32 / self.body.scale());
         let spot = Rect::new(area.x + (area.w - size.0) / 2, area.y + (area.h - size.1) / 2, size.0, size.1);
-        self.present(&s, spot, dialog::attach);
+        parts::show(&s, (spot.x, spot.y), |_, h| {
+            dialog::attach(h);
+            window::focus(h);
+        });
         d.settings.replace(Some(s));
         self.fill();
     }
@@ -278,9 +275,7 @@ impl App {
         d.typed.set(None);
         d.asked_mode.set(None);
         d.asked_keep.set(false);
-        d.usage.end_question();
-        self.end_regular();
-        self.hold_rings(false);
+        PAGES.iter().for_each(|p| (p.leave)(self));
         d.undo.take();
         d.undo_end.stop();
         self.end_preview();
@@ -289,31 +284,20 @@ impl App {
 
     // ---- Alert sounds ----
 
-    /// The user's own sound first, if there is one, then those of Windows.
     fn list_sounds(&self) {
-        let own = self.settings().borrow().own_sound.clone().map(|name| (OWN_SOUND.to_string(), name));
-        *self.dialogs.sounds.borrow_mut() = own.into_iter().chain(sound::list()).collect();
-    }
-
-    fn sound_names(&self) -> ModelRc<SharedString> {
-        let sounds = self.dialogs.sounds.borrow();
-        let names = std::iter::once("None".into()).chain(sounds.iter().map(|(_, n)| n.into()));
-        ModelRc::new(VecModel::from(names.collect::<Vec<SharedString>>()))
+        let own = self.settings().borrow().own_sound.clone();
+        self.dialogs.sounds.list(own);
     }
 
     fn choose_own_sound(&self) {
-        let d = &self.dialogs;
-        let Some(owner) = self.settings_in_view() else { return };
-        if d.choosing.get() {
-            return;
-        }
+        let Some(owner) = self.settings_in_view().filter(|_| !self.dialogs.sounds.is_choosing()) else { return };
         // The copy may be playing, and could not be replaced then.
         self.silence();
-        d.choosing.set(own_sound::choose(owner, self.own_sound()));
+        self.dialogs.sounds.choose_own(owner, self.saved.own_sound());
     }
 
     pub fn take_own_sound(&self, result: Result<Option<String>, &'static str>) {
-        self.dialogs.choosing.set(false);
+        self.dialogs.sounds.chosen();
         match result {
             Ok(None) => {}
             Ok(Some(name)) => {
@@ -323,7 +307,7 @@ impl App {
                     s.alert_sound = Some(OWN_SOUND.into());
                 }
                 self.list_sounds();
-                let names = self.sound_names();
+                let names = self.dialogs.sounds.names();
                 self.each_live(|l| l.set_sounds(names.clone()));
                 self.changed();
             }
@@ -333,54 +317,32 @@ impl App {
 
     /// Plays the chosen sound as long as the alert would, or stops it.
     fn preview(&self) {
-        let d = &self.dialogs;
-        if d.previewing.get() {
+        let sounds = &self.dialogs.sounds;
+        if sounds.is_previewing() {
             return self.end_preview();
         }
         let s = self.settings().borrow();
         let Some(file) = &s.alert_sound else { return };
-        let length = self.alert_length();
-        sound::play_for(file, &self.own_sound(), length);
-        d.preview_end.start(TimerMode::SingleShot, length, self.callback(|a| a.end_preview()));
-        self.show_preview(true);
+        sounds.preview(file, &self.saved.own_sound(), self.alert_length(), self.callback(|a| a.end_preview()));
+        self.show_preview();
     }
 
     /// A real alert that is sounding goes on.
     pub fn end_preview(&self) {
-        if self.dialogs.previewing.get() {
+        if self.dialogs.sounds.is_previewing() {
             self.silence();
         }
     }
 
     /// Stops the alert and any preview.
     pub fn silence(&self) {
-        sound::stop();
-        self.dialogs.preview_end.stop();
-        self.show_preview(false);
+        self.dialogs.sounds.silence();
+        self.show_preview();
     }
 
-    fn show_preview(&self, on: bool) {
-        self.dialogs.previewing.set(on);
+    fn show_preview(&self) {
+        let on = self.dialogs.sounds.is_previewing();
         self.each_live(|l| l.set_previewing(on));
-    }
-
-    /// Shows a window at a place and gives it the keyboard.
-    fn present<W: ComponentHandle + 'static>(&self, w: &W, spot: Rect, ready: fn(HWND)) {
-        w.window().set_position(PhysicalPosition::new(spot.x, spot.y));
-        if w.show().is_err() {
-            return;
-        }
-        let weak = w.as_weak();
-        let _ = slint::spawn_local(async move {
-            // The native window exists only after the first turn of the event loop.
-            let Some(w) = weak.upgrade() else { return };
-            if w.window().winit_window().await.is_ok() {
-                if let Some(h) = window::handle(w.window()) {
-                    ready(h);
-                    window::focus(h);
-                }
-            }
-        });
     }
 
     // ---- What the windows show ----
@@ -423,7 +385,6 @@ impl App {
         self.fit_panel();
         self.fill_status(&self.view());
         self.show_face();
-        self.fill_shortcuts();
         self.fill_clicks();
         let s = self.settings().borrow();
         let dark = theme::is_dark(s.theme);
@@ -436,15 +397,10 @@ impl App {
         let stopwatch = self.mode() == Mode::Stopwatch;
         let secs = if stopwatch { s.stopwatch_every_secs } else { s.duration_secs } as i32;
         let (hr, min, sec) = d.typed.get().unwrap_or((secs / 3600, secs / 60 % 60, secs % 60));
-        let sound = match &s.alert_sound {
-            None => 0,
-            Some(f) => d.sounds.borrow().iter().position(|(n, _)| n == f).map_or(-1, |i| i as i32 + 1),
-        };
+        let sound = d.sounds.place_of(s.alert_sound.as_deref());
         let startup = startup::is_on();
-        self.fill_usage(&s.usage);
-        self.fill_rules();
-        self.fill_care();
-        self.fill_help();
+        self.shortcuts.fill(&s);
+        PAGES.iter().for_each(|p| (p.fill)(self));
         self.each_live(|l| {
             l.set_stopwatch(stopwatch);
             l.set_hours(hr);
@@ -455,7 +411,7 @@ impl App {
             l.set_sound(sound);
             l.set_alert_secs(s.alert_secs.into());
             l.set_startup(startup);
-            l.set_recording(d.recording.get().map_or(-1, |c| c as i32));
+            l.set_recording(self.shortcuts.recording().map_or(-1, |c| c as i32));
             l.set_per_mode(s.clicks.per_mode);
             l.set_click_tab(d.stopwatch_tab.get().into());
             l.set_ask_mode(d.asked_mode.get().is_some());
@@ -468,27 +424,6 @@ impl App {
             l.set_when_full(s.away.full as i32);
             l.set_undo_text(d.undo.borrow().as_ref().map_or("", |u| u.1).into());
         });
-    }
-
-    fn fill_shortcuts(&self) {
-        let (s, d) = (self.settings().borrow(), &self.dialogs);
-        for (i, c) in Command::ALL.into_iter().enumerate() {
-            let key = s.shortcuts.get(&c).copied().flatten();
-            let warning = match d.refused.borrow().as_ref() {
-                Some((which, text)) if *which == c => text.clone(),
-                _ if key.is_some() && !self.hotkeys().borrow().is_active(c) => "In use by another app".into(),
-                _ => String::new(),
-            };
-            let keys: Vec<SharedString> =
-                key.map(|k| k.labels()).unwrap_or_default().into_iter().map(Into::into).collect();
-            let row = ShortcutRow {
-                name: c.name().into(),
-                detail: c.detail().into(),
-                keys: ModelRc::new(VecModel::from(keys)),
-                warning: warning.into(),
-            };
-            put(&d.shortcut_rows, i, row);
-        }
     }
 
     fn fill_clicks(&self) {
@@ -516,16 +451,14 @@ impl App {
 
     fn connect_live(&self, l: &Live<'_>) {
         self.list_sounds();
-        l.set_sounds(self.sound_names());
-        l.set_shortcuts(self.dialogs.shortcut_rows.clone().into());
+        l.set_sounds(self.dialogs.sounds.names());
+        l.set_shortcuts(self.shortcuts.rows());
         l.set_clicks(self.dialogs.click_rows.clone().into());
         self.connect_timer(l);
         self.connect_general(l);
         self.connect_clicks(l);
         self.connect_places(l);
-        self.connect_usage(l);
-        self.connect_help(l);
-        self.connect_care(l);
+        PAGES.iter().for_each(|p| (p.connect)(self, l));
     }
 
     fn connect_timer(&self, l: &Live<'_>) {
@@ -562,8 +495,7 @@ impl App {
         }));
         l.on_choose_sound(self.link(|a, i: i32| {
             a.end_preview();
-            let file = a.dialogs.sounds.borrow().get((i - 1).max(0) as usize).map(|(f, _)| f.clone());
-            a.settings().borrow_mut().alert_sound = if i > 0 { file } else { None };
+            a.settings().borrow_mut().alert_sound = a.dialogs.sounds.file_at(i);
             a.changed();
         }));
         l.on_preview_sound(self.callback(|a| a.preview()));
@@ -667,49 +599,25 @@ impl App {
 
     /// Starts recording a shortcut for this row, or stops with -1.
     fn record(&self, row: i32) {
-        let d = &self.dialogs;
-        d.refused.take();
-        if d.recording.take().is_some() {
-            dialog::record(false);
-            self.hotkeys().borrow_mut().resume();
-        }
-        if let Some(c) = at(&Command::ALL, row) {
-            d.recording.set(Some(c));
-            self.hotkeys().borrow_mut().pause();
-            dialog::record(true);
-        }
+        self.shortcuts.record(at(&Command::ALL, row));
         self.fill();
     }
 
     pub fn stop_recording(&self) {
-        if self.dialogs.recording.get().is_some() {
+        if self.shortcuts.recording().is_some() {
             self.record(-1);
         }
     }
 
     pub fn key_pressed(&self, k: Hotkey) {
-        let Some(c) = self.dialogs.recording.get() else { return };
-        let result = self.settings().borrow().record(c, k);
-        let new = match result {
-            Recorded::Waiting => return,
-            Recorded::Cancel => return self.record(-1),
-            Recorded::Clear => None,
-            Recorded::Accept(k) => Some(k),
-            Recorded::Refuse(why) => {
-                self.record(-1);
-                self.dialogs.refused.replace(Some((c, why)));
-                return self.fill();
+        match self.shortcuts.type_key(k, self.settings()) {
+            Typed::Nothing => {}
+            Typed::Ended => self.fill(),
+            Typed::Changed => {
+                self.check_shortcuts();
+                self.changed();
             }
-        };
-        self.record(-1);
-        let taken = self.hotkeys().borrow_mut().set(c, new).is_err();
-        if taken {
-            self.dialogs.refused.replace(Some((c, "In use by another app".into())));
-        } else {
-            self.settings().borrow_mut().shortcuts.insert(c, new);
         }
-        self.check_shortcuts();
-        self.changed();
     }
 
     // ---- Click actions ----
@@ -760,19 +668,5 @@ impl App {
             a.fill();
         }));
         self.changed();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_wrong_list_position_is_ignored() {
-        assert_eq!(at(&Click::ALL, 0), Some(Click::ALL[0]));
-        assert_eq!(at(&Click::ALL, 3), Some(Click::ALL[3]));
-        for i in [-1, 4, i32::MIN, i32::MAX] {
-            assert_eq!(at(&Click::ALL, i), None, "{i}");
-        }
     }
 }

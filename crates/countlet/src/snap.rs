@@ -2,19 +2,19 @@
 
 use crate::{
     app::App,
+    parts::ghost::Ghost,
     win::{
         bars::{self, Found, Look, Reader},
         follow::{Front, Watch},
         window,
     },
-    GhostWindow,
 };
 use countlet_core::{
     gaps::{fit, height_in, Bar, Need, Spot},
     geometry::{keep_visible, Anchor, Rect},
     settings::{Place, SnapSettings},
 };
-use slint::{ComponentHandle, PhysicalPosition, Timer, TimerMode};
+use slint::{Timer, TimerMode};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -76,8 +76,6 @@ pub struct Snap {
     left: Cell<isize>,
     /// The window in front that has no room for the widget, which therefore floats.
     no_room: Cell<isize>,
-    /// The last place where the user let it float.
-    floating: Cell<((i32, i32), Anchor)>,
     asked: Cell<Option<(u64, Why)>>,
     reader: RefCell<Reader>,
     front: RefCell<Option<Front>>,
@@ -95,7 +93,7 @@ pub struct Snap {
     /// What is known about the bars under the current drag. Nothing yet means that it was asked.
     seen: RefCell<HashMap<isize, Option<(String, Bar)>>>,
     target: RefCell<Option<Sitting>>,
-    ghost: RefCell<Option<GhostWindow>>,
+    ghost: Ghost,
 }
 
 fn hwnd(id: isize) -> HWND {
@@ -133,10 +131,6 @@ impl Snap {
     /// Whether the bar it sits in is dark.
     pub fn dark_bar(&self) -> Option<bool> {
         self.seat.borrow().as_ref().map(|s| s.bar.dark)
-    }
-
-    pub fn floating(&self) -> ((i32, i32), Anchor) {
-        self.floating.get()
     }
 
     pub fn is_hopping(&self) -> bool {
@@ -221,7 +215,7 @@ impl App {
     }
 
     fn ask_bar(&self, window: isize, why: Why, unless_same: bool) {
-        let cover = self.handle().and_then(window::bounds).filter(|_| unless_same);
+        let cover = self.body.handle().and_then(window::bounds).filter(|_| unless_same);
         let ticket = self.snap.reader.borrow_mut().ask(window, cover);
         self.snap.asked.set(Some((ticket, why)));
     }
@@ -261,7 +255,7 @@ impl App {
 
     fn stay_above_taskbar(&self) {
         let below = self.snap.seat.borrow().as_ref().filter(|s| s.taskbar).map(|s| hwnd(s.window));
-        if let (Some(bar), Some(own)) = (below, self.handle()) {
+        if let (Some(bar), Some(own)) = (below, self.body.handle()) {
             if bars::is_behind(own, bar) {
                 window::raise(own);
             }
@@ -378,14 +372,14 @@ impl App {
     // ---- Sitting down and getting up ----
 
     fn size_in(&self, bar: &Bar, taskbar: bool) -> f32 {
-        height_in(bar.height as f32 / self.scale(), if taskbar { IN_TASKBAR } else { IN_TITLE_BAR }) / FLOATING
+        height_in(bar.height as f32 / self.body.scale(), if taskbar { IN_TASKBAR } else { IN_TITLE_BAR }) / FLOATING
     }
 
     fn need(&self, k: f32) -> Need {
         Need {
-            pill: self.px(self.pill_width() * k),
-            disc: self.px(44.0 * k),
-            margin: self.px(MARGIN),
+            pill: self.body.px(self.body.pill_width() * k),
+            disc: self.body.px(44.0 * k),
+            margin: self.body.px(MARGIN),
             only_disc: self.wants_disc(),
         }
     }
@@ -424,14 +418,14 @@ impl App {
             snap.watch.replace(Some(Watch::new(new.window)));
         }
         if new.taskbar {
-            if let Some(h) = self.handle() {
+            if let Some(h) = self.body.handle() {
                 window::raise(h);
             }
         }
         let Some(end) = self.seat_rect() else { return self.window_gone(new.window) };
         let same_bar = old.as_ref().is_some_and(|o| o.window == new.window);
         let astray = snap.astray.replace(false);
-        let here = old.is_some() && right_middle(end) == right_middle(self.shape());
+        let here = old.is_some() && right_middle(end) == right_middle(self.body.shape());
         if (old.is_none() && !astray) || same_bar || here || snap.hopping.get() {
             if snap.hopping.get() {
                 // It is on its way and will arrive at this one.
@@ -455,7 +449,7 @@ impl App {
             return;
         }
         self.snap.watch.take();
-        let end = keep_visible(self.around(self.shape()), &window::work_areas());
+        let end = keep_visible(self.around(self.body.shape()), &window::work_areas());
         self.move_there(end, self.edge_for(end), true);
         self.show_or_hide();
     }
@@ -538,16 +532,17 @@ impl App {
             Some(r) => (r, Anchor::Right),
             None if self.snap.is_seated() => return,
             None => {
-                let (at, edge) = self.snap.floating.get();
                 self.show_look();
-                (keep_visible(Rect::from_edge(at, self.shape_size(), edge), &window::work_areas()), edge)
+                let r = self.start_place();
+                let edge = self.settings().borrow().fixed_edge;
+                (r, edge)
             }
         };
         self.move_there(end, edge, false);
     }
 
     fn move_there(&self, end: Rect, edge: Anchor, slowly: bool) {
-        let from = self.shape();
+        let from = self.body.shape();
         self.show_look();
         self.put_shape(end, edge);
         let slide = slowly && window::animations() && right_middle(from) != right_middle(end);
@@ -557,7 +552,7 @@ impl App {
                 Anchor::Right => Rect::new(right - end.w, middle - end.h / 2, end.w, end.h),
                 Anchor::Left => Rect::new(from.x, middle - end.h / 2, end.w, end.h),
             };
-            Slide { from: self.window_spot(same_edge), start: Instant::now() }
+            Slide { from: self.body.window_spot(same_edge), start: Instant::now() }
         }));
         self.place();
         if slide {
@@ -583,7 +578,7 @@ impl App {
 
     fn rect_of(&self, s: &Sitting) -> Option<Rect> {
         let f = self.frame_of(s.window, s.taskbar)?;
-        let (w, h) = self.size_at(s.size, s.disc || self.wants_disc(), true);
+        let (w, h) = self.body.size_at(s.size, s.disc || self.wants_disc(), true);
         Some(Rect::new(f.x + f.w - s.off - w, f.y + s.bar.top + s.bar.height / 2 - h / 2, w, h))
     }
 
@@ -629,14 +624,14 @@ impl App {
         let spot = target.as_ref().and_then(|t| self.rect_of(t));
         self.snap.target.replace(target.filter(|_| spot.is_some()));
         match spot {
-            Some(r) => self.show_ghost(r),
-            None => self.hide_ghost(),
+            Some(r) => self.snap.ghost.show(r),
+            None => self.snap.ghost.hide(),
         }
     }
 
     fn aimed_at(&self) -> Option<Sitting> {
         let mouse = window::cursor();
-        let r = self.shape();
+        let r = self.body.shape();
         let (title_bar, in_taskbar) = self.snap_settings(|s| (s.title_bar, s.taskbar));
         let under = |h: &HWND| in_taskbar && window::bounds(*h).is_some_and(|b| b.contains(mouse, 0));
         let taskbar = bars::taskbars().into_iter().find(under);
@@ -645,7 +640,7 @@ impl App {
             let h = bars::window_at((right - r.w / 2, middle)).filter(|_| title_bar)?;
             let f = window::frame(h)?;
             let top = f.y.max(window::screen_at((f.x + f.w / 2, f.y + f.h / 2)).map_or(f.y, |s| s.all.y));
-            (middle - top < self.px(AIM)).then_some(h)
+            (middle - top < self.body.px(AIM)).then_some(h)
         })?;
         let id = h.0 as isize;
         let known = self.snap.seen.borrow().get(&id).cloned();
@@ -664,7 +659,7 @@ impl App {
 
     /// The widget was let go. Gives whether it sits in a bar now.
     pub fn drop_in_bar(&self) -> bool {
-        self.hide_ghost();
+        self.snap.ghost.hide();
         self.snap.seen.borrow_mut().clear();
         let target = self.snap.target.take();
         let place = match &target {
@@ -685,44 +680,13 @@ impl App {
         true
     }
 
-    fn show_ghost(&self, r: Rect) {
-        let made = self.snap.ghost.borrow().is_some();
-        if !made {
-            let Ok(g) = window::quietly(GhostWindow::new) else { return };
-            self.snap.ghost.replace(Some(g));
-        }
-        let ghost = self.snap.ghost.borrow();
-        let Some(g) = ghost.as_ref() else { return };
-        let scale = g.window().scale_factor();
-        g.set_across(r.w as f32 / scale);
-        g.set_high(r.h as f32 / scale);
-        g.window().set_position(PhysicalPosition::new(r.x, r.y));
-        if made || g.show().is_err() {
-            return;
-        }
-        let weak = g.as_weak();
-        let _ = slint::spawn_local(async move {
-            use slint::winit_030::WinitWindowAccessor;
-            let Some(g) = weak.upgrade() else { return };
-            if g.window().winit_window().await.is_ok() {
-                if let Some(h) = window::handle(g.window()) {
-                    window::make_floating(h, true);
-                }
-            }
-        });
-    }
-
-    fn hide_ghost(&self) {
-        if let Some(g) = self.snap.ghost.take() {
-            let _ = g.hide();
-        }
-    }
-
     // ---- What the user chooses ----
 
     /// Remembers where it floats, for the time when no bar has room.
     pub fn remember_floating(&self, spot: (i32, i32), edge: Anchor) {
-        self.snap.floating.set((spot, edge));
+        let mut s = self.settings().borrow_mut();
+        s.position = Some(spot);
+        s.fixed_edge = edge;
     }
 
     pub fn set_snap_title_bar(&self, on: bool) {
@@ -773,8 +737,8 @@ impl App {
             self.set_place(Place::Free);
             // Just above the taskbar.
             self.let_go(0);
-            let edge = self.anchor();
-            self.remember_floating(self.shape().fixed_edge(edge), edge);
+            let edge = self.body.anchor();
+            self.remember_floating(self.body.shape().fixed_edge(edge), edge);
             self.sync_snap();
         }
         self.changed();

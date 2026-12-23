@@ -4,10 +4,11 @@ mod ai;
 mod app;
 mod away;
 mod care_page;
-mod cover;
 mod diag;
 mod dialogs;
 mod help_page;
+mod lists;
+mod parts;
 #[cfg(test)]
 mod pictures;
 mod rings;
@@ -131,7 +132,7 @@ fn run(last: Option<Crash>) -> Result<(), Box<dyn std::error::Error>> {
     win::toast::clear();
     // Nothing can be shown any more, so give a busy file a little more time.
     for _ in 0..5 {
-        if app.save_now().is_ok() {
+        if app.saved.save_now().is_ok() {
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(50));

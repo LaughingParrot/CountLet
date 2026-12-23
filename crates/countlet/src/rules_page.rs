@@ -1,6 +1,6 @@
 //! The editor for what is never recorded.
 
-use crate::{app::App, diag, dialogs::put, usage::Ask, usage_page::Question, win::link, AppEntry, Live};
+use crate::{app::App, diag, lists::put, usage::Ask, usage_page::Question, win::link, AppEntry, Live};
 use countlet_core::{
     browser::typed_site,
     health::Problem,

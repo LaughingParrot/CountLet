@@ -3,7 +3,7 @@
 use crate::{
     app::App,
     diag,
-    dialogs::at,
+    lists::at,
     usage::{figures::Reach, store::Details, AppRow, Ask, Report},
     win::{clipboard, clock, link, window},
     AppEntry, Live,
@@ -175,6 +175,11 @@ impl UsagePage {
 }
 
 impl App {
+    pub fn leave_usage(&self) {
+        self.dialogs.usage.end_question();
+        self.hold_rings(false);
+    }
+
     pub fn start_usage(&self) {
         self.apply_usage();
     }
@@ -309,7 +314,9 @@ impl App {
         self.fill();
     }
 
-    pub fn fill_usage(&self, u: &UsageSettings) {
+    pub fn fill_usage(&self) {
+        let s = self.settings().borrow();
+        let u = &s.usage;
         let page = &self.dialogs.usage;
         let left = u.paused_until.map_or(0, |until| (until - clock::utc()).max(0)) as u64;
         let paused = if u.on && left > 0 { paused_text(left / 1000, clock::secs_of_day()) } else { String::new() };
@@ -441,7 +448,6 @@ impl App {
     pub fn connect_usage(&self, l: &Live<'_>) {
         self.connect_ai(l);
         self.connect_details(l);
-        self.connect_rules(l);
         self.connect_rings(l);
         l.set_apps(self.dialogs.usage.rows.clone().into());
         l.on_set_usage(self.link(|a, on| {
