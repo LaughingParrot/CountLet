@@ -5,6 +5,7 @@ edition = "2021"
 description = "Countlet's rules: time, clicks, settings and positions. No Windows code."
 authors = ["Rushil Dharwal"]
 license = "Apache-2.0"
+repository = "https://github.com/LaughingParrot/countlet"
 
 [dependencies]
 regex-lite = "0.1.9"

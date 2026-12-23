@@ -5,6 +5,7 @@ edition = "2021"
 description = "Floating timer and stopwatch"
 authors = ["Rushil Dharwal"]
 license = "Apache-2.0"
+repository = "https://github.com/LaughingParrot/countlet"
 
 [dependencies]
 serde_json = "1"

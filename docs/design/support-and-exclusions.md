@@ -29,7 +29,7 @@ Approved on 2026-12-23.
 - The user sees and can edit the whole text. User name, computer name, folders, email addresses, websites, other apps
   and network addresses are removed, also from what the user types, and Countlet says what it removed.
 - Countlet itself sends nothing. It opens a ready-made issue on the project site, or copies the text.
-- Until the address of the site is known, only copying is offered (`feedback::SITE`).
+- The address of the project site is `feedback::SITE`. Without one, only copying is offered.
 
 ## Licence
 - Apache 2.0 for everything that belongs to Countlet (changed on 24 December 2026, so that SignPath Foundation can sign

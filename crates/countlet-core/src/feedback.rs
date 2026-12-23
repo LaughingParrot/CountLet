@@ -7,9 +7,8 @@ use crate::{
     private::{clean, Known, Removed},
 };
 
-/// Where new issues are made, such as "https://site.example/owner/countlet/issues/new".
-/// Until the address is known, reports can only be copied.
-pub const SITE: Option<&str> = None;
+/// Where new issues are made. Without an address, reports can only be copied.
+pub const SITE: Option<&str> = Some("https://github.com/LaughingParrot/countlet/issues/new");
 /// Browsers and sites refuse much longer addresses.
 const LONGEST_ADDRESS: usize = 7000;
 const MOST_LINES: usize = 30;

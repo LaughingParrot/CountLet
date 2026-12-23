@@ -10,10 +10,10 @@
 
 ## Proof of origin
 
-Apart from the signature that Windows checks, GitHub signs a statement for both files that they were built from this repository. With the [GitHub CLI](https://cli.github.com) anyone can check a download. Replace OWNER with the owner of this repository:
+Apart from the signature that Windows checks, GitHub signs a statement for both files that they were built from this repository. With the [GitHub CLI](https://cli.github.com) anyone can check a download:
 
 ```
-gh attestation verify Countlet-Setup.exe -R OWNER/countlet
+gh attestation verify Countlet-Setup.exe -R LaughingParrot/countlet
 ```
 
 This does not stop Windows from warning about an unknown publisher. Only the signature above does, in time.

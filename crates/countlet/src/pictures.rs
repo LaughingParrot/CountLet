@@ -136,6 +136,7 @@ fn pictures() {
             c.take(&name(&format!("page{page}")));
         }
         for (kind, removed) in [(1, ""), (1, "We removed 1 folder path. Please check the text before you share it."), (2, ""), (3, "")] {
+            l.set_site_known(true);
             l.set_report_text("Countlet 1.0.0\nWindows 11, build 26300\n\nComponents\nAlert sound: Couldn't play the alert sound\n".into());
             l.set_report_warning("This log contained personal information".into());
             l.set_report_removed(removed.into());
