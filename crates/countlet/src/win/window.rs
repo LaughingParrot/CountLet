@@ -16,11 +16,15 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{Dwm::*, Gdi::*},
-        System::{SystemInformation::GetSystemWindowsDirectoryW, Threading::GetCurrentThreadId},
+        System::{
+            Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ},
+            SystemInformation::GetSystemWindowsDirectoryW,
+            Threading::GetCurrentThreadId,
+        },
         UI::{
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Input::{KeyboardAndMouse::*, *},
-            Shell::{DefSubclassProc, SetWindowSubclass},
+            Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteW},
             WindowsAndMessaging::*,
         },
     },
@@ -243,6 +247,27 @@ pub fn report_failure(what: &str, why: &str) {
 pub fn open_folder(folder: &std::path::Path) {
     if let Some(explorer) = explorer() {
         let _ = std::process::Command::new(explorer).arg(folder).spawn();
+    }
+}
+
+/// Opens a file or an address in the app that the user has chosen for it. False if that did not work.
+pub fn open(what: &str) -> bool {
+    let done = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(what), None, None, SW_SHOWNORMAL) };
+    // Numbers up to 32 are errors.
+    done.0 as isize > 32
+}
+
+/// Such as "11, build 26300".
+pub fn version() -> String {
+    let mut text = [0u16; 32];
+    let mut size = size_of_val(&text) as u32;
+    let key = w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion");
+    let out = Some(text.as_mut_ptr().cast());
+    let read = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key, w!("CurrentBuildNumber"), RRF_RT_REG_SZ, None, out, Some(&mut size)) };
+    let end = text.iter().position(|c| *c == 0).filter(|_| read.is_ok()).unwrap_or(0);
+    match String::from_utf16_lossy(&text[..end]).parse::<u32>() {
+        Ok(build) => format!("{}, build {build}", if build >= 22000 { 11 } else { 10 }),
+        Err(_) => "unknown".into(),
     }
 }
 

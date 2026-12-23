@@ -35,7 +35,7 @@ component Tile inherits Rectangle {
 
 export component UsageReport inherits Page {
     title: "Usage report";
-    detail: "Where your time went. Works without any AI.";
+    detail: "See where your time went.";
     out property <length> needed: 330px + max(1, Live.report-rows.length) * 42px;
     property <string> pointed-text;
     init => { Live.look-at-report(); }
@@ -52,7 +52,7 @@ export component UsageReport inherits Page {
     }
     Tile { x: 0px; value: Live.report-time; text: "Time in front"; }
     Tile { x: 192px; value: Live.report-visits; text: "Visits"; }
-    Tile { x: 384px; value: Live.report-longest; text: "Longest without a break"; }
+    Tile { x: 384px; value: Live.report-longest; text: "Longest session"; }
 
     Label { x: 0px; y: 158px; text: Live.report-week ? "Each day" : "Timeline"; font-size: 13.5px; strong: true; }
     Label { x: parent.width - self.width; y: 159px; text: pointed-text; font-size: 12.5px; color: Theme.text2; }

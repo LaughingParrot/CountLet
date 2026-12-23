@@ -18,8 +18,8 @@ use windows::{
 /// The longest alert. More of the file would never be heard.
 const LONGEST_SECS: usize = countlet_core::settings::MAX_ALERT_SECS as usize;
 const FILTER: PCWSTR = w!("*.wav;*.mp3;*.m4a;*.aac;*.flac;*.wma;*.ogg;*.opus;*.mp4");
-pub const CANNOT_PLAY: &str = "This file cannot be played";
-const CANNOT_KEEP: &str = "The sound could not be saved";
+pub const CANNOT_PLAY: &str = "This file can't be played";
+const CANNOT_KEEP: &str = "Couldn't save the sound";
 
 /// Asks for a file and copies its sound to `to`. Runs on its own thread, because the dialog would
 /// otherwise stop the timer; `News::OwnSound` brings the result. Nothing chosen is `Ok(None)`.

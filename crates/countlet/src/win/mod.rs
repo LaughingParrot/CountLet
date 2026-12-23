@@ -4,6 +4,7 @@ pub mod audible;
 pub mod bars;
 pub mod clipboard;
 pub mod clock;
+pub mod crash;
 pub mod dialog;
 pub mod follow;
 pub mod hotkeys;

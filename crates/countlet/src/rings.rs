@@ -173,7 +173,7 @@ fn blocks(f: &Figures, inks: &[i32]) -> Vec<ReportBlock> {
     let block = |b: &countlet_core::report::Block| {
         let (name, colour) = match b.app {
             Some(a) => (f.apps[a].app.name.as_str(), inks.get(a).copied().unwrap_or(OTHER)),
-            None => ("Not recorded", NOT_RECORDED),
+            None => ("No data", NOT_RECORDED),
         };
         let (from, to) = (time_at(at(b.from)), time_at(at(b.to)));
         let text = if from == to { format!("{name}, {from}") } else { format!("{name}, {from} to {to}") };
@@ -222,14 +222,14 @@ impl App {
 
     pub fn fill_rings(&self, trouble: bool) {
         let r = &self.dialogs.rings;
-        let cannot = "Usage can't be read";
+        let cannot = "Couldn't load your usage";
         if !r.held.get() {
             let today = r.today.borrow();
             let f = today.as_ref().filter(|_| !trouble);
             let rows = f.map_or(Vec::new(), |f| slice_rows(f, &colours(&mut r.colours.borrow_mut(), &f.apps)));
             put_all(&r.slices, rows);
             let (total, count) = f.map_or(("–".into(), "–".into()), |f| (length(f.ms), f.visits.to_string()));
-            let empty = if trouble { cannot } else if f.is_some() { "Nothing yet today" } else { "" };
+            let empty = if trouble { cannot } else if f.is_some() { "No usage recorded today" } else { "" };
             self.each_live(|l| {
                 l.set_usage_total(total.as_str().into());
                 l.set_usage_visits(count.as_str().into());
@@ -259,9 +259,9 @@ impl App {
         put_all(&r.days, days(f));
         let on = self.settings().borrow().usage.on;
         let empty = match (on, r.week.get()) {
-            (false, _) => "Nothing here. Usage tracking is off.",
-            (true, false) => "Nothing yet today",
-            (true, true) => "Nothing in the last 7 days",
+            (false, _) => "No usage recorded. Usage tracking is off.",
+            (true, false) => "No usage recorded today",
+            (true, true) => "No usage recorded in the last 7 days",
         };
         self.each_live(|l| {
             l.set_report_week(r.week.get());
@@ -270,7 +270,7 @@ impl App {
             l.set_report_visits(f.visits.to_string().into());
             l.set_report_longest(length(f.longest).into());
             l.set_report_empty(empty.into());
-            l.set_report_no_sites("Countlet has not saved any websites.".into());
+            l.set_report_no_sites("No websites recorded.".into());
         });
     }
 

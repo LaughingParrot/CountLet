@@ -1,0 +1,259 @@
+import { Theme } from "theme.slint";
+import { ComponentRow, Live } from "live.slint";
+import { Icon, Label, TextButton, Toggle } from "controls.slint";
+import { Page, Row } from "page.slint";
+import { Overlay, ScrollMark, Sheet } from "overlay.slint";
+
+component Heading inherits Label {
+    x: 0px;
+    height: 16px;
+    font-size: 11px;
+    strong: true;
+    color: Theme.text3;
+}
+
+component Link inherits Label {
+    callback clicked();
+    font-size: 12.5px;
+    color: touch.has-hover ? Theme.text : Theme.text2;
+    accessible-role: button;
+    Rectangle { y: parent.height - 1px; height: 1px; background: root.color; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component Help inherits Page {
+    callback view-status();
+    callback read(int);
+    callback about();
+    title: "Help and feedback";
+    detail: "Report a problem, share an idea or join the project.";
+    init => { Live.look-at-health(); }
+    Timer { interval: 5s; triggered => { Live.look-at-health(); } }
+    Heading { y: 88px; text: "FEEDBACK"; }
+    Row {
+        y: 105px;
+        name: "Report a problem";
+        detail: "Tell us if something isn't working as expected";
+        TextButton { x: parent.width - self.width; y: 15px; text: "Report"; clicked => { Live.start-report(1); } }
+    }
+    Row {
+        y: 168px;
+        name: "Suggest an idea";
+        detail: "Tell us what would make Countlet better";
+        TextButton { x: parent.width - self.width; y: 15px; text: "Suggest"; clicked => { Live.start-report(2); } }
+    }
+    Row {
+        y: 231px;
+        name: "Join the project";
+        detail: "Contribute code, design, testing or translations";
+        last: true;
+        TextButton { x: parent.width - self.width; y: 15px; text: "Ask to join"; clicked => { Live.start-report(3); } }
+    }
+    Heading { y: 306px; text: "DIAGNOSTICS"; }
+    Row {
+        y: 323px;
+        name: "Component status";
+        detail: "     " + Live.health-text;
+        Rectangle { x: 1px; y: 37px; width: 8px; height: 8px; border-radius: 4px; background: Live.health-ok ? Theme.green : Theme.amber; }
+        TextButton { x: parent.width - self.width; y: 15px; text: "View details"; clicked => { view-status(); } }
+    }
+    Row {
+        y: 386px;
+        name: "Diagnostic log";
+        detail: "Kept on this computer for 14 days. Never sent automatically";
+        TextButton { x: clear.x - self.width - 8px; y: 15px; text: "Open folder"; clicked => { Live.open-log(); } }
+        clear := TextButton { x: parent.width - self.width; y: 15px; text: "Clear"; clicked => { Live.clear-log(); } }
+    }
+    Row {
+        y: 449px;
+        name: "Notify me when a component fails";
+        detail: "Shown once per problem, never over full-screen apps";
+        last: true;
+        Toggle { x: parent.width - self.width; on: Live.notify-failures; switched(on) => { Live.set-notify-failures(on); } }
+    }
+    HorizontalLayout {
+        x: 0px;
+        y: 528px;
+        height: 20px;
+        spacing: 8px;
+        alignment: start;
+        Label { text: "Version " + Live.version; font-size: 12.5px; color: Theme.text2; }
+        Label { text: "·"; font-size: 12.5px; color: Theme.text2; }
+        Link { text: "Licenses"; clicked => { read(0); } }
+        Label { text: "·"; font-size: 12.5px; color: Theme.text2; }
+        Link { text: "Privacy"; clicked => { read(1); } }
+        Label { text: "·"; font-size: 12.5px; color: Theme.text2; }
+        Link { text: "Made with Slint"; clicked => { about(); } }
+    }
+}
+
+// Every component and how it is doing.
+export component Components inherits Rectangle {
+    callback done();
+    Overlay {
+        done => { root.done(); }
+        Sheet {
+            width: 520px;
+            height: min(root.height - 40px, 566px);
+            Label { x: 24px; y: 18px; text: "Component status"; font-size: 16px; strong: true; }
+            list := Flickable {
+                x: 24px;
+                y: 52px;
+                width: parent.width - 48px;
+                height: parent.height - 108px;
+                content-height: Live.components.length * 38px;
+                for c[i] in Live.components: Rectangle {
+                    y: i * 38px;
+                    height: 38px;
+                    Rectangle { x: 1px; width: 8px; height: 8px; border-radius: 4px; background: c.state == 0 ? Theme.green : c.state == 1 ? Theme.off : Theme.amber; }
+                    Label { x: 20px; text: c.name; font-size: 13.5px; }
+                    Label { x: 190px; width: parent.width - 200px; text: c.text; font-size: 13px; color: Theme.text2; overflow: elide; horizontal-alignment: right; }
+                    Rectangle { y: 37px; height: 1px; background: Theme.line; }
+                }
+            }
+            ScrollMark { x: parent.width - 12px; y: list.y; height: list.height; content: list.content-height; at: list.content-y; }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 46px; text: "Close"; main: true; clicked => { done(); } }
+        }
+    }
+}
+
+// The licences or the privacy policy.
+export component Document inherits Rectangle {
+    in property <string> title;
+    in property <string> text;
+    // Another file with more, unless empty.
+    in property <string> more;
+    callback done();
+    callback open-more();
+    Overlay {
+        done => { root.done(); }
+        Sheet {
+            width: 580px;
+            height: min(root.height - 40px, 600px);
+            Label { x: 24px; y: 18px; text: root.title; font-size: 16px; strong: true; }
+            page := Flickable {
+                x: 24px;
+                y: 52px;
+                width: parent.width - 48px;
+                height: parent.height - 108px;
+                content-height: words.preferred-height;
+                words := Label { x: 0px; y: 0px; width: parent.width - 16px; height: self.preferred-height; text: root.text; font-size: 13px; wrap: word-wrap; vertical-alignment: top; }
+            }
+            ScrollMark { x: parent.width - 12px; y: page.y; height: page.height; content: page.content-height; at: page.content-y; }
+            if more != "": TextButton { x: 24px; y: parent.height - 46px; text: more; clicked => { open-more(); } }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 46px; text: "Close"; main: true; clicked => { done(); } }
+        }
+    }
+}
+
+component Writing inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> hint;
+    in property <bool> plain;
+    callback edited();
+    border-radius: 6px;
+    background: Theme.box;
+    border-width: input.has-focus ? 1.6px : 1px;
+    border-color: input.has-focus ? Theme.green : Theme.field-edge;
+    clip: true;
+    forward-focus: input;
+    view := Flickable {
+        x: 12px;
+        y: 8px;
+        width: parent.width - 28px;
+        height: parent.height - 16px;
+        interactive: false;
+        content-height: max(self.height, input.preferred-height);
+        input := TextInput {
+            width: view.width;
+            height: view.content-height;
+            single-line: false;
+            wrap: word-wrap;
+            font-family: plain ? "Consolas" : Theme.font;
+            font-size: plain ? 12px : 13px;
+            color: Theme.text;
+            vertical-alignment: top;
+            selection-background-color: Theme.green;
+            selection-foreground-color: white;
+            edited => { root.edited(); }
+            cursor-position-changed(at) => {
+                view.content-y = max(-at.y, min(0px, view.height - 18px - at.y, view.content-y));
+            }
+        }
+    }
+    if input.text == "": Label { x: 12px; y: 8px; width: parent.width - 28px; text: hint; font-size: 13px; color: Theme.text3; vertical-alignment: top; }
+    ScrollMark { x: parent.width - 7px; y: 3px; height: parent.height - 6px; content: view.content-height; at: view.content-y; }
+}
+
+// Everything that would be shared, before it is shared.
+export component Report inherits Rectangle {
+    // Of an idea or a request to join, there is no technical part.
+    property <bool> technical: Live.report-kind == 1;
+    property <int> turn: Live.report-turn;
+    property <bool> is-changed;
+    changed turn => { typed.text = Live.report-typed; text.text = Live.report-text; }
+    init => { typed.text = Live.report-typed; text.text = Live.report-text; typed.focus(); }
+    function leave() { if (!is-changed) { Live.start-report(0); } }
+    Overlay {
+        done => { root.leave(); }
+        sheet := Sheet {
+            property <length> warning: Live.report-removed != "" ? 66px : 0px;
+            width: 580px;
+            height: min(root.height - 40px, technical ? 640px : 372px + warning);
+            Label { x: 24px; y: 18px; text: Live.report-kind == 1 ? "Review report" : Live.report-kind == 2 ? "Suggest an idea" : "Join the project"; font-size: 19px; strong: true; }
+            Label { x: 24px; y: 48px; text: technical ? "This is everything the report contains. You can edit it before sending." : "Only what you write here is shared."; font-size: 13px; color: Theme.text2; }
+            if Live.report-removed != "": Rectangle {
+                x: 24px;
+                y: 76px;
+                width: parent.width - 48px;
+                height: 56px;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Theme.amber.with-alpha(0.55);
+                background: Theme.amber.with-alpha(0.13);
+                Icon { x: 14px; y: 11px; width: 18px; height: 18px; text: "\u{E7BA}"; font-size: 15px; color: Theme.amber; }
+                Label { x: 44px; y: 9px; text: Live.report-warning; font-size: 13px; strong: true; }
+                Label { x: 44px; y: 29px; width: parent.width - 56px; text: Live.report-removed; font-size: 12.5px; color: Theme.text2; overflow: elide; }
+            }
+            Label { x: 24px; y: 80px + warning; text: Live.report-kind == 1 ? "What were you doing?" : Live.report-kind == 2 ? "Your idea" : "What would you like to help with?"; font-size: 13px; strong: true; }
+            if technical: Label { x: 166px; y: 80px + warning; text: "Optional"; font-size: 13px; color: Theme.text3; }
+            typed := Writing {
+                x: 24px;
+                y: 104px + warning;
+                width: parent.width - 48px;
+                height: technical ? 70px : 150px;
+                hint: Live.report-kind == 1 ? "For example: I had just turned on usage tracking" : Live.report-kind == 2 ? "What should Countlet do, and how would it help you?" : "Your skills, and the part you would like to work on";
+                edited => { is-changed = true; }
+            }
+            Label { x: 24px; y: 184px + warning; visible: technical; text: "Report"; font-size: 13px; strong: true; }
+            text := Writing {
+                x: 24px;
+                y: 208px + warning;
+                width: parent.width - 48px;
+                height: max(40px, parent.height - self.y - 92px);
+                visible: technical;
+                plain: true;
+                edited => { is-changed = true; }
+            }
+            Label {
+                x: 24px;
+                y: parent.height - 82px;
+                width: parent.width - 48px;
+                text: Live.site-known ? "Opens a prepared issue for you to submit. Anyone can read it." : "The project site isn't available yet. You can copy the text and share it yourself.";
+                font-size: 12.5px;
+                color: Theme.text3;
+            }
+            if Live.site-known: TextButton { x: 24px; y: parent.height - 48px; text: Live.copied == 3 ? "Copied" : "Copy"; clicked => { Live.copy-report(typed.text, text.text); } }
+            TextButton { x: next.x - self.width - 8px; y: parent.height - 48px; text: "Cancel"; clicked => { Live.start-report(0); } }
+            next := TextButton {
+                property <bool> ready: technical || typed.text != "";
+                x: parent.width - self.width - 24px;
+                y: parent.height - 48px;
+                text: Live.site-known ? "Continue in browser" : Live.copied == 3 ? "Copied" : "Copy";
+                main: true;
+                enabled: ready;
+                clicked => { if (Live.site-known) { Live.send-report(typed.text, text.text); } else { Live.copy-report(typed.text, text.text); } }
+            }
+        }
+    }
+}

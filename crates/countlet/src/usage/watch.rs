@@ -7,6 +7,7 @@ use super::{
     watcher::{App, Now, Presence, Watcher},
     AppRow, Ask, Order, Report,
 };
+use crate::diag;
 use crate::win::{
     audible::is_audible,
     clock, link,
@@ -14,6 +15,7 @@ use crate::win::{
 };
 use countlet_core::{
     browser::{Message, State},
+    health::Problem,
     settings::{Keep, UsageSettings},
     usage::{Ended, Stamp},
 };
@@ -47,9 +49,9 @@ use windows::{
     },
 };
 
-pub const NOT_SAVED: &str = "Usage could not be saved. Countlet will try again.";
-pub const NEWER: &str = "This usage data belongs to a newer Countlet. Nothing is being saved.";
-pub const NOT_STARTED: &str = "Usage tracking could not start.";
+pub const NOT_SAVED: &str = "Couldn't save your usage. Countlet will try again.";
+pub const NEWER: &str = "A newer version of Countlet created this usage data. Update Countlet to continue recording.";
+pub const NOT_STARTED: &str = "Couldn't start usage tracking.";
 
 const CLASS: PCWSTR = link::TRACKER;
 const DAY: i64 = 86_400_000;
@@ -211,6 +213,7 @@ pub fn run(path: PathBuf, tell: impl Fn(Report), orders: Receiver<Order>, place:
             }
             let front = Hook::new();
             if front.is_none() {
+                diag::failed(Problem::UsageStart, 0);
                 tell(Report::Trouble(Some(NOT_STARTED)));
             }
             Thread::new(window, path, tell, orders).work();
@@ -223,7 +226,10 @@ pub fn run(path: PathBuf, tell: impl Fn(Report), orders: Receiver<Order>, place:
             }
             link::tell_relays();
         }
-        Err(_) => tell(Report::Trouble(Some(NOT_STARTED))),
+        Err(e) => {
+            diag::failed(Problem::UsageStart, e.code().0);
+            tell(Report::Trouble(Some(NOT_STARTED)));
+        }
     }
     if com {
         unsafe { CoUninitialize() };
@@ -580,6 +586,13 @@ impl<T: Fn(Report)> Thread<T> {
 
     fn report(&mut self, done: Result<(), Fault>) -> bool {
         let trouble = done.as_ref().err().map(|f| if f.text.contains("another version") { NEWER } else { NOT_SAVED });
+        match &done {
+            Ok(()) => {
+                diag::works(Problem::UsageSave);
+                diag::works(Problem::UsageNewer);
+            }
+            Err(f) => diag::failed(if trouble == Some(NEWER) { Problem::UsageNewer } else { Problem::UsageSave }, f.code),
+        }
         if done.is_err_and(|f| f.is_damage()) {
             // Opening it again sets the damaged file aside.
             self.store = None;
@@ -636,7 +649,10 @@ impl<T: Fn(Report)> Thread<T> {
                 self.report(Ok(()));
                 (self.tell)(r);
             }
-            Err(_) if deletes => (self.tell)(Report::Deleted(false)),
+            Err(f) if deletes => {
+                diag::failed(Problem::UsageDelete, f.code);
+                (self.tell)(Report::Deleted(false));
+            }
             Err(f) => {
                 self.report(Err(f));
             }
@@ -665,7 +681,7 @@ fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
             let has = store.has(d == Details::Private)?;
             return Ok(Report::Has(d, has));
         }
-        Ask::ForgetApp(exe) => store.forget_app(&exe)?,
+        Ask::ForgetNames(kind, names) => store.forget_named(kind, |n| names.contains(n))?,
         Ask::ForgetDetails(d) => store.forget_details(&d)?,
         Ask::ForgetOlder(keep) => forget_older(store, keep)?,
         Ask::DeleteAll => {}

@@ -4,15 +4,15 @@ const api = globalThis.browser ?? globalThis.chrome;
 function show(m) {
   const on = m.sites || m.private;
   const text = !m.connected
-    ? "Not connected. Turn on Websites in Countlet, under Usage tracking."
+    ? "Not connected. In Countlet, turn on Websites under Usage tracking."
     : !m.running
-      ? "Countlet is not open"
+      ? "Countlet isn't open"
       : on
         ? "Connected to Countlet"
-        : "Connected. Websites is off in Countlet";
+        : "Connected. Website tracking is off in Countlet";
   const sends = !m.connected || !on
     ? "Nothing"
-    : [m.sites && "The site, such as example.com", m.private && "That a private window is in front"].filter(Boolean).join(". ");
+    : [m.sites && "The website, such as example.com", m.private && "Whether a private window is in use"].filter(Boolean).join(". ");
   document.getElementById("state").textContent = text;
   document.getElementById("state").className = m.connected && on ? "on" : "";
   document.getElementById("sends").textContent = sends;

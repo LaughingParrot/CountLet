@@ -85,7 +85,7 @@ fn every_text(secs: u32) -> String {
 pub fn recorded_text(ms: i64, visits: u32) -> String {
     let time = if ms < 60_000 { "under a minute".into() } else { length(ms) };
     match visits {
-        0 => "Nothing recorded yet today".into(),
+        0 => "No usage recorded today".into(),
         n => format!("Recorded today: {time}, {}", crate::report::visits(n)),
     }
 }
@@ -116,7 +116,7 @@ mod tests {
     #[test]
     fn what_was_recorded_today() {
         for (secs, visits, want) in [
-            (0, 0, "Nothing recorded yet today"),
+            (0, 0, "No usage recorded today"),
             (59, 1, "Recorded today: under a minute, 1 visit"),
             (60, 2, "Recorded today: 1 min, 2 visits"),
             (3600, 2, "Recorded today: 1 h 0 min, 2 visits"),

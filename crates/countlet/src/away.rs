@@ -2,12 +2,14 @@
 
 use crate::{
     app::App,
+    diag,
     win::{bars, clock, hub::{self, News}, program::{behind, Seen}, window},
     CardWindow,
 };
 use countlet_core::{
     away::{full_screen_spot, is_beside, quiet_spot, spot_in, Beside},
     engine::{Action, Mode, State},
+    health::Problem,
     geometry::{keep_visible, nearest, Anchor, Rect},
     settings::{WhenFloating, WhenFull},
 };
@@ -143,7 +145,7 @@ impl App {
         }
         let (r, far, margin) = (self.shape(), self.px(FAR), self.px(12.0));
         let Some(area) = nearest(r, &window::work_areas()) else { return };
-        let _ = std::thread::Builder::new().name("quiet place".into()).spawn(move || {
+        let looks = std::thread::Builder::new().name("quiet place".into()).spawn(move || {
             let small = |v: i32| v / SMALLER;
             let Some((pixels, width)) = bars::picture_of(area, SMALLER) else { return };
             let size = (small(r.w + 2 * margin) as usize + 1, small(r.h + 2 * margin) as usize + 1);
@@ -155,6 +157,7 @@ impl App {
                 hub::tell(News::QuietPlace { front, spot });
             }
         });
+        diag::check(Problem::AwayStart, looks);
     }
 
     pub fn go_to_quiet_place(&self, front: isize, spot: (i32, i32)) {
@@ -304,7 +307,16 @@ impl App {
         }
     }
 
-    fn show_card(&self, texts: [&str; 4], time: Duration, then: impl Fn(&App, bool) + 'static) {
+    pub fn is_card_open(&self) -> bool {
+        self.away.card.borrow().is_some()
+    }
+
+    /// Also while the switch for moving away is off.
+    pub fn screen_is_full(&self) -> bool {
+        self.full_screen_here() || window::screen_at((0, 0)).is_some_and(|s| bars::fills(s.all).is_some())
+    }
+
+    pub fn show_card(&self, texts: [&str; 4], time: Duration, then: impl Fn(&App, bool) + 'static) {
         self.close_card();
         let Ok(c) = window::quietly(CardWindow::new) else { return };
         let [name, detail, first, second] = texts.map(Into::into);
@@ -318,7 +330,9 @@ impl App {
             then(a, answer == 1);
         });
         c.on_answered(f);
-        let screen = self.away.full.borrow().as_ref().map(|f| f.screen).unwrap_or(self.shape());
+        // Otherwise on the main screen, above the taskbar.
+        let full = self.away.full.borrow().as_ref().map(|f| f.screen);
+        let screen = full.or_else(|| window::work_areas().first().copied()).unwrap_or(self.shape());
         let scale = window::scale_at((screen.x + screen.w / 2, screen.y + screen.h / 2));
         let px = |v: f32| (v * scale).round() as i32;
         let (w, h) = (px(350.0), px(if c.get_detail().is_empty() { 128.0 } else { 170.0 }));

@@ -1,9 +1,11 @@
 //! Tells when another window comes to the front, and when the window under the widget moves or goes away.
 
 use super::hub::{tell, News};
+use crate::diag;
+use countlet_core::health::Problem;
 use std::cell::Cell;
 use windows::Win32::{
-    Foundation::HWND,
+    Foundation::{GetLastError, HWND},
     UI::{
         Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK},
         WindowsAndMessaging::*,
@@ -22,7 +24,11 @@ impl Hook {
     fn new(events: (u32, u32), (process, thread): (u32, u32)) -> Option<Hook> {
         let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
         let h = unsafe { SetWinEventHook(events.0, events.1, None, Some(on_event), process, thread, flags) };
-        (!h.is_invalid()).then_some(Hook(h))
+        if h.is_invalid() {
+            diag::failed(Problem::SnapStart, unsafe { GetLastError() }.0);
+            return None;
+        }
+        Some(Hook(h))
     }
 }
 

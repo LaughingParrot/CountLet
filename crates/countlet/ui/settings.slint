@@ -8,7 +8,9 @@ import { StatusBanner } from "status.slint";
 import { TwoRings, AppDetail } from "ring.slint";
 import { UsageReport } from "report.slint";
 import { AiAccess } from "ai.slint";
-import { AppList, ConnectBrowser, SiteList, UsageTracking } from "usage.slint";
+import { ConnectBrowser, UsageTracking } from "usage.slint";
+import { Exclusions } from "rules.slint";
+import { Components, Document, Help, Report } from "help.slint";
 import { IconKind, WidgetFace, WidgetState } from "widget.slint";
 
 component NavItem inherits Rectangle {
@@ -65,9 +67,8 @@ component WorkingWidget inherits Rectangle {
 }
 
 component General inherits Page {
-    callback about();
     title: "General";
-    detail: Live.stopwatch ? "Set the stopwatch and how Countlet looks." : "Set the timer and how Countlet looks.";
+    detail: Live.stopwatch ? "Set up the stopwatch and choose how Countlet looks." : "Set up the timer and choose how Countlet looks.";
     property <bool> rings: Live.usage-on;
     property <length> top: rings ? 240px : 180px;
     property <length> step: rings ? 60px : 63px;
@@ -90,7 +91,7 @@ component General inherits Page {
         y: top + step;
         height: step;
         name: Live.stopwatch ? "Alert every" : "Duration";
-        detail: Live.stopwatch ? "The ring fills and the alert sounds each time" : "How long the timer runs";
+        detail: Live.stopwatch ? "The alert sounds each time the ring fills" : "How long the timer runs";
         DurationBoxes {
             x: parent.width - self.preferred-width;
             y: 15px;
@@ -107,14 +108,14 @@ component General inherits Page {
         y: top + 2 * step;
         height: step;
         name: "Shape";
-        detail: "Pill shows the time, disc shows a ring";
+        detail: "The pill shows the time. The disc shows a ring";
         DropDown { x: parent.width - self.width; choices: ["Pill", "Disc"]; current: Live.shape; chosen(i) => { Live.choose-shape(i); } }
     }
     Row {
         y: top + 3 * step;
         height: step;
         name: "Theme";
-        detail: "Match Windows, or always use light or dark";
+        detail: "Match Windows, or always use one theme";
         DropDown { x: parent.width - self.width; choices: ["System", "Light", "Dark"]; current: Live.theme; chosen(i) => { Live.choose-theme(i); } }
     }
     Row {
@@ -124,14 +125,6 @@ component General inherits Page {
         detail: "Open Countlet when you sign in to Windows";
         last: true;
         Toggle { x: parent.width - self.width; on: Live.startup; switched(on) => { Live.set-startup(on); } }
-    }
-    link := Label {
-        x: 0px;
-        y: top + 5 * step + 14px;
-        text: "Made with Slint";
-        font-size: 12.5px;
-        color: link-touch.has-hover ? Theme.text : Theme.text2;
-        link-touch := TouchArea { mouse-cursor: pointer; clicked => { about(); } }
     }
     if pointed >= 0 && pointed < Live.usage-slices.length: Rectangle {
         x: parent.width - 376px + 38px;
@@ -151,12 +144,12 @@ component General inherits Page {
 
 component Alerts inherits Page {
     title: "Alerts";
-    detail: Live.stopwatch ? "Choose what happens each time the stopwatch reaches its interval." : "Choose what happens when time is up.";
+    detail: Live.stopwatch ? "Choose what happens at each stopwatch interval." : "Choose what happens when the timer ends.";
     WorkingWidget { }
     Row {
         y: 180px;
         name: "Alert sound";
-        detail: Live.stopwatch ? "Played at every interval" : "Played when time is up";
+        detail: Live.stopwatch ? "Played at every interval" : "Played when the timer ends";
         DropDown { x: play.x - self.width - 6px; width: 150px; choices: Live.sounds; current: Live.sound; chosen(i) => { Live.choose-sound(i); } }
         play := IconButton { x: file.x - self.width - 6px; width: 32px; glyph: Live.previewing ? "\u{E71A}" : "\u{E768}"; enabled: Live.sound > 0; clicked => { Live.preview-sound(); } }
         file := TextButton { x: parent.width - self.width; height: 30px; text: "Choose file"; clicked => { Live.own-sound(); } }
@@ -164,7 +157,7 @@ component Alerts inherits Page {
     Row {
         y: 243px;
         name: "Alert duration";
-        detail: Live.stopwatch ? "How long the sound and the glow last" : "How long the sound and red alert last";
+        detail: Live.stopwatch ? "How long the sound and glow last" : "How long the sound and red alert last";
         last: true;
         Stepper { x: parent.width - self.width; value: Live.alert-secs; minimum: 1; maximum: 30; unit: "sec"; changed-to(n) => { Live.set-alert(n); } }
     }
@@ -172,7 +165,7 @@ component Alerts inherits Page {
 
 component Position inherits Page {
     title: "Position";
-    detail: "Choose where Countlet sits and how it stays out of your way.";
+    detail: "Choose where Countlet stays and how it keeps out of your way.";
     Rectangle {
         y: 84px;
         height: 86px;
@@ -210,13 +203,13 @@ component Position inherits Page {
     Row {
         y: 180px;
         name: "Snap to title bar";
-        detail: "Sit in the free space of a window's title bar";
+        detail: "Use the free space in a window's title bar";
         Toggle { x: parent.width - self.width; on: Live.snap-title; switched(on) => { Live.set-snap-title(on); } }
     }
     Row {
         y: 243px;
         name: "Follow active window";
-        detail: "Move along when you switch windows";
+        detail: "Move to the window you switch to";
         sub: true;
         enabled: Live.snap-title;
         Toggle { x: parent.width - self.width; on: Live.follow; enabled: Live.snap-title; switched(on) => { Live.set-follow(on); } }
@@ -224,27 +217,27 @@ component Position inherits Page {
     Row {
         y: 306px;
         name: "Snap to taskbar";
-        detail: "Sit in the free space of the taskbar when you drag it there";
+        detail: "Use the free space in the taskbar when you drag Countlet there";
         Toggle { x: parent.width - self.width; on: Live.snap-taskbar; switched(on) => { Live.set-snap-taskbar(on); } }
     }
     Row {
         y: 369px;
-        name: "Move out of the way";
-        detail: "Stay clear of what you are working on";
+        name: "Avoid covering your work";
+        detail: "Make room when Countlet is over what you're doing";
         Toggle { x: parent.width - self.width; on: Live.move-away; switched(on) => { Live.set-move-away(on); } }
     }
     Row {
         y: 432px;
         name: "When floating";
-        detail: "What to do if it covers your work";
+        detail: "What to do when Countlet covers your work";
         sub: true;
         enabled: Live.move-away;
         DropDown { x: parent.width - self.width; choices: ["Fade only", "Fade and move"]; current: Live.when-floating; enabled: Live.move-away; chosen(i) => { Live.set-when-floating(i); } }
     }
     Row {
         y: 495px;
-        name: "When the screen is full";
-        detail: "Games, videos and presentations";
+        name: "In full screen";
+        detail: "During games, videos and presentations";
         sub: true;
         last: true;
         enabled: Live.move-away;
@@ -254,11 +247,11 @@ component Position inherits Page {
 
 component Shortcuts inherits Page {
     title: "Shortcuts";
-    detail: "These work in any app. Select a shortcut to change it.";
+    detail: "Use these in any app. Select a shortcut to change it.";
     for s[i] in Live.shortcuts: Row {
         y: 84px + i * 63px;
         name: s.name;
-        detail: s.warning != "" ? s.warning : Live.recording == i ? "Escape cancels, Backspace clears" : s.detail;
+        detail: s.warning != "" ? s.warning : Live.recording == i ? "Press Esc to cancel or Backspace to clear" : s.detail;
         detail-ink: s.warning != "" ? Theme.danger : Theme.text2;
         last: i == Live.shortcuts.length - 1;
         ShortcutKeys { x: parent.width - self.width; shortcut: s; index: i; }
@@ -273,7 +266,7 @@ component Clicks inherits Page {
     Row {
         y: 80px;
         name: "Click profile";
-        detail: "Share one profile, or give each mode its own";
+        detail: "Use the same actions in both modes, or set them separately";
         DropDown { x: parent.width - self.width; choices: ["Shared", "Separate"]; current: Live.per-mode ? 1 : 0; chosen(i) => { Live.choose-per-mode(i == 1); } }
     }
     if Live.per-mode: Rectangle {
@@ -314,7 +307,7 @@ component Clicks inherits Page {
             y: 7px;
             width: 130px;
             marked: c.is-changed;
-            choices: ["Start", "Resume", "Pause", "Restart", "Stop", "Switch Shape", "Settings", "No Action"];
+            choices: ["Start", "Resume", "Pause", "Restart", "Stop", "Switch shape", "Settings", "No action"];
             current: c.action;
             chosen(a) => { Live.choose-click(i, j, a); }
         }
@@ -326,13 +319,13 @@ component Clicks inherits Page {
         spacing: 8px;
         alignment: end;
         if !Live.per-mode: TextButton { text: "Restore defaults"; clicked => { Live.reset-clicks(0); } }
-        if Live.per-mode: TextButton { text: Live.click-tab == 0 ? "Reset Timer" : "Reset Stopwatch"; clicked => { Live.reset-clicks(0); } }
+        if Live.per-mode: TextButton { text: Live.click-tab == 0 ? "Reset timer" : "Reset stopwatch"; clicked => { Live.reset-clicks(0); } }
         if Live.per-mode: TextButton { text: "Reset both"; clicked => { Live.reset-clicks(1); } }
     }
     Label {
         x: 0px;
         y: foot + (Live.per-mode ? 62px : 27px) - self.height / 2;
-        text: Live.per-mode ? "Changed actions are outlined in green. The arrow resets that row." : "No Action: Countlet pulses and shows a short message.";
+        text: Live.per-mode ? "Changed actions have a green outline. Select the arrow to reset a row." : "With \"No action\", Countlet pulses and shows a short message.";
         font-size: 12.5px;
         color: Theme.text2;
     }
@@ -366,8 +359,11 @@ export component SettingsWindow inherits Window {
     height: fixed-height;
     default-font-family: Theme.font;
     property <bool> about;
-    property <bool> choosing-apps;
-    property <bool> choosing-sites;
+    // 0 for apps, 1 for websites, or -1.
+    property <int> excluding: -1;
+    property <bool> showing-status;
+    // 0 for the licences, 1 for the privacy policy, or -1.
+    property <int> reading: -1;
     property <bool> connecting;
     init => { Theme.window-height = root.height; }
     changed height => { Theme.window-height = root.height; }
@@ -401,6 +397,8 @@ export component SettingsWindow inherits Window {
         NavItem { y: 341px; glyph: "\u{E9D9}"; text: "Usage tracking"; current: page == 4; clicked => { page = 4; } }
         NavItem { y: 376px; glyph: "\u{E9D2}"; text: "Usage report"; current: page == 6; clicked => { page = 6; } }
         NavItem { y: 411px; glyph: "\u{E99A}"; text: "AI access"; current: page == 7; clicked => { page = 7; } }
+        Group { y: 458px; text: "SUPPORT"; }
+        NavItem { y: 476px; glyph: "\u{ED15}"; text: "Help and feedback"; current: page == 8; clicked => { page = 8; } }
         Rectangle { x: 16px; y: parent.height - 64px; width: 200px; height: 1px; background: Theme.line; }
         NavItem { y: parent.height - 50px; glyph: "\u{E7E8}"; text: "Quit Countlet"; ink: Theme.danger; clicked => { Live.quit(); } }
     }
@@ -418,7 +416,14 @@ export component SettingsWindow inherits Window {
         content-width: self.width;
         property <length> page-height: 588px;
         content-height: page == 4 || page == 6 ? max(588px, page-height) : 588px;
-        if page == 0: General { x: 32px; width: view.width - 64px; about => { root.about = true; } }
+        if page == 0: General { x: 32px; width: view.width - 64px; }
+        if page == 8: Help {
+            x: 32px;
+            width: view.width - 64px;
+            view-status => { showing-status = true; }
+            read(which) => { reading = which; }
+            about => { root.about = true; }
+        }
         if page == 1: Alerts { x: 32px; width: view.width - 64px; }
         if page == 2: Shortcuts { x: 32px; width: view.width - 64px; }
         if page == 3: Clicks { x: 32px; width: view.width - 64px; }
@@ -434,8 +439,8 @@ export component SettingsWindow inherits Window {
             x: 32px;
             width: view.width - 64px;
             init => { view.page-height = self.needed; }
-            choose-apps => { choosing-apps = true; }
-            choose-sites => { choosing-sites = true; }
+            choose-apps => { excluding = 0; }
+            choose-sites => { excluding = 1; }
             connect-browser => { connecting = true; }
         }
     }
@@ -465,14 +470,23 @@ export component SettingsWindow inherits Window {
         second: "Keep Stopwatch";
         answered(i) => { Live.answer-keep(i); }
     }
-    if choosing-apps: AppList { done => { choosing-apps = false; } }
-    if choosing-sites: SiteList { done => { choosing-sites = false; } }
+    if excluding >= 0: Exclusions { kind: excluding; done => { excluding = -1; } }
+    if showing-status: Components { done => { showing-status = false; } }
+    if reading >= 0: Document {
+        title: reading == 0 ? "Licenses" : "Privacy policy";
+        text: reading == 0 ? Live.licences : Live.privacy;
+        more: reading == 0 ? "Third-party notices" : "";
+        open-more => { Live.open-notices(); }
+        done => { reading = -1; }
+    }
+    if Live.report-kind > 0: Report { }
     if connecting: ConnectBrowser { done => { connecting = false; } }
     if Live.usage-title != "": Question {
         title: Live.usage-title;
         detail: Live.usage-detail;
         first: Live.usage-first;
         second: Live.usage-second;
+        back: Live.usage-back;
         answered(i) => { Live.answer-usage(i); }
     }
     if about: Rectangle {

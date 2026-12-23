@@ -1,0 +1,39 @@
+import { Theme } from "theme.slint";
+import { Live } from "live.slint";
+
+// Something over the whole window. Escape and a click beside it close it, also while typing.
+export component Overlay inherits FocusScope {
+    callback done();
+    // A question on top of this takes the keyboard, and does not give it back by itself.
+    property <bool> covered: Live.usage-title != "";
+    changed covered => { if (!covered) { self.focus(); } }
+    init => { self.focus(); }
+    key-pressed(e) => {
+        if (e.text == Key.Escape) { done(); return accept; }
+        return reject;
+    }
+    Rectangle { background: #00000088; }
+    TouchArea { clicked => { done(); } }
+    @children
+}
+
+export component Sheet inherits Rectangle {
+    border-radius: 8px;
+    background: Theme.popup;
+    border-width: 1px;
+    border-color: Theme.field-edge;
+    TouchArea { }
+}
+
+// How far a list is scrolled.
+export component ScrollMark inherits Rectangle {
+    in property <length> content;
+    in property <length> at;
+    width: 4px;
+    if content > self.height + 7px: Rectangle {
+        y: (-at / content) * parent.height;
+        height: parent.height * min(1, (parent.height + 6px) / content);
+        border-radius: 2px;
+        background: Theme.off;
+    }
+}

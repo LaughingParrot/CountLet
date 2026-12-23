@@ -5,9 +5,11 @@ use super::{
     program::{behind, owner, Seen},
     window::{bounds, frame, scale_at, screen_at},
 };
+use crate::diag;
 use countlet_core::{
     gaps::{self, Bar},
     geometry::Rect,
+    health::Problem,
     settings::SnapSettings,
 };
 use std::{
@@ -116,7 +118,8 @@ impl Reader {
 
 fn start() -> Option<Running> {
     let (ask, questions) = channel();
-    std::thread::Builder::new().name("bars".into()).spawn(move || work(&questions)).ok()?;
+    let thread = std::thread::Builder::new().name("bars".into()).spawn(move || work(&questions));
+    diag::check(Problem::SnapStart, thread)?;
     Some(Running { ask, waiting: None })
 }
 

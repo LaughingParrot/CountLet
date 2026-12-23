@@ -765,10 +765,10 @@ impl App {
     pub fn toggle_follow(&self) {
         let (on, possible) = self.snap_settings(|s| (!s.follow, s.title_bar));
         if !possible {
-            return self.show_message("Snap to title bar is off");
+            return self.show_message("Turn on Snap to title bar first");
         }
         self.set_follow(on);
-        self.show_message(if on { "Follow on" } else { "Follow off" });
+        self.show_message(if on { "Following the active window" } else { "No longer following" });
     }
 
     pub fn set_snap_taskbar(&self, on: bool) {

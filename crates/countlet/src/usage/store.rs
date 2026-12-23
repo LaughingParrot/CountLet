@@ -6,6 +6,7 @@ use countlet_core::{
     browser::Shown,
     settings::UsageSettings,
     report::{Span, Stay},
+    rules::Kind,
     usage::{Detail, Ended, Period},
 };
 use std::{
@@ -71,7 +72,6 @@ pub struct Break {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Details {
     Sites,
-    Site(String),
     Private,
 }
 
@@ -125,6 +125,7 @@ impl Store {
         }
         match Self::open_once(path) {
             Err(f) if f.is_damage() => {
+                crate::diag::failed(countlet_core::health::Problem::UsageDamaged, f.code);
                 fs::rename(path, damaged(path)).map_err(file_fault)?;
                 for side in side_files(path) {
                     remove(&side)?;
@@ -246,27 +247,23 @@ impl Store {
         self.forget("DELETE FROM focus WHERE stop < ?1", &[Value::Int(before)])
     }
 
+    /// Deletes all apps or websites whose name in lower case is meant.
     /// Nothing can be deleted from inside a damaged copy, so it goes as a whole.
-    pub fn forget_app(&mut self, exe: &str) -> Result<(), Fault> {
+    pub fn forget_named(&mut self, kind: Kind, is_meant: impl Fn(&str) -> bool) -> Result<(), Fault> {
         remove(&damaged(&self.path))?;
-        self.forget(
-            "DELETE FROM focus WHERE run IN (SELECT r.id FROM run r JOIN app a ON a.id = r.app WHERE a.file = ?1)",
-            &[Value::Text(exe)],
-        )
+        let (names, delete) = match kind {
+            Kind::Apps => ("SELECT id, file FROM app", "DELETE FROM focus WHERE run IN (SELECT id FROM run WHERE app IN"),
+            Kind::Sites => ("SELECT id, text FROM text WHERE kind = 'site'", "DELETE FROM detail WHERE (text IN"),
+        };
+        let all = self.db.rows(names, &[], |r| (r.int(0).unwrap_or(0), r.text(1).unwrap_or_default()))?;
+        let found = all.iter().filter(|(_, name)| is_meant(&name.to_lowercase())).map(|(id, _)| id.to_string());
+        self.forget(&format!("{delete} ({}))", found.collect::<Vec<_>>().join(",")), &[])
     }
 
     pub fn forget_details(&mut self, which: &Details) -> Result<(), Fault> {
         remove(&damaged(&self.path))?;
-        let (kind, name) = match which {
-            Details::Sites => (SITE, None),
-            Details::Site(name) => (SITE, Some(name.as_str())),
-            Details::Private => (PRIVATE, None),
-        };
-        self.forget(
-            "DELETE FROM detail WHERE text IN (SELECT id FROM text WHERE kind = ?1 AND (?2 IS NULL OR text = ?2 \
-             OR substr(text, -length(?2) - 1) = '.' || ?2))",
-            &[Value::Text(kind), name.map_or(Value::Null, Value::Text)],
-        )
+        let kind = if *which == Details::Sites { SITE } else { PRIVATE };
+        self.forget("DELETE FROM detail WHERE text IN (SELECT id FROM text WHERE kind = ?1)", &[Value::Text(kind)])
     }
 
     /// The names of all saved sites.
@@ -584,6 +581,7 @@ fn file_fault(e: io::Error) -> Fault {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use countlet_core::rules::Rules;
 
     fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("countlet-store-{}-{name}", std::process::id()));
@@ -716,13 +714,20 @@ mod tests {
         assert_eq!(apps(&s), ["a.exe", "b.exe"]);
     }
 
+    fn apps_like(text: &str) -> Rules {
+        Rules::new(Kind::Apps, text)
+    }
+
     #[test]
     fn forgetting_an_app() {
         let mut s = filled(&folder("app"));
-        s.forget_app("A.EXE").unwrap();
+        s.forget_named(Kind::Apps, |n| apps_like("A.EXE").matches(n)).unwrap();
         assert_eq!((apps(&s), count(&s, "focus"), count(&s, "detail")), (vec!["b.exe".to_owned()], 1, 1));
         assert_eq!(s.db.rows("SELECT text FROM text", &[], |r| r.text(0)).unwrap(), [Some("other.txt".into())]);
-        s.forget_app("never-seen.exe").unwrap();
+        s.forget_named(Kind::Apps, |n| apps_like("never-seen.exe\n! b.exe\n/(b/").matches(n)).unwrap();
+        assert_eq!(apps(&s), ["b.exe"]);
+        s.forget_named(Kind::Apps, |n| apps_like("*.exe").matches(n)).unwrap();
+        assert_eq!(count(&s, "app"), 0);
     }
 
     fn files_contain(path: &Path, text: &str) -> bool {
@@ -737,7 +742,7 @@ mod tests {
         let path = folder("traces");
         let mut s = filled(&path);
         assert!(files_contain(&path, "secret-name.pdf"));
-        s.forget_app("a.exe").unwrap();
+        s.forget_named(Kind::Apps, |n| apps_like("a.exe").matches(n)).unwrap();
         assert!(!files_contain(&path, "secret-name.pdf"));
         assert_eq!(count(&s, "focus"), 1);
         // While another program reads, the traces go with the next write after it has finished.
@@ -745,7 +750,7 @@ mod tests {
         let reader = Db::read_only(&path).unwrap();
         reader.run("BEGIN", &[]).unwrap();
         reader.number("SELECT count(*) FROM text", &[]).unwrap();
-        s.forget_app("a.exe").unwrap();
+        s.forget_named(Kind::Apps, |n| apps_like("a.exe").matches(n)).unwrap();
         reader.run("COMMIT", &[]).unwrap();
         s.write(&[], &[period(9, 1, 2, None, Ended::Quit)], &[]).unwrap();
         assert!(!files_contain(&path, "secret-name.pdf"));
@@ -788,7 +793,7 @@ mod tests {
         s.forget_older(i64::MAX).unwrap();
         assert!(!copy.exists());
         fs::write(&copy, "oops").unwrap();
-        s.forget_app("a.exe").unwrap();
+        s.forget_named(Kind::Apps, |n| apps_like("a.exe").matches(n)).unwrap();
         assert!(!copy.exists());
         fs::write(&copy, "oops").unwrap();
         // Delete all data means that file too.
@@ -860,7 +865,7 @@ mod tests {
         s.write_breaks(&[Break { stop: Some(2000), ..lock }, sleep]).unwrap();
         assert_eq!(breaks(&s), [("locked".into(), 1000, Some(2000)), ("sleep".into(), 1000, Some(9000))]);
         assert_eq!(day(&s, 0), (7, 3), "never counted as use");
-        s.forget_app("a.exe").unwrap();
+        s.forget_named(Kind::Apps, |n| apps_like("a.exe").matches(n)).unwrap();
         assert_eq!(breaks(&s).len(), 2);
         s.forget_older(3000).unwrap();
         assert_eq!(breaks(&s), [("sleep".into(), 1000, Some(9000))]);
@@ -890,9 +895,9 @@ mod tests {
         assert!(s.has(true).unwrap() && s.has(false).unwrap());
         let rows = s.read(-1, 10_000).unwrap();
         assert_eq!((rows.stays.len(), rows.sites[0].clone()), (3, Shown::Private));
-        s.forget_details(&Details::Site("er.txt".into())).unwrap();
+        s.forget_named(Kind::Sites, |n| Rules::new(Kind::Sites, "er.txt").matches(n)).unwrap();
         assert_eq!(s.sites().unwrap().len(), 2, "part of a name is another site");
-        s.forget_details(&Details::Site("txt".into())).unwrap();
+        s.forget_named(Kind::Sites, |n| Rules::new(Kind::Sites, "a.txt\n*.txt").matches(n)).unwrap();
         assert_eq!(s.sites().unwrap(), ["secret-name.pdf"]);
         s.forget_details(&Details::Sites).unwrap();
         assert!(!s.has(false).unwrap() && s.has(true).unwrap());
@@ -910,11 +915,11 @@ mod tests {
         let s = filled(&path);
         let mut rows = s.read(0, 10_000).unwrap();
         let mut settings = UsageSettings::default();
-        settings.except("A.exe", true);
+        settings.hidden_apps.add("A.exe");
         rows.hide(&settings);
         assert_eq!(rows.spans.iter().filter(|s| s.app.is_none()).count(), 2);
         assert_eq!(rows.stays.len(), 1);
-        settings.excepted_sites = ["pdf".to_owned(), "txt".to_owned()].into();
+        settings.hidden_sites = Rules::new(Kind::Sites, "*.pdf\n/txt$/");
         rows.hide(&settings);
         assert_eq!((rows.stays.len(), rows.spans.len()), (0, 3), "the app's time stays");
         drop(s);

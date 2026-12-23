@@ -127,7 +127,7 @@ pub fn site_totals(spans: &[Span], stays: &[Stay], app: Option<usize>) -> Vec<To
     ordered(all)
 }
 
-/// The longest time at the computer without a break. "Not recorded" is time at the computer too.
+/// The longest time at the computer without a break. "No data" is time at the computer too.
 pub fn longest(spans: &[Span]) -> i64 {
     let (mut best, mut start, mut end) = (0, 0, i64::MIN / 2);
     for s in spans.iter().filter(|s| s.stop > s.start) {

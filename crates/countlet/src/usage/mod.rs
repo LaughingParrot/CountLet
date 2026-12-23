@@ -7,10 +7,12 @@ mod watch;
 mod watcher;
 
 use countlet_core::{
+    rules::Kind,
     settings::{Keep, UsageSettings},
     usage::Ended,
 };
 use std::{
+    collections::BTreeSet,
     path::PathBuf,
     sync::{
         atomic::{AtomicIsize, Ordering},
@@ -26,7 +28,7 @@ use store::{Details, KnownApp};
 /// The user is waiting while Countlet closes.
 const LAST_WRITE: Duration = Duration::from_secs(2);
 
-/// An app for the list of exceptions.
+/// An app for the list from which exclusions are added.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppRow {
     pub app: KnownApp,
@@ -57,7 +59,8 @@ pub enum Ask {
     Apps,
     Sites,
     Has(Details),
-    ForgetApp(String),
+    /// Apps or websites, in lower case.
+    ForgetNames(Kind, BTreeSet<String>),
     ForgetDetails(Details),
     ForgetOlder(Keep),
     DeleteAll,
@@ -127,7 +130,8 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
             let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
             watch::run(path, tell, inbox, &place);
         });
-        if thread.is_err() {
+        if let Err(e) = thread {
+            crate::diag::failed(countlet_core::health::Problem::UsageStart, e.raw_os_error().unwrap_or(-1));
             (self.tell)(Report::Trouble(Some(watch::NOT_STARTED)));
             return None;
         }
@@ -217,7 +221,7 @@ mod tests {
         let (u, reports, path) = usage("ask");
         u.ask(Ask::Figures(Reach::Today, UsageSettings::default()));
         assert!(matches!(next(&reports), Report::Figures(f) if f.ms == 0 && f.apps.is_empty()));
-        for a in [Ask::ForgetApp("a.exe".into()), Ask::ForgetOlder(Keep::Forever), Ask::DeleteAll] {
+        for a in [Ask::ForgetNames(Kind::Apps, ["a.exe".to_owned()].into()), Ask::ForgetOlder(Keep::Forever), Ask::DeleteAll] {
             u.ask(a);
             assert_eq!(next(&reports), Report::Deleted(true));
         }

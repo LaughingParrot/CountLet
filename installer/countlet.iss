@@ -11,6 +11,8 @@
 [Setup]
 AppId={{B7A6F0C4-6C0E-4E0B-9B53-2F5E0B8C7D11}
 AppName=Countlet
+AppPublisher=Rushil Dharwal
+AppCopyright=© 2026 Rushil Dharwal. CC BY 4.0
 AppVersion={#Version}
 AppVerName=Countlet
 AppPublisher=Countlet
@@ -38,6 +40,8 @@ RestartApplications=no
 [Files]
 Source: "{#Exe}"; DestDir: "{app}"; DestName: "Countlet.exe"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\PRIVACY.md"; DestDir: "{app}"; DestName: "PRIVACY.txt"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Countlet"; Filename: "{app}\Countlet.exe"; Comment: "Timer and stopwatch"
@@ -85,8 +89,8 @@ begin
     Usage := OwnFolder('LOCALAPPDATA');
     { Without a question, as in a silent uninstall, everything of the user stays. }
     if (DirExists(Settings) or DirExists(Usage)) and not UninstallSilent() then
-      if MsgBox('Also delete your Countlet settings and usage data?' + #13#10#13#10 +
-                'Choose No to keep them for the next time you install Countlet.',
+      if MsgBox('Delete your Countlet settings, usage data and diagnostic log too?' + #13#10#13#10 +
+                'Select No to keep them in case you install Countlet again.',
                 mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES then
       begin
         if Settings <> '' then DelTree(Settings, True, True, True);

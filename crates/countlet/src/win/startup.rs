@@ -1,5 +1,7 @@
 //! Opening Countlet when the user signs in, through their own `Run` list.
 
+use crate::diag;
+use countlet_core::health::Problem;
 use std::{
     os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
@@ -37,7 +39,9 @@ pub fn repair() {
 
 fn repair_in(run: PCWSTR, approved: PCWSTR, exe: &Path) {
     if entry(run).is_some_and(|old| !old.exists()) && !is_disabled(approved) {
-        let _ = set_in(run, approved, exe, true);
+        if let Err(e) = set_in(run, approved, exe, true) {
+            diag::failed(Problem::StartupSet, e.code().0);
+        }
     }
 }
 

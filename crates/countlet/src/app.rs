@@ -2,6 +2,7 @@
 
 use crate::{
     away::Away,
+    diag,
     dialogs::Dialogs,
     snap::Snap,
     usage::{Report, Usage},
@@ -17,6 +18,7 @@ use countlet_core::{
     clicks::{hover_icon, no_action_message, refused_message, Click, ClickAction, Column, HoverIcon},
     engine::{Action, Engine, Event, Mode, Refused, State, View},
     format::time_text,
+    health::Problem,
     geometry::{self, Anchor, Rect},
     settings::{set_aside, Command, Settings, Shape},
     usage::Ended,
@@ -44,6 +46,8 @@ const DRAG_START: f32 = 4.0;
 const RELEASE_LOST: Duration = Duration::from_millis(150);
 const MESSAGE_TIME: Duration = Duration::from_millis(2000);
 const MESSAGE_FADE: Duration = Duration::from_millis(300);
+/// The display was not updated in time, although the computer was awake.
+const MUCH_TOO_LATE: Duration = Duration::from_secs(5);
 const SAVE_AGAIN: Duration = Duration::from_millis(1500);
 
 struct Drag {
@@ -81,6 +85,8 @@ pub struct App {
     message: RefCell<Option<MessageWindow>>,
     hotkeys: RefCell<Hotkeys>,
     tick: Timer,
+    /// When the display is updated next, on the clock that stands still during sleep.
+    due: Cell<Option<Duration>>,
     key_check: Timer,
     message_end: Timer,
     outline_end: Timer,
@@ -99,7 +105,14 @@ fn secs(n: impl Into<u64>) -> Duration {
 
 impl App {
     pub fn new(path: PathBuf, usage_path: PathBuf) -> Result<Rc<Self>, Box<dyn std::error::Error>> {
+        let existed = path.exists();
         let (settings, in_the_way) = Settings::load(&path);
+        if in_the_way || existed && !path.exists() {
+            diag::failed(Problem::SettingsDamaged, i32::from(in_the_way));
+        }
+        if [&settings.usage.hidden_apps, &settings.usage.hidden_sites].iter().any(|r| !r.faults().is_empty()) {
+            diag::failed(Problem::RulesFaulty, 0);
+        }
         let ui = window::quietly(WidgetWindow::new)?;
         let digits = Rc::new(VecModel::from(vec![SharedString::new(); PLACES]));
         ui.set_digits(ModelRc::from(digits.clone()));
@@ -125,6 +138,7 @@ impl App {
             message: RefCell::default(),
             hotkeys: Hotkeys::new(None).into(),
             tick: Timer::default(),
+            due: Cell::new(None),
             key_check: Timer::default(),
             message_end: Timer::default(),
             outline_end: Timer::default(),
@@ -182,7 +196,25 @@ impl App {
             let _ = hotkeys.set(*c, *k);
         }
         self.hotkeys.replace(hotkeys);
+        self.check_shortcuts();
         Ok(())
+    }
+
+    /// Notes whether every shortcut works.
+    pub fn check_shortcuts(&self) {
+        let taken = {
+            let (s, h) = (self.settings.borrow(), self.hotkeys.borrow());
+            s.shortcuts.iter().any(|(c, k)| k.is_some() && !h.is_active(*c))
+        };
+        match (taken, diag::health().problem(Problem::ShortcutTaken.of()).is_some()) {
+            (true, false) => diag::failed(Problem::ShortcutTaken, 0),
+            (false, true) => diag::works(Problem::ShortcutTaken),
+            _ => {}
+        }
+    }
+
+    pub fn weak(&self) -> Weak<App> {
+        self.me.clone()
     }
 
     /// Shows the widget where it was last time.
@@ -295,6 +327,14 @@ impl App {
         self.fill_status(&v);
         let next = self.engine.borrow().next_change(now);
         hub::backup(next);
+        let awake = clock::awake();
+        if let Some(due) = self.due.replace(next.map(|wait| awake + wait)) {
+            match awake.checked_sub(due) {
+                Some(late) if late > MUCH_TOO_LATE => diag::failed(Problem::TimerLate, late.as_millis() as i64),
+                Some(_) => diag::works(Problem::TimerLate),
+                None => {}
+            }
+        }
         match next {
             // A little late is safer than a little early, which would need a second look.
             Some(wait) => {
@@ -501,9 +541,11 @@ impl App {
             News::Key(k) => self.key_pressed(k),
             News::OwnSound(result) => self.take_own_sound(result),
             News::Usage(r) => self.usage_news(r),
+            News::Failure => self.failure_news(),
             News::Ending => {
                 let _ = self.save_now();
                 self.end_usage();
+                diag::end();
             }
             News::KeysLost => self.stop_recording(),
             News::Surroundings => {
@@ -928,17 +970,14 @@ impl App {
 
     /// Another program may hold the file for a moment, so a failure is tried once more before it is shown.
     fn save_or_say(&self) {
-        if self.save_now().is_ok() {
-            self.failed_saves.set(0);
-            return;
-        }
-        let failed = self.failed_saves.get().saturating_add(1);
+        let done = self.save_now();
+        let failed = if done.is_ok() { 0 } else { self.failed_saves.get().saturating_add(1) };
         self.failed_saves.set(failed);
-        match failed {
-            1 => self.save_after(SAVE_AGAIN),
-            2 => self.show_message("Settings could not be saved"),
-            // Shown already. The next change tries again.
-            _ => {}
+        if failed == 1 {
+            self.save_after(SAVE_AGAIN);
+        } else {
+            // A card tells the user. The next change tries again.
+            diag::check(Problem::SettingsSave, done);
         }
     }
 

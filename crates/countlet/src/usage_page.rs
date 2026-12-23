@@ -2,20 +2,24 @@
 
 use crate::{
     app::App,
-    dialogs::{at, put},
+    diag,
+    dialogs::at,
     usage::{figures::Reach, store::Details, AppRow, Ask, Report},
     win::{clipboard, clock, link, window},
     AppEntry, Live,
 };
 use countlet_core::{
-    browser::{is_within, typed_site},
+    health::Problem,
+    log::What,
     mcp,
+    rules::{Kind, Rules},
     settings::{Keep, Unit, UsageSettings, MAX_AWAY_MINS, MAX_KEEP},
     status::{paused_text, recorded_text},
 };
-use slint::{Model, SharedString, Timer, TimerMode, VecModel};
+use slint::{SharedString, Timer, TimerMode, VecModel};
 use std::{
     cell::{Cell, RefCell},
+    collections::BTreeSet,
     path::PathBuf,
     rc::Rc,
     time::Duration,
@@ -25,13 +29,17 @@ const HOUR: i64 = 3_600_000;
 const UNITS: [Unit; 3] = [Unit::Days, Unit::Months, Unit::Years];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Question {
+pub enum Question {
     /// To save sites, or private windows.
     Allow(Details),
-    /// What an option saved that was just turned off, or a site that was just excepted.
+    /// What an option saved that was just turned off.
     Details(Details),
-    /// File and name of an app that was just excepted.
-    App(String, String),
+    /// The rule in this line matches everything.
+    Wide(Kind, usize, Box<[Rules; 2]>),
+    /// Earlier data that the rules hide now: how much, and the names.
+    Hidden { what: String, apps: BTreeSet<String>, sites: BTreeSet<String> },
+    /// To clear the diagnostic log.
+    Log,
     Older(Keep),
     All,
     /// To let AI apps read.
@@ -39,50 +47,48 @@ enum Question {
 }
 
 impl Question {
-    /// Title, detail, the main answer and the other one.
-    fn texts(&self) -> [String; 4] {
-        let texts = |a: &str, b: &str, c: &str, d: &str| [a, b, c, d].map(str::to_owned);
+    /// Title, detail, the main answer, the other one, and how to go back.
+    fn texts(&self) -> [String; 5] {
+        let texts = |a: &str, b: &str, c: &str| [a, b, c, "", "Cancel"].map(str::to_owned);
         match self {
-            Question::App(_, name) => texts(
-                "Delete its earlier data?",
-                &format!("{name} will not be recorded any more. Countlet can also delete what it has recorded for it."),
-                "Delete",
-                "Keep",
-            ),
-            Question::Older(keep) => texts(
-                "Delete older data now?",
-                &format!("Everything older than {} will be deleted.", keep.text()),
-                "Delete",
-                "",
-            ),
+            Question::Wide(kind, line, _) => {
+                let what = if *kind == Kind::Apps { "app" } else { "website" };
+                let detail = format!("The rule on line {line} matches everything, so no {what} would be recorded.");
+                [format!("Exclude every {what}?"), detail, "Exclude all".into(), String::new(), "Go back".into()]
+            }
+            Question::Hidden { what, .. } => {
+                let detail = format!("You recorded {what} before that your rules now exclude. This data is hidden from now on.");
+                ["Delete the earlier data too?".into(), detail, "Delete".into(), "Keep hidden".into(), String::new()]
+            }
+            Question::Log => texts("Clear the diagnostic log?", "It can help to find the cause of a problem.", "Clear"),
+            Question::Older(keep) => {
+                let detail = format!("Everything older than {} will be deleted permanently.", keep.text());
+                texts("Delete older data now?", &detail, "Delete")
+            }
             Question::Allow(Details::Private) => texts(
-                "Record private windows?",
-                "This records that you used private browsing, and when. Never which site.",
-                "Record",
-                "",
+                "Track private browsing time?",
+                "Countlet records when a private window is in use, but never which website.",
+                "Track",
             ),
             Question::Allow(_) => texts(
-                "Save websites?",
-                "The sites you visit can reveal health, money, beliefs and relationships.",
+                "Save visited websites?",
+                "Website names can reveal details about your health, finances, beliefs and relationships.",
                 "Save websites",
-                "",
             ),
             Question::Ai => texts(
                 "Let AI apps read your usage?",
-                "Most AI apps run in the cloud. What the AI reads leaves this computer.",
-                "Allow reading",
-                "",
+                "Most AI apps process data online, so what they read leaves this computer.",
+                "Allow",
             ),
             Question::Details(which) => {
                 let (title, what) = match which {
-                    Details::Sites => ("Delete the saved websites?".into(), "websites".into()),
-                    Details::Private => ("Delete what was saved of private windows?".into(), "private windows".into()),
-                    Details::Site(name) => ("Delete its earlier data?".into(), name.clone()),
+                    Details::Sites => ("Delete saved websites?", "websites"),
+                    Details::Private => ("Delete saved private browsing time?", "private browsing time"),
                 };
-                let detail = format!("Countlet does not save {what} any more. It can also delete what it has.");
-                [title, detail, "Delete".into(), "Keep".into()]
+                let detail = format!("Countlet no longer saves {what}. You can also delete what it saved before.");
+                [title.into(), detail, "Delete".into(), "Keep".into(), String::new()]
             }
-            Question::All => texts("Delete all usage data?", "This cannot be undone.", "Delete", ""),
+            Question::All => texts("Delete all usage data?", "This can't be undone.", "Delete"),
         }
     }
 }
@@ -92,12 +98,10 @@ pub struct UsagePage {
     today: RefCell<String>,
     trouble: Cell<&'static str>,
     question: RefCell<Option<Question>>,
-    /// An app was just excepted, and it is not known yet whether it has data.
-    excepting: RefCell<Option<String>>,
-    known: RefCell<Vec<AppRow>>,
-    rows: Rc<VecModel<AppEntry>>,
-    known_sites: RefCell<Vec<String>>,
-    site_rows: Rc<VecModel<AppEntry>>,
+    pub known: RefCell<Vec<AppRow>>,
+    pub rows: Rc<VecModel<AppEntry>>,
+    pub known_sites: RefCell<Vec<String>>,
+    pub site_rows: Rc<VecModel<AppEntry>>,
     browsers: RefCell<Vec<String>>,
     /// Whether browsers were told where Countlet is.
     linked: Cell<Option<bool>>,
@@ -142,14 +146,6 @@ fn browser_name(exe: &str) -> String {
 impl UsagePage {
     pub fn end_question(&self) {
         self.question.take();
-        self.excepting.take();
-    }
-
-    /// The name of an app, or its file without the ending if it was not seen lately.
-    fn name_of(&self, exe: &str) -> String {
-        let known = self.known.borrow();
-        let name = known.iter().find(|r| r.app.exe.eq_ignore_ascii_case(exe)).map(|r| r.app.name.clone());
-        name.unwrap_or_else(|| exe.trim_end_matches(".exe").to_owned())
     }
 }
 
@@ -171,8 +167,8 @@ impl App {
         self.usage().borrow_mut().set(&u, now);
         self.set_tip(match (u.on, u.is_paused(now)) {
             (false, _) => "Countlet",
-            (true, true) => "Countlet, usage paused",
-            (true, false) => "Countlet, recording usage",
+            (true, true) => "Countlet: usage tracking paused",
+            (true, false) => "Countlet: tracking usage",
         });
         self.link_browsers(u.needs_browsers());
         match u.paused_until.filter(|_| u.on) {
@@ -196,9 +192,10 @@ impl App {
             page.browsers.take();
         }
         if let Some(folder) = self.browser_folder() {
-            if link::register(&folder, on).is_err() && on {
+            let done = link::register(&folder, on);
+            if on && diag::check(Problem::LinkRegister, done).is_none() {
                 page.linked.set(None);
-                self.show_message("Browsers could not be told about Countlet");
+                self.show_message("Couldn't connect Countlet to your browsers");
             }
         }
     }
@@ -218,13 +215,23 @@ impl App {
         }
     }
 
-    fn change_usage(&self, change: impl FnOnce(&mut UsageSettings)) {
+    pub fn change_usage(&self, change: impl FnOnce(&mut UsageSettings)) {
+        let was = self.settings().borrow().usage.on;
         change(&mut self.settings().borrow_mut().usage);
+        let on = self.settings().borrow().usage.on;
+        if on != was {
+            diag::note(if on { What::TrackingOn } else { What::TrackingOff });
+        }
         self.apply_usage();
         self.changed();
     }
 
-    fn ask_usage(&self, a: Ask) {
+    pub fn ask_question(&self, q: Question) {
+        self.dialogs.usage.question.replace(Some(q));
+        self.fill();
+    }
+
+    pub fn ask_usage(&self, a: Ask) {
         self.usage().borrow().ask(a);
     }
 
@@ -240,17 +247,10 @@ impl App {
             Report::Trouble(why) => page.trouble.set(why.unwrap_or_default()),
             Report::Apps(rows) => {
                 page.known.replace(rows);
-                self.add_excepted();
-                if let Some(exe) = page.excepting.take() {
-                    let known = page.known.borrow();
-                    let row = known.iter().find(|r| r.recorded && r.app.exe.eq_ignore_ascii_case(&exe));
-                    if let Some(app) = row.map(|r| r.app.clone()) {
-                        page.question.replace(Some(Question::App(app.exe, app.name)));
-                    }
-                }
             }
             Report::Sites(names) => {
                 page.known_sites.replace(names);
+                self.look_for_hidden();
             }
             Report::Has(which, true) => {
                 // It may have been turned on again meanwhile.
@@ -258,7 +258,6 @@ impl App {
                 let off = match &which {
                     Details::Sites => !u.sites,
                     Details::Private => !u.private,
-                    Details::Site(name) => u.excepted_sites.contains(name),
                 };
                 if off && self.settings_in_view().is_some() {
                     page.question.replace(Some(Question::Details(which)));
@@ -272,7 +271,7 @@ impl App {
                 self.dialogs.rings.forget();
                 self.ask_all_figures();
             }
-            Report::Deleted(false) => self.show_message("The usage data could not be deleted"),
+            Report::Deleted(false) => self.show_message("Couldn't delete the usage data"),
         }
         self.fill();
     }
@@ -281,12 +280,15 @@ impl App {
         let page = &self.dialogs.usage;
         let left = u.paused_until.map_or(0, |until| (until - clock::utc()).max(0)) as u64;
         let paused = if u.on && left > 0 { paused_text(left / 1000, clock::secs_of_day()) } else { String::new() };
-        let excepted: Vec<_> = u.excepted.iter().map(|e| page.name_of(e)).collect();
-        let excepted = if excepted.is_empty() { "None".into() } else { excepted.join(", ") };
-        self.fill_apps(u);
-        self.fill_sites(u);
-        let excepted_sites: Vec<_> = u.excepted_sites.iter().cloned().collect();
-        let excepted_sites = if excepted_sites.is_empty() { "None".into() } else { excepted_sites.join(", ") };
+        let rules = |r: &Rules| match (r.faults().len(), r.count()) {
+            (0, 0) => "None".into(),
+            (0, 1) => "1 rule".into(),
+            (0, n) => format!("{n} rules"),
+            (1, _) => "1 rule needs to be corrected".into(),
+            (n, _) => format!("{n} rules need to be corrected"),
+        };
+        let (excepted, excepted_sites) = (rules(&u.hidden_apps), rules(&u.hidden_sites));
+        self.fill_lists();
         let browsers = page.browsers.borrow().join(", ");
         self.fill_rings(!page.trouble.get().is_empty());
         let (count, unit) = match u.keep {
@@ -294,7 +296,7 @@ impl App {
             Keep::Forever => (1, UNITS.len() as i32),
         };
         let question = page.question.borrow().as_ref().map(Question::texts).unwrap_or_default();
-        let [title, detail, first, second] = question.map(SharedString::from);
+        let [title, detail, first, second, back] = question.map(SharedString::from);
         self.each_live(|l| {
             l.set_usage_on(u.on);
             l.set_usage_paused(paused.as_str().into());
@@ -316,56 +318,9 @@ impl App {
             l.set_usage_detail(detail.clone());
             l.set_usage_first(first.clone());
             l.set_usage_second(second.clone());
+            l.set_usage_back(back.clone());
             l.set_usage_title(title.clone());
         });
-    }
-
-    fn fill_apps(&self, u: &UsageSettings) {
-        let page = &self.dialogs.usage;
-        let known = page.known.borrow();
-        for (i, r) in known.iter().enumerate() {
-            let entry = AppEntry { name: r.app.name.as_str().into(), excepted: u.is_excepted(&r.app.exe) };
-            put(&page.rows, i, entry);
-        }
-        while slint::Model::row_count(&*page.rows) > known.len() {
-            page.rows.remove(known.len());
-        }
-    }
-
-    /// Saved ones and excepted ones, in order.
-    fn site_list(&self) -> Vec<String> {
-        let mut all = self.dialogs.usage.known_sites.borrow().clone();
-        all.extend(self.settings().borrow().usage.excepted_sites.iter().cloned());
-        all.sort();
-        all.dedup();
-        all
-    }
-
-    fn fill_sites(&self, u: &UsageSettings) {
-        let rows = &self.dialogs.usage.site_rows;
-        let all = self.site_list();
-        while rows.row_count() > all.len() {
-            rows.remove(all.len());
-        }
-        for (i, name) in all.iter().enumerate() {
-            put(rows, i, AppEntry { name: name.as_str().into(), excepted: u.is_excepted_site(name) });
-        }
-    }
-
-    fn except_site(&self, name: String, on: bool) {
-        let mut is_new = false;
-        self.change_usage(|u| {
-            if on {
-                is_new = u.excepted_sites.insert(name.clone());
-            } else {
-                u.excepted_sites.remove(&name);
-            }
-        });
-        // "Cancel" takes the exception back, so an earlier one is not asked about.
-        if is_new && self.dialogs.usage.known_sites.borrow().iter().any(|known| is_within(known, &name)) {
-            self.dialogs.usage.question.replace(Some(Question::Details(Details::Site(name))));
-            self.fill();
-        }
     }
 
     fn save_details(&self, which: Details, on: bool) {
@@ -388,15 +343,15 @@ impl App {
     /// Writes the extension where the user can pick it.
     fn write_extension(&self) -> Option<PathBuf> {
         let folder = self.browser_folder()?;
-        link::write_extension(&folder, true).ok()?;
-        link::write_extension(&folder, false).ok()
+        let done = link::write_extension(&folder, true).and_then(|_| link::write_extension(&folder, false));
+        diag::check(Problem::LinkExtension, done)
     }
 
     pub fn copy(&self, which: i32, text: &str) {
         let d = &self.dialogs.usage;
         let Some(owner) = self.settings_in_view() else { return };
         if !clipboard::copy(owner, text) {
-            return self.show_message("The clipboard is in use. Try again");
+            return self.show_message("The clipboard is busy. Please try again");
         }
         d.copied.set(which);
         let f = self.link(|a, ()| {
@@ -407,22 +362,6 @@ impl App {
         self.fill();
     }
 
-    /// Those that were excepted earlier may be neither recorded nor open.
-    fn add_excepted(&self) {
-        let page = &self.dialogs.usage;
-        let missing: Vec<_> = {
-            let known = page.known.borrow();
-            let s = self.settings().borrow();
-            let is_known = |e: &String| known.iter().any(|r| r.app.exe.eq_ignore_ascii_case(e));
-            s.usage.excepted.iter().filter(|e| !is_known(e)).cloned().collect()
-        };
-        let mut known = page.known.borrow_mut();
-        for exe in missing {
-            let name = exe.trim_end_matches(".exe").to_owned();
-            known.push(AppRow { app: crate::usage::store::KnownApp { exe, name }, recorded: false });
-        }
-    }
-
     fn connect_details(&self, l: &Live<'_>) {
         let page = &self.dialogs.usage;
         l.set_sites(page.site_rows.clone().into());
@@ -430,37 +369,15 @@ impl App {
         l.set_extension_folder(folder.unwrap_or_default().into());
         l.on_set_save_sites(self.link(|a, on| a.save_details(Details::Sites, on)));
         l.on_set_save_private(self.link(|a, on| a.save_details(Details::Private, on)));
-        let f = self.link(|a, ()| a.ask_usage(Ask::Sites));
-        l.on_list_sites(move || f(()));
-        let f = self.link(|a, (i, on): (i32, bool)| {
-            let name = usize::try_from(i).ok().and_then(|i| a.site_list().get(i).cloned());
-            if let Some(name) = name {
-                a.except_site(name, on);
-            }
-        });
-        l.on_except_site(move |i, on| f((i, on)));
-        let f = self.link(|a, name: String| a.except_site(name, true));
-        let refuse = self.link(|a, ()| a.show_message("That is not a site, such as example.com"));
-        l.on_type_site(move |text| {
-            match typed_site(&text).and_then(|s| typed_site(&link::plain_name(&s)?)) {
-                Some(name) => f(name),
-                None if text.trim().is_empty() => return false,
-                None => {
-                    refuse(());
-                    return false;
-                }
-            }
-            true
-        });
         let f = self.link(|a, ()| {
             if a.write_extension().is_none() {
-                a.show_message("The extension could not be written");
+                a.show_message("Couldn't save the browser extension");
             }
         });
         l.on_look_for_browsers(move || f(()));
         let f = self.link(|a, ()| match a.write_extension() {
             Some(folder) => window::open_folder(&folder),
-            None => a.show_message("The folder could not be opened"),
+            None => a.show_message("Couldn't open the folder"),
         });
         l.on_open_extension_folder(move || f(()));
         l.on_copy(self.link(|a, which| {
@@ -477,7 +394,7 @@ impl App {
         let last = self.usage().borrow().folder().and_then(|f| crate::ai::last_read(&f.join("usage.db")));
         let text = match last {
             Some(t) => format!("Last read: {}", when(t, clock::day_start())),
-            None => "Nothing was read yet".into(),
+            None => "No AI app has read your usage yet".into(),
         };
         if self.dialogs.usage.ai_read.replace(text.clone()) != text {
             self.fill();
@@ -502,6 +419,7 @@ impl App {
     pub fn connect_usage(&self, l: &Live<'_>) {
         self.connect_ai(l);
         self.connect_details(l);
+        self.connect_rules(l);
         self.connect_rings(l);
         l.set_apps(self.dialogs.usage.rows.clone().into());
         l.on_set_usage(self.link(|a, on| {
@@ -530,22 +448,6 @@ impl App {
         l.on_set_away(self.link(|a, n: i32| {
             a.change_usage(|u| u.away_mins = n.clamp(1, MAX_AWAY_MINS.into()) as u8);
         }));
-        let f = self.link(|a, ()| a.ask_usage(Ask::Apps));
-        l.on_list_apps(move || f(()));
-        let f = self.link(|a, (i, on): (i32, bool)| {
-            let Some(row) = usize::try_from(i).ok().and_then(|i| a.dialogs.usage.known.borrow().get(i).cloned())
-            else {
-                return;
-            };
-            a.change_usage(|u| u.except(&row.app.exe, on));
-            a.ask_all_figures();
-            if on {
-                // This also writes what is still in memory, so the answer is up to date.
-                a.dialogs.usage.excepting.replace(Some(row.app.exe));
-                a.ask_usage(Ask::Apps);
-            }
-        });
-        l.on_except_app(move |i, on| f((i, on)));
         let f = self.link(|a, (n, unit): (i32, i32)| {
             let n = n.clamp(1, MAX_KEEP.into()) as u16;
             let keep = at(&UNITS, unit).map_or(Keep::Forever, |unit| Keep::For(n, unit));
@@ -571,13 +473,16 @@ impl App {
     fn answer_usage(&self, answer: i32) {
         let Some(q) = self.dialogs.usage.question.take() else { return };
         match (q, answer) {
-            (Question::App(exe, _), 1) => {
-                self.ask_usage(Ask::ForgetApp(exe));
+            (Question::Wide(_, _, rules), 1) => self.save_rules(*rules),
+            (Question::Hidden { apps, sites, .. }, 1) => {
+                for (kind, names) in [(Kind::Apps, apps), (Kind::Sites, sites)] {
+                    if !names.is_empty() {
+                        self.ask_usage(Ask::ForgetNames(kind, names));
+                    }
+                }
+                self.ask_usage(Ask::Sites);
             }
-            (Question::App(exe, _), 0) => {
-                self.change_usage(|u| u.except(&exe, false));
-                self.ask_all_figures();
-            }
+            (Question::Log, 1) => self.clear_log(),
             (Question::Older(keep), 1) => {
                 self.change_usage(|u| u.keep = keep);
                 self.ask_usage(Ask::ForgetOlder(keep));
@@ -590,11 +495,6 @@ impl App {
                 self.ask_usage(Ask::ForgetDetails(which));
                 self.ask_usage(Ask::Sites);
             }
-            (Question::Details(Details::Site(name)), 0) => {
-                self.change_usage(|u| {
-                    u.excepted_sites.remove(&name);
-                });
-            }
             _ => {}
         }
         self.fill();
@@ -603,7 +503,7 @@ impl App {
     fn open_usage_folder(&self) {
         match self.usage().borrow().folder().filter(|dir| std::fs::create_dir_all(dir).is_ok()) {
             Some(folder) => window::open_folder(&folder),
-            None => self.show_message("The folder could not be opened"),
+            None => self.show_message("Couldn't open the folder"),
         }
     }
 }

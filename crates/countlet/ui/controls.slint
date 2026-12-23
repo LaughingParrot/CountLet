@@ -202,7 +202,8 @@ export component TextButton inherits Field {
     callback clicked();
     width: label.preferred-width + 28px;
     accessible-role: button;
-    background: main ? (touch.has-hover ? #0f9d70 : #0d8c64) : touch.has-hover && enabled ? Theme.picked : Theme.field;
+    opacity: main && !enabled ? 0.45 : 1;
+    background: main ? (touch.has-hover && enabled ? #0f9d70 : #0d8c64) : touch.has-hover && enabled ? Theme.picked : Theme.field;
     label := Label { text: root.text; font-size: 13px; color: main ? white : enabled ? Theme.text : Theme.disabled; }
     touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
@@ -301,6 +302,8 @@ export component Question inherits FocusScope {
     in property <string> detail;
     in property <string> first;
     in property <string> second;
+    // Nothing if the first two are all there is to choose.
+    in property <string> back: "Cancel";
     callback answered(int);
     init => { self.focus(); }
     key-pressed(e) => {
@@ -325,7 +328,7 @@ export component Question inherits FocusScope {
             height: 30px;
             spacing: 8px;
             alignment: end;
-            TextButton { text: "Cancel"; clicked => { answered(0); } }
+            if back != "": TextButton { text: back; clicked => { answered(0); } }
             if second != "": TextButton { text: second; clicked => { answered(2); } }
             TextButton { text: first; main: true; clicked => { answered(1); } }
         }

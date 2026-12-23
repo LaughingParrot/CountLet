@@ -182,6 +182,8 @@ log 0.4.35  (MIT)
     https://github.com/rust-lang/log
 num-traits 0.2.19  (MIT)
     https://github.com/rust-num/num-traits
+regex-lite 0.1.9  (MIT)
+    https://github.com/rust-lang/regex
 --------------------------------------------------------------------------------
 
 Copyright (c) 2014 The Rust Project Developers

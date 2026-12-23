@@ -1,6 +1,6 @@
 //! The user's choices, and the file that keeps them.
 
-use crate::{browser::{self, Shown}, clicks::ClickSetup, engine::Mode, geometry::Anchor, hotkey::Hotkey};
+use crate::{browser::{self, Shown}, clicks::ClickSetup, engine::Mode, geometry::Anchor, hotkey::Hotkey, rules::{self, Kind, Rules}};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, BTreeSet}, fs, io, path::Path, thread, time::Duration};
 
@@ -32,18 +32,18 @@ impl Command {
             Command::StartPause => "Start / Pause",
             Command::Stop => "Stop",
             Command::Restart => "Restart",
-            Command::SwitchShape => "Switch Shape",
-            Command::Follow => "Follow Active Window",
+            Command::SwitchShape => "Switch shape",
+            Command::Follow => "Follow active window",
         }
     }
 
     pub fn detail(self) -> &'static str {
         match self {
             Command::StartPause => "Start, pause or resume",
-            Command::Stop => "Stop and return to the start",
-            Command::Restart => "Start again from the beginning",
-            Command::SwitchShape => "Change between pill and disc",
-            Command::Follow => "Turn following on or off",
+            Command::Stop => "Stop and reset",
+            Command::Restart => "Start over from the beginning",
+            Command::SwitchShape => "Switch between the pill and disc",
+            Command::Follow => "Turn Follow active window on or off",
         }
     }
 
@@ -147,14 +147,21 @@ pub struct UsageSettings {
     pub paused_until: Option<i64>,
     pub away_mins: u8,
     pub keep: Keep,
-    /// File names of programs that are never recorded, in lower case.
-    pub excepted: BTreeSet<String>,
+    /// Apps that are never recorded.
+    #[serde(deserialize_with = "rules::read_apps", serialize_with = "rules::write")]
+    pub hidden_apps: Rules,
+    #[serde(deserialize_with = "rules::read_sites", serialize_with = "rules::write")]
+    pub hidden_sites: Rules,
     /// Save the sites that a browser with the extension shows.
     pub sites: bool,
     /// Save that a private or unknown browser window was in front.
     pub private: bool,
-    pub excepted_sites: BTreeSet<String>,
     pub ai: AiSettings,
+    /// How earlier versions kept what is never recorded.
+    #[serde(skip_serializing)]
+    pub excepted: BTreeSet<String>,
+    #[serde(skip_serializing)]
+    pub excepted_sites: BTreeSet<String>,
 }
 
 /// What an AI app on this computer may read.
@@ -173,32 +180,24 @@ impl Default for UsageSettings {
             paused_until: None,
             away_mins: 5,
             keep: Keep::For(1, Unit::Years),
-            excepted: BTreeSet::new(),
+            hidden_apps: Rules::new(Kind::Apps, ""),
+            hidden_sites: Rules::new(Kind::Sites, ""),
             sites: false,
             private: false,
-            excepted_sites: BTreeSet::new(),
             ai: AiSettings::default(),
+            excepted: BTreeSet::new(),
+            excepted_sites: BTreeSet::new(),
         }
     }
 }
 
 impl UsageSettings {
     pub fn is_excepted(&self, exe: &str) -> bool {
-        self.excepted.contains(&exe.to_lowercase())
+        self.hidden_apps.matches(exe)
     }
 
-    /// An excepted site stands for everything below it too: `bank.com` for `online.bank.com`.
     pub fn is_excepted_site(&self, name: &str) -> bool {
-        self.excepted_sites.iter().any(|e| browser::is_within(name, e))
-    }
-
-    pub fn except(&mut self, exe: &str, yes: bool) {
-        let exe = exe.to_lowercase();
-        if yes {
-            self.excepted.insert(exe);
-        } else {
-            self.excepted.remove(&exe);
-        }
+        self.hidden_sites.matches(name)
     }
 
     /// Whether this may be written down now.
@@ -237,8 +236,27 @@ impl UsageSettings {
         // What is not saved cannot be shared, and saving it again must not share it silently.
         self.ai.sites &= self.sites;
         self.ai.private &= self.private;
-        self.excepted = self.excepted.iter().map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty()).collect();
-        self.excepted_sites = self.excepted_sites.iter().filter_map(|s| browser::site(s)).collect();
+        for exe in std::mem::take(&mut self.excepted) {
+            self.hidden_apps.add(exe.trim());
+        }
+        for name in std::mem::take(&mut self.excepted_sites).iter().filter_map(|s| browser::site(s)) {
+            self.hidden_sites.add(&name);
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Diagnostics {
+    /// Show a card when a component fails.
+    pub notify: bool,
+    /// The last crash that the user was asked about, and when, in UTC milliseconds.
+    pub asked: Option<(String, i64)>,
+}
+
+impl Default for Diagnostics {
+    fn default() -> Self {
+        Diagnostics { notify: true, asked: None }
     }
 }
 
@@ -388,6 +406,7 @@ pub struct Settings {
     pub snap: SnapSettings,
     pub away: AwaySettings,
     pub usage: UsageSettings,
+    pub diagnostics: Diagnostics,
 }
 
 impl Default for Settings {
@@ -408,6 +427,7 @@ impl Default for Settings {
             snap: SnapSettings::default(),
             away: AwaySettings::default(),
             usage: UsageSettings::default(),
+            diagnostics: Diagnostics::default(),
         }
     }
 }
@@ -483,7 +503,7 @@ impl Settings {
             ESCAPE if plain => Recorded::Cancel,
             BACKSPACE if plain => Recorded::Clear,
             _ if !(h.ctrl || h.alt || h.win) => Recorded::Refuse("Add Ctrl, Alt or Win".into()),
-            _ if !h.is_allowed() => Recorded::Refuse("This key cannot be used".into()),
+            _ if !h.is_allowed() => Recorded::Refuse("This key can't be used".into()),
             _ => match self.same_shortcut(h, c) {
                 Some(other) => Recorded::Refuse(format!("Already used for {}", other.name())),
                 None => Recorded::Accept(h),
@@ -537,7 +557,7 @@ mod tests {
 
     #[test]
     fn shortcut_names_start_every_word_with_a_capital() {
-        assert_eq!(Command::ALL.map(Command::name), ["Start / Pause", "Stop", "Restart", "Switch Shape", "Follow Active Window"]);
+        assert_eq!(Command::ALL.map(Command::name), ["Start / Pause", "Stop", "Restart", "Switch shape", "Follow active window"]);
     }
 
     #[test]
@@ -611,7 +631,7 @@ mod tests {
         for json in ["{}", r#"{"duration_secs":60,"alert_secs":2}"#, r#"{"usage":{"files":true}}"#] {
             let u = Settings::load(&file("usage", Some(json))).0.usage;
             assert_eq!(
-                (u.on, u.paused_until, u.away_mins, u.keep, u.excepted.len()),
+                (u.on, u.paused_until, u.away_mins, u.keep, u.hidden_apps.count()),
                 (false, None, 5, Keep::For(1, Unit::Years), 0)
             );
         }
@@ -626,7 +646,7 @@ mod tests {
         assert!(!u.shares(&site), "the main switch is off");
         u.ai.on = true;
         assert!(u.shares(&site) && !u.shares(&Shown::Private));
-        u.excepted_sites.insert("a.org".into());
+        u.hidden_sites.add("a.org");
         assert!(!u.shares(&site));
         let json = r#"{"usage":{"sites":false,"private":true,"ai":{"on":true,"sites":true,"private":true}}}"#;
         let path = file("usage-ai", Some(json));
@@ -642,7 +662,7 @@ mod tests {
         let site = |n: &str| Shown::Site(n.into());
         assert!(!u.records(&site("a.org")) && !u.records(&Shown::Private) && !u.needs_browsers());
         u.sites = true;
-        u.excepted_sites.insert("bank.com".into());
+        u.hidden_sites.add("bank.com");
         assert!(u.records(&site("a.org")) && !u.records(&site("bank.com")) && !u.records(&Shown::Private));
         assert!(!u.records(&site("online.bank.com")) && u.records(&site("mybank.com")) && u.records(&site("com")));
         assert!(!u.needs_browsers(), "tracking itself is off");
@@ -650,7 +670,7 @@ mod tests {
         assert!(u.needs_browsers());
         let json = r#"{"usage":{"excepted_sites":["WWW.Bank.com","http://x/y"," "]}}"#;
         let u = Settings::load(&file("usage-sites", Some(json))).0.usage;
-        assert_eq!(u.excepted_sites.into_iter().collect::<Vec<_>>(), ["bank.com"]);
+        assert_eq!(u.hidden_sites.text(), "bank.com\n");
     }
 
     #[test]
@@ -658,19 +678,23 @@ mod tests {
         let of = |json: &str| Settings::load(&file("usage-limits", Some(json))).0.usage;
         let u = of(r#"{"usage":{"away_mins":0,"keep":{"For":[0,"Days"]},"excepted":["Discord.EXE"," "]}}"#);
         assert_eq!((u.away_mins, u.keep), (1, Keep::For(1, Unit::Days)));
-        assert!(u.is_excepted("discord.exe") && u.excepted.len() == 1);
+        assert!(u.is_excepted("discord.exe") && u.hidden_apps.count() == 1);
         let u = of(r#"{"usage":{"away_mins":200,"keep":{"For":[5000,"Years"]}}}"#);
         assert_eq!((u.away_mins, u.keep), (60, Keep::For(999, Unit::Years)));
         assert_eq!(of(r#"{"usage":{"keep":"Forever"}}"#).keep, Keep::Forever);
     }
 
     #[test]
-    fn exceptions_ignore_capitals() {
-        let mut u = UsageSettings::default();
-        u.except("Discord.EXE", true);
-        assert!(u.is_excepted("discord.exe") && u.is_excepted("DISCORD.exe") && !u.is_excepted("chrome.exe"));
-        u.except("discord.EXE", false);
-        assert_eq!(u, UsageSettings::default());
+    fn exclusion_rules_are_saved_as_written() {
+        let old = r#"{"usage":{"excepted":["!odd.exe","b.exe"],"hidden_apps":"! mine\n*game*\n/(broken/"}}"#;
+        let path = file("usage-rules", Some(old));
+        let s = Settings::load(&path).0;
+        assert_eq!(s.usage.hidden_apps.text(), "! mine\n*game*\n/(broken/\n/^!odd\\.exe$/\nb.exe\n");
+        assert!(s.usage.is_excepted("!ODD.exe") && s.usage.is_excepted("b.exe") && s.usage.is_excepted("gamebar.exe"));
+        s.save(&path).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("excepted"), "earlier lists are gone");
+        assert_eq!(Settings::load(&path).0, s);
+        assert_eq!(Settings::peek(&path).usage, s.usage);
     }
 
     #[test]
@@ -867,7 +891,7 @@ mod tests {
         assert_eq!(try_it(key(false, 0x1B)), Recorded::Cancel);
         assert_eq!(try_it(key(false, 0x08)), Recorded::Clear);
         assert_eq!(try_it(key(false, 0x41)), Recorded::Refuse("Add Ctrl, Alt or Win".into()));
-        assert_eq!(try_it(key(true, 0x14)), Recorded::Refuse("This key cannot be used".into()));
+        assert_eq!(try_it(key(true, 0x14)), Recorded::Refuse("This key can't be used".into()));
         assert_eq!(try_it(Command::Stop.default_key()), Recorded::Refuse("Already used for Stop".into()));
         assert_eq!(try_it(key(true, 0x41)), Recorded::Accept(key(true, 0x41)));
         let own = Command::Restart.default_key();

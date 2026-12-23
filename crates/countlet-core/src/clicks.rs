@@ -50,9 +50,9 @@ impl ClickAction {
             ClickAction::Pause => "Pause",
             ClickAction::Restart => "Restart",
             ClickAction::Stop => "Stop",
-            ClickAction::SwitchShape => "Switch Shape",
+            ClickAction::SwitchShape => "Switch shape",
             ClickAction::Settings => "Settings",
-            ClickAction::NoAction => "No Action",
+            ClickAction::NoAction => "No action",
         }
     }
 }
@@ -238,12 +238,12 @@ pub fn no_action_message(c: Click, was_changed: bool, m: Mode) -> &'static str {
 
 pub fn refused_message(r: Refused, m: Mode) -> &'static str {
     match (r, m) {
-        (Refused::NothingToPause | Refused::AlreadyStopped, Mode::Timer) => "Timer is not running",
-        (Refused::NothingToPause | Refused::AlreadyStopped, Mode::Stopwatch) => "Stopwatch is not running",
-        (Refused::NothingToResume, Mode::Timer) => "Timer is not paused",
-        (Refused::NothingToResume, Mode::Stopwatch) => "Stopwatch is not paused",
-        (Refused::AlreadyRunning, Mode::Timer) => "Timer is already running",
-        (Refused::AlreadyRunning, Mode::Stopwatch) => "Stopwatch is already running",
+        (Refused::NothingToPause | Refused::AlreadyStopped, Mode::Timer) => "The timer isn't running",
+        (Refused::NothingToPause | Refused::AlreadyStopped, Mode::Stopwatch) => "The stopwatch isn't running",
+        (Refused::NothingToResume, Mode::Timer) => "The timer isn't paused",
+        (Refused::NothingToResume, Mode::Stopwatch) => "The stopwatch isn't paused",
+        (Refused::AlreadyRunning, Mode::Timer) => "The timer is already running",
+        (Refused::AlreadyRunning, Mode::Stopwatch) => "The stopwatch is already running",
     }
 }
 
@@ -280,16 +280,16 @@ mod tests {
     fn messages_name_the_mode() {
         use Mode::{Stopwatch, Timer};
         for (r, timer, stopwatch) in [
-            (Refused::NothingToPause, "Timer is not running", "Stopwatch is not running"),
-            (Refused::AlreadyStopped, "Timer is not running", "Stopwatch is not running"),
-            (Refused::NothingToResume, "Timer is not paused", "Stopwatch is not paused"),
-            (Refused::AlreadyRunning, "Timer is already running", "Stopwatch is already running"),
+            (Refused::NothingToPause, "The timer isn't running", "The stopwatch isn't running"),
+            (Refused::AlreadyStopped, "The timer isn't running", "The stopwatch isn't running"),
+            (Refused::NothingToResume, "The timer isn't paused", "The stopwatch isn't paused"),
+            (Refused::AlreadyRunning, "The timer is already running", "The stopwatch is already running"),
         ] {
             assert_eq!(refused_message(r, Timer), timer);
             assert_eq!(refused_message(r, Stopwatch), stopwatch);
         }
-        assert_eq!(no_action_message(Click::Shift, false, Timer), "Timer is not running");
-        assert_eq!(no_action_message(Click::Ctrl, false, Stopwatch), "Stopwatch is not running");
+        assert_eq!(no_action_message(Click::Shift, false, Timer), "The timer isn't running");
+        assert_eq!(no_action_message(Click::Ctrl, false, Stopwatch), "The stopwatch isn't running");
         assert_eq!(no_action_message(Click::Shift, true, Timer), "No action assigned");
         assert_eq!(no_action_message(Click::Plain, true, Stopwatch), "No action assigned");
     }
@@ -362,6 +362,6 @@ mod tests {
     fn every_action_has_its_own_name() {
         let names: std::collections::BTreeSet<_> = ClickAction::ALL.iter().map(|a| a.name()).collect();
         assert_eq!(names.len(), 8);
-        assert_eq!(ClickAction::NoAction.name(), "No Action");
+        assert_eq!(ClickAction::NoAction.name(), "No action");
     }
 }

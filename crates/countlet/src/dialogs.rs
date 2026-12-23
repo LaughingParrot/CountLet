@@ -2,7 +2,10 @@
 
 use crate::{
     app::App,
+    diag,
+    help_page::HelpPage,
     rings::Rings,
+    rules_page::RulesPage,
     usage_page::UsagePage,
     win::{clock, dialog, own_sound, sound, startup, theme, window},
     ClickCell, ClickRow, Live, PanelWindow, SettingsWindow, ShortcutRow, Tray, WidgetState,
@@ -10,6 +13,7 @@ use crate::{
 use countlet_core::{
     clicks::{Click, ClickAction, ClickSetup, ClickTable, Column, Keep},
     engine::{Action, Mode, State, View},
+    health::Problem,
     geometry::{self, Rect},
     hotkey::Hotkey,
     settings::{duration_from_parts, Command, Recorded, Shape, Theme, MAX_ALERT_SECS, OWN_SOUND},
@@ -61,6 +65,8 @@ pub struct Dialogs {
     click_cells: RefCell<Vec<Rc<VecModel<ClickCell>>>>,
     pub usage: UsagePage,
     pub rings: Rings,
+    pub rules: RulesPage,
+    pub help: HelpPage,
 }
 
 fn mode_at(i: i32) -> Mode {
@@ -99,7 +105,9 @@ impl App {
         // The icon's window may be made only after the first turn of the event loop.
         if !window::watch_tray() {
             Timer::single_shot(Duration::from_millis(500), || {
-                window::watch_tray();
+                if !window::watch_tray() {
+                    diag::failed(Problem::TrayIcon, 0);
+                }
             });
         }
         Ok(())
@@ -181,9 +189,12 @@ impl App {
     }
 
     pub fn open_report(&self) {
-        self.open_settings();
+        self.open_page(REPORT_PAGE);
+    }
+
+    pub fn with_settings(&self, f: impl FnOnce(&SettingsWindow)) {
         if let Some(s) = self.dialogs.settings.borrow().as_ref() {
-            s.set_page(REPORT_PAGE);
+            f(s);
         }
     }
 
@@ -249,6 +260,7 @@ impl App {
             self.hover_face(false);
             let _ = s.hide();
             Timer::single_shot(Duration::ZERO, move || drop(s));
+            self.end_report();
             self.end_questions();
             self.show_or_hide();
         }
@@ -429,6 +441,8 @@ impl App {
         };
         let startup = startup::is_on();
         self.fill_usage(&s.usage);
+        self.fill_rules();
+        self.fill_help();
         self.each_live(|l| {
             l.set_stopwatch(stopwatch);
             l.set_hours(hr);
@@ -460,7 +474,7 @@ impl App {
             let key = s.shortcuts.get(&c).copied().flatten();
             let warning = match d.refused.borrow().as_ref() {
                 Some((which, text)) if *which == c => text.clone(),
-                _ if key.is_some() && !self.hotkeys().borrow().is_active(c) => "Used by another app".into(),
+                _ if key.is_some() && !self.hotkeys().borrow().is_active(c) => "In use by another app".into(),
                 _ => String::new(),
             };
             let keys: Vec<SharedString> =
@@ -552,10 +566,11 @@ impl App {
             a.changed();
         }));
         l.on_set_startup(self.link(|a, on| {
-            let failed = startup::set(on).is_err();
+            let done = startup::set(on).map_err(std::io::Error::from);
+            let failed = diag::check(Problem::StartupSet, done).is_none();
             a.fill();
             if failed {
-                a.show_message("Windows did not allow this change");
+                a.show_message("Windows didn't allow this change");
             }
         }));
         let f = self.link(|a, ()| a.open_settings());
@@ -580,7 +595,7 @@ impl App {
         l.on_reset_row(self.link(|a, r: i32| {
             let Some(click) = at(&Click::ALL, r) else { return };
             let mode = a.tab_mode();
-            a.reset("Row reset", |s| s.table_mut(mode).reset_row(click));
+            a.reset("Actions reset", |s| s.table_mut(mode).reset_row(click));
         }));
         l.on_reset_clicks(self.link(|a, both| a.reset_clicks(both == 1)));
         l.on_choose_per_mode(self.link(App::choose_per_mode));
@@ -610,6 +625,7 @@ impl App {
         l.on_set_when_floating(self.link(App::set_when_floating));
         l.on_set_when_full(self.link(App::set_when_full));
         self.connect_usage(l);
+        self.connect_help(l);
     }
 
     pub fn changed(&self) {
@@ -682,10 +698,11 @@ impl App {
         self.record(-1);
         let taken = self.hotkeys().borrow_mut().set(c, new).is_err();
         if taken {
-            self.dialogs.refused.replace(Some((c, "Used by another app".into())));
+            self.dialogs.refused.replace(Some((c, "In use by another app".into())));
         } else {
             self.settings().borrow_mut().shortcuts.insert(c, new);
         }
+        self.check_shortcuts();
         self.changed();
     }
 

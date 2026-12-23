@@ -1,0 +1,218 @@
+import { Theme } from "theme.slint";
+import { Live, AppEntry } from "live.slint";
+import { Icon, Label, TextButton } from "controls.slint";
+import { Overlay, ScrollMark, Sheet } from "overlay.slint";
+
+component HelpLine inherits Rectangle {
+    in property <string> rule;
+    in property <string> meaning;
+    in property <bool> last;
+    height: 48px;
+    Label { x: 0px; width: 150px; text: rule; font-family: "Consolas"; font-size: 13px; }
+    Label { x: 160px; width: parent.width - 160px; text: meaning; font-size: 13px; color: Theme.text2; wrap: word-wrap; }
+    if !last: Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+}
+
+// What is never recorded, as a list of rules. Each kind keeps its text while the other one is shown.
+export component Exclusions inherits Rectangle {
+    // 0 for apps, 1 for websites.
+    in-out property <int> kind;
+    callback done();
+
+    property <string> app-text: Live.app-rules;
+    property <string> site-text: Live.site-rules;
+    property <bool> is-changed;
+    property <bool> helping;
+    property <bool> adding;
+    property <length> line: two.preferred-height - one.preferred-height;
+    property <int> saved: Live.rules-saved;
+    changed saved => { done(); }
+
+    function check() { Live.check-rules(kind, app-text, site-text); }
+    function show(which: int) {
+        kind = which;
+        adding = false;
+        input.text = which == 0 ? app-text : site-text;
+        view.content-y = 0px;
+        view.content-x = 0px;
+        check();
+    }
+    function take(text: string) {
+        if (kind == 0) { app-text = text; } else { site-text = text; }
+        is-changed = true;
+        check();
+    }
+    // What was typed must not be lost by a stray click.
+    function leave() { if (!is-changed) { done(); } }
+    init => {
+        Live.list-apps();
+        Live.list-sites();
+        show(kind);
+        input.focus();
+    }
+
+    Overlay {
+        done => { root.leave(); }
+        Sheet {
+            width: 560px;
+            height: min(root.height - 40px, 600px);
+            Label { x: 24px; y: 20px; text: "Exclusions"; font-size: 19px; strong: true; }
+            Label { x: 24px; y: 50px; text: "Countlet never records anything that matches these rules."; font-size: 13px; color: Theme.text2; }
+
+            Rectangle {
+                x: 24px;
+                y: 80px;
+                width: 172px;
+                height: 32px;
+                border-radius: 6px;
+                background: Theme.box;
+                for name[i] in ["Apps", "Websites"]: Rectangle {
+                    x: 3px + i * 74px;
+                    y: 3px;
+                    width: i == 0 ? 74px : 92px;
+                    height: 26px;
+                    border-radius: 4px;
+                    background: kind == i ? Theme.picked : transparent;
+                    accessible-role: tab;
+                    accessible-label: name;
+                    Label { text: name; font-size: 13px; strong: kind == i; color: kind == i ? Theme.text : Theme.text2; }
+                    TouchArea { clicked => { if (kind != i) { show(i); } } }
+                }
+            }
+            TextButton { x: parent.width - self.width - 24px; y: 81px; text: adding ? "Back to rules" : "Add from list"; clicked => { adding = !adding; } }
+
+            sheet := Rectangle {
+                x: 24px;
+                y: 122px;
+                width: parent.width - 48px;
+                height: parent.height - 122px - 116px;
+                border-radius: 6px;
+                border-width: 1px;
+                border-color: Theme.field-edge;
+                background: Theme.box;
+                clip: true;
+
+                one := Label { visible: false; text: "0"; font-family: "Consolas"; font-size: 13px; }
+                two := Label { visible: false; text: "0\n0"; font-family: "Consolas"; font-size: 13px; }
+
+                if !adding: Rectangle { x: 0px; width: 42px; background: Theme.box; }
+                if !adding: Rectangle {
+                    clip: true;
+                    for n in Live.rules-faulty: Rectangle {
+                        y: 8px + (n - 1) * line + view.content-y;
+                        height: line;
+                        background: Theme.danger.with-alpha(0.16);
+                    }
+                    Label {
+                        x: 0px;
+                        y: 8px + view.content-y;
+                        width: 32px;
+                        height: self.preferred-height;
+                        text: Live.rules-numbers;
+                        font-family: "Consolas";
+                        font-size: 13px;
+                        color: Theme.text3;
+                        horizontal-alignment: right;
+                        vertical-alignment: top;
+                    }
+                }
+                view := Flickable {
+                    x: 42px;
+                    width: parent.width - 42px;
+                    interactive: false;
+                    visible: !adding;
+                    content-width: max(self.width, input.preferred-width + 24px);
+                    content-height: max(self.height, input.preferred-height + 20px);
+                    // The same text four times, each with the lines of one kind, gives every line its colour.
+                    for layer in [
+                        { text: Live.rules-names, ink: Theme.text },
+                        { text: Live.rules-notes, ink: Theme.text3 },
+                        { text: Live.rules-wildcards, ink: Theme.blue },
+                        { text: Live.rules-expressions, ink: Theme.violet },
+                    ]: Label {
+                        x: 10px;
+                        y: 8px;
+                        width: view.content-width - 20px;
+                        height: view.content-height - 16px;
+                        text: layer.text;
+                        color: layer.ink;
+                        font-family: "Consolas";
+                        font-size: 13px;
+                        vertical-alignment: top;
+                    }
+                    property <Point> spot;
+                    input := TextInput {
+                        x: 10px;
+                        y: 8px;
+                        width: view.content-width - 20px;
+                        height: view.content-height - 16px;
+                        accessible-label: "Exclusion rules";
+                        single-line: false;
+                        wrap: no-wrap;
+                        color: transparent;
+                        font-family: "Consolas";
+                        font-size: 13px;
+                        font-weight: 400;
+                        vertical-alignment: top;
+                        selection-background-color: Theme.green.with-alpha(0.45);
+                        selection-foreground-color: transparent;
+                        edited => { take(self.text); }
+                        cursor-position-changed(at) => {
+                            view.spot = at;
+                            // As little as possible, so that the cursor stays in sight.
+                            view.content-y = max(-at.y, min(0px, view.height - line - 20px - at.y, view.content-y));
+                            view.content-x = max(-at.x, min(0px, view.width - 40px - at.x, view.content-x));
+                        }
+                    }
+                    // With see-through text, the usual cursor cannot be seen either.
+                    if input.has-focus: Rectangle { x: 10px + view.spot.x; y: 8px + view.spot.y; width: 1.5px; height: line; background: Theme.text; }
+                }
+                if !adding: ScrollMark { x: parent.width - 7px; y: 3px; height: parent.height - 6px; content: view.content-height; at: view.content-y; }
+
+                if adding: Rectangle {
+                    property <[AppEntry]> entries: kind == 0 ? Live.apps : Live.sites;
+                    if entries.length == 0: Label { text: kind == 0 ? "Looking for apps…" : "No websites have been recorded yet"; font-size: 13px; color: Theme.text2; }
+                    list := Flickable {
+                        content-height: entries.length * 38px + 8px;
+                        for e[i] in entries: Rectangle {
+                            x: 14px;
+                            y: 4px + i * 38px;
+                            width: list.width - 30px;
+                            height: 38px;
+                            Label { x: 0px; width: parent.width * 0.5; text: e.name; overflow: elide; }
+                            Label { x: parent.width * 0.5 + 8px; width: parent.width * 0.5 - 90px; text: e.file; font-size: 12px; color: Theme.text3; overflow: elide; }
+                            if e.excepted: Label { x: parent.width - self.width - 6px; text: "Excluded"; font-size: 12.5px; color: Theme.accent-text; }
+                            if !e.excepted: TextButton { x: parent.width - self.width; y: 5px; height: 28px; text: "Add"; clicked => { take(Live.add-rule(kind, i, kind == 0 ? app-text : site-text)); input.text = kind == 0 ? app-text : site-text; } }
+                            Rectangle { y: 37px; height: 1px; background: Theme.line; }
+                        }
+                    }
+                    ScrollMark { x: parent.width - 7px; y: 3px; height: parent.height - 6px; content: list.content-height; at: list.content-y; }
+                }
+            }
+
+            if Live.rules-fault != "": Icon { x: 24px; y: parent.height - 107px; width: 16px; text: "\u{E783}"; font-size: 14px; color: Theme.danger; }
+            Label { x: Live.rules-fault != "" ? 46px : 24px; y: parent.height - 108px; width: parent.width - self.x - 24px; text: Live.rules-fault != "" ? Live.rules-fault : Live.rules-matches; font-size: 13px; color: Live.rules-fault != "" ? Theme.danger : Theme.text2; overflow: elide; }
+            Label { x: 24px; y: parent.height - 84px; width: parent.width - 48px; text: Live.rules-fault != "" ? Live.rules-matches : "Saved on this computer without encryption. Never sent or logged."; font-size: 12.5px; color: Live.rules-fault != "" ? Theme.text2 : Theme.text3; overflow: elide; }
+
+            TextButton { x: 24px; y: parent.height - 48px; text: "Rule help"; clicked => { helping = true; } }
+            TextButton { x: save.x - self.width - 8px; y: parent.height - 48px; text: "Cancel"; clicked => { done(); } }
+            save := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Save"; main: true; enabled: Live.rules-fault == ""; clicked => { Live.save-rules(app-text, site-text); } }
+        }
+    }
+    if helping: Overlay {
+        done => { helping = false; }
+        Sheet {
+            width: 500px;
+            height: 352px;
+            Label { x: 24px; y: 18px; text: "Rule help"; font-size: 16px; strong: true; }
+            for h[i] in [
+                { rule: "shop.example", meaning: "This website and everything below it, such as m.shop.example" },
+                { rule: "notes.exe", meaning: "One app, by its file name" },
+                { rule: "*game*", meaning: "Any name that contains “game”. The * stands for any text" },
+                { rule: "/^chat[0-9]/", meaning: "A regular expression, for exact control" },
+                { rule: "! text", meaning: "A note for yourself. Countlet ignores it" },
+            ]: HelpLine { x: 24px; y: 48px + i * 48px; width: parent.width - 48px; rule: h.rule; meaning: h.meaning; last: i == 4; }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 46px; text: "Close"; main: true; clicked => { helping = false; } }
+        }
+    }
+}

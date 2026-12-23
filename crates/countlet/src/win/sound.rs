@@ -1,6 +1,7 @@
 //! Alert sounds from the Windows sound folder.
 
-use countlet_core::settings::{Settings, OWN_SOUND};
+use crate::diag;
+use countlet_core::{health::Problem, settings::{Settings, OWN_SOUND}};
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
@@ -8,7 +9,7 @@ use std::{
 };
 use windows::{
     core::{w, HSTRING, PCWSTR},
-    Win32::Media::Audio::*,
+    Win32::{Foundation::GetLastError, Media::Audio::*},
 };
 
 thread_local!(static STOP: RefCell<slint::Timer> = RefCell::new(slint::Timer::default()));
@@ -65,7 +66,10 @@ pub fn play_for(file: &str, own: &Path, length: Duration) {
         let path = HSTRING::from(path.as_os_str());
         unsafe { PlaySoundW(&path, None, SND_ASYNC | SND_LOOP | SND_FILENAME | SND_NODEFAULT) }.as_bool()
     });
-    if !started {
+    if started {
+        diag::works(Problem::SoundPlay);
+    } else {
+        diag::failed(Problem::SoundPlay, unsafe { GetLastError() }.0);
         let _ = unsafe { PlaySoundW(w!("SystemAsterisk"), None, SND_ASYNC | SND_ALIAS) };
     }
     STOP.with_borrow(|t| t.start(slint::TimerMode::SingleShot, length, stop));

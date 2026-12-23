@@ -410,7 +410,7 @@ mod tests {
         let b = show(&mut w, &app(2, "b.exe"), 1000).unwrap();
         written(&mut w, 1500);
         let mut s = UsageSettings { on: true, ..Default::default() };
-        s.excepted.insert("a.exe".into());
+        s.hidden_apps.add("a.exe");
         w.change(s, at(2000));
         // Its data is deleted. Only the other open app is told again.
         w.forget_unwritten(at(2500));
@@ -428,7 +428,7 @@ mod tests {
         let a = show(&mut w, &app(1, "a.exe"), 0).unwrap();
         written(&mut w, 500);
         let mut s = UsageSettings { on: true, ..Default::default() };
-        s.excepted.insert("a.exe".into());
+        s.hidden_apps.add("a.exe");
         w.change(s, at(1000));
         w.program_ended(a, at(2000));
         assert_eq!(written(&mut w, 3000).0, []);
@@ -507,12 +507,12 @@ mod tests {
         let a = app(1, "A.exe");
         let id = show(&mut w, &a, 0);
         let mut s = w.settings.clone();
-        s.except("a.EXE", true);
+        s.hidden_apps.add("a.EXE");
         w.change(s, at(5000));
         assert_eq!(show(&mut w, &a, 5000), None);
         assert_eq!(periods(&mut w, 6000), [(0, 5000, id, Switched), (5000, 6000, None, Unfinished)]);
         // One that is excepted from the start never reaches the database.
-        let mut w = watcher(|s| s.except("a.exe", true));
+        let mut w = watcher(|s| s.hidden_apps.add("a.exe"));
         show(&mut w, &a, 0);
         assert!(written(&mut w, 1000).0.is_empty());
     }
