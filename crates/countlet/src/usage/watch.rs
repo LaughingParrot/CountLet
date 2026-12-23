@@ -462,11 +462,14 @@ impl<T: Fn(Report)> Thread<T> {
     fn power(&mut self, change: u32) {
         match change {
             PBT_APMSUSPEND => {
-                self.watcher.finish(Ended::Sleep, now().at);
+                self.watcher.sleeps(now().at);
                 self.follow_title();
                 self.save();
             }
-            PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => self.look(),
+            PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => {
+                self.watcher.woke(now().at);
+                self.look();
+            }
             _ => {}
         }
     }
@@ -550,7 +553,10 @@ impl<T: Fn(Report)> Thread<T> {
             // After a long break, or because the date is wrong. Then nothing may be deleted yet.
             self.tidied = today;
         }
-        self.watcher.flush(now().at, sure, |r, p, d| store.write(r, p, d))?;
+        self.watcher.flush(now().at, sure, |r, p, d, b| {
+            store.write_breaks(b)?;
+            store.write(r, p, d)
+        })?;
         if self.tidied != today {
             forget_older(store, self.watcher.settings().keep)?;
             self.tidied = today;

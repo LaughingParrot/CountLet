@@ -27,6 +27,7 @@ Countlet can show how time on the computer is spent: which app was in front, for
 | Opened and closed | The program's start and end, only for apps that came to the front at least once. Background programs are never recorded. An app that stays in the tray after its window is closed counts as open until it ends |
 | Each time in front | From, until, and why it ended: switched, closed, away, locked, sleep, paused, tracking turned off, Countlet closed |
 | Away time | No mouse or keyboard for 5 minutes (can be changed), counted from the last input. Not while the app in front plays sound, so watching a video is not away. The return is noticed within 10 seconds |
+| Lock and sleep | When the computer was locked and unlocked, and when it went to sleep and woke up. No app gets time in between. If Countlet ended meanwhile, the end is not known |
 
 **Visits** is how many times the user came to an app. Visits, returns and the time between them are worked out from this, not saved twice, and there is no option for them. Mouse clicks are never counted. Coming back to the same app after being away, locked or asleep, or after a pause, is not a new visit.
 

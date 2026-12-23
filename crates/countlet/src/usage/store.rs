@@ -9,8 +9,12 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const VERSION: i64 = 1;
-const TABLES: [&str; 7] = [
+const VERSION: i64 = 2;
+/// New in version 2.
+const BREAKS: &str = "CREATE TABLE break (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, start INTEGER NOT NULL, \
+                      stop INTEGER, UNIQUE (kind, start))";
+const TABLES: [&str; 8] = [
+    BREAKS,
     "CREATE TABLE app (id INTEGER PRIMARY KEY, file TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL)",
     "CREATE TABLE run (id INTEGER PRIMARY KEY, app INTEGER NOT NULL REFERENCES app, opened INTEGER NOT NULL, \
      closed INTEGER)",
@@ -41,6 +45,21 @@ pub struct RunInfo {
 pub struct KnownApp {
     pub exe: String,
     pub name: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Rest {
+    Locked,
+    Sleep,
+}
+
+/// The computer was locked or asleep. No app has time in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Break {
+    pub kind: Rest,
+    pub start: i64,
+    /// Nothing until it is over, or if Countlet ended before that.
+    pub stop: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -88,7 +107,7 @@ impl Store {
     fn open_once(path: &Path) -> Result<Store, Fault> {
         let db = Db::open(path)?;
         let version = db.number("PRAGMA user_version", &[])?.unwrap_or(0);
-        if version != 0 && version != VERSION {
+        if !(0..=VERSION).contains(&version) {
             return Err(Fault::new(-1, "made by another version of Countlet"));
         }
         if db.rows("PRAGMA quick_check(1)", &[], |r| r.text(0))? != [Some("ok".to_owned())] {
@@ -100,6 +119,12 @@ impl Store {
         if version == 0 {
             whole(&db, || {
                 TABLES.iter().try_for_each(|t| db.run(t, &[]))?;
+                db.run(&format!("PRAGMA user_version = {VERSION}"), &[])
+            })?;
+        }
+        if version == 1 {
+            whole(&db, || {
+                db.run(BREAKS, &[])?;
                 db.run(&format!("PRAGMA user_version = {VERSION}"), &[])
             })?;
         }
@@ -117,6 +142,26 @@ impl Store {
         Ok(())
     }
 
+    /// Writing the same ones again changes nothing.
+    pub fn write_breaks(&self, breaks: &[Break]) -> Result<(), Fault> {
+        if breaks.is_empty() {
+            return Ok(());
+        }
+        whole(&self.db, || {
+            breaks.iter().try_for_each(|b| {
+                let kind = match b.kind {
+                    Rest::Locked => "locked",
+                    Rest::Sleep => "sleep",
+                };
+                self.db.run(
+                    "INSERT INTO break (kind, start, stop) VALUES (?1, ?2, ?3) \
+                     ON CONFLICT (kind, start) DO UPDATE SET stop = excluded.stop",
+                    &[Value::Text(kind), Value::Int(b.start), b.stop.into()],
+                )
+            })
+        })
+    }
+
     /// The end of the newest period.
     pub fn newest(&self) -> Result<Option<i64>, Fault> {
         self.db.number("SELECT stop FROM focus ORDER BY start DESC LIMIT 1", &[])
@@ -129,6 +174,7 @@ impl Store {
         if age.is_some_and(|t| (t.as_millis() as i64) < before) {
             remove(&copy)?;
         }
+        self.db.run("DELETE FROM break WHERE coalesce(stop, start) < ?1", &[Value::Int(before)])?;
         self.forget("DELETE FROM focus WHERE stop < ?1", &[Value::Int(before)])
     }
 
@@ -642,5 +688,40 @@ mod tests {
         let exe = "x'); DROP TABLE app;--";
         s.write(&[run(1, exe)], &[period(1, 0, 10, Some(1), Ended::Quit)], &[detail(2, 1, 0, 9, exe)]).unwrap();
         assert_eq!(apps(&s), [exe]);
+    }
+
+    fn breaks(s: &Store) -> Vec<(String, i64, Option<i64>)> {
+        let sql = "SELECT kind, start, stop FROM break ORDER BY start";
+        s.db.rows(sql, &[], |r| (r.text(0).unwrap(), r.int(1).unwrap(), r.int(2))).unwrap()
+    }
+
+    #[test]
+    fn breaks_are_saved_and_go_with_old_rows() {
+        let mut s = filled(&folder("breaks"));
+        let lock = Break { kind: Rest::Locked, start: 1000, stop: None };
+        s.write_breaks(std::slice::from_ref(&lock)).unwrap();
+        assert_eq!(breaks(&s), [("locked".into(), 1000, None)]);
+        let sleep = Break { kind: Rest::Sleep, start: 1000, stop: Some(9000) };
+        s.write_breaks(&[Break { stop: Some(2000), ..lock }, sleep]).unwrap();
+        assert_eq!(breaks(&s), [("locked".into(), 1000, Some(2000)), ("sleep".into(), 1000, Some(9000))]);
+        assert_eq!(s.since(0).unwrap(), Today { secs: 7, visits: 3 }, "never counted as use");
+        s.forget_app("a.exe").unwrap();
+        assert_eq!(breaks(&s).len(), 2);
+        s.forget_older(3000).unwrap();
+        assert_eq!(breaks(&s), [("sleep".into(), 1000, Some(9000))]);
+    }
+
+    #[test]
+    fn a_database_from_before_breaks_is_kept() {
+        let path = folder("upgrade");
+        let s = filled(&path);
+        s.db.run("DROP TABLE break", &[]).unwrap();
+        s.db.run("PRAGMA user_version = 1", &[]).unwrap();
+        drop(s);
+        for _ in 0..2 {
+            let s = Store::open(&path).unwrap();
+            s.write_breaks(&[Break { kind: Rest::Sleep, start: 1, stop: Some(2) }]).unwrap();
+            assert_eq!((count(&s, "focus"), count(&s, "break")), (3, 1));
+        }
     }
 }

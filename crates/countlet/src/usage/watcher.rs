@@ -1,6 +1,6 @@
 //! The decisions of usage tracking. News comes in as values, so nothing here needs real windows.
 
-use super::store::{Fault, RunInfo};
+use super::store::{Break, Fault, Rest, RunInfo};
 use countlet_core::{
     files::{file_in_title, reads_titles_of},
     settings::UsageSettings,
@@ -61,10 +61,15 @@ pub struct Watcher {
     /// When sound was last heard.
     heard: i64,
     last: Option<Now>,
+    /// Going on now, with their start on the clock that only goes forward.
+    resting: Vec<(Break, i64)>,
+    /// When the last sleep ended, on the same clock.
+    woken: i64,
     // Not written yet.
     untold: BTreeSet<u64>,
     periods: BTreeMap<u64, Period>,
     details: BTreeMap<u64, Detail>,
+    breaks: Vec<Break>,
 }
 
 impl Watcher {
@@ -80,9 +85,12 @@ impl Watcher {
             away: None,
             heard: i64::MIN / 2,
             last: None,
+            resting: Vec::new(),
+            woken: i64::MIN / 2,
             untold: BTreeSet::new(),
             periods: BTreeMap::new(),
             details: BTreeMap::new(),
+            breaks: Vec::new(),
         }
     }
 
@@ -176,9 +184,44 @@ impl Watcher {
         self.locked = yes;
         if yes {
             self.finish(Ended::Locked, at);
+            self.rest(Rest::Locked, at);
         } else {
             self.away = None;
+            self.rested(Rest::Locked, at);
         }
+    }
+
+    /// Windows announces that the computer goes to sleep.
+    pub fn sleeps(&mut self, at: Stamp) {
+        self.finish(Ended::Sleep, at);
+        // The news can arrive only after waking up. By then the clocks have shown that sleep.
+        if at.up - self.woken > SLEPT {
+            self.rest(Rest::Sleep, at);
+        }
+    }
+
+    pub fn woke(&mut self, at: Stamp) {
+        if self.rested(Rest::Sleep, at) {
+            self.woken = at.up;
+        }
+    }
+
+    fn rest(&mut self, kind: Rest, at: Stamp) {
+        if !self.resting.iter().any(|(b, _)| b.kind == kind) {
+            let new = Break { kind, start: at.wall, stop: None };
+            self.breaks.push(new.clone());
+            self.resting.push((new, at.up));
+        }
+    }
+
+    /// False if there was none.
+    fn rested(&mut self, kind: Rest, at: Stamp) -> bool {
+        let Some(i) = self.resting.iter().position(|(b, _)| b.kind == kind) else { return false };
+        let (mut b, up) = self.resting.swap_remove(i);
+        self.breaks.retain(|old| *old != b);
+        b.stop = Some(b.start + (at.up - up).max(0));
+        self.breaks.push(b);
+        true
     }
 
     /// True after a sleep that Windows did not announce. The time asleep is left out.
@@ -188,7 +231,10 @@ impl Watcher {
         if now.at.up - last.at.up - awake <= SLEPT {
             return false;
         }
-        self.finish(Ended::Sleep, Stamp { wall: last.at.wall + awake, up: last.at.up + awake });
+        let start = Stamp { wall: last.at.wall + awake, up: last.at.up + awake };
+        self.finish(Ended::Sleep, start);
+        self.rest(Rest::Sleep, start);
+        self.woke(now.at);
         true
     }
 
@@ -238,7 +284,7 @@ impl Watcher {
 
     /// Something still has to be written, now or later.
     pub fn has_news(&self) -> bool {
-        self.tracker.is_busy() || !(self.untold.is_empty() && self.periods.is_empty() && self.details.is_empty())
+        self.tracker.is_busy() || !(self.untold.is_empty() && self.periods.is_empty() && self.details.is_empty() && self.breaks.is_empty())
     }
 
     /// `input` is the last sign of the user, or `i64::MAX` if nothing can be dated back any more.
@@ -247,7 +293,7 @@ impl Watcher {
         &mut self,
         at: Stamp,
         input: i64,
-        write: impl FnOnce(&[RunInfo], &[Period], &[Detail]) -> Result<(), Fault>,
+        write: impl FnOnce(&[RunInfo], &[Period], &[Detail], &[Break]) -> Result<(), Fault>,
     ) -> Result<(), Fault> {
         let (periods, details) = self.tracker.take(at, input.max(self.heard));
         self.periods.extend(periods.into_iter().map(|p| (p.key, p)));
@@ -258,10 +304,12 @@ impl Watcher {
         while self.details.len() > MOST_ROWS {
             self.details.pop_first();
         }
+        let extra = self.breaks.len().saturating_sub(MOST_ROWS);
+        self.breaks.drain(..extra);
         let runs: Vec<_> = self.untold.iter().filter_map(|id| self.runs.get(id).cloned()).collect();
         let periods: Vec<_> = self.periods.values().cloned().collect();
         let details: Vec<_> = self.details.values().cloned().collect();
-        write(&runs, &periods, &details)?;
+        write(&runs, &periods, &details, &self.breaks)?;
         self.forget_told();
         Ok(())
     }
@@ -270,6 +318,7 @@ impl Watcher {
         self.untold.clear();
         self.periods.clear();
         self.details.clear();
+        self.breaks.clear();
         self.runs.retain(|_, r| r.closed.is_none());
     }
 
@@ -314,7 +363,7 @@ mod tests {
 
     fn written(w: &mut Watcher, ms: i64) -> Written {
         let mut all = Written::default();
-        w.flush(at(ms), i64::MAX, |r, p, d| {
+        w.flush(at(ms), i64::MAX, |r, p, d, _| {
             all = (r.to_vec(), p.to_vec(), d.to_vec());
             Ok(())
         })
@@ -467,7 +516,7 @@ mod tests {
         let (a, b) = (app(1, "a.exe"), app(2, "b.exe"));
         for i in 0..3 {
             show(&mut w, if i % 2 == 0 { &a } else { &b }, i * 10);
-            assert!(w.flush(at(i * 10 + 5), i64::MAX, |_, _, _| Err(Fault::new(5, "busy"))).is_err());
+            assert!(w.flush(at(i * 10 + 5), i64::MAX, |_, _, _, _| Err(Fault::new(5, "busy"))).is_err());
         }
         assert!(w.has_news());
         let (runs, periods, _) = written(&mut w, 30);
@@ -480,7 +529,7 @@ mod tests {
         for i in 0..12_000 {
             show(&mut w, if i % 2 == 0 { &a } else { &b }, 100 + i);
         }
-        assert!(w.flush(at(20_000), i64::MAX, |_, _, _| Err(Fault::new(5, "busy"))).is_err());
+        assert!(w.flush(at(20_000), i64::MAX, |_, _, _, _| Err(Fault::new(5, "busy"))).is_err());
         let kept = written(&mut w, 20_000).1;
         assert_eq!((kept.len(), kept.last().unwrap().stop), (MOST_ROWS, 20_000));
     }
@@ -505,5 +554,78 @@ mod tests {
         let (runs, periods, _) = written(&mut w, 51_000);
         assert_eq!((runs.len(), periods.len()), (1, 1));
         assert_eq!((periods[0].start, periods[0].run), (50_000, id));
+    }
+
+    fn breaks(w: &mut Watcher, ms: i64) -> Vec<(Rest, i64, Option<i64>)> {
+        let mut all = Vec::new();
+        w.flush(at(ms), i64::MAX, |_, _, _, b| {
+            all = b.iter().map(|b| (b.kind, b.start, b.stop)).collect();
+            Ok(())
+        })
+        .unwrap();
+        all
+    }
+
+    #[test]
+    fn a_lock_is_saved_with_both_ends() {
+        let mut w = watcher(|_| {});
+        w.locked(true, at(1000));
+        assert!(w.has_news());
+        // Switching the Windows user reports it twice.
+        w.locked(true, at(1200));
+        assert_eq!(breaks(&mut w, 1300), [(Rest::Locked, 1000, None)]);
+        assert!(!w.has_news());
+        // The clock was changed meanwhile, so the length comes from the other one.
+        w.locked(false, Stamp { wall: 5, up: 61_000 });
+        w.locked(false, at(61_500));
+        assert_eq!(breaks(&mut w, 62_000), [(Rest::Locked, 1000, Some(61_000))]);
+        assert_eq!(breaks(&mut w, 63_000), []);
+    }
+
+    #[test]
+    fn a_lock_while_away_is_saved_too() {
+        let mut w = watcher(|_| {});
+        show(&mut w, &app(1, "a.exe"), 0);
+        assert_eq!(w.heard(false, 0, at(300_000)), Presence::Away);
+        w.locked(true, at(600_000));
+        assert_eq!(breaks(&mut w, 600_000), [(Rest::Locked, 600_000, None)]);
+    }
+
+    #[test]
+    fn an_announced_sleep_is_saved_once() {
+        let mut w = watcher(|_| {});
+        w.slept(Now { at: at(0), awake: 0 });
+        w.sleeps(at(1000));
+        assert_eq!(breaks(&mut w, 1000), [(Rest::Sleep, 1000, None)]);
+        // The clocks show it before Windows reports the end.
+        assert!(w.slept(Now { at: at(3_600_000), awake: 1100 }));
+        w.woke(at(3_600_010));
+        assert_eq!(breaks(&mut w, 3_600_020), [(Rest::Sleep, 1000, Some(3_600_000))]);
+        // Too short for the clocks to show.
+        w.sleeps(at(3_700_000));
+        w.woke(at(3_701_000));
+        assert_eq!(breaks(&mut w, 3_701_000), [(Rest::Sleep, 3_700_000, Some(3_701_000))]);
+    }
+
+    #[test]
+    fn a_sleep_announced_too_late_is_saved_once() {
+        let mut w = watcher(|_| {});
+        w.slept(Now { at: at(0), awake: 0 });
+        assert!(w.slept(Now { at: at(3_600_000), awake: 500 }));
+        w.sleeps(at(3_600_001));
+        w.woke(at(3_600_002));
+        assert_eq!(breaks(&mut w, 3_600_100), [(Rest::Sleep, 500, Some(3_600_000))]);
+    }
+
+    #[test]
+    fn breaks_wait_for_a_working_database() {
+        let mut w = watcher(|_| {});
+        w.locked(true, at(1000));
+        assert!(w.flush(at(1000), i64::MAX, |_, _, _, _| Err(Fault::new(5, "busy"))).is_err());
+        w.locked(false, at(2000));
+        assert_eq!(breaks(&mut w, 2000), [(Rest::Locked, 1000, Some(2000))]);
+        w.locked(true, at(3000));
+        w.forget_unwritten(at(3500));
+        assert_eq!(breaks(&mut w, 3500), []);
     }
 }
