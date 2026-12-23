@@ -19,6 +19,8 @@ const PAUSE: i64 = 5 * SECOND;
 const PATIENCE: i64 = 3 * MINUTE;
 /// A change of app is a pause for this long.
 const SWITCHED: i64 = SECOND;
+/// A window that comes up for a moment is no change of app yet.
+const SETTLED: i64 = 700;
 /// How often to look whether the user may be disturbed again.
 const HELD: i64 = MINUTE;
 const MORE: i64 = 15 * MINUTE;
@@ -244,7 +246,12 @@ impl Care {
             sooner(&mut step.next, gap);
             return step;
         }
-        let paused = idle >= PAUSE || self.switched.is_some_and(|t| m.up - t <= SWITCHED);
+        let here = self.switched.map_or(i64::MAX, |t| m.up - t);
+        if here < SETTLED {
+            sooner(&mut step.next, SETTLED - here);
+            return step;
+        }
+        let paused = idle >= PAUSE || here <= SETTLED + SWITCHED;
         let patience = since + PATIENCE - m.up;
         if !paused && patience > 0 {
             sooner(&mut step.next, (PAUSE - idle).min(patience));

@@ -186,7 +186,28 @@ fn it_waits_for_a_pause_but_not_for_ever() {
     b.idle = 0;
     assert_eq!(b.notice(50 * MIN), None);
     b.front(app("b.exe"), 51 * MIN);
-    assert!(b.notice(51 * MIN).is_some(), "a change of app is a pause");
+    assert_eq!(b.look(51 * MIN), Step { next: Some(700), ..Step::default() });
+    assert!(b.notice(51 * MIN + 700).is_some(), "a change of app is a pause");
+}
+
+#[test]
+fn a_window_that_is_in_front_for_a_moment_does_not_end_do_not_disturb() {
+    let mut b = Bench::new(on(|s| (s.break_on, s.break_mins) = (true, 50)));
+    b.front(app("film.exe"), 0);
+    b.disturbed = true;
+    assert_eq!(b.notice(50 * MIN), None);
+    // Another app comes up over the film by itself, while the user only watches.
+    b.disturbed = false;
+    b.front(app("popup.exe"), 51 * MIN);
+    assert_eq!(b.look(51 * MIN + 60), Step { next: Some(640), ..Step::default() });
+    b.front(app("film.exe"), 51 * MIN + 100);
+    b.disturbed = true;
+    assert_eq!(b.notice(51 * MIN + 100), None);
+    assert_eq!(b.notice(51 * MIN + 900), None);
+    b.disturbed = false;
+    b.front(app("a.exe"), 60 * MIN);
+    assert_eq!(b.notice(60 * MIN + 100), None);
+    assert!(b.notice(60 * MIN + 700).is_some());
 }
 
 #[test]
