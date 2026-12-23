@@ -600,7 +600,7 @@ impl<T: Fn(Report)> Thread<T> {
         }
         if self.hush.is_none() {
             let Some(file) = self.path.parent().map(hush::file_in) else { return };
-            if self.cover.is_none() && !file.exists() {
+            if self.cover.as_ref().is_none_or(|c| c.0) && !file.exists() {
                 return;
             }
             self.hush = Hush::start(file);
@@ -610,7 +610,9 @@ impl<T: Fn(Report)> Thread<T> {
             (_, None) => Scene::Away,
             // Windows would open an app muted if it closes muted.
             (Some(_), Some(f)) if self.closing.is_some() => Scene::Open(f.exe),
-            (Some(c), _) => Scene::Covered { window: c.2, site: c.0 },
+            // The extension does what is needed for a website. The browser stays as it is.
+            (Some((true, ..)), Some(f)) => Scene::Open(f.exe),
+            (Some(c), _) => Scene::Covered(c.2),
             (None, Some(f)) => Scene::Open(f.exe),
         };
         if let Some(h) = &mut self.hush {

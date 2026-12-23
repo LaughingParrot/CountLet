@@ -7,8 +7,6 @@ const api = globalThis.browser ?? globalThis.chrome;
 const HOST = "com.countlet.host";
 const RETRY_MS = 15000;
 const AGAIN_MS = 300;
-// A browser no longer tells Windows what a muted tab plays, so Countlet gets the time to pause it first.
-const PAUSE_MS = 5000;
 const OFF = { running: false, sites: false, private: false };
 
 let port = null;
@@ -83,22 +81,18 @@ function bare(site) {
   return site.startsWith("www.") && site.indexOf(".", 4) > 0 ? site.slice(4) : site;
 }
 
-function hush(tab, waited) {
+function hush(tab) {
   if (tab.incognito) return;
   const covered = quiet.has(bare(siteOf(tab.url)));
   const muted = tab.mutedInfo?.muted === true;
   // What the user has muted stays as it is.
   const mine = muted && tab.mutedInfo.extensionId === api.runtime.id;
   if (covered ? muted || !tab.audible : !mine) return;
-  if (covered && tab.active && !waited) {
-    setTimeout(() => api.tabs.get(tab.id).then((t) => hush(t, true)).catch(() => {}), PAUSE_MS);
-    return;
-  }
   api.tabs.update(tab.id, { muted: covered }).catch(() => {});
 }
 
 function hushAll() {
-  api.tabs.query({}).then((tabs) => tabs.forEach((t) => hush(t))).catch(() => {});
+  api.tabs.query({}).then((tabs) => tabs.forEach(hush)).catch(() => {});
 }
 
 function loud() {

@@ -25,9 +25,9 @@ Approved and built on 24 December 2026. Picture: `design-preview/28-pause-screen
 - The first time it waits for a pause like a notice, at most 3 minutes. After that it is there at once.
 - Do not disturb holds it back, and lifts it within a minute when a call begins.
 - It takes no keyboard. The app goes on below: keys reach it, and its time counts.
-- What the covered app or website plays is paused, and nothing else. Windows tells which app plays; for a website, the title of what plays must also be in the title of the browser window. It is looked at every 2 seconds while the pause screen is up.
+- What the covered app plays is paused, and nothing else. Windows tells which app plays. It is looked at every 2 seconds while the pause screen is up.
 - An app that plays on is muted. It stays muted while the user is in another app, and gets its sound back when it may be used again, when it is closed with "Close app", when Countlet closes, and after a crash at the next start. An app closed in another way while muted is unmuted the next time it is used with Countlet open. What the user has muted stays muted.
-- A browser is never muted as a whole for a website. The extension (1.1.0) mutes the tabs of that website: other tabs at once, the one in front after 5 seconds, because browsers do not tell Windows about media in a muted tab and it could then not be paused.
+- Websites are controlled only through the browser extension (1.1.0), never through Windows (decided 24 December 2026). It mutes the tabs of that website that make sound, at once. Pausing them would need permission to change the page.
 - Paused media stays paused until the user plays it.
 - A browser related to Chrome tells where its page is. For others a usual height of tabs is assumed.
 

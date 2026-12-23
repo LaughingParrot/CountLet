@@ -18,7 +18,7 @@ Countlet works on your computer only. It has no account, no advertising and no a
 
 For Do not disturb, Countlet asks Windows whether an app is using the microphone. It never listens, and it doesn't save the answer.
 
-The pause screen pauses only the app or website that it covers. For this, Countlet asks Windows which app is playing, and compares the title of what a browser plays with the title of its window. Neither title is saved or shown. The browser extension mutes tabs of the covered website that go on playing. It leaves private windows and all other tabs alone.
+The pause screen makes only the app or website quiet that it covers. For an app, Countlet asks Windows which app is playing, never what it plays. For a website, the browser extension mutes the tabs of that website. It leaves private windows and all other tabs alone.
 
 Some reminders appear in the Windows notification center. Windows keeps them for up to 12 hours, and can show them on your lock screen, depending on your Windows settings. They can contain the name of an app or website that has a limit. Countlet removes them when it closes.
 

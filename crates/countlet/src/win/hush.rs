@@ -32,8 +32,8 @@ const LAST_WORDS: Duration = Duration::from_millis(500);
 /// What is in front.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Scene {
-    /// A window under the pause screen, and whether only its website is covered.
-    Covered { window: isize, site: bool },
+    /// The window of an app under the pause screen. Websites are left to the browser extension.
+    Covered(isize),
     /// An app that may be used.
     Open(String),
     Away,
@@ -42,7 +42,7 @@ pub enum Scene {
 /// What this needs from Windows.
 trait Sound {
     fn exe_of(&self, window: isize) -> Option<String>;
-    fn pause(&mut self, window: isize, site: bool);
+    fn pause(&mut self, window: isize);
     fn is_audible(&mut self, exe: &str) -> bool;
     /// Leaves alone what was muted before.
     fn mute(&mut self, exe: &str);
@@ -78,10 +78,9 @@ impl<S: Sound> Quiet<S> {
     /// Does what the scene asks for. Gives the time until it must be done again.
     fn act(&mut self) -> Option<Duration> {
         match self.scene.clone() {
-            Scene::Covered { window, site } => {
-                self.sound.pause(window, site);
-                // A whole browser is never muted for one website. Its extension mutes the tabs.
-                if let Some(exe) = self.sound.exe_of(window).filter(|_| !site) {
+            Scene::Covered(window) => {
+                self.sound.pause(window);
+                if let Some(exe) = self.sound.exe_of(window) {
                     self.quieten(&exe);
                 }
                 Some(WHILE_COVERED)
@@ -149,8 +148,8 @@ impl Sound for Windows {
         }
     }
 
-    fn pause(&mut self, window: isize, site: bool) {
-        let _ = media::pause(HWND(window as *mut c_void), site);
+    fn pause(&mut self, window: isize) {
+        let _ = media::pause(HWND(window as *mut c_void));
     }
 
     fn is_audible(&mut self, exe: &str) -> bool {
@@ -246,15 +245,15 @@ mod tests {
         loud: bool,
         there: bool,
         mute: Vec<String>,
-        paused: Vec<(isize, bool)>,
+        paused: Vec<isize>,
     }
 
     impl Sound for Fake {
         fn exe_of(&self, window: isize) -> Option<String> {
             (window > 0).then(|| format!("App{window}.exe"))
         }
-        fn pause(&mut self, window: isize, site: bool) {
-            self.paused.push((window, site));
+        fn pause(&mut self, window: isize) {
+            self.paused.push(window);
         }
         fn is_audible(&mut self, _: &str) -> bool {
             self.loud
@@ -279,13 +278,13 @@ mod tests {
         q.act()
     }
 
-    const APP: Scene = Scene::Covered { window: 1, site: false };
+    const APP: Scene = Scene::Covered(1);
 
     #[test]
     fn an_app_that_pauses_is_not_muted() {
         let mut q = quiet("pauses", false);
         assert_eq!(see(&mut q, APP), Some(WHILE_COVERED));
-        assert_eq!(q.sound.paused, [(1, false)]);
+        assert_eq!(q.sound.paused, [1]);
         assert!(q.sound.mute.is_empty() && !q.file.exists());
     }
 
@@ -301,14 +300,6 @@ mod tests {
         assert!(!q.sound.mute.is_empty());
         assert_eq!(see(&mut q, Scene::Open("app1.exe".into())), None);
         assert!(q.sound.mute.is_empty() && !q.file.exists());
-    }
-
-    #[test]
-    fn a_browser_is_never_muted_for_a_website() {
-        let mut q = quiet("site", true);
-        assert_eq!(see(&mut q, Scene::Covered { window: 1, site: true }), Some(WHILE_COVERED));
-        assert_eq!(q.sound.paused, [(1, true)]);
-        assert!(q.sound.mute.is_empty());
     }
 
     #[test]
@@ -328,7 +319,7 @@ mod tests {
     fn the_end_gives_all_sound_back() {
         let mut q = quiet("end", true);
         see(&mut q, APP);
-        see(&mut q, Scene::Covered { window: 2, site: false });
+        see(&mut q, Scene::Covered(2));
         assert_eq!(q.sound.mute.len(), 2);
         q.end();
         assert!(q.sound.mute.is_empty() && !q.file.exists());
