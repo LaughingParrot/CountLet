@@ -311,3 +311,22 @@ fn words() {
     assert_eq!(bed(false), ["It is 11:30 PM, your bedtime", "You planned to wake up at 7:00 AM."].map(str::to_owned));
     assert_eq!(bed(true), ["It is 11:59 PM", "Your bedtime was 11:30 PM. You planned to wake up at 7:00 AM."].map(str::to_owned));
 }
+
+/// Every look that has nothing to do costs battery.
+#[test]
+fn it_sleeps_long_after_a_notice() {
+    let mut s = on(|s| (s.break_on, s.break_mins, s.regular_on) = (true, 50, true));
+    s.limits = vec![limit("x.exe", 60)];
+    (s.sleep.on, s.sleep.notify) = (true, true);
+    let mut b = Bench::new(s);
+    // 25 minutes after bedtime.
+    b.start = 23 * 60 * MIN + 55 * MIN;
+    b.front(app("a.exe"), 0);
+    let (mut up, mut looks) = (0, 0);
+    while up < 20 * MIN {
+        let step = b.look(up);
+        looks += 1;
+        assert!(looks < 20, "{up}: {step:?}");
+        up += step.next.unwrap();
+    }
+}
