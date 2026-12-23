@@ -2,16 +2,42 @@
   <img src="docs/images/hero.png" alt="Countlet: a small timer that stays in view, and an honest look at your screen time" width="100%">
 </p>
 
+<h3 align="center">Know how long. Know where it went.</h3>
+
 <p align="center">
-  <a href="../../releases/latest"><b>Download for Windows 11</b></a> &nbsp;·&nbsp;
-  <a href="#features">Features</a> &nbsp;·&nbsp;
-  <a href="PRIVACY.md">Privacy</a> &nbsp;·&nbsp;
-  <a href="CONTRIBUTING.md">Contribute</a>
+  Countlet keeps a timer in view while you work, shows where your screen time goes,<br>
+  and helps you stop when you meant to. Free, open source and entirely on your computer.
 </p>
 
-Countlet is a floating timer and stopwatch for Windows 11. It stays above your other windows, sits in the empty part of a title bar if you like, and moves aside when you need the space. If you turn it on, it also shows where your screen time goes and helps you keep to your own limits.
+<p align="center">
+  <a href="../../releases/latest"><img src="docs/images/download.png" alt="Download for Windows 11" width="310"></a>
+</p>
 
-**Everything stays on your computer.** There is no account, no advertising, and Countlet doesn't connect to the internet.
+<p align="center">
+  <a href="#see-it-in-action">See it in action</a> &nbsp;·&nbsp;
+  <a href="#features">Features</a> &nbsp;·&nbsp;
+  <a href="#install">Install</a> &nbsp;·&nbsp;
+  <a href="#questions">Questions</a> &nbsp;·&nbsp;
+  <a href="PRIVACY.md">Privacy</a>
+</p>
+
+## See it in action
+
+<img src="docs/images/demo.gif" alt="The pill counts down, is dragged into a title bar and out again, becomes a disc, is paused, and shows that time is up" width="100%">
+
+<p align="center">
+  <a href="docs/images/walkthrough.mp4"><img src="docs/images/walkthrough.png" alt="Watch the walkthrough of every page, 74 seconds, without sound" width="70%"></a><br>
+  <sub>Every page in 74 seconds, without sound</sub>
+</p>
+
+## Why Countlet
+
+| | |
+|---|---|
+| **Always in view, never in the way** | A small pill or disc that fits into the empty part of a title bar. It fades when it would cover your work or a film. |
+| **Honest about your time** | Time by app and by website, limits that you set, and an estimate of your sleep. No scores and no streaks. |
+| **Private by design** | No account, no advertising, no analytics. Countlet doesn't connect to the internet, and tracking is off until you turn it on. |
+| **Small** | One program of about 15 MB, with no browser engine inside. It installs without administrator rights. |
 
 ## Features
 
@@ -22,7 +48,7 @@ Countlet is a floating timer and stopwatch for Windows 11. It stays above your o
 - **Timer or stopwatch**, as a pill with the time or a disc with a ring
 - **Snaps to title bars and the taskbar**, and follows the window you switch to
 - **Steps aside** when it covers your work or you watch something in full screen
-- **Global shortcuts and click actions** that you can change
+- **Global shortcuts, click actions and alert sounds** that you can change
 
 <img src="docs/images/settings.png" alt="General settings in the dark theme and shortcuts in the light theme" width="100%">
 
@@ -30,9 +56,10 @@ Countlet is a floating timer and stopwatch for Windows 11. It stays above your o
 
 <img src="docs/images/usage.png" alt="Usage report by app and by website" width="100%">
 
-Off until you turn it on. Countlet notes which app is in front and for how long. It never records window titles, file names, what you type or what is on your screen. With the browser extension it can also show time by website: the name only, never the address.
-
-You can exclude apps and websites, pause tracking, choose how long data is kept, or delete all of it.
+- **By app:** which one was in front, for how long, and how often you came back to it
+- **By website**, with the optional browser extension: the name only, never the address
+- **Never recorded:** window titles, file names, what you type or what is on your screen
+- **Yours to control:** exclude apps and websites, pause tracking, choose how long data is kept, or delete all of it
 
 ### Breaks, limits and sleep
 
@@ -46,20 +73,20 @@ You can exclude apps and websites, pause tracking, choose how long data is kept,
 
 <img src="docs/images/pause.png" alt="The pause screen over an app and over a website" width="100%">
 
-When a limit is reached, Countlet can notify you or cover that app or website, and make only that one quiet. Nothing is closed. Take 15 more minutes, or lift the limit for today if it is urgent.
+When a limit is reached, Countlet can notify you or cover that app or website, and make only that one quiet. Nothing is closed unless you choose it. Take 15 more minutes, or lift the limit for today if it is urgent.
 
 ### Ask your own AI app
 
-If you allow it, an AI app on your computer that supports MCP can read your usage data and answer questions about it. It can't change anything. This is off until you turn it on, and websites need a separate permission.
+"Where did my afternoon go?" If you allow it, an AI app on your computer that supports MCP can read your usage data and answer. It can't change anything. This is off until you turn it on, and websites need a separate permission. Many AI apps work in the cloud, so what yours reads can leave your computer.
 
 ## Install
 
 1. Download `Countlet-Setup.exe` from the [latest release](../../releases/latest).
-2. Open it. Countlet installs for your user account only and needs no administrator rights.
+2. Open it. Countlet installs for your user account only.
 
-To remove it, open **Settings > Apps > Installed apps** in Windows, find Countlet and choose **Uninstall**.
+You need Windows 11 on a 64-bit Intel or AMD computer. To remove Countlet, open **Settings > Apps > Installed apps** in Windows and choose **Uninstall**.
 
-You need Windows 11 on a 64-bit Intel or AMD computer. To check your download, compare its SHA-256 with `SHA256SUMS.txt` in the release:
+**Windows shows a warning?** Releases aren't [signed](docs/CODE_SIGNING.md) yet, so Windows may say that the publisher is unknown. Before you continue, check that your download is the real one. Its SHA-256 must match `SHA256SUMS.txt` in the release:
 
 ```powershell
 Get-FileHash .\Countlet-Setup.exe
@@ -86,21 +113,41 @@ Get-FileHash .\Countlet-Setup.exe
 
 Drag Countlet to move it. Click its icon next to the clock for the quick panel, or right-click it for all settings.
 
-## Light on your computer
-
-Written in Rust with [Slint](https://slint.dev). One program file of about 15 MB, with no browser engine inside. [How much it uses](docs/PERFORMANCE.md) is measured on every release.
-
 ## Questions
 
-**An app stays silent after I used the pause screen.** If an app at its limit doesn't react to Pause, Countlet mutes it and turns its sound on again afterwards. If that app closed by itself while it was muted, Windows remembers the mute. Open the app while Countlet is running, or right-click the speaker icon next to the clock, open the volume mixer and unmute the app there.
+<details>
+<summary><b>What does it cost?</b></summary>
+<br>
+Nothing. Countlet is free and open source, with no paid version and no advertising.
+</details>
 
-**Can a website still play behind the pause screen?** The extension mutes its tabs, and other tabs play on. The video itself isn't paused.
+<details>
+<summary><b>Can anyone else see my usage?</b></summary>
+<br>
+Countlet sends it to nobody. It is stored on your computer without encryption, so other programs that run under your Windows account could read it. The <a href="PRIVACY.md">privacy policy</a> lists everything that is stored.
+</details>
 
-**Where are my files?** Settings are in `%APPDATA%\Countlet`. Usage data and the diagnostic log are in `%LOCALAPPDATA%\Countlet`. The uninstaller asks whether to delete them.
+<details>
+<summary><b>An app stays silent after I used the pause screen</b></summary>
+<br>
+If an app at its limit doesn't react to Pause, Countlet mutes it and turns its sound on again afterwards. If that app closed by itself while it was muted, Windows remembers the mute. Open the app while Countlet is running, or right-click the speaker icon next to the clock, open the volume mixer and unmute the app there.
+</details>
+
+<details>
+<summary><b>Can a website still play behind the pause screen?</b></summary>
+<br>
+The extension mutes its tabs, and other tabs play on. The video itself isn't paused.
+</details>
+
+<details>
+<summary><b>Where are my files?</b></summary>
+<br>
+Settings are in <code>%APPDATA%\Countlet</code>. Usage data and the diagnostic log are in <code>%LOCALAPPDATA%\Countlet</code>. The uninstaller asks whether to delete them.
+</details>
 
 ## For developers
 
-[CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test Countlet, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) how it works and how it keeps your data safe. Please report security problems as described in [SECURITY.md](SECURITY.md).
+Written in Rust with [Slint](https://slint.dev). [How much it uses](docs/PERFORMANCE.md) is measured on every release. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test Countlet, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) how it works and how it keeps your data safe. Please report security problems as described in [SECURITY.md](SECURITY.md).
 
 ## Code signing policy
 
@@ -111,3 +158,5 @@ Written in Rust with [Slint](https://slint.dev). One program file of about 15 MB
 Copyright 2026 Rushil Dharwal. Countlet's own code, icon, pictures and documents are licensed under the [Apache License 2.0](LICENSE).
 
 The finished program contains [Slint](https://slint.dev), used under the GNU General Public License 3.0, so the program as a whole is distributed under [that license](LICENSE-GPL). The other libraries keep their own licenses: see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+
+Windows is a trademark of Microsoft. Other product names belong to their owners. Countlet is an independent project and is not connected with them. The pictures show made-up data.

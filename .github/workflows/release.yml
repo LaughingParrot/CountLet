@@ -69,4 +69,5 @@ jobs:
         run: |
           (cd dist && sha256sum Countlet.exe Countlet-Setup.exe > SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Countlet ${GITHUB_REF_NAME#v}" --notes-file CHANGELOG.md \
-            dist/Countlet-Setup.exe dist/Countlet.exe dist/SHA256SUMS.txt dist/THIRD-PARTY-NOTICES.txt
+            dist/Countlet-Setup.exe dist/Countlet.exe dist/SHA256SUMS.txt \
+            dist/LICENSE dist/LICENSE-GPL dist/NOTICE dist/THIRD-PARTY-NOTICES.txt

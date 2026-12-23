@@ -27,9 +27,10 @@ The interface can be drawn without opening a window. The pictures go to `target/
 ```
 cargo test -p countlet pictures -- --ignored
 python docs/images/make.py
+python docs/images/film.py
 ```
 
-The second command needs Python with Pillow and makes the pictures of the README.
+The second command needs Python with Pillow and makes the pictures of the README. The third also needs NumPy and PyAV, and makes the moving picture and the video.
 
 ## Make a release
 

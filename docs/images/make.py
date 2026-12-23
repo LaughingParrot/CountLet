@@ -2,8 +2,10 @@
 
     cargo test -p countlet pictures -- --ignored
     python docs/images/make.py
+    python docs/images/film.py
 
 The first command draws every page into target/pictures without opening a window. All data in them is made up.
+The third makes what moves.
 """
 
 import re
@@ -105,8 +107,8 @@ def pause():
     return g
 
 
-def shapes():
-    g = paper(1600, 420)
+def shapes(height=420):
+    g = paper(1600, height)
     heading(g, "Pill or disc", "Shows the time or a ring. Moves out of the way when you need the space.")
     x = 80
     for name in ["pill-dark", "disc-dark", "pill-light", "disc-light", "pill-paused-dark", "disc-paused-dark"]:
@@ -114,8 +116,22 @@ def shapes():
     return g
 
 
+def button():
+    """Drawn, because GitHub leaves out the style of a link."""
+    text = font(38, True)
+    g = Image.new("RGBA", (620, 116))
+    d = ImageDraw.Draw(g)
+    d.rounded_rectangle((0, 0, 619, 115), 26, fill="#0c8f63")
+    d.line((66, 34, 66, 68), fill="white", width=6)
+    d.line((50, 54, 66, 70, 82, 54), fill="white", width=6, joint="curve")
+    d.line((46, 84, 86, 84), fill="white", width=6)
+    d.text((116, 57), "Download for Windows 11", font=text, fill="white", anchor="lm")
+    return g
+
+
 PAGES = {
     "hero": hero,
+    "download": button,
     "widget": shapes,
     "settings": lambda: pair("Set it once", "Timer or stopwatch, your own shortcuts, light and dark.", "use-general-dark", "use-shortcuts-light"),
     "usage": lambda: pair("See where your time went", "By app, and by website if you add the browser extension.", "web-report-dark-apps", "web-report-light-sites"),

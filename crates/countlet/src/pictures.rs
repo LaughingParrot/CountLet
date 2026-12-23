@@ -1,6 +1,7 @@
 //! Draws the settings window without opening it: `cargo test -p countlet pictures -- --ignored`, into target/pictures.
 
 use crate::{
+    parts::body::Body,
     pages::{
         care,
         failures::CRASH_CARD,
@@ -20,7 +21,7 @@ use countlet_core::{
     browser::Shown,
     care::Notice,
     clicks::{Click, ClickSetup, Column},
-    engine::Mode,
+    engine::{Mode, State, View},
     health::Problem,
     settings::{Command, Settings},
     nights::{Night, NightReport, Schedule},
@@ -33,13 +34,26 @@ use slint::{
     },
     ComponentHandle, LogicalPosition, ModelRc, PhysicalSize, PlatformError, Rgb8Pixel, SharedString, VecModel,
 };
-use std::{fs, io::Write, path::PathBuf, rc::Rc};
+use std::{cell::Cell, fs, io::Write, path::PathBuf, rc::Rc, time::Duration};
 
 struct Paper(Rc<MinimalSoftwareWindow>);
 
 impl Platform for Paper {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
         Ok(self.0.clone())
+    }
+}
+
+/// Time goes on only when it is told to, so a film does not depend on the speed of the computer.
+struct Film(Rc<MinimalSoftwareWindow>, Rc<Cell<Duration>>);
+
+impl Platform for Film {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        Ok(self.0.clone())
+    }
+
+    fn duration_since_start(&self) -> Duration {
+        self.1.get()
     }
 }
 
@@ -530,6 +544,58 @@ fn pictures_of_the_widget() {
             let bytes: Vec<u8> = pixels.iter().flat_map(|p| [p.red, p.green, p.blue, p.alpha]).collect();
             fs::write(folder.join(format!("widget-{name}-{look}.{x}x{y}.rgba")), bytes).unwrap();
         }
+    }
+}
+
+/// The widget in the moving picture of the README. `docs/images/film.py` puts it over a window, with the same times.
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_the_film() {
+    const ROOM: (u32, u32) = (218, 100);
+    const PER_SECOND: u64 = 25;
+    const END: f32 = 16.5;
+    /// The last seconds of the timer begin here.
+    const CUT: f32 = 11.0;
+    let now = Rc::new(Cell::new(Duration::ZERO));
+    let paper = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Film(paper.clone(), now.clone()))).unwrap();
+    paper.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: SCALE });
+    let body = Body::new().unwrap();
+    let w = &body.ui;
+    w.set_dark(true);
+    w.show().unwrap();
+    resize(&paper, ROOM);
+    let folder = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
+    fs::create_dir_all(&folder).unwrap();
+    let mut film = std::io::BufWriter::new(fs::File::create(folder.join("film.436x200.frames")).unwrap());
+    let mut pixels = vec![PremultipliedRgbaColor::default(); (ROOM.0 * ROOM.1 * 4) as usize];
+    // In the second before the film, the digits come to rest.
+    for frame in 0..PER_SECOND + (END * PER_SECOND as f32) as u64 {
+        now.set(Duration::from_millis(frame * 1000 / PER_SECOND));
+        let t = frame.saturating_sub(PER_SECOND) as f32 / PER_SECOND as f32;
+        let during = |from: f32, to: f32| t >= from && t < to;
+        let snapped = during(3.4, 6.3);
+        w.set_quiet(snapped);
+        w.set_size(if snapped { 0.68 } else { 1.0 });
+        w.set_disc(during(8.0, CUT));
+        w.set_action(if during(2.2, 3.4) || during(6.3, 7.4) { IconKind::Restart } else { IconKind::Dot });
+        let left = if t < CUT { 1002 - t.min(9.6) as u64 } else { 3_u64.saturating_sub((t - CUT) as u64) };
+        let state = match left {
+            0 => State::TimeUp,
+            _ if during(9.6, CUT) => State::Paused,
+            _ => State::Running,
+        };
+        let fraction = left as f32 / 1500.0;
+        body.show_time(&View { secs: left, fraction, state, low: t >= CUT, final_time: None, alerting: false }, false);
+        slint::platform::update_timers_and_animations();
+        paper.request_redraw();
+        paper.draw_if_needed(|r| {
+            r.render(&mut pixels, (ROOM.0 * 2) as usize);
+        });
+        if frame < PER_SECOND {
+            continue;
+        }
+        film.write_all(&pixels.iter().flat_map(|p| [p.red, p.green, p.blue, p.alpha]).collect::<Vec<_>>()).unwrap();
     }
 }
 
