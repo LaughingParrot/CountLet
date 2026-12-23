@@ -41,7 +41,7 @@ The user asked for Rust + Slint, and it remains the best fit. Slint's free licen
 - **Pill:** the time and a status dot.
 - **Disc:** a ring for the time left, with the status dot in the centre. The moving end of the ring goes clockwise from 12, like a clock hand: a timer empties behind it and a stopwatch fills.
 - **Icon:** a rounded square with the timer's ring at 65% left, which forms a C. The edge between its dark and white sides runs down from 12 and curves to the end of the ring, like an l: C and l for Countlet. Small sizes are drawn one by one.
-- `Ctrl+Alt+Shift+P`, or Shape in settings, switches between them.
+- Shape in settings, a click action or a shortcut switches between them.
 
 | Time | Shown as |
 |---|---|
@@ -105,13 +105,11 @@ Alert sounds come from `C:\Windows\Media`. The default is Windows Notify Calenda
 
 | Action | Default |
 |---|---|
-| Start / pause / resume | `Ctrl+Alt+Shift+Space` |
-| Stop | `Ctrl+Alt+Shift+Backspace` |
-| Restart | `Ctrl+Alt+Shift+B` |
-| Switch Shape | `Ctrl+Alt+Shift+P` |
-| Follow active window on/off | `Ctrl+Alt+Shift+F` |
+| Start / pause / resume | `Alt+Shift+Space` |
+| Stop | `Alt+Shift+Backspace` |
+| Restart, Switch Shape, Follow active window on/off | None. The user can add one |
 
-The defaults avoid Ctrl+Alt with a letter, which types symbols on many keyboard layouts, and the Windows key, which belongs to Windows. They use only the main part of the keyboard, not the number pad, and were checked against VS Code, Antigravity and PowerToys. They work in any app and can be changed or cleared. If another app already uses a combination, the row shows a warning and the old shortcut is kept.
+Changed on 24 December 2026: before, all five were set and needed four keys each. The defaults avoid Ctrl+Alt, which types signs on many keyboard layouts, Alt with a letter, which opens menus, the number pad, and the Windows key, which belongs to Windows. They were checked against VS Code, Antigravity, their extensions and PowerToys. They work in any app and can be changed or cleared. If another app already uses a combination, the row shows a warning and the old shortcut is kept.
 
 ## 7. Position
 
@@ -191,7 +189,7 @@ When Avoid covering your work is off, the widget stays fully visible everywhere,
 | Timer | General | Mode, Duration, Shape, Theme, Launch at startup (default Off) |
 | Timer | Alerts | Alert sound, Alert duration |
 | Widget | Position | Snap to title bar, Follow active window, Snap to taskbar, Avoid covering your work, When floating, In full screen |
-| Controls | Shortcuts | The five shortcuts |
+| Controls | Shortcuts | A shortcut for each of the five actions, two of them set at first |
 | Controls | Click actions | The click table |
 | Usage | Usage tracking, Usage report, AI access | See the usage tracking design |
 

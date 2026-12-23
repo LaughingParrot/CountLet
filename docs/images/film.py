@@ -24,8 +24,8 @@ CAPTIONS = [
     (0.0, 2.4, "Always in view", ""),
     (2.4, 6.3, "Drag it into any title bar with room", ""),
     (6.3, 8.0, "Or let it float", ""),
-    (8.0, 9.6, "Switch to a small disc", "Ctrl + Alt + Shift + P"),
-    (9.6, 11.0, "Pause from any app", "Ctrl + Alt + Shift + Space"),
+    (8.0, 9.6, "Switch to a small disc", ""),
+    (9.6, 11.0, "Pause from any app", "Alt + Shift + Space"),
     (11.0, 14.0, "Counts down the last seconds", ""),
     (14.0, 16.5, "And tells you when time is up", ""),
 ]

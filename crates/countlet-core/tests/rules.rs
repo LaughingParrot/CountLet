@@ -6,7 +6,7 @@ use countlet_core::{
     format::time_text,
     geometry::{anchor_for, fit, keep_visible, message_spot, nearest, panel_spot, Rect},
     hotkey::Hotkey,
-    settings::{Command, Settings, Shape, Theme},
+    settings::{Settings, Shape, Theme},
 };
 use std::{collections::BTreeSet, fs, path::PathBuf, time::Duration};
 
@@ -297,13 +297,16 @@ fn every_key_code_is_safe() {
 #[test]
 fn default_shortcuts_keep_away_from_typing_and_the_number_pad() {
     let s = Settings::default();
-    let keys: Vec<Hotkey> = Command::ALL.iter().map(|c| s.shortcuts[c].unwrap()).collect();
+    let keys: Vec<Hotkey> = s.shortcuts.values().copied().flatten().collect();
+    assert!(!keys.is_empty());
     for k in &keys {
-        assert!(k.ctrl && k.alt && k.shift && !k.win, "{k:?}");
+        // Ctrl+Alt is AltGr, which types signs. Alt with a letter opens menus. The Windows key belongs to Windows.
+        assert!(k.alt && !k.win && (!k.ctrl || k.shift), "{k:?}");
+        assert!(k.ctrl || !matches!(k.key, 0x30..=0x39 | 0x41..=0x5A), "{k:?}");
         // Number pad keys, and the block they share codes with: Page Up to Down, Insert, Delete.
         assert!(!matches!(k.key, 0x21..=0x28 | 0x2D | 0x2E | 0x60..=0x6F), "{k:?}");
     }
-    assert_eq!(keys.iter().map(|k| k.key).collect::<BTreeSet<_>>().len(), keys.len());
+    assert_eq!(keys.iter().map(Hotkey::labels).collect::<BTreeSet<_>>().len(), keys.len());
 }
 
 const LAPTOP: Rect = Rect::new(0, 0, 1920, 1020);

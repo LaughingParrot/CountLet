@@ -30,6 +30,19 @@ fn release(window: Option<HWND>, id: i32) {
     let _ = unsafe { UnregisterHotKey(window, id) };
 }
 
+/// What is printed on the keys. The signs beside the letters differ from one keyboard layout to another.
+pub fn labels(k: Hotkey) -> Vec<String> {
+    let mut all = k.labels();
+    if (0xBA..=0xDE).contains(&k.key) {
+        // The highest bit only tells that the key waits for a letter, as an accent does.
+        let sign = unsafe { MapVirtualKeyW(k.key.into(), MAPVK_VK_TO_CHAR) } & 0x7FFF_FFFF;
+        if let (Some(sign), Some(last)) = (char::from_u32(sign).filter(|c| *c > ' '), all.last_mut()) {
+            *last = sign.to_uppercase().collect();
+        }
+    }
+    all
+}
+
 impl Hotkeys {
     pub fn new(window: Option<HWND>) -> Self {
         Hotkeys { window, active: BTreeMap::new(), next_id: 1 }
@@ -158,6 +171,15 @@ mod tests {
         assert_eq!(mine.set(Command::Stop, Some(key(F10))), Ok(()));
         assert!(mine.is_active(Command::Stop));
         elsewhere(key(F10), |got| assert!(!got));
+    }
+
+    #[test]
+    fn every_sign_has_a_label() {
+        for k in (0xBA..=0xC0).chain(0xDB..=0xDE).map(key) {
+            let l = labels(k);
+            assert!(l.len() == 4 && l[3].chars().all(|c| !c.is_control()) && !l[3].is_empty(), "{l:?}");
+        }
+        assert_eq!(labels(key(F11)), ["Ctrl", "Alt", "Shift", "F11"]);
     }
 
     #[test]

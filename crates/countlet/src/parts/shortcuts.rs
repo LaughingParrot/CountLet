@@ -2,7 +2,10 @@
 
 use crate::{
     lists::put,
-    win::{dialog, hotkeys::Hotkeys},
+    win::{
+        dialog,
+        hotkeys::{self, Hotkeys},
+    },
     ShortcutRow,
 };
 use countlet_core::{
@@ -122,7 +125,7 @@ impl Shortcuts {
                 _ => String::new(),
             };
             let keys: Vec<SharedString> =
-                key.map(|k| k.labels()).unwrap_or_default().into_iter().map(Into::into).collect();
+                key.map(hotkeys::labels).unwrap_or_default().into_iter().map(Into::into).collect();
             let row = ShortcutRow {
                 name: c.name().into(),
                 detail: c.detail().into(),

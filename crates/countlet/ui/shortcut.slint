@@ -32,7 +32,7 @@ export component ShortcutKeys inherits Rectangle {
         height: 26px;
         spacing: 5px;
         if recording: Label { text: "  Press a shortcut  "; font-size: 13px; }
-        if !recording && shortcut.keys.length == 0: Label { text: "  None  "; font-size: 13px; color: Theme.text2; }
+        if !recording && shortcut.keys.length == 0: Label { text: "  Add shortcut  "; font-size: 13px; color: Theme.text2; }
         for k in recording ? [] : shortcut.keys: KeyCap { text: k; }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { Live.record(recording ? -1 : index); } }

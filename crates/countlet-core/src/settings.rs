@@ -47,19 +47,23 @@ impl Command {
         }
     }
 
-    /// Ctrl+Alt types letters on many keyboard layouts, and the Windows key belongs to Windows.
-    /// With Shift added, these main keys type nothing on the layouts that were checked,
-    /// and VS Code and its common extensions leave them free.
-    fn default_key(self) -> Hotkey {
+    /// Only what is wanted most often has one. The keys are large and in the same place on every keyboard. With
+    /// Alt+Shift they type nothing, and Windows, PowerToys, VS Code and its common extensions leave them free.
+    /// The user can add the others.
+    fn default_key(self) -> Option<Hotkey> {
         let key = match self {
-            Command::StartPause => 0x20,         // Space
-            Command::Stop => 0x08,               // Backspace
-            Command::Restart => b'B'.into(),     // beginning
-            Command::SwitchShape => b'P'.into(), // pill
-            Command::Follow => b'F'.into(),
+            Command::StartPause => 0x20, // Space
+            Command::Stop => 0x08,       // Backspace
+            Command::Restart | Command::SwitchShape | Command::Follow => return None,
         };
-        Hotkey { shift: true, ..Hotkey::ctrl_alt(key) }
+        Some(Hotkey { ctrl: false, alt: true, shift: true, win: false, key })
     }
+}
+
+/// The defaults of earlier versions, each with Ctrl+Alt+Shift.
+fn first_shortcuts() -> BTreeMap<Command, Option<Hotkey>> {
+    let keys = [0x20, 0x08, b'B'.into(), b'P'.into(), b'F'.into()];
+    Command::ALL.into_iter().zip(keys.map(|key| Some(Hotkey { shift: true, ..Hotkey::ctrl_alt(key) }))).collect()
 }
 
 /// What a key press means while a new shortcut is being recorded.
@@ -553,7 +557,7 @@ impl Default for Settings {
             alert_sound: Some("Windows Notify Calendar.wav".into()),
             own_sound: None,
             alert_secs: 2,
-            shortcuts: Command::ALL.iter().map(|c| (*c, Some(c.default_key()))).collect(),
+            shortcuts: Command::ALL.iter().map(|c| (*c, c.default_key())).collect(),
             clicks: ClickSetup::default(),
             position: None,
             fixed_edge: Anchor::default(),
@@ -608,10 +612,13 @@ impl Settings {
 
     /// Fills in missing shortcuts and replaces ones the settings page would never accept.
     fn repair_shortcuts(&mut self) {
+        if self.shortcuts == first_shortcuts() {
+            self.shortcuts.clear();
+        }
         for c in Command::ALL {
-            let key = self.shortcuts.entry(c).or_insert(Some(c.default_key()));
+            let key = self.shortcuts.entry(c).or_insert(c.default_key());
             if key.is_some_and(|k| !k.is_allowed()) {
-                *key = Some(c.default_key());
+                *key = c.default_key();
             }
         }
         // Windows gives a shortcut to one command only: the first keeps it.
@@ -702,10 +709,20 @@ mod tests {
             (s.alert_sound.as_deref(), s.alert_secs, s.position),
             (Some("Windows Notify Calendar.wav"), 2, None)
         );
-        let keys: Vec<_> = Command::ALL.iter().map(|c| s.shortcuts[c].unwrap().labels().join("+")).collect();
-        let want = ["Space", "Backspace", "B", "P", "F"].map(|k| format!("Ctrl+Alt+Shift+{k}"));
-        assert_eq!(keys, want);
-        assert!(Command::ALL.iter().all(|c| c.default_key().is_allowed()));
+        let keys = Command::ALL.map(|c| s.shortcuts[&c].map(|k| k.labels().join("+")).unwrap_or_default());
+        assert_eq!(keys, ["Alt+Shift+Space", "Alt+Shift+Backspace", "", "", ""]);
+        assert!(Command::ALL.iter().filter_map(|c| c.default_key()).all(|k| k.is_allowed()));
+    }
+
+    #[test]
+    fn the_first_shortcuts_give_way_but_chosen_ones_stay() {
+        let mut old = Settings { shortcuts: first_shortcuts(), ..Default::default() };
+        let path = file("first-keys", None);
+        old.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).0.shortcuts, Settings::default().shortcuts);
+        old.shortcuts.insert(Command::Follow, None);
+        old.save(&path).unwrap();
+        assert_eq!(Settings::load(&path).0.shortcuts, old.shortcuts);
     }
 
     #[test]
@@ -1036,7 +1053,7 @@ mod tests {
     fn recording_a_shortcut() {
         let s = Settings::default();
         let key = |ctrl, key| Hotkey { ctrl, alt: false, shift: false, win: false, key };
-        let try_it = |h| s.record(Command::Restart, h);
+        let try_it = |h| s.record(Command::StartPause, h);
         for held in [0x10, 0x11, 0x12, 0x5B, 0x5C] {
             assert_eq!(try_it(key(true, held)), Recorded::Waiting);
         }
@@ -1044,9 +1061,9 @@ mod tests {
         assert_eq!(try_it(key(false, 0x08)), Recorded::Clear);
         assert_eq!(try_it(key(false, 0x41)), Recorded::Refuse("Add Ctrl, Alt or Win".into()));
         assert_eq!(try_it(key(true, 0x14)), Recorded::Refuse("This key can't be used".into()));
-        assert_eq!(try_it(Command::Stop.default_key()), Recorded::Refuse("Already used for Stop".into()));
+        assert_eq!(try_it(Command::Stop.default_key().unwrap()), Recorded::Refuse("Already used for Stop".into()));
         assert_eq!(try_it(key(true, 0x41)), Recorded::Accept(key(true, 0x41)));
-        let own = Command::Restart.default_key();
+        let own = Command::StartPause.default_key().unwrap();
         assert_eq!(try_it(own), Recorded::Accept(own));
     }
 }

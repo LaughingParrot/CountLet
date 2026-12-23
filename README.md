@@ -105,11 +105,10 @@ Get-FileHash .\Countlet-Setup.exe
 
 | Shortcut, in any app | |
 |---|---|
-| Ctrl + Alt + Shift + Space | Start, pause or resume |
-| Ctrl + Alt + Shift + Backspace | Stop |
-| Ctrl + Alt + Shift + B | Restart |
-| Ctrl + Alt + Shift + P | Switch between pill and disc |
-| Ctrl + Alt + Shift + F | Follow active window |
+| <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> | Start, pause or resume |
+| <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Backspace</kbd> | Stop |
+
+You can change or clear both on the **Shortcuts** page, and add your own for Restart, Switch shape and Follow active window.
 
 Drag Countlet to move it. Click its icon next to the clock for the quick panel, or right-click it for all settings.
 
