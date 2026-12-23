@@ -107,7 +107,7 @@ impl Subject {
                 rows.push(("Problem", format!("{}: {}", p.code(), p.what())));
                 if let Some(s) = health.seen(*p) {
                     let times = if s.times == 1 { "Once".into() } else { format!("{} times", s.times) };
-                    rows.push(("Seen", format!("{times} since {}, number {}", s.since, s.number)));
+                    rows.push(("Seen", format!("{times} since {}, error {}", s.since, s.number)));
                 }
             }
             Subject::Crash(c) => {
@@ -133,7 +133,7 @@ impl Subject {
 
 fn line(e: &Entry) -> String {
     match e.what {
-        What::Failed(p, n) => format!("{}  {}  {}, number {n}", e.time, p.code(), p.what()),
+        What::Failed(p, n) => format!("{}  {}  {}, error {n}", e.time, p.code(), p.what()),
         _ => e.to_string(),
     }
 }
@@ -227,11 +227,11 @@ mod tests {
             r.text,
             "Component  Usage tracking\n\
              Problem    USAGE-SAVE: the data could not be written\n\
-             Seen       2 times since 14:41, number 10\n\
+             Seen       2 times since 14:41, error 10\n\
              Countlet   0.1.0\n\
              Windows    11, build 26300\n\n\
              2026-12-23 14:41:01  0.1.0  OPENED\n\
-             2026-12-23 14:41:02  USAGE-SAVE  the data could not be written, number 10"
+             2026-12-23 14:41:02  USAGE-SAVE  the data could not be written, error 10"
         );
         assert!(r.removed.is_empty());
         assert_eq!(whole("", &r.text, &known), r, "a report of Countlet has nothing to remove");

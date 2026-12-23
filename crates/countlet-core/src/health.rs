@@ -97,7 +97,7 @@ struct Facts {
     title: &'static str,
     detail: &'static str,
     remedy: Remedy,
-    /// So many failures in a row until the user is told. 0 means never: only the page shows it.
+    /// So many failures in a row until the user is told. What is tried again before it is reported here needs only 1. 0 means never: only the page shows it.
     tell_after: u32,
 }
 
@@ -150,7 +150,7 @@ impl Problem {
             Problem::AwayStart => facts("AWAY-START", C::Away, "a free place could not be looked for",
                 "Countlet can't move out of the way", TIMER_FINE, Report, 0),
             Problem::SettingsSave => facts("SETTINGS-SAVE", C::Settings, "the settings could not be written",
-                "Your settings couldn't be saved", "Your latest changes may be lost when Countlet closes.", Report, 2),
+                "Your settings couldn't be saved", "Your latest changes may be lost when Countlet closes.", Report, 1),
             Problem::SettingsDamaged => facts("SETTINGS-DAMAGED", C::Settings, "the settings file was damaged",
                 "Your settings were reset", "The settings file was damaged. Countlet kept a copy and restored the defaults.", Report, 1),
             Problem::RulesFaulty => facts("RULES-FAULTY", C::Usage, "an exclusion rule cannot be used",

@@ -154,7 +154,9 @@ fn typing_starts_at_once() {
         slint::platform::update_timers_and_animations();
         paper.request_redraw();
         let mut pixels = vec![Rgb8Pixel::default(); (SIZE.0 * SIZE.1) as usize];
-        paper.draw_if_needed(|r| drop(r.render(&mut pixels, SIZE.0 as usize)));
+        paper.draw_if_needed(|r| {
+            r.render(&mut pixels, SIZE.0 as usize);
+        });
     };
     let typed = |text: &str| {
         for t in text.chars() {
