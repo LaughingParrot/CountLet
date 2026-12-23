@@ -25,16 +25,14 @@ use std::{
 pub const PRIVACY: &str = include_str!("../../../PRIVACY.md");
 pub const LICENCES: &str = "Countlet\n\
 Copyright © 2026 Rushil Dharwal\n\n\
-Countlet, including its code, icon, pictures and documents, is licensed under Creative Commons Attribution 4.0 \
-International (CC BY 4.0). You may use, change and share it, also commercially, as long as you give credit.\n\n\
-To give credit, include:\n\
-•  “Countlet by Rushil Dharwal”\n\
-•  a link to the license: https://creativecommons.org/licenses/by/4.0/\n\
-•  a note about what you changed, if anything\n\n\
+Countlet’s own code, icon, pictures and documents are licensed under the Apache License, Version 2.0. You may use, \
+change and share them, also commercially.\n\n\
+If you share them, keep the copyright notice, include the license and say what you changed:\n\
+https://www.apache.org/licenses/LICENSE-2.0\n\n\
 Countlet comes without any warranty, as far as the law allows.\n\n\
 Countlet is built with libraries by other people. These keep their own licenses, which are in the third-party \
-notices. The interface is made with Slint, which is used under the Slint Royalty-free Desktop, Mobile, and Web \
-Applications License 2.0.";
+notices. The interface is made with Slint, which is used under the GNU General Public License, version 3. This \
+program as a whole is therefore distributed under the terms of that license.";
 
 /// The user has settled in by then.
 const FIRST_LOOK: Duration = Duration::from_secs(4);

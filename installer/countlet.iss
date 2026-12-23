@@ -11,7 +11,7 @@
 [Setup]
 AppId={{B7A6F0C4-6C0E-4E0B-9B53-2F5E0B8C7D11}
 AppName=Countlet
-AppCopyright=Copyright 2026 Rushil Dharwal. CC BY 4.0
+AppCopyright=Copyright 2026 Rushil Dharwal
 AppVersion={#Version}
 AppVerName=Countlet
 AppPublisher=Rushil Dharwal
@@ -44,6 +44,8 @@ SignedUninstaller=yes
 Source: "{#Exe}"; DestDir: "{app}"; DestName: "Countlet.exe"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\LICENSE-GPL"; DestDir: "{app}"; DestName: "LICENSE-GPL.txt"; Flags: ignoreversion
+Source: "..\NOTICE"; DestDir: "{app}"; DestName: "NOTICE.txt"; Flags: ignoreversion
 Source: "..\PRIVACY.md"; DestDir: "{app}"; DestName: "PRIVACY.txt"; Flags: ignoreversion
 Source: "..\crates\countlet\assets\countlet.png"; DestDir: "{app}"; DestName: "Countlet.png"; Flags: ignoreversion
 

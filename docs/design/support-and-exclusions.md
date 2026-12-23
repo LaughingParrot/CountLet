@@ -32,5 +32,6 @@ Approved on 2026-12-23.
 - Until the address of the site is known, only copying is offered (`feedback::SITE`).
 
 ## Licence
-- CC BY 4.0 for everything that belongs to Countlet, code included, by decision of the owner. Libraries keep their own
-  licences.
+- Apache 2.0 for everything that belongs to Countlet (changed on 24 December 2026, so that SignPath Foundation can sign
+  releases). Slint is used under GPL 3.0, so the finished program is distributed under GPL 3.0. Other libraries keep their
+  own licences.

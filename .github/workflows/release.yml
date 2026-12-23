@@ -1,0 +1,72 @@
+name: Release
+# Builds a version tag on a computer of GitHub, has it signed, and prepares a draft release.
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      # Set the variable when SignPath Foundation has accepted the project. Until then nothing is signed.
+      SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+      INNO: C:\Program Files (x86)\Inno Setup 6
+      ISCC: C:\Program Files (x86)\Inno Setup 6\ISCC.exe
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - name: The tag must match the version
+        run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' crates/countlet/Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
+      - run: choco install innosetup --version=6.7.3 --allow-downgrade -y --no-progress
+      - run: cargo test --workspace --locked
+      - run: sh installer/build.sh program
+
+      - id: program
+        uses: actions/upload-artifact@v4
+        with: { name: program, path: dist/Countlet.exe, if-no-files-found: error }
+      - name: Sign the program
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: countlet
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: program
+          github-artifact-id: ${{ steps.program.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist
+
+      - run: sh installer/build.sh installer
+
+      - id: installer
+        uses: actions/upload-artifact@v4
+        with: { name: installer, path: dist/Countlet-Setup.exe, if-no-files-found: error }
+      - name: Sign the installer
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: countlet
+          signing-policy-slug: release-signing
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist
+
+      - name: Prepare the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd dist && sha256sum Countlet.exe Countlet-Setup.exe > SHA256SUMS.txt)
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Countlet ${GITHUB_REF_NAME#v}" --notes-file CHANGELOG.md \
+            dist/Countlet-Setup.exe dist/Countlet.exe dist/SHA256SUMS.txt dist/THIRD-PARTY-NOTICES.txt

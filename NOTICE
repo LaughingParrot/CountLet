@@ -1,0 +1,8 @@
+Countlet
+Copyright 2026 Rushil Dharwal
+
+Countlet's own code, icon, pictures and documents are licensed under the Apache License, Version 2.0 (LICENSE).
+
+The finished program contains Slint (https://slint.dev), used under the GNU General Public License, version 3.
+The program as a whole is therefore distributed under the terms of that license (LICENSE-GPL).
+THIRD-PARTY-NOTICES.txt lists all libraries and their licenses.

@@ -421,7 +421,7 @@ fn show_running(l: &Live<'_>) {
     let shortcuts = Command::ALL.map(|c| ShortcutRow {
         name: c.name().into(),
         detail: c.detail().into(),
-        keys: strings(usual.shortcuts[&c].map(|k| k.labels()).unwrap_or_default().into_iter().map(Into::into).collect()),
+        keys: strings(usual.shortcuts[&c].map(|k| k.labels()).unwrap_or_default().into_iter().collect()),
         warning: "".into(),
     });
     l.set_shortcuts(ModelRc::new(VecModel::from(shortcuts.to_vec())));

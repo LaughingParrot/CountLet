@@ -45,6 +45,8 @@ It writes `Countlet.exe`, `Countlet-Setup.exe` and `SHA256SUMS.txt` to `dist`. T
 COUNTLET_SIGN="/sha1 <thumbprint>" sh installer/build.sh
 ```
 
+Releases are built and signed on GitHub instead, as the [code signing policy](docs/CODE_SIGNING.md) says: push a tag such as `v1.0.0`, approve the signing requests, then check and publish the draft release.
+
 After a library was added or updated, run `python installer/notices.py`, so its license is included.
 
 ## Principles
@@ -54,4 +56,4 @@ After a library was added or updated, run `python installer/notices.py`, so its 
 - **Honest.** A failure is shown in plain words. Estimates are called estimates.
 - **Tested.** Rules belong in `countlet-core`, where they can be tested without Windows. A fix comes with a test that failed before.
 
-By contributing, you agree that your work is licensed under [CC BY 4.0](LICENSE), like the rest of Countlet.
+By contributing, you agree that your work is licensed under the [Apache License 2.0](LICENSE), like the rest of Countlet.

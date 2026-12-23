@@ -57,6 +57,8 @@ If you allow it, an AI app on your computer that supports MCP can read your usag
 1. Download `Countlet-Setup.exe` from the [latest release](../../releases/latest).
 2. Open it. Countlet installs for your user account only and needs no administrator rights.
 
+To remove it, open **Settings > Apps > Installed apps** in Windows, find Countlet and choose **Uninstall**.
+
 You need Windows 11 on a 64-bit Intel or AMD computer. To check your download, compare its SHA-256 with `SHA256SUMS.txt` in the release:
 
 ```powershell
@@ -100,8 +102,12 @@ Written in Rust with [Slint](https://slint.dev). One program file of about 15 MB
 
 [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test Countlet, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) how it works and how it keeps your data safe. Please report security problems as described in [SECURITY.md](SECURITY.md).
 
+## Code signing policy
+
+[How releases are built, approved and signed](docs/CODE_SIGNING.md). Countlet will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. See also the [privacy policy](PRIVACY.md).
+
 ## License
 
-Countlet, including its code, is licensed under [Creative Commons Attribution 4.0 International](LICENSE) (CC BY 4.0). Copyright 2026 Rushil Dharwal. You may use, change and share it, also commercially, as long as you credit "Countlet by Rushil Dharwal", link to the [license](https://creativecommons.org/licenses/by/4.0/) and say what you changed, if anything.
+Copyright 2026 Rushil Dharwal. Countlet's own code, icon, pictures and documents are licensed under the [Apache License 2.0](LICENSE).
 
-The libraries inside keep their own licenses: see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+The finished program contains [Slint](https://slint.dev), used under the GNU General Public License 3.0, so the program as a whole is distributed under [that license](LICENSE-GPL). The other libraries keep their own licenses: see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).

@@ -11,10 +11,10 @@ TARGET = "x86_64-pc-windows-msvc"
 INNO = os.environ.get("INNO") or os.path.join(os.environ["LOCALAPPDATA"], "Programs", "Inno Setup 6")
 LINE = "=" * 80
 # Where a library offers a choice, the first of these is taken.
-CHOICE = ["LicenseRef-Slint-Royalty-free-2.0", "MIT", "BSD-3-Clause", "BSD-2-Clause", "Zlib", "Unicode-3.0", "BSL-1.0", "Apache-2.0"]
+CHOICE = ["GPL-3.0-only", "MIT", "BSD-3-Clause", "BSD-2-Clause", "Zlib", "Unicode-3.0", "BSL-1.0", "Apache-2.0"]
 # How the text of each licence is recognised.
 SIGN = {
-    "LicenseRef-Slint-Royalty-free-2.0": "Slint Royalty-free Desktop",
+    "GPL-3.0-only": "GNU GENERAL PUBLIC LICENSE Version 3, 29 June 2007",
     "MIT": "Permission is hereby granted, free of charge, to any",
     "BSD-3-Clause": "Redistribution and use in source and binary forms",
     "BSD-2-Clause": "Redistribution and use in source and binary forms",
@@ -84,6 +84,9 @@ def texts(package):
             chosen += [min(match, key=len)]
         elif name == "MIT":
             chosen.append(f"Copyright (c) the authors of {package['name']}: {', '.join(package['authors']) or package['repository']}\n\n{MIT}")
+        elif name == "GPL-3.0-only":
+            # Some parts of Slint name this licence without its text. The text is the same for everyone.
+            chosen.append(read(os.path.join(ROOT, "LICENSE-GPL")))
         elif name == "BSL-1.0" and Boost:
             chosen.append(Boost[0])
         else:
@@ -124,7 +127,8 @@ def build():
             groups.setdefault(body, []).append(f"{p['name']} {p['version']}  ({' and '.join(names)})\n    {p['repository'] or 'https://crates.io/crates/' + p['name']}")
     out = ["Countlet - third-party notices", "", "Countlet contains the software listed here. Each part belongs to its authors and is used under the licence",
            "shown with it. These licences do not cover Countlet's own code.", "",
-           "The user interface is made with Slint (https://slint.dev), used under its Royalty-free License 2.0.", ""]
+           "The user interface is made with Slint (https://slint.dev), used under the GNU General Public License,",
+           "version 3. The program as a whole is therefore distributed under the terms of that license.", ""]
     for body, users in groups.items():
         out += [LINE, *users, "-" * 80, "", body, ""]
     out += [LINE, "The Rust standard library", "    https://www.rust-lang.org", "-" * 80, "", standard_library(), ""]
