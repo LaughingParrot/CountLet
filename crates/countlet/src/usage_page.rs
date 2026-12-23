@@ -22,42 +22,31 @@ const HOUR: i64 = 3_600_000;
 const UNITS: [Unit; 3] = [Unit::Days, Unit::Months, Unit::Years];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Question {
-    SaveFiles,
-    DeleteFiles,
+enum Delete {
     /// File and name of an app that was just excepted.
-    DeleteApp(String, String),
-    DeleteOlder(Keep),
-    DeleteAll,
+    App(String, String),
+    Older(Keep),
+    All,
 }
 
-impl Question {
+impl Delete {
     /// Title, detail, the main answer and the other one.
     fn texts(&self) -> [String; 4] {
         let texts = |a: &str, b: &str, c: &str, d: &str| [a, b, c, d].map(str::to_owned);
         match self {
-            Question::SaveFiles => texts(
-                "Save file names?",
-                "File names can reveal work, clients and personal matters.",
-                "Save file names",
-                "",
-            ),
-            Question::DeleteFiles => {
-                texts("Delete the saved file names too?", "Countlet has stopped saving them.", "Delete", "Keep")
-            }
-            Question::DeleteApp(_, name) => texts(
+            Delete::App(_, name) => texts(
                 "Delete its earlier data?",
                 &format!("{name} will not be recorded any more. Countlet can also delete what it has recorded for it."),
                 "Delete",
                 "Keep",
             ),
-            Question::DeleteOlder(keep) => texts(
+            Delete::Older(keep) => texts(
                 "Delete older data now?",
                 &format!("Everything older than {} will be deleted.", keep.text()),
                 "Delete",
                 "",
             ),
-            Question::DeleteAll => texts("Delete all usage data?", "This cannot be undone.", "Delete", ""),
+            Delete::All => texts("Delete all usage data?", "This cannot be undone.", "Delete", ""),
         }
     }
 }
@@ -66,9 +55,7 @@ impl Question {
 pub struct UsagePage {
     today: RefCell<String>,
     trouble: Cell<&'static str>,
-    question: RefCell<Option<Question>>,
-    /// File names were turned off, and it is not known yet whether any are saved.
-    files_off: Cell<bool>,
+    question: RefCell<Option<Delete>>,
     /// An app was just excepted, and it is not known yet whether it has data.
     excepting: RefCell<Option<String>>,
     known: RefCell<Vec<AppRow>>,
@@ -78,7 +65,6 @@ pub struct UsagePage {
 impl UsagePage {
     pub fn end_question(&self) {
         self.question.take();
-        self.files_off.set(false);
         self.excepting.take();
     }
 
@@ -147,13 +133,7 @@ impl App {
         let page = &self.dialogs.usage;
         match r {
             Report::Today(t) => *page.today.borrow_mut() = recorded_text(t.secs, t.visits),
-            Report::Trouble(why) => {
-                page.trouble.set(why.unwrap_or_default());
-                // The answer will not come, so ask to be safe.
-                if why.is_some() && page.files_off.take() {
-                    page.question.replace(Some(Question::DeleteFiles));
-                }
-            }
+            Report::Trouble(why) => page.trouble.set(why.unwrap_or_default()),
             Report::Apps(rows) => {
                 page.known.replace(rows);
                 self.add_excepted();
@@ -161,13 +141,8 @@ impl App {
                     let known = page.known.borrow();
                     let row = known.iter().find(|r| r.recorded && r.app.exe.eq_ignore_ascii_case(&exe));
                     if let Some(app) = row.map(|r| r.app.clone()) {
-                        page.question.replace(Some(Question::DeleteApp(app.exe, app.name)));
+                        page.question.replace(Some(Delete::App(app.exe, app.name)));
                     }
-                }
-            }
-            Report::HasFiles(some) => {
-                if page.files_off.take() && some {
-                    page.question.replace(Some(Question::DeleteFiles));
                 }
             }
             Report::Deleted(true) => self.ask_usage(Ask::Today),
@@ -187,7 +162,7 @@ impl App {
             Keep::For(n, unit) => (n.into(), UNITS.iter().position(|x| *x == unit).unwrap_or(0) as i32),
             Keep::Forever => (1, UNITS.len() as i32),
         };
-        let question = page.question.borrow().as_ref().map(Question::texts).unwrap_or_default();
+        let question = page.question.borrow().as_ref().map(Delete::texts).unwrap_or_default();
         let [title, detail, first, second] = question.map(SharedString::from);
         self.each_live(|l| {
             l.set_usage_on(u.on);
@@ -195,7 +170,6 @@ impl App {
             l.set_usage_today(page.today.borrow().as_str().into());
             l.set_usage_trouble(page.trouble.get().into());
             l.set_away_mins(u.away_mins.into());
-            l.set_usage_files(u.files);
             l.set_excepted_text(excepted.as_str().into());
             l.set_keep_count(count);
             l.set_keep_unit(unit);
@@ -262,17 +236,6 @@ impl App {
         l.on_set_away(self.link(|a, n: i32| {
             a.change_usage(|u| u.away_mins = n.clamp(1, MAX_AWAY_MINS.into()) as u8);
         }));
-        l.on_set_files(self.link(|a, on| {
-            let page = &a.dialogs.usage;
-            if on {
-                page.question.replace(Some(Question::SaveFiles));
-                a.fill();
-            } else {
-                a.change_usage(|u| u.files = false);
-                page.files_off.set(true);
-                a.ask_usage(Ask::HasFiles);
-            }
-        }));
         let f = self.link(|a, ()| a.ask_usage(Ask::Apps));
         l.on_list_apps(move || f(()));
         let f = self.link(|a, (i, on): (i32, bool)| {
@@ -292,7 +255,7 @@ impl App {
             let n = n.clamp(1, MAX_KEEP.into()) as u16;
             let keep = at(&UNITS, unit).map_or(Keep::Forever, |unit| Keep::For(n, unit));
             if keep.is_shorter_than(a.settings().borrow().usage.keep) {
-                a.dialogs.usage.question.replace(Some(Question::DeleteOlder(keep)));
+                a.dialogs.usage.question.replace(Some(Delete::Older(keep)));
                 a.fill();
             } else {
                 a.change_usage(|u| u.keep = keep);
@@ -302,7 +265,7 @@ impl App {
         let f = self.link(|a, ()| a.open_usage_folder());
         l.on_open_usage_folder(move || f(()));
         let f = self.link(|a, ()| {
-            a.dialogs.usage.question.replace(Some(Question::DeleteAll));
+            a.dialogs.usage.question.replace(Some(Delete::All));
             a.fill();
         });
         l.on_delete_usage(move || f(()));
@@ -313,19 +276,15 @@ impl App {
     fn answer_usage(&self, answer: i32) {
         let Some(q) = self.dialogs.usage.question.take() else { return };
         match (q, answer) {
-            (Question::SaveFiles, 1) => self.change_usage(|u| u.files = true),
-            (Question::DeleteFiles, 1) => self.ask_usage(Ask::ForgetFiles),
-            // Cancel also takes back the switch.
-            (Question::DeleteFiles, 0) => self.change_usage(|u| u.files = true),
-            (Question::DeleteApp(exe, _), 1) => {
+            (Delete::App(exe, _), 1) => {
                 self.ask_usage(Ask::ForgetApp(exe));
             }
-            (Question::DeleteApp(exe, _), 0) => self.change_usage(|u| u.except(&exe, false)),
-            (Question::DeleteOlder(keep), 1) => {
+            (Delete::App(exe, _), 0) => self.change_usage(|u| u.except(&exe, false)),
+            (Delete::Older(keep), 1) => {
                 self.change_usage(|u| u.keep = keep);
                 self.ask_usage(Ask::ForgetOlder(keep));
             }
-            (Question::DeleteAll, 1) => self.ask_usage(Ask::DeleteAll),
+            (Delete::All, 1) => self.ask_usage(Ask::DeleteAll),
             _ => {}
         }
         self.fill();

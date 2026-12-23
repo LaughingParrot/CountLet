@@ -9,7 +9,6 @@ use crate::win::{
     audible::is_audible,
     clock,
     program::{behind, owner, Program, Seen},
-    titles::{sumatra_page, title},
 };
 use countlet_core::{
     settings::{Keep, UsageSettings},
@@ -50,12 +49,10 @@ pub const NEWER: &str = "This usage data belongs to a newer Countlet. Nothing is
 pub const NOT_STARTED: &str = "Usage tracking could not start.";
 
 const CLASS: PCWSTR = w!("CountletUsage");
-const SUMATRA: &str = "SumatraPDF.exe";
 const DAY: i64 = 86_400_000;
 
 // Messages to the hidden window.
 const FRONT: u32 = WM_APP + 1;
-const NAMED: u32 = WM_APP + 2;
 const PROGRAM_ENDED: u32 = WM_APP + 3;
 const HEARD: u32 = WM_APP + 4;
 const ORDERS: u32 = WM_APP + 5;
@@ -65,11 +62,9 @@ const POWER: u32 = WM_APP + 7;
 // Its timers.
 const PRESENCE: usize = 1;
 const WRITE: usize = 2;
-const PAGE: usize = 3;
 const AGAIN: usize = 4;
 
 const WRITE_MS: u32 = 60_000;
-const PAGE_MS: u32 = 5000;
 const AGAIN_MS: u32 = 1000;
 const RETURN_MS: u32 = 10_000;
 /// A Store app can take a few seconds to appear in its frame.
@@ -141,16 +136,16 @@ impl Drop for Ending {
 struct Hook(HWINEVENTHOOK);
 
 impl Hook {
-    fn new(event: u32, pid: u32) -> Option<Hook> {
+    fn new() -> Option<Hook> {
         unsafe extern "system" fn news(
-            _: HWINEVENTHOOK, event: u32, window: HWND, object: i32, child: i32, _: u32, _: u32,
+            _: HWINEVENTHOOK, _: u32, window: HWND, object: i32, child: i32, _: u32, _: u32,
         ) {
             if object == OBJID_WINDOW.0 && child == 0 {
-                let message = if event == EVENT_SYSTEM_FOREGROUND { FRONT } else { NAMED };
-                post(WINDOW.get().0 as isize, message, 0, window.0 as isize);
+                post(WINDOW.get().0 as isize, FRONT, 0, window.0 as isize);
             }
         }
-        let hook = unsafe { SetWinEventHook(event, event, None, Some(news), pid, 0, WINEVENT_OUTOFCONTEXT) };
+        let event = EVENT_SYSTEM_FOREGROUND;
+        let hook = unsafe { SetWinEventHook(event, event, None, Some(news), 0, 0, WINEVENT_OUTOFCONTEXT) };
         (!hook.is_invalid()).then_some(Hook(hook))
     }
 }
@@ -196,7 +191,7 @@ pub fn run(path: PathBuf, tell: impl Fn(Report), orders: Receiver<Order>, place:
             unsafe {
                 let _ = WTSRegisterSessionNotification(window, NOTIFY_FOR_THIS_SESSION);
             }
-            let front = Hook::new(EVENT_SYSTEM_FOREGROUND, 0);
+            let front = Hook::new();
             if front.is_none() {
                 tell(Report::Trouble(Some(NOT_STARTED)));
             }
@@ -226,10 +221,8 @@ struct Thread<T> {
     ready: bool,
     store: Option<Store>,
     endings: HashMap<u64, Ending>,
-    /// The window that was last seen in front, and its process.
+    /// The window that was last seen in front.
     front: HWND,
-    pid: u32,
-    names: Option<(u32, Hook)>,
     tries: u8,
     listening: bool,
     /// What was reported last. Nothing yet at first, because the page may still show an old problem.
@@ -250,8 +243,6 @@ impl<T: Fn(Report)> Thread<T> {
             store: None,
             endings: HashMap::new(),
             front: HWND::default(),
-            pid: 0,
-            names: None,
             tries: 0,
             listening: false,
             trouble: None,
@@ -277,7 +268,6 @@ impl<T: Fn(Report)> Thread<T> {
                     }
                 }
                 FRONT => self.look(),
-                NAMED if m.lParam.0 == self.front.0 as isize => self.read(),
                 PROGRAM_ENDED => {
                     let run = m.wParam.0 as u64;
                     self.endings.remove(&run);
@@ -322,7 +312,6 @@ impl<T: Fn(Report)> Thread<T> {
                 self.look();
                 self.save();
             }
-            PAGE => self.read(),
             AGAIN => {
                 self.set_timer(AGAIN, None);
                 self.look();
@@ -347,7 +336,6 @@ impl<T: Fn(Report)> Thread<T> {
             Presence::LookIn(ms) => self.set_timer(PRESENCE, Some(ms.clamp(50, 3_600_000) as u32 + 20)),
             Presence::Away => {
                 self.set_timer(PRESENCE, Some(RETURN_MS));
-                self.follow_title();
                 self.save();
             }
             Presence::Listen => {
@@ -384,12 +372,11 @@ impl<T: Fn(Report)> Thread<T> {
         match seen {
             Seen::App(p) => {
                 self.tries = 0;
-                (self.front, self.pid) = (window, p.pid);
+                self.front = window;
                 let app = App { pid: p.pid, exe: p.exe.clone(), opened: p.opened };
                 if let Some(run) = self.watcher.front(&app, || p.name(), gone, at) {
                     self.endings.extend(Ending::new(self.window.0 as isize, run, p).map(|e| (run, e)));
                 }
-                self.follow_title();
             }
             Seen::Shell => self.covered(gone, at),
             Seen::Nothing => {
@@ -410,33 +397,6 @@ impl<T: Fn(Report)> Thread<T> {
         self.watcher.covered(gone, at);
         if gone {
             self.front = HWND::default();
-            self.follow_title();
-        }
-    }
-
-    /// Titles are followed only for the app in front, and only if its files may be saved.
-    fn follow_title(&mut self) {
-        if !self.watcher.wants_title() {
-            self.names = None;
-            self.set_timer(PAGE, None);
-            return;
-        }
-        if self.names.as_ref().is_none_or(|(pid, _)| *pid != self.pid) {
-            self.names = None;
-            self.names = Hook::new(EVENT_OBJECT_NAMECHANGE, self.pid).map(|h| (self.pid, h));
-        }
-        self.set_timer(PAGE, self.has_pages().then_some(PAGE_MS));
-        self.read();
-    }
-
-    fn has_pages(&self) -> bool {
-        self.watcher.exe().is_some_and(|e| e.eq_ignore_ascii_case(SUMATRA))
-    }
-
-    fn read(&mut self) {
-        if self.watcher.wants_title() {
-            let page = self.has_pages().then(|| sumatra_page(self.front)).flatten();
-            self.watcher.shown(&title(self.front), page, now().at);
         }
     }
 
@@ -444,7 +404,6 @@ impl<T: Fn(Report)> Thread<T> {
         match change {
             WTS_SESSION_LOCK | WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT => {
                 self.watcher.locked(true, now().at);
-                self.follow_title();
                 self.save();
                 for id in [PRESENCE, WRITE, AGAIN] {
                     self.set_timer(id, None);
@@ -463,7 +422,6 @@ impl<T: Fn(Report)> Thread<T> {
         match change {
             PBT_APMSUSPEND => {
                 self.watcher.sleeps(now().at);
-                self.follow_title();
                 self.save();
             }
             PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => {
@@ -565,7 +523,7 @@ impl<T: Fn(Report)> Thread<T> {
     }
 
     fn answer(&mut self, a: Ask) {
-        let deletes = !matches!(a, Ask::Today | Ask::Apps | Ask::HasFiles);
+        let deletes = !matches!(a, Ask::Today | Ask::Apps);
         if deletes {
             self.watcher.finish(Ended::Switched, now().at);
         }
@@ -603,9 +561,7 @@ fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
     match a {
         Ask::Today => return Ok(Report::Today(store.since(clock::day_start())?)),
         Ask::Apps => return Ok(Report::Apps(app_rows(store.apps()?))),
-        Ask::HasFiles => return Ok(Report::HasFiles(store.has_files()?)),
         Ask::ForgetApp(exe) => store.forget_app(&exe)?,
-        Ask::ForgetFiles => store.forget_files()?,
         Ask::ForgetOlder(keep) => forget_older(store, keep)?,
         Ask::DeleteAll => {}
     }
@@ -615,11 +571,10 @@ fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
 /// While tracking is off. Makes no file.
 pub fn answer_alone(path: &Path, a: Ask) -> Report {
     let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-    let deletes = !matches!(a, Ask::Today | Ask::Apps | Ask::HasFiles);
+    let deletes = !matches!(a, Ask::Today | Ask::Apps);
     let nothing = |a: &Ask| match a {
         Ask::Today => Report::Today(Today::default()),
         Ask::Apps => Report::Apps(app_rows(Vec::new())),
-        Ask::HasFiles => Report::HasFiles(false),
         _ => Report::Deleted(true),
     };
     let report = if a == Ask::DeleteAll {

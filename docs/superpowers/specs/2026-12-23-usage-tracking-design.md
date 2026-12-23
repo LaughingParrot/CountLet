@@ -33,6 +33,10 @@ Countlet can show how time on the computer is spent: which app was in front, for
 
 Moving between two windows of the same app is not a visit. The taskbar, the Start menu and the Alt+Tab view are ignored, or every switch would count twice. The desktop is recorded as "Desktop".
 
+### Inside an app: only through extensions
+
+Decided on 2026-12-23: Countlet itself records apps, not what is open in them. It never reads window titles or looks for documents. Files, pages and sites are the work of extensions made for one program each. The browser extension is the first. Others, such as one for a PDF reader, can follow.
+
 ### Optional details
 
 Each has its own switch. All are off at first, and turning one on shows its warning, which the user must accept.
@@ -41,8 +45,6 @@ Each has its own switch. All are off at first, and turning one on shows its warn
 |---|---|---|
 | Websites | The site, such as `youtube.com`, and when it was in front. Never the full address, which can contain searches and private links | "The sites you visit can reveal health, money, beliefs and relationships." |
 | Private windows | That a private or unknown browser window was in front, and for how long. **Never its site**, even when Websites is on | "This records that you used private browsing, and when." |
-| File names and pages | The name of the open file, when the app shows it in its title, and the page number in SumatraPDF. Never the folder or contents | "File names can reveal work, clients and personal matters." |
-| Window titles | The title as shown | "Titles can contain email subjects, names of people in chats and page titles. This is the most revealing option." |
 
 Rules:
 - If Countlet cannot tell whether a browser window is private, it saves it as "private or unknown", without a site.
@@ -69,8 +71,9 @@ Rules:
 | `app` | id, file, name |
 | `run` | id, app, opened, closed |
 | `focus` | start, stop, run (empty for "not recorded"), ended |
-| `text` | id, kind (site, private, file, title), text. Each name is saved once |
-| `detail` | start, stop, text, page. One row for each page or file, as these change while the app stays in front |
+| `text` | id, kind (site, private, or what a later extension reports), text. Each name is saved once |
+| `break` | kind (locked, sleep), start, stop (empty if not known) |
+| `detail` | start, stop, text, page. Filled only by extensions. One row for each page or file, as these change while the app stays in front |
 
 Measured with made-up data: 500 switches a day take 4 MB a year and 2,000 take 16 MB, without optional details.
 
@@ -127,8 +130,7 @@ A small extension for Chrome, Edge, Brave and other Chromium browsers, and one f
 
 ## 8. How it works
 
-- Windows reports when the front window changes, when a program ends and when the computer is locked. The tracker has its own thread, so it can never disturb the timer's movement. Nothing checks repeatedly, except: one timer for the moment the user would count as away, a look every 10 seconds while away, and a look at the page every 5 seconds while SumatraPDF is in front and that option is on. A page shown for less than 5 seconds can be missed.
-- File names come from window titles, with a rule for each known app. Only apps whose real titles were checked get a rule. For other apps nothing is saved. Tested with SumatraPDF: its title gives the file name, and its page box gives the page and the number of pages.
+- Windows reports when the front window changes, when a program ends and when the computer is locked. The tracker has its own thread, so it can never disturb the timer's movement. Nothing checks repeatedly, except: one timer for the moment the user would count as away, and a look every 10 seconds while away.
 
 ## 9. To test before building
 
@@ -141,11 +143,11 @@ Estimates until then: 5 to 10 MB per browser for the extension, 2 to 5 MB for ea
 
 ## 10. Order
 
-1. Main switch, timeline, exceptions, database, deleting and keeping time, file names and pages.
+1. Main switch, timeline, exceptions, database, deleting and keeping time.
 2. Rings and Usage report.
 3. Websites and private windows, with the browser extension.
 4. AI access.
-5. Window titles.
+5. Extensions for other programs, one at a time.
 
 ## 11. Approaches considered
 

@@ -36,20 +36,13 @@ export component UsageTracking inherits Page {
     }
     Row {
         y: 273px;
-        name: "File names and pages";
-        detail: "The open file, and the page in SumatraPDF";
-        enabled: on;
-        Toggle { x: parent.width - self.width; on: Live.usage-files; enabled: root.on; switched(on) => { Live.set-files(on); } }
-    }
-    Row {
-        y: 336px;
         name: "Apps not recorded";
         detail: Live.excepted-text;
         enabled: on;
         TextButton { x: parent.width - self.width; y: 15px; text: "Choose apps"; enabled: on; clicked => { Live.list-apps(); choose-apps(); } }
     }
     Row {
-        y: 399px;
+        y: 336px;
         name: "Keep data for";
         detail: "Older data is deleted automatically";
         enabled: on;
@@ -57,7 +50,7 @@ export component UsageTracking inherits Page {
         DropDown { x: parent.width - self.width; width: 112px; choices: ["Days", "Months", "Years", "Forever"]; current: Live.keep-unit; enabled: on; chosen(i) => { Live.set-keep(Live.keep-count, i); } }
     }
     Row {
-        y: 462px;
+        y: 399px;
         name: "Your data";
         detail: "Not encrypted. Programs you run could read it.";
         last: true;

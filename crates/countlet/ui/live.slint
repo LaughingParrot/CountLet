@@ -50,7 +50,6 @@ export global Live {
     in property <string> usage-today;
     in property <string> usage-trouble;
     in property <int> away-mins;
-    in property <bool> usage-files;
     in property <string> excepted-text;
     in property <[AppEntry]> apps;
     in property <int> keep-count;
@@ -98,7 +97,6 @@ export global Live {
     callback look-at-usage();
     callback pause-usage(int);
     callback set-away(int);
-    callback set-files(bool);
     callback list-apps();
     callback except-app(int, bool);
     callback set-keep(int, int);

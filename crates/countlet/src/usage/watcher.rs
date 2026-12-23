@@ -2,7 +2,6 @@
 
 use super::store::{Break, Fault, Rest, RunInfo};
 use countlet_core::{
-    files::{file_in_title, reads_titles_of},
     settings::UsageSettings,
     usage::{Detail, Ended, Front, Period, Stamp, Tracker},
 };
@@ -157,22 +156,7 @@ impl Watcher {
         self.current = None;
     }
 
-    /// Whether the title of the window in front may be read at all.
-    pub fn wants_title(&self) -> bool {
-        self.settings.files
-            && self.current.as_ref().is_some_and(|c| c.run.is_some() && reads_titles_of(&c.exe))
-    }
-
-    pub fn shown(&mut self, title: &str, page: Option<u32>, at: Stamp) {
-        if let Some(c) = self.current.as_ref().filter(|_| self.wants_title()) {
-            self.tracker.detail(file_in_title(&c.exe, title).map(|file| (file, page)), at);
-        }
-    }
-
     pub fn change(&mut self, settings: UsageSettings, at: Stamp) {
-        if !settings.files {
-            self.tracker.detail(None, at);
-        }
         if let Some(c) = self.current.as_mut().filter(|c| settings.is_excepted(&c.exe)) {
             c.run = None;
             self.tracker.front(Front { run: None }, false, at);
@@ -487,27 +471,6 @@ mod tests {
         let mut w = watcher(|s| s.except("a.exe", true));
         show(&mut w, &a, 0);
         assert!(written(&mut w, 1000).0.is_empty());
-    }
-
-    #[test]
-    fn files_only_when_allowed() {
-        let title = |f: &str| format!("{f} - Notepad");
-        let note = app(1, "notepad.exe");
-        let mut w = watcher(|_| {});
-        show(&mut w, &note, 0);
-        assert!(!w.wants_title());
-        w.shown(&title("x.txt"), None, at(0));
-        assert!(written(&mut w, 1000).2.is_empty());
-
-        let mut w = watcher(|s| s.files = true);
-        show(&mut w, &note, 0);
-        assert!(w.wants_title());
-        w.shown(&title("x.txt"), Some(3), at(0));
-        w.change(UsageSettings { files: false, ..w.settings.clone() }, at(2000));
-        let (_, _, d) = written(&mut w, 9000);
-        assert_eq!((d.len(), d[0].text.as_str(), d[0].page, d[0].stop), (1, "x.txt", Some(3), 2000));
-        show(&mut w, &app(2, "chrome.exe"), 9000);
-        assert!(!w.wants_title());
     }
 
     #[test]

@@ -144,7 +144,6 @@ pub struct UsageSettings {
     pub keep: Keep,
     /// File names of programs that are never recorded, in lower case.
     pub excepted: BTreeSet<String>,
-    pub files: bool,
 }
 
 impl Default for UsageSettings {
@@ -155,7 +154,6 @@ impl Default for UsageSettings {
             away_mins: 5,
             keep: Keep::For(1, Unit::Years),
             excepted: BTreeSet::new(),
-            files: false,
         }
     }
 }
@@ -387,11 +385,11 @@ mod tests {
 
     #[test]
     fn tracking_is_off_at_first() {
-        for json in ["{}", r#"{"duration_secs":60,"alert_secs":2}"#, r#"{"usage":{}}"#] {
+        for json in ["{}", r#"{"duration_secs":60,"alert_secs":2}"#, r#"{"usage":{"files":true}}"#] {
             let u = Settings::load(&file("usage", Some(json))).0.usage;
             assert_eq!(
-                (u.on, u.paused_until, u.away_mins, u.keep, u.excepted.len(), u.files),
-                (false, None, 5, Keep::For(1, Unit::Years), 0, false)
+                (u.on, u.paused_until, u.away_mins, u.keep, u.excepted.len()),
+                (false, None, 5, Keep::For(1, Unit::Years), 0)
             );
         }
     }

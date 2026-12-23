@@ -1,6 +1,5 @@
 pub mod clicks;
 pub mod engine;
-pub mod files;
 pub mod format;
 pub mod geometry;
 pub mod hotkey;

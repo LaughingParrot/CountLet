@@ -35,7 +35,6 @@ pub struct AppRow {
 pub enum Report {
     Today(Today),
     Apps(Vec<AppRow>),
-    HasFiles(bool),
     /// Why nothing is being saved, or nothing once it works again.
     Trouble(Option<&'static str>),
     /// Whether deleting worked.
@@ -46,9 +45,7 @@ pub enum Report {
 pub enum Ask {
     Today,
     Apps,
-    HasFiles,
     ForgetApp(String),
-    ForgetFiles,
     ForgetOlder(Keep),
     DeleteAll,
 }
@@ -207,9 +204,7 @@ mod tests {
         let (u, reports, path) = usage("ask");
         u.ask(Ask::Today);
         assert_eq!(next(&reports), Report::Today(Today::default()));
-        u.ask(Ask::HasFiles);
-        assert_eq!(next(&reports), Report::HasFiles(false));
-        for a in [Ask::ForgetFiles, Ask::ForgetApp("a.exe".into()), Ask::ForgetOlder(Keep::Forever), Ask::DeleteAll] {
+        for a in [Ask::ForgetApp("a.exe".into()), Ask::ForgetOlder(Keep::Forever), Ask::DeleteAll] {
             u.ask(a);
             assert_eq!(next(&reports), Report::Deleted(true));
         }

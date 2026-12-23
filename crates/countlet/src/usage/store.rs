@@ -187,11 +187,6 @@ impl Store {
         )
     }
 
-    pub fn forget_files(&mut self) -> Result<(), Fault> {
-        remove(&damaged(&self.path))?;
-        self.forget("DELETE FROM detail WHERE text IN (SELECT id FROM text WHERE kind = ?1)", &[Value::Text(FILE)])
-    }
-
     /// Deletes, then everything that nothing points to any more, then the traces in the files.
     fn forget(&mut self, sql: &str, values: &[Value]) -> Result<(), Fault> {
         whole(&self.db, || {
@@ -214,11 +209,6 @@ impl Store {
     fn clean_files(&mut self) {
         // The first number is 1 while another program reads.
         self.unclean = self.db.number("PRAGMA wal_checkpoint(TRUNCATE)", &[]) != Ok(Some(0));
-    }
-
-    pub fn has_files(&self) -> Result<bool, Fault> {
-        let found = self.db.number("SELECT 1 FROM text WHERE kind = ?1 LIMIT 1", &[Value::Text(FILE)])?;
-        Ok(found.is_some())
     }
 
     pub fn apps(&self) -> Result<Vec<KnownApp>, Fault> {
@@ -580,17 +570,15 @@ mod tests {
         let path = folder("traces");
         let mut s = filled(&path);
         assert!(files_contain(&path, "secret-name.pdf"));
-        assert!(s.has_files().unwrap());
-        s.forget_files().unwrap();
+        s.forget_app("a.exe").unwrap();
         assert!(!files_contain(&path, "secret-name.pdf"));
-        assert!(!s.has_files().unwrap());
-        assert_eq!(count(&s, "focus"), 3);
+        assert_eq!(count(&s, "focus"), 1);
         // While another program reads, the traces go with the next write after it has finished.
         let mut s = filled(&path);
         let reader = Db::read_only(&path).unwrap();
         reader.run("BEGIN", &[]).unwrap();
         reader.number("SELECT count(*) FROM text", &[]).unwrap();
-        s.forget_files().unwrap();
+        s.forget_app("a.exe").unwrap();
         reader.run("COMMIT", &[]).unwrap();
         s.write(&[], &[period(9, 1, 2, None, Ended::Quit)], &[]).unwrap();
         assert!(!files_contain(&path, "secret-name.pdf"));
