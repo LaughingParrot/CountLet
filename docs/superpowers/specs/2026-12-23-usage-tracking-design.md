@@ -47,14 +47,17 @@ Each has its own switch. All are off at first, and turning one on shows its warn
 | Private windows | That a private or unknown browser window was in front, and for how long. **Never its site**, even when Websites is on | "This records that you used private browsing, and when." |
 
 Rules:
-- If Countlet cannot tell whether a browser window is private, it saves it as "private or unknown", without a site.
+- If Countlet cannot tell whether a browser window is private, it saves it as "private or unknown", without a site. That is decided after the extension has not seen the window for 1 second, and counts from the moment the window came to the front.
 - Turning an option off stops it at once and offers to delete what it saved.
 - Never saved, with no option for it: mouse clicks, typing, passwords, clipboard, screen pictures, the contents of pages, files or messages.
 
 ### Exceptions
 
 - The user can except apps, and sites when Websites is on.
-- An excepted app or site is never written down. The timeline shows a gap marked "not recorded", with no name.
+- An excepted app or site is never written down. For an app, the timeline shows a gap marked "not recorded", with no name. For a site nothing is noted at all; the browser's own time stays.
+- An excepted site covers everything below it: `bank.com` also covers `online.bank.com`.
+- What is excepted vanishes from the rings, the report and AI access at once, even if its earlier data is kept.
+- Time in excepted apps still counts as time at the computer for "longest without a break". A break is 5 minutes without use.
 - Adding one offers to delete its earlier data.
 
 ## 4. Data
@@ -73,7 +76,7 @@ Rules:
 | `focus` | start, stop, run (empty for "not recorded"), ended |
 | `text` | id, kind (site, private, or what a later extension reports), text. Each name is saved once |
 | `break` | kind (locked, sleep), start, stop (empty if not known) |
-| `detail` | start, stop, text, page. Filled only by extensions. One row for each page or file, as these change while the app stays in front |
+| `detail` | start, stop, text, page (not used yet). Filled only by extensions. One row for each page or file, as these change while the app stays in front |
 
 Measured with made-up data: 500 switches a day take 4 MB a year and 2,000 take 16 MB, without optional details.
 
@@ -85,7 +88,11 @@ Measured with made-up data: 500 switches a day take 4 MB a year and 2,000 take 1
 - **Optional details are shared only if the user also ticks them for the AI**, one by one. Saving websites does not by itself show them to the AI.
 - For screen-time guidance it also offers ready answers: time per app and per day, longest stretch without a break, use late at night, and number of visits per hour. These are facts from the timeline. Advice comes from the AI and is not medical advice.
 - Text such as site names and titles comes from outside, so it is marked for the AI as data, not as instructions.
-- The page shows when an AI last read the data.
+- The page shows when an AI last read the data. That time is a small file beside the database, because the reading program must change neither the database nor the settings.
+- Switching anything off works at the next question, without restarting the AI app.
+- Turning off the saving of a detail also turns off sharing it, so saving it again later does not share it silently.
+- Two tools: `usage_summary` (up to 92 days) and `usage_timeline` (up to 31 days, in parts).
+- **Copy setup** gives the entry that AI apps with a settings file want.
 
 ## 6. Rings and Usage report
 
@@ -123,10 +130,13 @@ A small extension for Chrome, Edge, Brave and other Chromium browsers, and one f
 - **In:** the site's tab is the active tab of the browser window in front. **Out:** another site, another tab, leaving the browser, away, lock, sleep or closing. Tabs in the background are not counted.
 - For each site this gives every in and out time, and from them the **total time** and the **number of visits** to it. Moving between pages of the same site is not a visit. Coming back from another site or app is.
 - The browser shows its own permission question. It may say that the extension can read browsing history, because browsers have no smaller permission for knowing the site.
+- The browser starts `Countlet.exe` once more as a link without a window. It hands the site to the running Countlet by a window message. If Countlet is not running, the link waits.
+- Countlet asks the extension each time a browser window comes to the front, because browsers do not always report that. An earlier answer is never used for another window.
+- Browsers can start Countlet only while Websites or Private windows is on. Otherwise its entry in the browser's part of the registry is removed.
 - Only the site is passed on. The extension drops the rest of the address before sending anything.
 - Browsers keep extensions out of private windows unless the user allows them. Without that, the time is saved as "private or unknown".
 - Without the extension Countlet saves only the browser's name, as for any other app.
-- Installing: loaded by hand at no cost, or through the browser stores, which review it. Chrome asks a one-time developer fee.
+- Installing: for now loaded by hand from a folder that Countlet writes ("Load unpacked" in Chromium browsers). The browser stores review extensions, and Chrome asks a one-time developer fee. Firefox forgets an extension loaded by hand when it closes, until Mozilla has signed it.
 
 ## 8. How it works
 

@@ -21,7 +21,8 @@ use windows::{
             },
             Threading::{
                 GetProcessTimes, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32,
-                PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+                PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+                TerminateProcess, WaitForSingleObject,
             },
         },
         UI::{
@@ -140,6 +141,16 @@ impl Program {
         self.handle.as_ref().map(|h| HANDLE(h.as_raw_handle()))
     }
 
+    /// Ends it without asking, and waits a moment until it is gone.
+    pub fn stop(&self) {
+        unsafe {
+            let Ok(h) = OpenProcess(PROCESS_TERMINATE | PROCESS_SYNCHRONIZE, false, self.pid) else { return };
+            let h = OwnedHandle::from_raw_handle(h.0);
+            let _ = TerminateProcess(HANDLE(h.as_raw_handle()), 0);
+            WaitForSingleObject(HANDLE(h.as_raw_handle()), 2000);
+        }
+    }
+
     /// The name people know. Reads files, so it is asked for once for each program.
     /// The calling thread must have COM running, or Store apps get their file name.
     pub fn name(&self) -> String {
@@ -241,6 +252,14 @@ pub fn all() -> HashMap<u32, Listed> {
         }
     }
     found
+}
+
+/// The other running copies of a program.
+pub fn others_of(path: &Path) -> Vec<Program> {
+    let me = std::process::id();
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let same = |pid| Some(Program::open(pid)).filter(|p| p.path.as_ref().is_some_and(|p| p.as_os_str().eq_ignore_ascii_case(path)));
+    all().iter().filter(|(pid, l)| **pid != me && l.exe.eq_ignore_ascii_case(&name)).filter_map(|(pid, _)| same(*pid)).collect()
 }
 
 #[cfg(test)]

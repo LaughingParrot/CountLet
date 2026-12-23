@@ -131,12 +131,13 @@ Pictures: `1-pill-on-title-bar.png`, `2-disc-on-title-bar.png`, `3-stick-or-drag
 
 ### Snap to title bar (default On)
 To find free space in a window's title bar, Countlet:
-1. asks the app through UI Automation, the Windows accessibility service;
+1. looks at the pixels of the title bar for empty areas, and keeps nothing of the picture (changed on 2026-12-23: faster than UI Automation, works with more apps, and does not switch browsers into their slower accessibility mode);
 2. asks Windows where the window buttons are;
 3. finds the gaps, and uses the last spot chosen for that app or the nearest gap;
 4. snaps only if it is sure. **Otherwise it stays where it is on the screen.**
 
 - Dragging near a title bar shows an outline where it will land. It can slide along the bar, and pulling it down detaches it.
+- In a low title bar it becomes a little smaller.
 - In a narrow gap it becomes a disc, and returns to the chosen shape when there is room.
 - It moves with its window.
 - **Snapped look:** tinted and quiet, filling like a battery. Hover brings back the normal look. Time up is always fully visible.
@@ -175,9 +176,9 @@ With several monitors, these rules apply only when the full-screen app is on the
 - **Show faintly (default):** it fades after about 3 s, with no sliding digits or pop-ups, and never moves by itself.
   - The last 20% is red but still faint. Time up is fully visible with its sound.
   - Hover restores it, and shortcuts show it for about 1 s.
-  - It remembers where it was dragged for each app. The first time, if it would be in the middle, it starts at the top right.
+  - It remembers where it was dragged for each app. The first time, if it would be in the middle (the inner 80 % of the screen), it starts at the top right.
   - On leaving full screen, it returns to its snapped place.
-- **Notify only (timer):** it hides until the end, then plays its sound and sends a Windows notification: "Time is up: 25 min timer", with **Start again**. If the sound is None, the red alert also appears briefly. Do Not Disturb may hide the notification. A stopwatch stays faint instead.
+- **Notify only (timer):** it hides until the end, then plays its sound and shows its own card: "Time is up: 25 min timer", with **Start again**. It is not a Windows notification (changed on 2026-12-23), because Windows 11 silences those in full screen. It is therefore not kept in the notification centre. A stopwatch stays faint instead.
 
 **One-time message:** the first time a timer is running in full screen, Countlet asks "Only notify me when time is up?" with **Keep showing** and **Notify**. It closes after about 8 s if ignored, and is never shown again.
 
@@ -202,13 +203,17 @@ Pictures: `4-settings-from-tray.png`, `5-start-menu.png`, `16-settings-dark.png`
 | Widget | Position | Snap to title bar, Follow active window, Snap to taskbar, Move out of the way, When floating, When the screen is full |
 | Controls | Shortcuts | The five shortcuts |
 | Controls | Click actions | The click table |
+| Usage | Usage tracking, Usage report, AI access | See the usage tracking design |
 
 - General and Alerts show the working widget: same time, clicks, hover icons and alert as on the desktop.
 - While this window is open the widget on the desktop is hidden, because everything it shows is already there. It returns to exactly the same place when the window is closed, and also while it is minimised, so a running time is never out of sight.
 - Changes apply at once; there is no Save button. Quit Countlet is at the bottom of the sidebar.
 - Sub-options are greyed out when their main switch is off, and keep their values.
+- Escape cancels every question and closes every list.
 
 **App:** installed for the current user without administrator rights **(my call)**, listed in the Start menu, and only one copy runs. Opening it again pulses the existing widget, or brings the settings window to the front while that is open **(my call)**. Windows 11 is the supported version **(my call)**.
+
+**Installer:** `Countlet-Setup.exe`, made with Inno Setup. Before replacing or removing the program it asks every running copy to save and end. Uninstalling takes back the entry for launch at startup and the entries for browsers, and asks whether to delete the settings and usage data too. No is the default, and a silent uninstall keeps them.
 
 ## 10. Structure
 

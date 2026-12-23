@@ -19,6 +19,11 @@ pub fn is_on() -> bool {
     std::env::current_exe().is_ok_and(|exe| is_on_in(RUN, APPROVED, &exe))
 }
 
+/// Whether the entry is for this copy, even if the user switched it off in Task Manager.
+pub fn is_entered() -> bool {
+    std::env::current_exe().is_ok_and(|exe| entry(RUN).is_some_and(|e| e.as_os_str().eq_ignore_ascii_case(&exe)))
+}
+
 pub fn set(on: bool) -> Result<()> {
     set_in(RUN, APPROVED, &std::env::current_exe()?, on)
 }

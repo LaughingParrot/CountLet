@@ -22,7 +22,7 @@ use windows::{
 
 /// The window of the usage thread.
 pub const TRACKER: PCWSTR = w!("CountletUsage");
-const CLASS: PCWSTR = w!("CountletLink");
+pub const CLASS: PCWSTR = w!("CountletLink");
 
 /// A page from a browser: the browser's file name, a line break, and what the extension sent.
 const PAGE: usize = 0x436F_756E;
@@ -265,6 +265,16 @@ fn has_key(path: &str) -> bool {
     found.is_ok()
 }
 
+/// The text of a key itself.
+fn value_of(key: &HSTRING) -> Option<String> {
+    let mut text = [0u16; 1024];
+    let mut size = size_of_val(&text) as u32;
+    let out = Some(text.as_mut_ptr().cast());
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, key, None, RRF_RT_REG_SZ, None, out, Some(&mut size)) }.ok().ok()?;
+    let end = text.iter().position(|c| *c == 0)?;
+    String::from_utf16(&text[..end]).ok()
+}
+
 /// Lets the extension in all browsers of this user reach Countlet, or takes that back.
 pub fn register(folder: &Path, on: bool) -> io::Result<()> {
     register_in("Software", folder, on)
@@ -284,13 +294,17 @@ fn register_in(root: &str, folder: &Path, on: bool) -> io::Result<()> {
     }
     for (browser, firefox) in BROWSERS {
         let key = HSTRING::from(format!("{root}\\{browser}\\NativeMessagingHosts\\{HOST}"));
+        let file = HSTRING::from(files[usize::from(firefox)].as_path());
         if !on {
+            // Another copy of Countlet may have its own.
+            if value_of(&key).is_some_and(|old| !old.eq_ignore_ascii_case(&file.to_string_lossy())) {
+                continue;
+            }
             match unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &key) } {
                 ERROR_FILE_NOT_FOUND => {}
                 code => code.ok().map_err(io::Error::from)?,
             }
         } else if has_key(&format!("{root}\\{browser}")) {
-            let file = HSTRING::from(files[usize::from(firefox)].as_path());
             let size = (file.len() as u32 + 1) * 2;
             let value = Some(file.as_ptr().cast());
             unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &key, None, REG_SZ.0, value, size) }
@@ -386,12 +400,15 @@ mod tests {
         register_in(&root, &dir, true).unwrap();
         register_in(&root, &dir, true).unwrap();
         let on = (has_key(&key), has_key(&format!("{root}\\Vivaldi")), dir.join("chromium.json").exists());
+        register_in(&root, &dir.join("another"), false).unwrap();
+        let kept = has_key(&key);
         register_in(&root, &dir, false).unwrap();
         register_in(&root, &dir, false).unwrap();
         let off = (has_key(&key), has_key(&format!("{root}\\Google\\Chrome")), dir.join("chromium.json").exists());
         let _ = unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, &HSTRING::from(root)) };
         let _ = fs::remove_dir_all(dir);
         assert_eq!(on, (true, false, true), "only browsers that are there");
+        assert!(kept, "another copy's entry");
         assert_eq!(off, (false, true, false));
     }
 

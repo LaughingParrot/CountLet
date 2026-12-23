@@ -43,6 +43,13 @@ fn main() {
         ai::serve(&settings_path(), &usage_path());
         return;
     }
+    // For the installer.
+    let browser = usage_path().with_file_name("Browser");
+    match args.first().map(String::as_str) {
+        Some("--quit") => return win::leave::end_others(&browser),
+        Some("--uninstall") => return win::leave::clean_up(&browser),
+        _ => {}
+    }
     if !win::single::claim() {
         return;
     }
