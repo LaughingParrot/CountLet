@@ -37,6 +37,16 @@ pub enum News {
     Usage(crate::usage::Report),
     /// The settings window lost the keyboard while recording.
     KeysLost,
+    /// Another window is in front.
+    Front(isize),
+    /// The window under the widget moved.
+    Moved(isize),
+    /// The window under the widget was closed, hidden or minimised.
+    Gone(isize),
+    /// A plain place on the screen, found while this window was in front.
+    QuietPlace { front: isize, spot: (i32, i32) },
+    /// What was found out about a title bar or the taskbar.
+    Bar(super::bars::Found),
 }
 
 pub const CLASS: PCWSTR = w!("CountletHub");

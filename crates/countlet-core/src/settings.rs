@@ -20,10 +20,12 @@ pub enum Command {
     Stop,
     Restart,
     SwitchShape,
+    Follow,
 }
 
 impl Command {
-    pub const ALL: [Command; 4] = [Command::StartPause, Command::Stop, Command::Restart, Command::SwitchShape];
+    pub const ALL: [Command; 5] =
+        [Command::StartPause, Command::Stop, Command::Restart, Command::SwitchShape, Command::Follow];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -31,6 +33,7 @@ impl Command {
             Command::Stop => "Stop",
             Command::Restart => "Restart",
             Command::SwitchShape => "Switch Shape",
+            Command::Follow => "Follow Active Window",
         }
     }
 
@@ -40,6 +43,7 @@ impl Command {
             Command::Stop => "Stop and return to the start",
             Command::Restart => "Start again from the beginning",
             Command::SwitchShape => "Change between pill and disc",
+            Command::Follow => "Turn following on or off",
         }
     }
 
@@ -52,6 +56,7 @@ impl Command {
             Command::Stop => 0x08,               // Backspace
             Command::Restart => b'B'.into(),     // beginning
             Command::SwitchShape => b'P'.into(), // pill
+            Command::Follow => b'F'.into(),
         };
         Hotkey { shift: true, ..Hotkey::ctrl_alt(key) }
     }
@@ -187,6 +192,126 @@ impl UsageSettings {
     }
 }
 
+/// Where the user last put the widget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Place {
+    Free,
+    TitleBar,
+    Taskbar,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SnapSettings {
+    pub title_bar: bool,
+    pub follow: bool,
+    pub taskbar: bool,
+    pub place: Place,
+    /// The chosen spot for each program: its file name, and the distance from the right end of the bar.
+    pub spots: BTreeMap<String, i32>,
+}
+
+impl Default for SnapSettings {
+    fn default() -> Self {
+        SnapSettings { title_bar: true, follow: true, taskbar: true, place: Place::TitleBar, spots: BTreeMap::new() }
+    }
+}
+
+impl SnapSettings {
+    /// Stands for the taskbar among the programs. No file can have this name.
+    pub const TASKBAR: &str = "<taskbar>";
+    const MOST_SPOTS: usize = 200;
+
+    pub fn remember(&mut self, app: &str, spot: i32) {
+        let app = app.to_lowercase();
+        if self.spots.len() >= Self::MOST_SPOTS && !self.spots.contains_key(&app) {
+            self.spots.pop_first();
+        }
+        self.spots.insert(app, spot);
+    }
+
+    pub fn spot(&self, app: &str) -> Option<i32> {
+        self.spots.get(&app.to_lowercase()).copied()
+    }
+
+    fn repair(&mut self) {
+        self.spots.retain(|app, spot| !app.is_empty() && (0..=MAX_PLACE).contains(spot));
+        while self.spots.len() > Self::MOST_SPOTS {
+            self.spots.pop_first();
+        }
+        let possible = match self.place {
+            Place::Free => true,
+            Place::TitleBar => self.title_bar,
+            Place::Taskbar => self.taskbar,
+        };
+        if !possible {
+            self.place = Place::Free;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WhenFloating {
+    Fade,
+    FadeAndMove,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WhenFull {
+    Faint,
+    Notify,
+}
+
+/// Staying out of the way.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AwaySettings {
+    pub on: bool,
+    pub floating: WhenFloating,
+    pub full: WhenFull,
+    /// The question about full screen is asked only once.
+    pub asked: bool,
+    /// Where the widget sits over each full-screen program: the distance of its right edge and its top
+    /// from the top right corner of the screen.
+    pub spots: BTreeMap<String, (i32, i32)>,
+}
+
+impl Default for AwaySettings {
+    fn default() -> Self {
+        AwaySettings {
+            on: true,
+            floating: WhenFloating::Fade,
+            full: WhenFull::Faint,
+            asked: false,
+            spots: BTreeMap::new(),
+        }
+    }
+}
+
+impl AwaySettings {
+    const MOST_SPOTS: usize = 200;
+
+    pub fn remember(&mut self, app: &str, spot: (i32, i32)) {
+        let app = app.to_lowercase();
+        if self.spots.len() >= Self::MOST_SPOTS && !self.spots.contains_key(&app) {
+            self.spots.pop_first();
+        }
+        self.spots.insert(app, spot);
+    }
+
+    pub fn spot(&self, app: &str) -> Option<(i32, i32)> {
+        self.spots.get(&app.to_lowercase()).copied()
+    }
+
+    fn repair(&mut self) {
+        let far = 0..=MAX_PLACE;
+        self.spots.retain(|app, (x, y)| !app.is_empty() && far.contains(x) && far.contains(y));
+        while self.spots.len() > Self::MOST_SPOTS {
+            self.spots.pop_first();
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -207,6 +332,8 @@ pub struct Settings {
     /// The top corner of the visible shape on its fixed edge, in physical pixels.
     pub position: Option<(i32, i32)>,
     pub fixed_edge: Anchor,
+    pub snap: SnapSettings,
+    pub away: AwaySettings,
     pub usage: UsageSettings,
 }
 
@@ -225,6 +352,8 @@ impl Default for Settings {
             clicks: ClickSetup::default(),
             position: None,
             fixed_edge: Anchor::default(),
+            snap: SnapSettings::default(),
+            away: AwaySettings::default(),
             usage: UsageSettings::default(),
         }
     }
@@ -250,6 +379,8 @@ impl Settings {
             s.own_sound = Some("Your sound".into());
         }
         s.repair_shortcuts();
+        s.snap.repair();
+        s.away.repair();
         s.usage.repair();
         (s, false)
     }
@@ -344,7 +475,7 @@ mod tests {
 
     #[test]
     fn shortcut_names_start_every_word_with_a_capital() {
-        assert_eq!(Command::ALL.map(Command::name), ["Start / Pause", "Stop", "Restart", "Switch Shape"]);
+        assert_eq!(Command::ALL.map(Command::name), ["Start / Pause", "Stop", "Restart", "Switch Shape", "Follow Active Window"]);
     }
 
     #[test]
@@ -356,7 +487,7 @@ mod tests {
             (Some("Windows Notify Calendar.wav"), 2, None)
         );
         let keys: Vec<_> = Command::ALL.iter().map(|c| s.shortcuts[c].unwrap().labels().join("+")).collect();
-        let want = ["Space", "Backspace", "B", "P"].map(|k| format!("Ctrl+Alt+Shift+{k}"));
+        let want = ["Space", "Backspace", "B", "P", "F"].map(|k| format!("Ctrl+Alt+Shift+{k}"));
         assert_eq!(keys, want);
         assert!(Command::ALL.iter().all(|c| c.default_key().is_allowed()));
     }
@@ -381,6 +512,32 @@ mod tests {
     #[test]
     fn the_stopwatch_alerts_every_minute_at_first() {
         assert_eq!(Settings::load(&file("no-interval", Some("{}"))).0.stopwatch_every_secs, 60);
+    }
+
+    #[test]
+    fn snapping_starts_on_and_keeps_only_possible_places() {
+        let of = |json: &str| Settings::load(&file("snap", Some(json))).0;
+        assert_eq!(of("{}").snap, SnapSettings::default());
+        assert_eq!(of(r#"{"snap":{"title_bar":false}}"#).snap.place, Place::Free);
+        assert_eq!(of(r#"{"snap":{"title_bar":false,"place":"Taskbar"}}"#).snap.place, Place::Taskbar);
+        assert_eq!(of(r#"{"snap":{"taskbar":false,"place":"Taskbar"}}"#).snap.place, Place::Free);
+        let s = of(r#"{"snap":{"spots":{"a.exe":5,"b.exe":-1,"":7,"c.exe":2000000}},"away":{"spots":{"a.exe":[1,-2],"b.exe":[1,2]}}}"#);
+        assert_eq!(s.snap.spots.into_iter().collect::<Vec<_>>(), [("a.exe".to_string(), 5)]);
+        assert_eq!(s.away.spots.into_iter().collect::<Vec<_>>(), [("b.exe".to_string(), (1, 2))]);
+    }
+
+    #[test]
+    fn spots_ignore_capitals_and_never_grow_without_end() {
+        let mut s = SnapSettings::default();
+        s.remember("Code.EXE", 3);
+        assert_eq!((s.spot("code.exe"), s.spot("other.exe")), (Some(3), None));
+        let mut a = AwaySettings::default();
+        for i in 0..500 {
+            s.remember(&format!("{i:03}.exe"), i);
+            a.remember(&format!("{i:03}.exe"), (i, i));
+        }
+        assert_eq!((s.spots.len(), a.spots.len()), (200, 200));
+        assert_eq!((s.spot("499.exe"), a.spot("499.EXE")), (Some(499), Some((499, 499))));
     }
 
     #[test]

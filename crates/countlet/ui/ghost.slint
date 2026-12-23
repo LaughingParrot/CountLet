@@ -1,0 +1,17 @@
+// Shows where the widget will land while it is dragged.
+export component GhostWindow inherits Window {
+    in property <length> across: 80px;
+    in property <length> high: 27px;
+    title: "Countlet landing place";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: across;
+    height: high;
+    Rectangle {
+        border-radius: self.height / 2;
+        border-width: 2px;
+        border-color: #5aaaff;
+        background: #5aaaff40;
+    }
+}

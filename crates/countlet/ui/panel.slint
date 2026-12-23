@@ -18,8 +18,11 @@ component Row inherits Rectangle {
     in property <bool> enabled: true;
     x: 20px;
     width: 344px;
-    height: 48px;
-    Label { x: 0px; text: root.text; color: enabled ? Theme.text : Theme.disabled; }
+    height: 42px;
+    // Belongs to the row above.
+    in property <bool> sub;
+    if sub: Rectangle { x: 0px; y: 6px; width: 2px; height: 30px; background: Theme.line; }
+    Label { x: sub ? 14px : 0px; text: root.text; color: enabled ? Theme.text : Theme.disabled; }
     @children
 }
 
@@ -32,7 +35,7 @@ export component PanelWindow inherits Window {
     always-on-top: true;
     background: Theme.base;
     width: 384px;
-    property <length> foot: 366px;
+    property <length> foot: 414px;
     height: foot + 52px;
     default-font-family: Theme.font;
     init => { Theme.window-height = self.height; keys.focus(); }
@@ -47,16 +50,16 @@ export component PanelWindow inherits Window {
         StatusBanner { compact: true; y: 0px; height: 104px; }
 
         Row {
-            y: 118px;
+            y: 112px;
             text: "Mode";
             DropDown { x: parent.width - self.width; choices: ["Timer", "Stopwatch"]; current: Live.stopwatch ? 1 : 0; chosen(i) => { Live.choose-mode(i); } }
         }
         Row {
-            y: 166px;
+            y: 154px;
             text: Live.stopwatch ? "Alert every" : "Duration";
             DurationBoxes {
                 x: parent.width - self.preferred-width;
-                y: 9px;
+                y: 6px;
                 width: self.preferred-width;
                 height: 30px;
                 box-width: 60px;
@@ -68,19 +71,31 @@ export component PanelWindow inherits Window {
             }
         }
         Row {
-            y: 214px;
+            y: 196px;
             text: "Shape";
             DropDown { x: parent.width - self.width; choices: ["Pill", "Disc"]; current: Live.shape; chosen(i) => { Live.choose-shape(i); } }
         }
         Row {
-            y: 262px;
+            y: 238px;
             text: "Alert sound";
             DropDown { x: parent.width - self.width - 36px; width: 150px; choices: Live.sounds; current: Live.sound; chosen(i) => { Live.choose-sound(i); } }
             IconButton { x: parent.width - 30px; glyph: Live.previewing ? "\u{E71A}" : "\u{E768}"; enabled: Live.sound > 0; clicked => { Live.preview-sound(); } }
         }
 
         Row {
-            y: 310px;
+            y: 280px;
+            text: "Snap to title bar";
+            Toggle { x: parent.width - self.width; on: Live.snap-title; switched(on) => { Live.set-snap-title(on); } }
+        }
+        Row {
+            y: 322px;
+            text: "Follow active window";
+            sub: true;
+            enabled: Live.snap-title;
+            Toggle { x: parent.width - self.width; on: Live.follow; enabled: Live.snap-title; switched(on) => { Live.set-follow(on); } }
+        }
+        Row {
+            y: 364px;
             text: "Usage tracking";
             Label { x: usage.x - self.width - 10px; text: Live.usage-paused != "" ? "Paused" : ""; font-size: 12.5px; color: Theme.text2; }
             usage := Toggle { x: parent.width - self.width; on: Live.usage-on; switched(on) => { Live.set-usage(on); } }

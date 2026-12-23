@@ -61,6 +61,14 @@ export global Live {
     in property <string> usage-first;
     in property <string> usage-second;
 
+    // Position.
+    in property <bool> snap-title;
+    in property <bool> follow;
+    in property <bool> snap-taskbar;
+    in property <bool> move-away;
+    in property <int> when-floating;
+    in property <int> when-full;
+
     in property <bool> ask-mode;
     in property <bool> ask-keep;
 
@@ -80,6 +88,12 @@ export global Live {
     callback face-hovered(bool);
     callback set-alert(int);
     callback set-startup(bool);
+    callback set-snap-title(bool);
+    callback set-follow(bool);
+    callback set-snap-taskbar(bool);
+    callback set-move-away(bool);
+    callback set-when-floating(int);
+    callback set-when-full(int);
     callback open-settings();
     callback quit();
 

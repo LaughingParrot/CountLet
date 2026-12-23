@@ -6,10 +6,13 @@ export component Row inherits Rectangle {
     in property <string> detail;
     in property <bool> enabled: true;
     in property <bool> last;
+    // Belongs to the row above.
+    in property <bool> sub;
     in property <color> detail-ink: Theme.text2;
     height: 63px;
-    Label { x: 0px; y: 20px - self.height / 2; text: name; font-size: 15px; strong: true; color: enabled ? Theme.text : Theme.disabled; }
-    Label { x: 0px; y: 41px - self.height / 2; text: detail; font-size: 12.5px; color: enabled ? detail-ink : Theme.disabled; }
+    Label { x: sub ? 14px : 0px; y: 20px - self.height / 2; text: name; font-size: 15px; strong: true; color: enabled ? Theme.text : Theme.disabled; }
+    Label { x: sub ? 14px : 0px; y: 41px - self.height / 2; text: detail; font-size: 12.5px; color: enabled ? detail-ink : Theme.disabled; }
+    if sub: Rectangle { x: 0px; y: 8px; width: 2px; height: 44px; background: Theme.line; }
     if !last: Rectangle { y: parent.height - 2px; height: 1px; background: Theme.line; }
     Rectangle { y: 0px; height: 60px; @children }
 }

@@ -7,16 +7,21 @@ export enum IconKind { dot, play, pause, restart, stop, gear, shape, grey-pause,
 component Slot inherits Rectangle {
     in property <string> ch;
     in property <color> ink;
+    // Size of the widget, 1 when it floats.
+    in property <float> scale: 1;
+    // Changes without sliding.
+    in property <bool> still;
     property <string> shown;
     property <string> old;
     property <bool> flip;
     property <float> pos: flip ? 1 : 0;
     property <float> k: flip ? pos : 1 - pos;
+    property <length> place: ch == "" ? 0px : ch == ":" ? 6.5px : 13.2px;
 
-    width: ch == "" ? 0px : ch == ":" ? 6.5px : 13.2px;
-    height: 44px;
+    width: place * scale;
+    height: 44px * scale;
     clip: true;
-    animate width, pos { duration: 320ms; easing: ease-in-out; }
+    animate place, pos { duration: still ? 0ms : 320ms; easing: ease-in-out; }
 
     init => { shown = ch; old = ch; }
     changed ch => {
@@ -27,15 +32,15 @@ component Slot inherits Rectangle {
         }
     }
 
-    for item in [{ t: old, y: -k * 26px, o: 1 - k }, { t: shown, y: (1 - k) * 26px, o: k }]: Text {
+    for item in [{ t: old, y: -k * 26px * scale, o: 1 - k }, { t: shown, y: (1 - k) * 26px * scale, o: k }]: Text {
         visible: item.o > 0;
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2 + item.y - (item.t == ":" ? 2.4px : 1px);
+        y: (parent.height - self.height) / 2 + item.y - (item.t == ":" ? 2.4px : 1px) * scale;
         text: item.t;
         opacity: item.o;
         color: root.ink;
         font-family: Theme.font;
-        font-size: 23px;
+        font-size: 23px * scale;
         font-weight: 600;
     }
 }
@@ -61,56 +66,57 @@ export component Circle inherits Stroke {
 export component ActionIcon inherits Rectangle {
     in property <IconKind> kind;
     in property <color> dot;
-    width: 24px;
-    height: 24px;
+    in property <float> scale: 1;
+    width: 24px * scale;
+    height: 24px * scale;
 
     if kind == IconKind.dot || kind == IconKind.stop || kind == IconKind.grey-dot: Circle {
-        across: 9.2px;
+        across: 9.2px * scale;
         fill: kind == IconKind.stop ? Theme.red : kind == IconKind.grey-dot ? Theme.ready : dot;
     }
     if kind == IconKind.play: Stroke {
-        size: 19.2px;
+        size: 19.2px * scale;
         commands: "M 7 5 L 19.5 12 L 7 19 Z";
         fill: Theme.blue;
     }
     if kind == IconKind.pause || kind == IconKind.grey-pause: Rectangle {
         for side in [-1, 1]: Rectangle {
-            x: parent.width / 2 + side * 3px - 1.6px;
-            width: 3.2px;
-            height: 11.2px;
-            border-radius: 1px;
+            x: parent.width / 2 + side * 3px * scale - 1.6px * scale;
+            width: 3.2px * scale;
+            height: 11.2px * scale;
+            border-radius: 1px * scale;
             background: kind == IconKind.pause ? Theme.amber : Theme.ready;
         }
     }
     if kind == IconKind.grey-stop: Circle {
-        across: 8px;
+        across: 8px * scale;
         stroke: Theme.ready;
-        stroke-width: 1.6px;
+        stroke-width: 1.6px * scale;
     }
     if kind == IconKind.restart: Rectangle {
         Stroke {
-            size: 19.2px;
+            size: 19.2px * scale;
             commands: "M 18.108 9.777 A 6.5 6.5 0 1 1 13.129 5.599";
             stroke: Theme.violet;
-            stroke-width: 1.8px;
+            stroke-width: 1.8px * scale;
         }
         Stroke {
-            size: 19.2px;
+            size: 19.2px * scale;
             commands: "M 12.462 1.467 L 19.062 6.267 L 12.462 10.267 Z";
             fill: Theme.violet;
         }
     }
     if kind == IconKind.gear: Stroke {
-        size: 20.8px;
+        size: 20.8px * scale;
         commands: "M 18.30 12.00 L 20.70 12.00 M 17.46 15.15 L 19.53 16.35 M 15.15 17.46 L 16.35 19.53 M 12.00 18.30 L 12.00 20.70 M 8.85 17.46 L 7.65 19.53 M 6.54 15.15 L 4.47 16.35 M 5.70 12.00 L 3.30 12.00 M 6.54 8.85 L 4.47 7.65 M 8.85 6.54 L 7.65 4.47 M 12.00 5.70 L 12.00 3.30 M 15.15 6.54 L 16.35 4.47 M 17.46 8.85 L 19.53 7.65 M 18.3 12 A 6.3 6.3 0 1 1 5.7 12 A 6.3 6.3 0 1 1 18.3 12 M 13.85 12 A 1.85 1.85 0 1 1 10.15 12 A 1.85 1.85 0 1 1 13.85 12 M 10.00 12.00 L 5.80 12.00 M 13.00 13.73 L 15.10 17.37 M 13.00 10.27 L 15.10 6.63";
         stroke: Theme.blue;
-        stroke-width: 1.3px;
+        stroke-width: 1.3px * scale;
     }
     if kind == IconKind.shape: Rectangle {
-        width: 15px;
-        height: 9px;
-        border-radius: 4.5px;
-        border-width: 1.6px;
+        width: 15px * scale;
+        height: 9px * scale;
+        border-radius: 4.5px * scale;
+        border-width: 1.6px * scale;
         border-color: Theme.blue;
     }
 }
@@ -119,12 +125,13 @@ export component Arc inherits Path {
     in property <angle> from;
     in property <angle> sweep-by;
     in property <float> r;
+    in property <float> scale: 1;
     viewbox-width: 44;
     viewbox-height: 44;
     x: -self.stroke-width / 2;
     y: -self.stroke-width / 2;
-    width: 44px + self.stroke-width;
-    height: 44px + self.stroke-width;
+    width: 44px * scale + self.stroke-width;
+    height: 44px * scale + self.stroke-width;
     stroke-line-cap: round;
     MoveTo { x: 22 + r * cos(from); y: 22 + r * sin(from); }
     ArcTo {
@@ -150,17 +157,32 @@ export component WidgetFace inherits Rectangle {
     in property <bool> disc;
     in property <string> final-text;
     in property <IconKind> action;
+    in property <bool> stopwatch;
+    // 1 when it floats, smaller in a title bar or the taskbar.
+    in property <float> size: 1;
+    // The look in a title bar: no dot and no body, and it fills like a battery.
+    in property <bool> quiet;
+    // Over a film or a game nothing moves.
+    in property <bool> still;
 
     callback pressed();
-    in property <bool> stopwatch;
     callback dragged();
     callback released();
     callback clicked();
     callback hovered(bool);
 
-    out property <length> shape-w: disc ? 44px : 63px + time-width + unit-w;
+    property <float> k: size;
+    property <float> q: quiet ? 1 : 0;
+    animate k { duration: 200ms; easing: ease-in-out; }
+    animate q { duration: 160ms; easing: ease-in-out; }
+
+    // Without the size factor.
+    out property <length> unit-w: unit == "" ? 0px : 27px;
+    property <length> plain-w: disc ? 44px : (quiet ? 30px : 63px) + time-width + unit-w;
+    animate plain-w { duration: 320ms; easing: ease-in-out; }
+    property <length> shape-w: plain-w * k;
+    property <length> shape-h: 44px * k;
     out property <bool> label: disc && final-text != "";
-    out property <length> unit-w: unit == "" ? 0px : measure.preferred-width + 5px;
     out property <length> label-w: final-measure.preferred-width + 16px;
     property <bool> time-up: state == WidgetState.time-up;
     // Full while a stopwatch interval is announced.
@@ -183,121 +205,137 @@ export component WidgetFace inherits Rectangle {
         nudging = true;
     }
 
-    animate shape-w { duration: 320ms; easing: ease-in-out; }
     width: shape-w;
-    height: 44px;
+    height: shape-h;
 
-    measure := Text { visible: false; text: unit; font-size: 13px; }
     final-measure := Text { visible: false; text: final-text; font-size: 12px; font-weight: 600; }
 
     // The glow, red when time is up: two rings that grow and fade.
     for shift in time-up || alerting ? [0, 0.4] : []: Rectangle {
-        property <float> q: beat - shift;
-        visible: q > 0;
-        x: -q * 16px;
-        y: -q * 16px;
-        width: shape-w + q * 32px;
-        height: 44px + q * 32px;
+        property <float> p: beat - shift;
+        visible: p > 0;
+        x: -p * 16px * k;
+        y: -p * 16px * k;
+        width: shape-w + p * 32px * k;
+        height: shape-h + p * 32px * k;
         border-radius: self.height / 2;
-        background: (time-up ? Theme.red : Theme.green).with-alpha(0.4 * (1 - q));
+        background: (time-up ? Theme.red : Theme.green).with-alpha(0.4 * (1 - p));
+    }
+
+    // The quiet look.
+    if q > 0 && !disc: Rectangle {
+        property <float> f: ring;
+        animate f { duration: 320ms; easing: ease-in-out; }
+        property <color> empty: Theme.ready.with-alpha(0.22 * q);
+        property <color> full: ring-colour.with-alpha(0.5 * q);
+        width: shape-w;
+        height: shape-h;
+        border-radius: self.height / 2;
+        background: f > 0.999 ? full : @linear-gradient(90deg, full 0%, full f * 100%, empty f * 100%, empty 100%);
     }
 
     body := Rectangle {
         x: -bump * 2px;
         y: -bump * 2px;
         width: shape-w + bump * 4px;
-        height: 44px + bump * 4px;
+        height: shape-h + bump * 4px;
         border-radius: self.height / 2;
-        background: Theme.body;
+        background: Theme.body.with-alpha(1 - q);
         border-width: 1px;
-        border-color: Theme.edge;
+        border-color: Theme.edge.with-alpha(1 - q);
     }
 
     content := Rectangle {
         width: shape-w;
-        height: 44px;
+        height: shape-h;
         clip: true;
 
         time := Rectangle {
-            x: 17px;
-            width: time-width + unit-w;
+            x: (17px - q * 2px) * k;
+            width: (time-width + unit-w) * k;
             opacity: disc ? 0 : 1;
             visible: self.opacity > 0;
             animate opacity { duration: 200ms; }
             HorizontalLayout {
                 x: 0px;
                 width: self.preferred-width;
-                for d in digits: Slot { ch: d; ink: time-up ? Theme.red : Theme.ink; }
+                for d in digits: Slot { ch: d; scale: k; still: root.still; ink: time-up ? Theme.red : Theme.ink; }
                 Rectangle {
-                    width: unit-w;
-                    animate width { duration: 320ms; easing: ease-in-out; }
+                    property <length> room: unit-w;
+                    animate room { duration: 320ms; easing: ease-in-out; }
+                    width: room * k;
                     clip: true;
                     Text {
-                        x: 5px;
-                        y: (parent.height - self.height) / 2 + 2.5px;
+                        x: 5px * k;
+                        y: (parent.height - self.height) / 2 + 2.5px * k;
                         text: unit;
-                        color: Theme.mute;
-                        font-size: 13px;
+                        color: q > 0.5 ? Theme.ink : Theme.mute;
+                        font-size: 13px * k;
                     }
                 }
             }
         }
 
         Rectangle {
-            x: parent.width - 44px;
-            width: 44px;
+            x: parent.width - shape-h;
+            width: shape-h;
             opacity: disc ? 1 : 0;
             visible: self.opacity > 0;
             animate opacity { duration: 200ms; }
             if !time-up: Circle {
-                across: 33px;
-                stroke-width: 4px;
+                across: 33px * k;
+                stroke-width: 4px * k;
                 stroke: ring > 0.999 ? ring-colour : Theme.track;
             }
             if !time-up && ring > 0.001 && ring <= 0.999: Arc {
                 property <float> f: ring;
                 animate f { duration: 320ms; easing: ease-in-out; }
+                scale: k;
                 r: 16.5;
                 // The moving end goes clockwise from 12: a timer empties behind it, a stopwatch fills.
                 from: stopwatch ? -90deg : 270deg - f * 360deg;
                 sweep-by: f * 360deg;
                 stroke: ring-colour;
-                stroke-width: 4px;
+                stroke-width: 4px * k;
             }
             // The ring breaks into sound waves: ((•))
             for a in time-up ? [0deg, 180deg] : []: Rectangle {
                 Arc {
+                    scale: k;
                     r: 16.85;
                     from: a - 44deg;
                     sweep-by: 88deg;
                     stroke: Theme.red;
-                    stroke-width: 3.3px;
+                    stroke-width: 3.3px * k;
                     opacity: 0.55 + 0.45 * abs(sin((beat - 0.15) * 180deg));
                 }
                 if action == IconKind.dot: Arc {
+                    scale: k;
                     r: 10.85;
                     from: a - 40.5deg;
                     sweep-by: 81deg;
                     stroke: Theme.red;
-                    stroke-width: 2.7px;
+                    stroke-width: 2.7px * k;
                     opacity: 0.55 + 0.45 * abs(sin(beat * 180deg));
                 }
             }
         }
 
-        ActionIcon {
+        if q < 1: ActionIcon {
             property <length> inset: disc ? 22px : 21px;
             animate inset { duration: 320ms; easing: ease-in-out; }
-            x: parent.width - inset - self.width / 2;
-            y: 10px;
+            scale: k;
+            x: parent.width - inset * k - self.width / 2;
+            y: 10px * k;
+            opacity: 1 - q;
             kind: action;
             dot: state-colour;
         }
     }
 
     if label: Rectangle {
-        x: 22px - self.width / 2;
-        y: 48px;
+        x: shape-h / 2 - self.width / 2;
+        y: shape-h + 4px;
         width: self.preferred-width;
         height: 20px;
         border-radius: 10px;
@@ -313,7 +351,7 @@ export component WidgetFace inherits Rectangle {
 
     TouchArea {
         width: shape-w;
-        height: 44px;
+        height: shape-h;
         changed has-hover => { hovered(self.has-hover); }
         moved => { dragged(); }
         clicked => { root.clicked(); }
@@ -340,6 +378,12 @@ export component WidgetWindow inherits Window {
     in property <string> final-text;
     in property <IconKind> action;
     in property <bool> left;
+    in property <float> size: 1;
+    in property <bool> quiet;
+    // It is moving from one bar to another: up and out, then down and in.
+    in property <bool> away;
+    in property <bool> faint;
+    in property <bool> still;
     in property <bool> dark <=> Theme.dark;
 
     callback pressed();
@@ -357,6 +401,11 @@ export component WidgetWindow inherits Window {
     out property <length> unit-w: face.unit-w;
     public function nudge() { face.nudge(); }
 
+    property <float> gone: away ? 1 : 0;
+    animate gone { duration: 160ms; easing: ease-in-out; }
+    property <float> strength: faint ? 0.3 : 1;
+    animate strength { duration: 300ms; easing: ease-in-out; }
+
     title: "Countlet";
     no-frame: true;
     always-on-top: true;
@@ -370,7 +419,12 @@ export component WidgetWindow inherits Window {
 
     face := WidgetFace {
         x: left ? side : root.width - side - self.width;
-        y: top;
+        // Its middle stays at the same height whatever its size.
+        y: top + (44px - self.height) / 2 - gone * 24px * size;
+        opacity: (1 - gone) * strength;
+        size: root.size;
+        quiet: root.quiet;
+        still: root.still;
         digits: root.digits;
         time-width: root.time-width;
         unit: root.unit;

@@ -1,7 +1,9 @@
 //! Joins the rules, the interface and Windows.
 
 use crate::{
+    away::Away,
     dialogs::Dialogs,
+    snap::Snap,
     usage::{Report, Usage},
     win::{
         clock,
@@ -35,6 +37,8 @@ use windows::Win32::Foundation::HWND;
 /// Room for "100:00:00". Unused places stay empty, so digits keep their place from the right.
 const PLACES: usize = 9;
 const HEIGHT: f32 = 44.0;
+/// Matches `unit-w` in `widget.slint`.
+const UNIT: f32 = 27.0;
 const DRAG_START: f32 = 4.0;
 /// A release normally arrives at once. After this long it is lost, for example to a lock screen.
 const RELEASE_LOST: Duration = Duration::from_millis(150);
@@ -46,6 +50,8 @@ struct Drag {
     mouse: (i32, i32),
     shape: Rect,
     moving: bool,
+    /// The mouse, when the widget last followed it.
+    at: (i32, i32),
     /// When the button was first seen up although no release had arrived.
     up_since: Option<Instant>,
 }
@@ -65,6 +71,9 @@ pub struct App {
     /// The settings window is open and shows everything the widget would.
     hidden: Cell<bool>,
     drag: RefCell<Option<Drag>>,
+    /// The mouse carries the widget.
+    held: Cell<bool>,
+    drag_check: Timer,
     hovered: Cell<bool>,
     /// The mouse is over the working widget in the settings window.
     face_hovered: Cell<bool>,
@@ -78,6 +87,8 @@ pub struct App {
     save_soon: Timer,
     failed_saves: Cell<u8>,
     pub dialogs: Dialogs,
+    pub snap: Snap,
+    pub away: Away,
     usage: RefCell<Usage<fn(Report)>>,
     usage_check: Timer,
 }
@@ -106,6 +117,8 @@ impl App {
             outline: RefCell::default(),
             hidden: Cell::new(false),
             drag: RefCell::default(),
+            held: Cell::new(false),
+            drag_check: Timer::default(),
             hovered: Cell::new(false),
             face_hovered: Cell::new(false),
             nudges: Cell::new(0),
@@ -118,6 +131,8 @@ impl App {
             save_soon: Timer::default(),
             failed_saves: Cell::new(0),
             dialogs: Dialogs::default(),
+            snap: Snap::default(),
+            away: Away::default(),
             usage: Usage::new(usage_path, (|r| hub::tell(News::Usage(r))) as fn(Report)).into(),
             usage_check: Timer::default(),
         });
@@ -175,6 +190,7 @@ impl App {
         self.apply_look();
         self.refresh();
         self.settle(self.start_place());
+        self.keep_floating();
         let (x, y) = self.window_spot(self.shape.get());
         self.ui.window().set_position(PhysicalPosition::new(x, y));
         self.ui.show()?;
@@ -188,7 +204,10 @@ impl App {
                 }
                 // The real scale is known only now.
                 app.settle(app.start_place());
+                app.keep_floating();
                 app.place();
+                app.start_snap();
+                app.sync_away();
             }
         })
         .map_err(|e| slint::PlatformError::Other(e.to_string()))?;
@@ -216,11 +235,53 @@ impl App {
 
     /// Theme and shape.
     pub fn apply_look(&self) {
-        let s = self.settings.borrow();
-        self.ui.set_dark(theme::is_dark(s.theme));
-        self.ui.set_disc(s.shape == Shape::Disc);
-        drop(s);
+        self.show_look();
         self.fill();
+    }
+
+    pub fn is_dark(&self) -> bool {
+        theme::is_dark(self.settings.borrow().theme)
+    }
+
+    /// How the widget looks at the place where it is now.
+    pub fn show_look(&self) {
+        // On its way to another bar it keeps its look until it is out of sight.
+        if self.snap.is_hopping() {
+            return;
+        }
+        let (ui, quiet) = (&self.ui, self.is_quiet());
+        ui.set_size(self.snap.size());
+        ui.set_quiet(quiet);
+        ui.set_disc(self.is_disc());
+        ui.set_dark(self.snap.dark_bar().filter(|_| quiet).unwrap_or_else(|| self.is_dark()));
+        ui.set_faint(!self.is_noticed() && self.is_faint());
+        ui.set_still(self.full_screen_here());
+    }
+
+    /// It is used, or has something to say.
+    fn is_noticed(&self) -> bool {
+        let v = self.view();
+        self.hovered.get() || self.is_dragging() || v.state == State::TimeUp || v.alerting
+    }
+
+    fn is_quiet(&self) -> bool {
+        self.snap.is_seated() && !self.is_noticed()
+    }
+
+    fn is_disc(&self) -> bool {
+        self.wants_disc() || self.snap.must_be_disc()
+    }
+
+    pub fn wants_disc(&self) -> bool {
+        self.settings.borrow().shape == Shape::Disc
+    }
+
+    pub fn is_dragging(&self) -> bool {
+        self.held.get()
+    }
+
+    pub fn show_away(&self, on: bool) {
+        self.ui.set_away(on);
     }
 
     /// Brings everything visible up to date and sleeps until the next change.
@@ -264,6 +325,7 @@ impl App {
         self.ui.set_state(v.state.into());
         let last = v.final_time.map(time_text).map(|t| format!("{} {}", t.digits, t.unit).trim_end().to_string());
         self.ui.set_final_text(last.unwrap_or_default().into());
+        self.show_look();
         self.take_size();
         self.show_face();
     }
@@ -313,6 +375,10 @@ impl App {
                 let s = self.settings.borrow();
                 if let Some(file) = &s.alert_sound {
                     sound::play_for(file, &self.own_sound(), self.engine.borrow().alert_length());
+                }
+                drop(s);
+                if event == Some(Event::TimeUp) {
+                    self.note_time_up();
                 }
             }
             Some(Event::AlertOver) => self.silence(),
@@ -418,14 +484,19 @@ impl App {
                     Some(Command::Stop) => self.act(Action::Stop),
                     Some(Command::Restart) => self.act(Action::Restart),
                     Some(Command::SwitchShape) => self.switch_shape(),
+                    Some(Command::Follow) => self.toggle_follow(),
                     None => {}
                 }
+                self.show_for_a_moment();
             }
             News::TrayRightClick => self.open_settings(),
             News::Overdue => self.refresh(),
             News::OpenedAgain => match self.settings_in_view() {
                 Some(h) => window::focus(h),
-                None => self.ui.invoke_nudge(),
+                None => {
+                    self.show_for_a_moment();
+                    self.ui.invoke_nudge();
+                }
             },
             News::Key(k) => self.key_pressed(k),
             News::OwnSound(result) => self.take_own_sound(result),
@@ -440,16 +511,30 @@ impl App {
                 self.fit_tray();
                 self.apply_look();
                 self.refresh();
-                self.settle(self.fitted());
-                self.place();
+                if self.snap.is_seated() {
+                    self.refit();
+                    self.follow_seat();
+                } else if !self.is_dragging() {
+                    self.settle(self.fitted());
+                    self.place();
+                }
             }
+            News::Front(_) => self.front_changed(),
+            News::Moved(id) => self.window_moved(id),
+            News::Gone(id) => self.window_gone(id),
+            News::Bar(found) => self.bar_found(found),
+            News::QuietPlace { front, spot } => self.go_to_quiet_place(front, spot),
         }
+    }
+
+    pub fn is_hidden(&self) -> bool {
+        self.hidden.get()
     }
 
     /// The widget makes way for the open settings window, and returns to its place afterwards.
     /// It also returns while that window is minimised, so that a running time is never out of sight.
     pub fn show_or_hide(&self) {
-        let hide = self.settings_in_view().is_some();
+        let hide = self.settings_in_view().is_some() || self.is_tucked() || self.is_hidden_by_full_screen();
         let Some(h) = self.handle() else { return };
         if self.hidden.replace(hide) != hide {
             window::conceal(h, hide);
@@ -468,6 +553,8 @@ impl App {
 
     fn hover(&self, on: bool) {
         if self.hovered.replace(on) != on {
+            self.show_look();
+            self.take_size();
             self.watch_keys();
         }
     }
@@ -493,6 +580,10 @@ impl App {
                 let mouse = window::cursor();
                 if a.hovered.get() && a.drag.borrow().is_none() && !a.shape.get().contains(mouse, a.px(4.0)) {
                     a.hovered.set(false);
+                    // Slint must know as well, or it will not notice when the mouse comes back.
+                    a.ui.window().dispatch_event(slint::platform::WindowEvent::PointerExited);
+                    a.show_look();
+                    a.take_size();
                 }
                 let settings = a.settings_in_view().and_then(window::bounds);
                 if !settings.is_some_and(|s| s.contains(mouse, 0)) {
@@ -510,8 +601,10 @@ impl App {
     }
 
     fn press(&self) {
+        // In a quick movement the mouse is already elsewhere.
+        let mouse = window::cursor_of_message();
         *self.drag.borrow_mut() =
-            Some(Drag { mouse: window::cursor(), shape: self.shape.get(), moving: false, up_since: None });
+            Some(Drag { mouse, shape: self.shape.get(), moving: false, at: mouse, up_since: None });
     }
 
     fn drag(&self) {
@@ -522,6 +615,8 @@ impl App {
         } else if d.up_since.get_or_insert_with(Instant::now).elapsed() > RELEASE_LOST {
             let moving = d.moving;
             *drag = None;
+            self.held.set(false);
+            self.drag_check.stop();
             drop(drag);
             if moving {
                 self.end_move();
@@ -529,19 +624,42 @@ impl App {
             return;
         }
         let mouse = window::cursor();
+        if std::mem::replace(&mut d.at, mouse) == mouse {
+            return;
+        }
         let (dx, dy) = (mouse.0 - d.mouse.0, mouse.1 - d.mouse.1);
         let far = (DRAG_START * self.scale()) as i32;
-        d.moving |= dx.abs().max(dy.abs()) > far;
-        if d.moving {
-            let r = self.with_size(d.shape);
+        let moving = d.moving || dx.abs().max(dy.abs()) > far;
+        let picked_up = moving && !d.moving;
+        d.moving = moving;
+        let start = d.shape;
+        drop(drag);
+        if picked_up {
+            self.held.set(true);
+            self.lift();
+            // Some moves are never reported: those that end at the same point of the moving window.
+            let f = self.link(|a, ()| a.drag());
+            self.drag_check.start(TimerMode::Repeated, Duration::from_millis(8), move || f(()));
+        }
+        if moving {
+            let r = self.with_size(start);
             let to = Rect { x: r.x + dx, y: r.y + dy, ..r };
-            self.shape.set(geometry::keep_visible(to, &window::work_areas()));
+            self.shape.set(geometry::keep_visible(to, &self.drag_areas()));
+            self.update_outline();
             self.place();
+            if !self.full_screen_here() {
+                self.aim();
+            }
         }
     }
 
     fn release(&self) {
+        if self.held.get() {
+            self.drag_check.stop();
+            self.drag();
+        }
         let Some(d) = self.drag.take() else { return };
+        self.held.set(false);
         if d.moving {
             self.end_move();
         } else {
@@ -557,9 +675,29 @@ impl App {
     }
 
     fn end_move(&self) {
-        self.settle(self.shape.get());
+        if self.full_screen_here() {
+            self.settle(self.fitted());
+        } else if !self.drop_in_bar() {
+            self.settle(self.fitted());
+            self.keep_floating();
+        }
+        self.show_look();
+        self.take_size();
         self.place();
+        self.moved_by_hand();
         self.save();
+    }
+
+    /// The taskbar can be a target, so the widget may move over it.
+    fn drag_areas(&self) -> Vec<Rect> {
+        let all = self.settings.borrow().snap.taskbar || self.full_screen_here();
+        window::screens().into_iter().map(|s| if all { s.all } else { s.work }).collect()
+    }
+
+    /// This is where the widget floats, now and when no bar has room for it.
+    fn keep_floating(&self) {
+        let edge = self.anchor();
+        self.remember_floating(self.shape.get().fixed_edge(edge), edge);
     }
 
     // ---- The small message ----
@@ -572,9 +710,13 @@ impl App {
     }
 
     pub fn show_message(&self, text: &str) {
+        // Over a film or a game nothing may pop up.
+        if self.full_screen_here() {
+            return;
+        }
         let Ok(m) = window::quietly(MessageWindow::new) else { return };
         m.set_text(text.into());
-        m.set_dark(self.ui.get_dark());
+        m.set_dark(self.is_dark());
         let scale = self.scale();
         let size = (self.px(m.get_full_width()), self.px(32.0));
         // Beside the widget, or near the bottom of the settings window while that hides the widget.
@@ -627,20 +769,29 @@ impl App {
         (logical * self.scale()).round() as i32
     }
 
-    fn handle(&self) -> Option<HWND> {
+    pub fn handle(&self) -> Option<HWND> {
         window::handle(self.ui.window())
     }
 
     /// Size of the shape once any narrowing has finished.
-    fn shape_size(&self) -> (i32, i32) {
-        let unit = if self.ui.get_unit().is_empty() { 0.0 } else { self.ui.get_unit_w() };
-        let w = if self.ui.get_disc() { HEIGHT } else { 63.0 + self.ui.get_time_width() + unit };
-        (self.px(w), self.px(HEIGHT))
+    pub fn shape_size(&self) -> (i32, i32) {
+        self.size_at(self.snap.size(), self.is_disc(), self.is_quiet())
     }
 
-    /// The same place with today's size; the fixed edge stays put.
+    pub fn size_at(&self, size: f32, disc: bool, quiet: bool) -> (i32, i32) {
+        let w = if disc { HEIGHT } else { self.pill_width() - if quiet { 33.0 } else { 0.0 } };
+        (self.px(w * size), self.px(HEIGHT * size))
+    }
+
+    /// With the dot, at the size of the floating widget.
+    pub fn pill_width(&self) -> f32 {
+        63.0 + self.ui.get_time_width() + if self.ui.get_unit().is_empty() { 0.0 } else { UNIT }
+    }
+
+    /// The same place with today's size; the fixed edge and the middle stay put.
     fn with_size(&self, r: Rect) -> Rect {
-        geometry::resize(r, self.shape_size(), self.anchor())
+        let new = geometry::resize(r, self.shape_size(), self.anchor());
+        Rect { y: r.y + r.h / 2 - new.h / 2, ..new }
     }
 
     /// Today's size, moved only as far as needed to stay on screen.
@@ -650,6 +801,17 @@ impl App {
 
     /// Follows a change of size.
     fn take_size(&self) {
+        if self.snap.is_hopping() {
+            return;
+        }
+        if self.snap.is_seated() {
+            let size = (self.shape.get().w, self.shape.get().h);
+            if size != self.shape_size() {
+                self.refit();
+                self.follow_seat();
+            }
+            return self.update_outline();
+        }
         let same_edge = self.with_size(self.shape.get());
         if same_edge != self.shape.get() {
             let r = self.fitted();
@@ -673,7 +835,7 @@ impl App {
         self.place();
     }
 
-    fn anchor(&self) -> Anchor {
+    pub fn anchor(&self) -> Anchor {
         if self.ui.get_left() {
             Anchor::Left
         } else {
@@ -683,26 +845,36 @@ impl App {
 
     /// Accepts a resting place and decides which edge stays fixed from now on.
     fn settle(&self, r: Rect) {
+        self.put_shape(r, self.edge_for(r));
+    }
+
+    pub fn edge_for(&self, r: Rect) -> Anchor {
+        geometry::nearest(r, &window::work_areas()).map_or(Anchor::Right, |a| geometry::anchor_for(r, a))
+    }
+
+    pub fn put_shape(&self, r: Rect, edge: Anchor) {
         self.shape.set(r);
-        let areas = window::work_areas();
-        let left = geometry::nearest(r, &areas).is_some_and(|a| geometry::anchor_for(r, a) == Anchor::Left);
-        self.ui.set_left(left);
+        self.ui.set_left(edge == Anchor::Left);
         self.update_outline();
     }
 
     /// Top left of the window for a shape at `r`.
-    fn window_spot(&self, r: Rect) -> (i32, i32) {
+    pub fn window_spot(&self, r: Rect) -> (i32, i32) {
         let side = self.px(self.ui.get_side());
         let x = match self.anchor() {
             Anchor::Left => r.x - side,
             Anchor::Right => r.x + r.w + side - self.ui.window().size().width as i32,
         };
-        (x, r.y - self.px(self.ui.get_top()))
+        // The middle of the shape always has the same height in the window.
+        (x, r.y + r.h / 2 - self.px(HEIGHT) / 2 - self.px(self.ui.get_top()))
     }
 
-    fn place(&self) {
+    pub fn place(&self) {
+        if self.snap.is_hopping() {
+            return;
+        }
         if let Some(h) = self.handle() {
-            let (x, y) = self.window_spot(self.shape.get());
+            let (x, y) = self.snap.on_the_way(self.window_spot(self.shape.get()));
             window::move_to(h, x, y);
         }
     }
@@ -717,11 +889,12 @@ impl App {
         };
         // Enough for the double pulse, or for the glow of an alert.
         let edge = self.px(if ui.get_state() == WidgetState::TimeUp || ui.get_alerting() { 17.0 } else { 3.0 });
-        let body = Rect::new(left - edge, self.px(ui.get_top()) - edge, w + 2 * edge, h + 2 * edge);
+        let top = self.px(ui.get_top()) + self.px(HEIGHT) / 2 - h / 2;
+        let body = Rect::new(left - edge, top - edge, w + 2 * edge, h + 2 * edge);
         let mut shapes = vec![(body, body.h / 2)];
         if ui.get_label() {
             let label = (self.px(ui.get_label_w() + 2.0), self.px(22.0));
-            let r = Rect::new(left + (w - label.0) / 2, self.px(ui.get_top() + 47.0), label.0, label.1);
+            let r = Rect::new(left + (w - label.0) / 2, top + h + self.px(3.0), label.0, label.1);
             shapes.push((r, r.h / 2));
         }
         shapes
@@ -776,8 +949,9 @@ impl App {
             self.in_the_way.set(false);
         }
         let mut s = self.settings.borrow_mut();
-        s.fixed_edge = self.anchor();
-        s.position = Some(self.shape.get().fixed_edge(s.fixed_edge));
+        let (spot, edge) = self.snap.floating();
+        s.fixed_edge = edge;
+        s.position = Some(spot);
         s.save(&self.path)
     }
 

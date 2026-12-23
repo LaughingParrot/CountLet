@@ -1,7 +1,9 @@
 #![windows_subsystem = "windows"]
 
 mod app;
+mod away;
 mod dialogs;
+mod snap;
 mod usage;
 mod usage_page;
 mod win;

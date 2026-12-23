@@ -303,7 +303,7 @@ fn default_shortcuts_keep_away_from_typing_and_the_number_pad() {
         // Number pad keys, and the block they share codes with: Page Up to Down, Insert, Delete.
         assert!(!matches!(k.key, 0x21..=0x28 | 0x2D | 0x2E | 0x60..=0x6F), "{k:?}");
     }
-    assert_eq!(keys.iter().map(|k| k.key).collect::<BTreeSet<_>>().len(), 4);
+    assert_eq!(keys.iter().map(|k| k.key).collect::<BTreeSet<_>>().len(), keys.len());
 }
 
 const LAPTOP: Rect = Rect::new(0, 0, 1920, 1020);

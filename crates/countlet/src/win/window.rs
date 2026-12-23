@@ -191,6 +191,12 @@ pub fn cursor() -> (i32, i32) {
     (p.x, p.y)
 }
 
+/// Where the mouse was when the message that is handled now was sent.
+pub fn cursor_of_message() -> (i32, i32) {
+    let both = unsafe { GetMessagePos() };
+    (i32::from(both as u16 as i16), i32::from((both >> 16) as u16 as i16))
+}
+
 /// Whether Ctrl and Shift are held. No other key is ever read.
 pub fn keys() -> (bool, bool) {
     let held = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0.into()) } < 0;
@@ -219,7 +225,7 @@ pub fn is_open(h: HWND) -> bool {
 pub fn bounds(h: HWND) -> Option<Rect> {
     let mut r = RECT::default();
     unsafe { GetWindowRect(h, &mut r) }.ok()?;
-    Some(Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top))
+    Some(from_rect(r))
 }
 
 /// Whether the window in use is this one.
@@ -238,23 +244,97 @@ pub fn main_scale() -> f32 {
     scale_at((0, 0))
 }
 
-/// Usable screen areas without taskbars, the main screen first.
-pub fn work_areas() -> Vec<Rect> {
+/// One screen: all of it, and its usable area without taskbars.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Screen {
+    pub all: Rect,
+    pub work: Rect,
+    main: bool,
+}
+
+fn from_rect(r: RECT) -> Rect {
+    Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top)
+}
+
+fn screen(m: HMONITOR) -> Option<Screen> {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    let known = unsafe { GetMonitorInfoW(m, &mut info) }.as_bool();
+    known.then(|| Screen {
+        all: from_rect(info.rcMonitor),
+        work: from_rect(info.rcWork),
+        main: info.dwFlags & 1 != 0,
+    })
+}
+
+/// The screen that holds a point, or the closest one.
+pub fn screen_at((x, y): (i32, i32)) -> Option<Screen> {
+    screen(unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) })
+}
+
+/// The main screen comes first.
+pub fn screens() -> Vec<Screen> {
     unsafe extern "system" fn add(m: HMONITOR, _: HDC, _: *mut RECT, out: LPARAM) -> windows::core::BOOL {
-        let out = unsafe { &mut *(out.0 as *mut Vec<(bool, Rect)>) };
-        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        if unsafe { GetMonitorInfoW(m, &mut info) }.as_bool() {
-            let r = info.rcWork;
-            out.push((info.dwFlags & 1 != 0, Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top)));
-        }
+        let out = unsafe { &mut *(out.0 as *mut Vec<Screen>) };
+        out.extend(screen(m));
         true.into()
     }
-    let mut found: Vec<(bool, Rect)> = Vec::new();
+    let mut found: Vec<Screen> = Vec::new();
     unsafe {
         let _ = EnumDisplayMonitors(None, None, Some(add), LPARAM(&raw mut found as isize));
     }
-    found.sort_by_key(|(main, _)| !main);
-    found.into_iter().map(|(_, r)| r).collect()
+    found.sort_by_key(|s| !s.main);
+    found
+}
+
+/// Usable screen areas without taskbars, the main screen first.
+pub fn work_areas() -> Vec<Rect> {
+    screens().into_iter().map(|s| s.work).collect()
+}
+
+/// The visible frame of a window, without the invisible edges Windows adds for resizing.
+pub fn frame(h: HWND) -> Option<Rect> {
+    let mut r = RECT::default();
+    let size = size_of_val(&r) as u32;
+    unsafe { DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, (&raw mut r).cast(), size) }.ok()?;
+    Some(from_rect(r)).filter(|r| r.w > 0 && r.h > 0)
+}
+
+/// The text cursor of the app in front, if it tells where that is.
+pub fn caret() -> Option<(i32, i32)> {
+    unsafe {
+        let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        GetGUIThreadInfo(0, &mut info).ok()?;
+        let r = info.rcCaret;
+        let mut p = POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
+        (!info.hwndCaret.is_invalid() && ClientToScreen(info.hwndCaret, &mut p).as_bool()).then_some((p.x, p.y))
+    }
+}
+
+/// Windows 11 rounds the corners.
+pub fn round_corners(h: HWND) {
+    let round = DWMWCP_ROUND;
+    let size = size_of_val(&round) as u32;
+    let _ = unsafe { DwmSetWindowAttribute(h, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const round).cast(), size) };
+}
+
+pub fn front_window() -> HWND {
+    unsafe { GetForegroundWindow() }
+}
+
+/// Puts a window above all others, the taskbar included, without giving it the keyboard.
+pub fn raise(h: HWND) {
+    unsafe {
+        let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
+/// Whether the user wants movement. Windows has a switch for it.
+pub fn animations() -> bool {
+    let mut on = windows::core::BOOL::from(true);
+    let _ = unsafe {
+        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), Default::default())
+    };
+    on.as_bool()
 }
 
 #[cfg(test)]

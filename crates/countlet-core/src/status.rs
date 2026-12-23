@@ -63,6 +63,17 @@ fn length_text(secs: u32) -> String {
     }
 }
 
+/// "40 min", for a card with little room.
+pub fn short_length(secs: u32) -> String {
+    match (secs / 3600, secs / 60 % 60, secs % 60) {
+        (0, 0, s) => format!("{s} sec"),
+        (0, m, 0) => format!("{m} min"),
+        (h, 0, 0) => format!("{h} h"),
+        (h, m, 0) => format!("{h} h {m} min"),
+        _ => time_text(secs.into()).digits,
+    }
+}
+
 /// "every 5 minutes", or "every minute" for a single one.
 fn every_text(secs: u32) -> String {
     let length = length_text(secs);
@@ -165,6 +176,12 @@ mod tests {
             let s = status(&view(State::Ready, secs.into()), Mode::Timer, secs, NOON);
             check(s, "Ready to start", &format!("Timer set to {text}"), &format!("Set to {text}"));
         }
+    }
+
+    #[test]
+    fn short_lengths() {
+        let texts = [30, 2400, 7200, 5400, 90].map(short_length);
+        assert_eq!(texts, ["30 sec", "40 min", "2 h", "1 h 30 min", "1:30"]);
     }
 
     #[test]

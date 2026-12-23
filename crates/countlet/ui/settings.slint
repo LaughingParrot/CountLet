@@ -138,6 +138,88 @@ component Alerts inherits Page {
     }
 }
 
+component Position inherits Page {
+    title: "Position";
+    detail: "Choose where Countlet sits and how it stays out of your way.";
+    Rectangle {
+        y: 84px;
+        height: 86px;
+        border-radius: 8px;
+        background: Theme.box;
+        clip: true;
+        Rectangle {
+            x: 24px;
+            y: 18px;
+            width: parent.width - 48px;
+            height: 80px;
+            border-radius: 7px;
+            background: Theme.popup;
+            Rectangle { y: 0px; height: 32px; border-radius: 7px; background: Theme.picked; }
+            Label { x: 14px; y: 16px - self.height / 2; text: "Your window"; font-size: 12.5px; color: Theme.text2; }
+            for glyph[i] in ["\u{E921}", "\u{E922}", "\u{E8BB}"]: Icon { x: parent.width - 100px + i * 34px; y: 11px; width: 12px; height: 10px; text: glyph; font-size: 9px; color: Theme.text2; }
+        }
+        WidgetFace {
+            property <length> middle: Live.snap-title ? 34px : 66px;
+            animate middle { duration: 250ms; easing: ease-in-out; }
+            x: parent.width - 150px - self.width;
+            y: middle - self.height / 2;
+            size: Live.snap-title ? 27 / 44 : 0.75;
+            quiet: Live.snap-title;
+            digits: Live.digits;
+            time-width: Live.time-width;
+            unit: Live.unit;
+            fraction: Live.fraction;
+            state: Live.state;
+            low: Live.low;
+            stopwatch: Live.stopwatch;
+            disc: Live.shape == 1;
+        }
+    }
+    Row {
+        y: 180px;
+        name: "Snap to title bar";
+        detail: "Sit in the free space of a window's title bar";
+        Toggle { x: parent.width - self.width; on: Live.snap-title; switched(on) => { Live.set-snap-title(on); } }
+    }
+    Row {
+        y: 243px;
+        name: "Follow active window";
+        detail: "Move along when you switch windows";
+        sub: true;
+        enabled: Live.snap-title;
+        Toggle { x: parent.width - self.width; on: Live.follow; enabled: Live.snap-title; switched(on) => { Live.set-follow(on); } }
+    }
+    Row {
+        y: 306px;
+        name: "Snap to taskbar";
+        detail: "Sit in the free space of the taskbar when you drag it there";
+        Toggle { x: parent.width - self.width; on: Live.snap-taskbar; switched(on) => { Live.set-snap-taskbar(on); } }
+    }
+    Row {
+        y: 369px;
+        name: "Move out of the way";
+        detail: "Stay clear of what you are working on";
+        Toggle { x: parent.width - self.width; on: Live.move-away; switched(on) => { Live.set-move-away(on); } }
+    }
+    Row {
+        y: 432px;
+        name: "When floating";
+        detail: "What to do if it covers your work";
+        sub: true;
+        enabled: Live.move-away;
+        DropDown { x: parent.width - self.width; choices: ["Fade only", "Fade and move"]; current: Live.when-floating; enabled: Live.move-away; chosen(i) => { Live.set-when-floating(i); } }
+    }
+    Row {
+        y: 495px;
+        name: "When the screen is full";
+        detail: "Games, videos and presentations";
+        sub: true;
+        last: true;
+        enabled: Live.move-away;
+        DropDown { x: parent.width - self.width; choices: ["Show faintly", "Notify only"]; current: Live.when-full; enabled: Live.move-away; chosen(i) => { Live.set-when-full(i); } }
+    }
+}
+
 component Shortcuts inherits Page {
     title: "Shortcuts";
     detail: "These work in any app. Select a shortcut to change it.";
@@ -276,11 +358,13 @@ export component SettingsWindow inherits Window {
         Group { y: 58px; text: Live.stopwatch ? "STOPWATCH" : "TIMER"; }
         NavItem { y: 76px; glyph: "\u{E713}"; text: "General"; current: page == 0; clicked => { page = 0; } }
         NavItem { y: 111px; glyph: "\u{EA8F}"; text: "Alerts"; current: page == 1; clicked => { page = 1; } }
-        Group { y: 166px; text: "CONTROLS"; }
-        NavItem { y: 184px; glyph: "\u{E765}"; text: "Shortcuts"; current: page == 2; clicked => { page = 2; } }
-        NavItem { y: 219px; glyph: "\u{E962}"; text: "Click actions"; current: page == 3; clicked => { page = 3; } }
-        Group { y: 274px; text: "USAGE"; }
-        NavItem { y: 292px; glyph: "\u{E9D9}"; text: "Usage tracking"; current: page == 4; clicked => { page = 4; } }
+        Group { y: 158px; text: "WIDGET"; }
+        NavItem { y: 176px; glyph: "\u{E7C4}"; text: "Position"; current: page == 5; clicked => { page = 5; } }
+        Group { y: 223px; text: "CONTROLS"; }
+        NavItem { y: 241px; glyph: "\u{E765}"; text: "Shortcuts"; current: page == 2; clicked => { page = 2; } }
+        NavItem { y: 276px; glyph: "\u{E962}"; text: "Click actions"; current: page == 3; clicked => { page = 3; } }
+        Group { y: 323px; text: "USAGE"; }
+        NavItem { y: 341px; glyph: "\u{E9D9}"; text: "Usage tracking"; current: page == 4; clicked => { page = 4; } }
         Rectangle { x: 16px; y: parent.height - 64px; width: 200px; height: 1px; background: Theme.line; }
         NavItem { y: parent.height - 50px; glyph: "\u{E7E8}"; text: "Quit Countlet"; ink: Theme.danger; clicked => { Live.quit(); } }
     }
@@ -301,6 +385,7 @@ export component SettingsWindow inherits Window {
         if page == 1: Alerts { x: 32px; width: view.width - 64px; }
         if page == 2: Shortcuts { x: 32px; width: view.width - 64px; }
         if page == 3: Clicks { x: 32px; width: view.width - 64px; }
+        if page == 5: Position { x: 32px; width: view.width - 64px; }
         if page == 4: UsageTracking { x: 32px; width: view.width - 64px; choose-apps => { choosing-apps = true; } }
     }
 

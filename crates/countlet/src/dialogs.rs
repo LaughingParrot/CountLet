@@ -25,7 +25,7 @@ use std::{
 };
 use windows::Win32::Foundation::HWND;
 
-const PANEL: (f32, f32) = (384.0, 418.0);
+const PANEL: (f32, f32) = (384.0, 466.0);
 const SETTINGS: (f32, f32) = (860.0, 690.0);
 const UNDO_TIME: Duration = Duration::from_secs(5);
 /// A tray click first takes the focus, which closes the panel. The same click must not reopen it.
@@ -409,6 +409,12 @@ impl App {
             l.set_click_tab(d.stopwatch_tab.get().into());
             l.set_ask_mode(d.asked_mode.get().is_some());
             l.set_ask_keep(d.asked_keep.get());
+            l.set_snap_title(s.snap.title_bar);
+            l.set_follow(s.snap.follow);
+            l.set_snap_taskbar(s.snap.taskbar);
+            l.set_move_away(s.away.on);
+            l.set_when_floating(s.away.floating as i32);
+            l.set_when_full(s.away.full as i32);
             l.set_undo_text(d.undo.borrow().as_ref().map_or("", |u| u.1).into());
         });
     }
@@ -562,6 +568,12 @@ impl App {
             a.changed();
         });
         l.on_undo(move || f(()));
+        l.on_set_snap_title(self.link(App::set_snap_title_bar));
+        l.on_set_follow(self.link(App::set_follow));
+        l.on_set_snap_taskbar(self.link(App::set_snap_taskbar));
+        l.on_set_move_away(self.link(App::set_move_away));
+        l.on_set_when_floating(self.link(App::set_when_floating));
+        l.on_set_when_full(self.link(App::set_when_full));
         self.connect_usage(l);
     }
 
