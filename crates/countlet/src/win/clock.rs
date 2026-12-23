@@ -51,6 +51,18 @@ pub fn next_day() -> i64 {
     local(middle).map_or(middle - 12 * HOUR, midnight_of)
 }
 
+/// The midnight after a midnight.
+pub fn day_after(day: i64) -> i64 {
+    local(day + 36 * HOUR).map_or(day + 24 * HOUR, midnight_of)
+}
+
+/// The midnight at which a day begins here.
+pub fn midnight(year: u16, month: u16, day: u16) -> Option<i64> {
+    let t = SYSTEMTIME { wYear: year, wMonth: month, wDay: day, ..Default::default() };
+    let ms = midnight_of(t);
+    local(ms).filter(|l| (l.wYear, l.wMonth, l.wDay) == (year, month, day)).map(|_| ms)
+}
+
 /// The midnight before a midnight.
 pub fn day_before(day: i64) -> i64 {
     local(day - 12 * HOUR).map_or(day - 24 * HOUR, midnight_of)
@@ -105,6 +117,10 @@ mod tests {
         let day = (next_day() - day_start()) / 3_600_000;
         assert!((23..=25).contains(&day) && next_day() > utc(), "{day}");
         assert!((23..=25).contains(&((day_start() - day_before(day_start())) / HOUR)));
+        assert_eq!(day_after(day_start()), next_day());
+        assert_eq!(midnight(2026, 2, 30), None);
+        let new_year = midnight(2027, 1, 1).unwrap();
+        assert_eq!(day_after(midnight(2026, 12, 31).unwrap()), new_year);
         let t = local(day_start()).unwrap();
         assert_eq!((t.wHour, t.wMinute), (0, 0));
         assert!(local(i64::MAX).is_none() && local(i64::MIN).is_none());

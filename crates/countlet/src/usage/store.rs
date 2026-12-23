@@ -75,6 +75,22 @@ pub enum Details {
     Private,
 }
 
+/// Something that happened beside the periods in front.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Mark {
+    pub at: i64,
+    pub kind: MarkKind,
+}
+
+/// With the end, if it is known.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MarkKind {
+    Opened(KnownApp),
+    Closed(KnownApp),
+    Locked(Option<i64>),
+    Asleep(Option<i64>),
+}
+
 /// The rows of some time, in the order in which they happened.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Rows {
@@ -146,6 +162,15 @@ impl Store {
         Ok(Store { path: path.into(), db, known: Known::default(), unclean: false })
     }
 
+    /// For another process, which must change nothing.
+    pub fn only_read(path: &Path) -> Result<Store, Fault> {
+        let db = Db::read_only(path)?;
+        if db.number("PRAGMA user_version", &[])? != Some(VERSION) {
+            return Err(Fault::new(-1, "made by another version of Countlet"));
+        }
+        Ok(Store { path: path.into(), db, known: Known::default(), unclean: false })
+    }
+
     /// Writes all of it, or nothing. After a fault the same call can simply be made again.
     pub fn write(&mut self, runs: &[RunInfo], periods: &[Period], details: &[Detail]) -> Result<(), Fault> {
         let mut known = self.known.clone();
@@ -180,6 +205,34 @@ impl Store {
     /// The end of the newest period.
     pub fn newest(&self) -> Result<Option<i64>, Fault> {
         self.db.number("SELECT stop FROM focus ORDER BY start DESC LIMIT 1", &[])
+    }
+
+    /// The start of the oldest period.
+    pub fn oldest(&self) -> Result<Option<i64>, Fault> {
+        self.db.number("SELECT start FROM focus ORDER BY start LIMIT 1", &[])
+    }
+
+    /// When apps were opened and closed, and when the computer was locked or asleep.
+    pub fn marks(&self, from: i64, to: i64) -> Result<Vec<Mark>, Fault> {
+        let ends = [Value::Int(from), Value::Int(to)];
+        let mut all = Vec::new();
+        for (time, make) in [("opened", MarkKind::Opened as fn(_) -> _), ("closed", MarkKind::Closed)] {
+            let sql = format!(
+                "SELECT r.{time}, a.file, a.name FROM run r JOIN app a ON a.id = r.app \
+                 WHERE r.{time} >= ?1 AND r.{time} < ?2 ORDER BY r.{time}, r.id"
+            );
+            all.extend(self.db.rows(&sql, &ends, |r| {
+                let app = KnownApp { exe: r.text(1).unwrap_or_default(), name: r.text(2).unwrap_or_default() };
+                Mark { at: r.int(0).unwrap_or(0), kind: make(app) }
+            })?);
+        }
+        let sql = "SELECT start, stop, kind FROM break \
+                   WHERE start < ?2 AND coalesce(stop, start) >= ?1 ORDER BY start, id";
+        all.extend(self.db.rows(sql, &ends, |r| {
+            let make = if r.text(2).as_deref() == Some("locked") { MarkKind::Locked } else { MarkKind::Asleep };
+            Mark { at: r.int(0).unwrap_or(0), kind: make(r.int(1)) }
+        })?);
+        Ok(all)
     }
 
     pub fn forget_older(&mut self, before: i64) -> Result<(), Fault> {
@@ -310,6 +363,19 @@ impl Store {
 }
 
 impl Rows {
+    /// Only what touches the time between the two.
+    pub fn within(&self, from: i64, to: i64) -> Rows {
+        let mut places = HashMap::new();
+        let mut rows = Rows { apps: self.apps.clone(), sites: self.sites.clone(), ..Default::default() };
+        for (i, s) in self.spans.iter().enumerate().filter(|(_, s)| s.start < to && s.stop > from) {
+            places.insert(i, rows.spans.len());
+            rows.spans.push(s.clone());
+        }
+        let stays = self.stays.iter().filter_map(|s| Some(Stay { span: *places.get(&s.span)?, ..s.clone() }));
+        rows.stays = stays.collect();
+        rows
+    }
+
     /// Leaves out what the user has excepted, as if it had never been recorded.
     pub fn hide(&mut self, settings: &UsageSettings) {
         let hidden: Vec<bool> = self.apps.iter().map(|a| settings.is_excepted(&a.exe)).collect();

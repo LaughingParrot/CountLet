@@ -5,6 +5,7 @@ edition = "2021"
 description = "Floating timer and stopwatch"
 
 [dependencies]
+serde_json = "1"
 countlet-core = { path = "../countlet-core" }
 
 [dependencies.slint]

@@ -120,7 +120,6 @@ impl Db {
         Self::open_with(path, OPEN_READ_WRITE_CREATE)
     }
 
-    #[cfg(test)]
     pub fn read_only(path: &Path) -> Result<Db, Fault> {
         Self::open_with(path, 0x1)
     }

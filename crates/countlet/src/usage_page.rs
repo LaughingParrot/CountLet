@@ -9,6 +9,7 @@ use crate::{
 };
 use countlet_core::{
     browser::{is_within, typed_site},
+    mcp,
     settings::{Keep, Unit, UsageSettings, MAX_AWAY_MINS, MAX_KEEP},
     status::{paused_text, recorded_text},
 };
@@ -33,6 +34,8 @@ enum Question {
     App(String, String),
     Older(Keep),
     All,
+    /// To let AI apps read.
+    Ai,
 }
 
 impl Question {
@@ -64,6 +67,12 @@ impl Question {
                 "Save websites",
                 "",
             ),
+            Question::Ai => texts(
+                "Let AI apps read your usage?",
+                "Most AI apps run in the cloud. What the AI reads leaves this computer.",
+                "Allow reading",
+                "",
+            ),
             Question::Details(which) => {
                 let (title, what) = match which {
                     Details::Sites => ("Delete the saved websites?".into(), "websites".into()),
@@ -93,7 +102,26 @@ pub struct UsagePage {
     /// Whether browsers were told where Countlet is.
     linked: Cell<Option<bool>>,
     copied: Cell<i32>,
+    /// When an AI app last read something, in words.
+    ai_read: RefCell<String>,
     copied_end: Timer,
+}
+
+/// "today at 14:05", or the date.
+fn when(ms: i64, today: i64) -> String {
+    let Some(t) = clock::local(ms) else { return "at an unknown time".into() };
+    let day = match ms {
+        _ if ms >= today => "today".into(),
+        _ if ms >= clock::day_before(today) => "yesterday".into(),
+        _ => {
+            let months = [
+                "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+                "November", "December",
+            ];
+            format!("{} {}", t.wDay, months[usize::from(t.wMonth.clamp(1, 12)) - 1])
+        }
+    };
+    format!("{day} at {}", crate::rings::time_at(ms))
 }
 
 /// Browsers go by their file names here.
@@ -279,6 +307,10 @@ impl App {
             l.set_excepted_sites_text(excepted_sites.as_str().into());
             l.set_browsers(browsers.as_str().into());
             l.set_copied(page.copied.get());
+            l.set_ai_on(u.ai.on);
+            l.set_ai_sites(u.ai.sites);
+            l.set_ai_private(u.ai.private);
+            l.set_ai_read(page.ai_read.borrow().as_str().into());
             l.set_keep_count(count);
             l.set_keep_unit(unit);
             l.set_usage_detail(detail.clone());
@@ -340,7 +372,14 @@ impl App {
             return self.fill();
         }
         let private = which == Details::Private;
-        self.change_usage(|u| if private { u.private = false } else { u.sites = false });
+        self.change_usage(|u| {
+            // Saving it again later must not share it silently.
+            if private {
+                (u.private, u.ai.private) = (false, false);
+            } else {
+                (u.sites, u.ai.sites) = (false, false);
+            }
+        });
         self.ask_usage(Ask::Has(which));
     }
 
@@ -423,12 +462,43 @@ impl App {
         });
         l.on_open_extension_folder(move || f(()));
         l.on_copy(self.link(|a, which| {
+            if which == 2 {
+                let exe = std::env::current_exe().unwrap_or_default();
+                return a.copy(which, &mcp::setup(&exe.to_string_lossy()));
+            }
             let folder = a.browser_folder().map(|f| f.join("Extension").to_string_lossy().into_owned());
             a.copy(which, &folder.unwrap_or_default());
         }));
     }
 
+    fn look_at_ai(&self) {
+        let last = self.usage().borrow().folder().and_then(|f| crate::ai::last_read(&f.join("usage.db")));
+        let text = match last {
+            Some(t) => format!("Last read: {}", when(t, clock::day_start())),
+            None => "Nothing was read yet".into(),
+        };
+        if self.dialogs.usage.ai_read.replace(text.clone()) != text {
+            self.fill();
+        }
+    }
+
+    fn connect_ai(&self, l: &Live<'_>) {
+        let f = self.link(|a, ()| a.look_at_ai());
+        l.on_look_at_ai(move || f(()));
+        l.on_set_ai(self.link(|a, on| {
+            if on {
+                a.dialogs.usage.question.replace(Some(Question::Ai));
+                a.fill();
+            } else {
+                a.change_usage(|u| u.ai.on = false);
+            }
+        }));
+        l.on_set_ai_sites(self.link(|a, on| a.change_usage(|u| u.ai.sites = on && u.sites)));
+        l.on_set_ai_private(self.link(|a, on| a.change_usage(|u| u.ai.private = on && u.private)));
+    }
+
     pub fn connect_usage(&self, l: &Live<'_>) {
+        self.connect_ai(l);
         self.connect_details(l);
         self.connect_rings(l);
         l.set_apps(self.dialogs.usage.rows.clone().into());
@@ -510,6 +580,7 @@ impl App {
                 self.change_usage(|u| u.keep = keep);
                 self.ask_usage(Ask::ForgetOlder(keep));
             }
+            (Question::Ai, 1) => self.change_usage(|u| u.ai.on = true),
             (Question::All, 1) => self.ask_usage(Ask::DeleteAll),
             (Question::Allow(Details::Private), 1) => self.change_usage(|u| u.private = true),
             (Question::Allow(_), 1) => self.change_usage(|u| u.sites = true),
@@ -532,5 +603,20 @@ impl App {
             Some(folder) => window::open_folder(&folder),
             None => self.show_message("The folder could not be opened"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn when_an_ai_last_read() {
+        let today = clock::midnight(2026, 12, 23).unwrap();
+        let at = |ms: i64| when(today + ms, today);
+        assert!(at(5 * HOUR).starts_with("today at 5:00"), "{}", at(5 * HOUR));
+        assert!(at(-HOUR).starts_with("yesterday at "));
+        assert!(at(-50 * HOUR).starts_with("20 December at "));
+        assert_eq!(when(i64::MAX, today), "at an unknown time");
     }
 }

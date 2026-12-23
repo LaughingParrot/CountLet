@@ -163,7 +163,7 @@ fn report_rows(f: &Figures, sites: bool, inks: &[i32]) -> Vec<ReportRow> {
 }
 
 /// "9:05 AM".
-fn time_at(ms: i64) -> String {
+pub fn time_at(ms: i64) -> String {
     clock::local(ms).map_or(String::new(), |t| clock_text(u64::from(t.wHour) * 3600 + u64::from(t.wMinute) * 60))
 }
 

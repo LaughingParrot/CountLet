@@ -1,5 +1,6 @@
 #![windows_subsystem = "windows"]
 
+mod ai;
 mod app;
 mod away;
 mod dialogs;
@@ -36,6 +37,10 @@ fn main() {
     if countlet_core::browser::is_call(&args) {
         // If it fails, the extension sees that the link is gone.
         let _ = win::link::relay();
+        return;
+    }
+    if args.first().is_some_and(|a| a == "--mcp") {
+        ai::serve(&settings_path(), &usage_path());
         return;
     }
     if !win::single::claim() {

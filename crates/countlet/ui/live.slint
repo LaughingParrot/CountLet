@@ -74,6 +74,11 @@ export global Live {
     in property <int> keep-count;
     // Days, months, years or forever.
     in property <int> keep-unit;
+    // AI access.
+    in property <bool> ai-on;
+    in property <bool> ai-sites;
+    in property <bool> ai-private;
+    in property <string> ai-read;
     // A question about usage data, unless the title is empty.
     in property <string> usage-title;
     in property <string> usage-detail;
@@ -170,6 +175,10 @@ export global Live {
     callback open-extension-folder();
     callback copy(int);
     callback set-keep(int, int);
+    callback look-at-ai();
+    callback set-ai(bool);
+    callback set-ai-sites(bool);
+    callback set-ai-private(bool);
     callback open-usage-folder();
     callback delete-usage();
     callback answer-usage(int);

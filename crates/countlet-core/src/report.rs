@@ -101,6 +101,13 @@ pub fn app_totals(spans: &[Span]) -> Vec<Total> {
     ordered(all)
 }
 
+/// When each visit of `app_totals` began.
+pub fn visit_starts(spans: &[Span]) -> Vec<i64> {
+    let mut before = None;
+    let used = spans.iter().filter(|s| s.stop > s.start);
+    used.filter(|s| std::mem::replace(&mut before, s.app) != s.app && s.app.is_some()).map(|s| s.start).collect()
+}
+
 /// Time and visits of each site, only within one app if it is given.
 pub fn site_totals(spans: &[Span], stays: &[Stay], app: Option<usize>) -> Vec<Total> {
     let mut all = HashMap::new();
@@ -283,6 +290,7 @@ mod tests {
         // The second time in app 0 follows a break, so it is the same visit.
         let spans = [span(0, 10, 0), span(20, 25, 0), span(25, 60, 1), span(60, 61, 0), hidden(61, 70), span(70, 71, 0)];
         assert_eq!(plain(&app_totals(&spans)), [(1, 35, 1), (0, 17, 3)]);
+        assert_eq!(visit_starts(&spans).len(), 4, "as many as the visits");
         assert!(app_totals(&[]).is_empty());
         assert!(app_totals(&[span(5, 5, 0)]).is_empty(), "without length");
     }

@@ -154,6 +154,16 @@ pub struct UsageSettings {
     /// Save that a private or unknown browser window was in front.
     pub private: bool,
     pub excepted_sites: BTreeSet<String>,
+    pub ai: AiSettings,
+}
+
+/// What an AI app on this computer may read.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AiSettings {
+    pub on: bool,
+    pub sites: bool,
+    pub private: bool,
 }
 
 impl Default for UsageSettings {
@@ -167,6 +177,7 @@ impl Default for UsageSettings {
             sites: false,
             private: false,
             excepted_sites: BTreeSet::new(),
+            ai: AiSettings::default(),
         }
     }
 }
@@ -198,6 +209,15 @@ impl UsageSettings {
         }
     }
 
+    /// Whether an AI app may read this. Sharing always needs its own consent, on top of the one for saving.
+    pub fn shares(&self, shown: &Shown) -> bool {
+        let agreed = match shown {
+            Shown::Private => self.ai.private,
+            Shown::Site(_) => self.ai.sites,
+        };
+        self.ai.on && agreed && self.records(shown)
+    }
+
     /// Whether browsers have anything to tell.
     pub fn needs_browsers(&self) -> bool {
         self.on && (self.sites || self.private)
@@ -214,6 +234,9 @@ impl UsageSettings {
     fn repair(&mut self) {
         self.away_mins = self.away_mins.clamp(1, MAX_AWAY_MINS);
         self.keep = self.keep.repaired();
+        // What is not saved cannot be shared, and saving it again must not share it silently.
+        self.ai.sites &= self.sites;
+        self.ai.private &= self.private;
         self.excepted = self.excepted.iter().map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty()).collect();
         self.excepted_sites = self.excepted_sites.iter().filter_map(|s| browser::site(s)).collect();
     }
@@ -412,6 +435,15 @@ impl Settings {
         (s, false)
     }
 
+    /// For another process of Countlet, which must not touch the file. Without a readable one,
+    /// everything that needs consent is off.
+    pub fn peek(path: &Path) -> Settings {
+        let read = read_patiently(path).ok().and_then(|b| serde_json::from_slice::<Settings>(&b).ok());
+        let mut s = read.unwrap_or_default();
+        s.usage.repair();
+        s
+    }
+
     /// Fills in missing shortcuts and replaces ones the settings page would never accept.
     fn repair_shortcuts(&mut self) {
         for c in Command::ALL {
@@ -576,6 +608,25 @@ mod tests {
                 (false, None, 5, Keep::For(1, Unit::Years), 0)
             );
         }
+    }
+
+    #[test]
+    fn an_ai_reads_only_what_the_user_shares() {
+        let site = Shown::Site("a.org".into());
+        let mut u = UsageSettings { sites: true, private: true, ..Default::default() };
+        assert!(!u.ai.on && !u.shares(&site) && !u.shares(&Shown::Private), "nothing at first");
+        u.ai.sites = true;
+        assert!(!u.shares(&site), "the main switch is off");
+        u.ai.on = true;
+        assert!(u.shares(&site) && !u.shares(&Shown::Private));
+        u.excepted_sites.insert("a.org".into());
+        assert!(!u.shares(&site));
+        let json = r#"{"usage":{"sites":false,"private":true,"ai":{"on":true,"sites":true,"private":true}}}"#;
+        let path = file("usage-ai", Some(json));
+        let ai = Settings::peek(&path).usage.ai;
+        assert_eq!((ai.on, ai.sites, ai.private), (true, false, true));
+        let bad = file("usage-ai-bad", Some("{\"usage\":{\"ai\":{\"on\":tru"));
+        assert!(!Settings::peek(&bad).usage.ai.on && bad.exists(), "a damaged file is only looked at");
     }
 
     #[test]

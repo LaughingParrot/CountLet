@@ -1,0 +1,49 @@
+import { Theme } from "theme.slint";
+import { Live } from "live.slint";
+import { Label, TextButton, Toggle } from "controls.slint";
+import { Page, Row } from "page.slint";
+
+export component AiAccess inherits Page {
+    title: "AI access";
+    detail: "Let an AI app on this computer read your usage, to guide your screen time.";
+    init => { Live.look-at-ai(); }
+    Timer { interval: 5s; running: Live.ai-on; triggered => { Live.look-at-ai(); } }
+
+    Row {
+        y: 84px;
+        name: "AI access";
+        detail: Live.ai-on ? Live.ai-read : "Off: no AI app can read anything";
+        Toggle { x: parent.width - self.width; on: Live.ai-on; switched(on) => { Live.set-ai(on); } }
+    }
+    Row {
+        y: 147px;
+        name: "Connect an AI app";
+        detail: "Works with AI apps that support MCP. It can read, never change";
+        enabled: Live.ai-on;
+        last: true;
+        TextButton { x: parent.width - self.width; y: 15px; width: 104px; text: Live.copied == 2 ? "Copied" : "Copy setup"; enabled: Live.ai-on; clicked => { Live.copy(2); } }
+    }
+    Label { x: 0px; y: 222px; height: 16px; text: "WHAT THE AI MAY SEE"; font-size: 11px; strong: true; color: Theme.text3; }
+    Row {
+        y: 239px;
+        name: "App timeline";
+        detail: "Opened, in front, switched and closed";
+        enabled: Live.ai-on;
+        Label { x: parent.width - self.width; text: "Always, while AI access is on"; font-size: 13px; color: Live.ai-on ? Theme.text2 : Theme.disabled; }
+    }
+    Row {
+        y: 302px;
+        name: "Websites";
+        detail: Live.save-sites ? "Saved, but shared only if you turn this on" : "Not saved";
+        enabled: Live.ai-on && Live.save-sites;
+        Toggle { x: parent.width - self.width; on: Live.ai-sites; enabled: Live.ai-on && Live.save-sites; switched(on) => { Live.set-ai-sites(on); } }
+    }
+    Row {
+        y: 365px;
+        name: "Private windows";
+        detail: Live.save-private ? "Saved, but shared only if you turn this on" : "Not saved";
+        enabled: Live.ai-on && Live.save-private;
+        last: true;
+        Toggle { x: parent.width - self.width; on: Live.ai-private; enabled: Live.ai-on && Live.save-private; switched(on) => { Live.set-ai-private(on); } }
+    }
+}
