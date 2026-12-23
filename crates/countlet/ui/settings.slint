@@ -7,7 +7,7 @@ import { Page, Row } from "page.slint";
 import { StatusBanner } from "status.slint";
 import { TwoRings, AppDetail } from "ring.slint";
 import { UsageReport } from "report.slint";
-import { AppList, UsageTracking } from "usage.slint";
+import { AppList, ConnectBrowser, SiteList, UsageTracking } from "usage.slint";
 import { IconKind, WidgetFace, WidgetState } from "widget.slint";
 
 component NavItem inherits Rectangle {
@@ -366,15 +366,17 @@ export component SettingsWindow inherits Window {
     default-font-family: Theme.font;
     property <bool> about;
     property <bool> choosing-apps;
+    property <bool> choosing-sites;
+    property <bool> connecting;
     init => { Theme.window-height = root.height; }
     changed height => { Theme.window-height = root.height; }
+    changed about => { if (about) { back.focus(); } }
     changed page => { Live.hold-usage(false); Live.record(-1); Live.face-hovered(false); view.content-y = 0px; }
 
     // Clicking an empty place ends typing.
     back := FocusScope {
         key-pressed(e) => {
             if (e.text == Key.Escape && about) { about = false; return accept; }
-            if (e.text == Key.Escape && choosing-apps) { choosing-apps = false; return accept; }
             return reject;
         }
         TouchArea { clicked => { back.focus(); } }
@@ -412,8 +414,8 @@ export component SettingsWindow inherits Window {
         height: parent.height - 100px;
         interactive: self.content-height > self.height;
         content-width: self.width;
-        property <length> report-height: 588px;
-        content-height: page == 6 ? max(588px, report-height) : 588px;
+        property <length> page-height: 588px;
+        content-height: page == 4 || page == 6 ? max(588px, page-height) : 588px;
         if page == 0: General { x: 32px; width: view.width - 64px; about => { root.about = true; } }
         if page == 1: Alerts { x: 32px; width: view.width - 64px; }
         if page == 2: Shortcuts { x: 32px; width: view.width - 64px; }
@@ -422,10 +424,17 @@ export component SettingsWindow inherits Window {
         if page == 6: UsageReport {
             x: 32px;
             width: view.width - 64px;
-            init => { view.report-height = self.needed; }
-            changed needed => { view.report-height = self.needed; }
+            init => { view.page-height = self.needed; }
+            changed needed => { view.page-height = self.needed; }
         }
-        if page == 4: UsageTracking { x: 32px; width: view.width - 64px; choose-apps => { choosing-apps = true; } }
+        if page == 4: UsageTracking {
+            x: 32px;
+            width: view.width - 64px;
+            init => { view.page-height = self.needed; }
+            choose-apps => { choosing-apps = true; }
+            choose-sites => { choosing-sites = true; }
+            connect-browser => { connecting = true; }
+        }
     }
 
     if Live.undo-text != "": Rectangle {
@@ -454,6 +463,8 @@ export component SettingsWindow inherits Window {
         answered(i) => { Live.answer-keep(i); }
     }
     if choosing-apps: AppList { done => { choosing-apps = false; } }
+    if choosing-sites: SiteList { done => { choosing-sites = false; } }
+    if connecting: ConnectBrowser { done => { connecting = false; } }
     if Live.usage-title != "": Question {
         title: Live.usage-title;
         detail: Live.usage-detail;

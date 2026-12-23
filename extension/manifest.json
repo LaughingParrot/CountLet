@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Countlet",
+  "version": "1.0.0",
+  "description": "Tells Countlet on this computer which site is in front, so that it can show your screen time by site.",
+  "icons": {
+    "16": "icon-16.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA9rRpgw29Y0RIWblQQ6Qa/3RxV2fD6bHHtCu1uk5BuPZ8xd5XnmduuNVWGdVLGXgcCzCTjQtyXFMm63+rVFA6WXH45x7NscG+r6os+suglfISrK0hrYMp2JzdBptNUs4e9gWnAMNV7fryuzBPTE/y9RoFAuvtICQyYSMiYNtsh4Jisf3VQ1oEw1l78s2gVK39KFDIij98Z3opdFgoXrIsGwDqY9hCBFDYoQ5HOCPANuAz5AqyPB3TBnh52ZKRYub10sIoq6vBxjOPe3vDaLYPuQh/riXqSxb6rOXCklONCNqNb5xFe1HTFGFszjHcdh2tbwpwiYu/mDTRDuU8uB0GkQIDAQAB",
+  "minimum_chrome_version": "110",
+  "permissions": [
+    "nativeMessaging",
+    "tabs"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Countlet"
+  }
+}

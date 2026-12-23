@@ -62,6 +62,15 @@ export global Live {
     in property <int> away-mins;
     in property <string> excepted-text;
     in property <[AppEntry]> apps;
+    in property <bool> save-sites;
+    in property <bool> save-private;
+    in property <string> excepted-sites-text;
+    in property <[AppEntry]> sites;
+    // The browsers whose extension is connected.
+    in property <string> browsers;
+    in property <string> extension-folder;
+    // Which text was just copied, or 0.
+    in property <int> copied;
     in property <int> keep-count;
     // Days, months, years or forever.
     in property <int> keep-unit;
@@ -151,6 +160,15 @@ export global Live {
     callback set-away(int);
     callback list-apps();
     callback except-app(int, bool);
+    callback set-save-sites(bool);
+    callback set-save-private(bool);
+    callback list-sites();
+    callback except-site(int, bool);
+    // False if it is no site.
+    callback type-site(string) -> bool;
+    callback look-for-browsers();
+    callback open-extension-folder();
+    callback copy(int);
     callback set-keep(int, int);
     callback open-usage-folder();
     callback delete-usage();

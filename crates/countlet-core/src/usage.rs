@@ -1,5 +1,7 @@
 //! The rules of the usage timeline: which app was in front, from when until when, and why it ended.
 
+use crate::browser::Shown;
+
 /// One moment on two clocks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stamp {
@@ -53,7 +55,7 @@ pub struct Period {
     pub ended: Ended,
 }
 
-/// A file, and perhaps its page, shown during a period.
+/// What a browser showed during a period.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Detail {
     pub key: u64,
@@ -61,8 +63,7 @@ pub struct Detail {
     pub period: u64,
     pub start: i64,
     pub stop: i64,
-    pub text: String,
-    pub page: Option<u32>,
+    pub shown: Shown,
 }
 
 /// A period or detail that may still change, and what the database knows of it.
@@ -185,12 +186,12 @@ impl Tracker {
         self.ended.retain(Stretch::matters);
     }
 
-    /// The file in front, or nothing. Ignored while no app, or an excepted one, is in front.
-    pub fn detail(&mut self, d: Option<(String, Option<u32>)>, at: Stamp) {
+    /// What the browser in front shows, or nothing. Ignored while no app, or an excepted one, is in front.
+    pub fn detail(&mut self, d: Option<Shown>, at: Stamp) {
         let key = self.key();
         let Some(open) = self.open.as_mut().filter(|o| o.period.row.run.is_some()) else { return };
         let same = match (&d, open.details.last().filter(|_| open.showing)) {
-            (Some((text, page)), Some(now)) => now.row.text == *text && now.row.page == *page,
+            (Some(shown), Some(now)) => now.row.shown == *shown,
             (None, None) => true,
             _ => false,
         };
@@ -198,9 +199,9 @@ impl Tracker {
             return;
         }
         open.close_detail(at);
-        if let Some((text, page)) = d {
+        if let Some(shown) = d {
             let period = open.period.row.key;
-            open.details.push(Entry::new(Detail { key, period, start: at.wall, stop: at.wall, text, page }, at));
+            open.details.push(Entry::new(Detail { key, period, start: at.wall, stop: at.wall, shown }, at));
             open.showing = true;
         }
     }
@@ -247,8 +248,8 @@ mod tests {
         Stamp { wall: ms, up: ms }
     }
 
-    fn file(name: &str) -> Option<(String, Option<u32>)> {
-        Some((name.into(), None))
+    fn site(name: &str) -> Option<Shown> {
+        Some(Shown::Site(name.into()))
     }
 
     /// Start, stop, program and reason of every period since the last look.
@@ -256,8 +257,8 @@ mod tests {
         t.take(at(now), i64::MAX).0.into_iter().map(|p| (p.start, p.stop, p.run, p.ended)).collect()
     }
 
-    fn details(t: &mut Tracker, now: i64) -> Vec<(String, i64, i64)> {
-        t.take(at(now), i64::MAX).1.into_iter().map(|d| (d.text, d.start, d.stop)).collect()
+    fn details(t: &mut Tracker, now: i64) -> Vec<(Option<Shown>, i64, i64)> {
+        t.take(at(now), i64::MAX).1.into_iter().map(|d| (Some(d.shown), d.start, d.stop)).collect()
     }
 
     #[test]
@@ -303,7 +304,7 @@ mod tests {
     fn an_excepted_app_leaves_only_a_gap() {
         let mut t = Tracker::new();
         t.front(EXCEPTED, false, at(0));
-        t.detail(file("secret.txt"), at(10));
+        t.detail(site("secret.txt"), at(10));
         t.stop(Ended::Quit, at(20));
         let (p, d) = t.take(at(20), i64::MAX);
         assert_eq!((p.len(), p[0].run, d.len()), (1, None, 0));
@@ -313,7 +314,7 @@ mod tests {
     fn excepting_the_app_in_front_ends_its_period() {
         let mut t = Tracker::new();
         t.front(A, false, at(0));
-        t.detail(file("x"), at(0));
+        t.detail(site("x"), at(0));
         t.front(EXCEPTED, false, at(4000));
         let (p, d) = t.take(at(9000), i64::MAX);
         assert_eq!((p[0].stop, p[1].start, p[1].run), (4000, 4000, None));
@@ -385,35 +386,35 @@ mod tests {
     #[test]
     fn details_follow_the_app() {
         let mut t = Tracker::new();
-        t.detail(file("too early"), at(0));
+        t.detail(site("too early"), at(0));
         t.front(A, false, at(0));
-        t.detail(file("x"), at(1000));
-        t.detail(file("y"), at(2000));
+        t.detail(site("x"), at(1000));
+        t.detail(site("y"), at(2000));
         t.front(B, false, at(3000));
-        assert_eq!(details(&mut t, 4000), [("x".into(), 1000, 2000), ("y".into(), 2000, 3000)]);
+        assert_eq!(details(&mut t, 4000), [(site("x"), 1000, 2000), (site("y"), 2000, 3000)]);
     }
 
     #[test]
     fn the_same_detail_again_changes_nothing() {
         let mut t = Tracker::new();
         t.front(A, false, at(0));
-        t.detail(file("x"), at(0));
-        t.detail(file("x"), at(500));
+        t.detail(site("x"), at(0));
+        t.detail(site("x"), at(500));
         t.stop(Ended::Quit, at(900));
-        assert_eq!(details(&mut t, 900), [("x".into(), 0, 900)]);
+        assert_eq!(details(&mut t, 900), [(site("x"), 0, 900)]);
     }
 
-    /// A slide show can change files by itself after the user has left.
+    /// A page can change by itself after the user has left.
     #[test]
     fn details_after_the_user_left_are_shortened_too() {
         let mut t = Tracker::new();
         t.front(A, false, at(0));
-        t.detail(file("x"), at(0));
-        t.detail(file("y"), at(2000));
+        t.detail(site("x"), at(0));
+        t.detail(site("y"), at(2000));
         t.take(at(2500), i64::MAX);
-        t.detail(file("z"), at(3000));
+        t.detail(site("z"), at(3000));
         t.stop(Ended::Away, at(1500));
-        assert_eq!(details(&mut t, 9000), [("x".into(), 0, 1500), ("y".into(), 2000, 2000)]);
+        assert_eq!(details(&mut t, 9000), [(site("x"), 0, 1500), (site("y"), 2000, 2000)]);
     }
 
     /// A window can come to the front by itself after the user has left.
@@ -422,7 +423,7 @@ mod tests {
         for look in [false, true] {
             let mut t = Tracker::new();
             t.front(A, false, at(0));
-            t.detail(file("x"), at(10));
+            t.detail(site("x"), at(10));
             t.front(B, false, at(4000));
             t.front(A, false, at(4500));
             if look {

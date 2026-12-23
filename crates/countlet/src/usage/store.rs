@@ -3,6 +3,8 @@
 pub use crate::win::sqlite::Fault;
 use crate::win::sqlite::{Db, Value};
 use countlet_core::{
+    browser::Shown,
+    settings::UsageSettings,
     report::{Span, Stay},
     usage::{Detail, Ended, Period},
 };
@@ -29,7 +31,8 @@ const TABLES: [&str; 8] = [
     "CREATE INDEX focus_start ON focus(start)",
     "CREATE INDEX detail_start ON detail(start)",
 ];
-const FILE: &str = "file";
+const SITE: &str = "site";
+const PRIVATE: &str = "private";
 /// No single period is longer, so older ones need not be looked at.
 const LONGEST_PERIOD: i64 = 7 * 86_400_000;
 
@@ -64,11 +67,11 @@ pub struct Break {
     pub stop: Option<i64>,
 }
 
-/// What a browser showed.
+/// What to delete of the optional details.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Site {
-    Name(String),
-    /// A private window, or one of which Countlet cannot tell.
+pub enum Details {
+    Sites,
+    Site(String),
     Private,
 }
 
@@ -76,7 +79,7 @@ pub enum Site {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Rows {
     pub apps: Vec<KnownApp>,
-    pub sites: Vec<Site>,
+    pub sites: Vec<Shown>,
     pub spans: Vec<Span>,
     pub stays: Vec<Stay>,
 }
@@ -199,6 +202,32 @@ impl Store {
         )
     }
 
+    pub fn forget_details(&mut self, which: &Details) -> Result<(), Fault> {
+        remove(&damaged(&self.path))?;
+        let (kind, name) = match which {
+            Details::Sites => (SITE, None),
+            Details::Site(name) => (SITE, Some(name.as_str())),
+            Details::Private => (PRIVATE, None),
+        };
+        self.forget(
+            "DELETE FROM detail WHERE text IN (SELECT id FROM text WHERE kind = ?1 AND (?2 IS NULL OR text = ?2 \
+             OR substr(text, -length(?2) - 1) = '.' || ?2))",
+            &[Value::Text(kind), name.map_or(Value::Null, Value::Text)],
+        )
+    }
+
+    /// The names of all saved sites.
+    pub fn sites(&self) -> Result<Vec<String>, Fault> {
+        let sql = "SELECT text FROM text WHERE kind = 'site' ORDER BY text";
+        self.db.rows(sql, &[], |r| r.text(0).unwrap_or_default())
+    }
+
+    /// Whether anything of this kind is saved.
+    pub fn has(&self, private: bool) -> Result<bool, Fault> {
+        let kind = [Value::Text(if private { PRIVATE } else { SITE })];
+        Ok(self.db.number("SELECT 1 FROM text WHERE kind = ?1 LIMIT 1", &kind)?.is_some())
+    }
+
     /// Deletes, then everything that nothing points to any more, then the traces in the files.
     fn forget(&mut self, sql: &str, values: &[Value]) -> Result<(), Fault> {
         whole(&self.db, || {
@@ -263,8 +292,8 @@ impl Store {
             &ends.map(Value::Int),
             |r| {
                 let n = |i| r.int(i).unwrap_or(0);
-                let private = r.text(4).as_deref() == Some("private");
-                let site = if private { Site::Private } else { Site::Name(r.text(5).unwrap_or_default()) };
+                let private = r.text(4).as_deref() == Some(PRIVATE);
+                let site = if private { Shown::Private } else { Shown::Site(r.text(5).unwrap_or_default()) };
                 (n(0), n(1), n(2), n(3), site)
             },
         )?;
@@ -281,14 +310,16 @@ impl Store {
 }
 
 impl Rows {
-    /// Leaves out apps, as if they had never been recorded.
-    pub fn hide(&mut self, is_hidden: impl Fn(&str) -> bool) {
-        let hidden: Vec<bool> = self.apps.iter().map(|a| is_hidden(&a.exe)).collect();
+    /// Leaves out what the user has excepted, as if it had never been recorded.
+    pub fn hide(&mut self, settings: &UsageSettings) {
+        let hidden: Vec<bool> = self.apps.iter().map(|a| settings.is_excepted(&a.exe)).collect();
         for s in &mut self.spans {
             s.app = s.app.filter(|a| !hidden[*a]);
         }
         let spans = &self.spans;
-        self.stays.retain(|s| spans[s.span].app.is_some());
+        let hidden = |s: &Shown| matches!(s, Shown::Site(name) if settings.is_excepted_site(name));
+        let hidden: Vec<bool> = self.sites.iter().map(hidden).collect();
+        self.stays.retain(|s| spans[s.span].app.is_some() && !hidden[s.site]);
     }
 }
 
@@ -350,12 +381,15 @@ impl Known {
                 }
                 continue;
             }
-            let name = [Value::Text(FILE), Value::Text(&d.text)];
+            let name = match &d.shown {
+                Shown::Site(name) => [Value::Text(SITE), Value::Text(name)],
+                Shown::Private => [Value::Text(PRIVATE), Value::Text("")],
+            };
             db.run("INSERT INTO text (kind, text) VALUES (?1, ?2) ON CONFLICT DO NOTHING", &name)?;
             let text = db.number("SELECT id FROM text WHERE kind = ?1 AND text = ?2", &name)?;
-            let values = [d.start.into(), d.stop.into(), Some(focus), text, d.page.map(i64::from)].map(Value::from);
+            let values = [d.start.into(), d.stop.into(), Some(focus), text].map(Value::from);
             let row = db.insert(
-                "INSERT INTO detail (start, stop, focus, text, page) VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO detail (start, stop, focus, text) VALUES (?1, ?2, ?3, ?4)",
                 &values,
             )?;
             self.details.insert(d.key, (d.period, row));
@@ -501,7 +535,7 @@ mod tests {
     }
 
     fn detail(key: u64, period: u64, start: i64, stop: i64, text: &str) -> Detail {
-        Detail { key, period, start, stop, text: text.into(), page: Some(2) }
+        Detail { key, period, start, stop, shown: Shown::Site(text.into()) }
     }
 
     /// Seconds and visits of a day that begins at `start`.
@@ -778,5 +812,46 @@ mod tests {
             s.write_breaks(&[Break { kind: Rest::Sleep, start: 1, stop: Some(2) }]).unwrap();
             assert_eq!((count(&s, "focus"), count(&s, "break")), (3, 1));
         }
+    }
+
+    #[test]
+    fn sites_and_private_windows_are_saved_and_deleted_apart() {
+        let path = folder("sites");
+        let mut s = filled(&path);
+        let private = Detail { key: 9, period: 7, start: 0, stop: 50, shown: Shown::Private };
+        s.write(&[run(1, "a.exe")], &[period(7, 0, 100, Some(1), Ended::Quit)], &[private]).unwrap();
+        assert_eq!(s.sites().unwrap(), ["other.txt", "secret-name.pdf"]);
+        assert!(s.has(true).unwrap() && s.has(false).unwrap());
+        let rows = s.read(-1, 10_000).unwrap();
+        assert_eq!((rows.stays.len(), rows.sites[0].clone()), (3, Shown::Private));
+        s.forget_details(&Details::Site("er.txt".into())).unwrap();
+        assert_eq!(s.sites().unwrap().len(), 2, "part of a name is another site");
+        s.forget_details(&Details::Site("txt".into())).unwrap();
+        assert_eq!(s.sites().unwrap(), ["secret-name.pdf"]);
+        s.forget_details(&Details::Sites).unwrap();
+        assert!(!s.has(false).unwrap() && s.has(true).unwrap());
+        s.forget_details(&Details::Private).unwrap();
+        assert_eq!((count(&s, "detail"), count(&s, "text"), count(&s, "focus")), (0, 0, 4), "the apps' time stays");
+        drop(s);
+        let bytes = fs::read(&path).unwrap();
+        assert!(!bytes.windows(11).any(|w| w == b"secret-name"), "no trace in the file");
+        fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn hidden_apps_and_their_sites_are_left_out() {
+        let path = folder("hide");
+        let s = filled(&path);
+        let mut rows = s.read(0, 10_000).unwrap();
+        let mut settings = UsageSettings::default();
+        settings.except("A.exe", true);
+        rows.hide(&settings);
+        assert_eq!(rows.spans.iter().filter(|s| s.app.is_none()).count(), 2);
+        assert_eq!(rows.stays.len(), 1);
+        settings.excepted_sites = ["pdf".to_owned(), "txt".to_owned()].into();
+        rows.hide(&settings);
+        assert_eq!((rows.stays.len(), rows.spans.len()), (0, 3), "the app's time stays");
+        drop(s);
+        fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 }

@@ -1,0 +1,35 @@
+{
+  "manifest_version": 2,
+  "name": "Countlet",
+  "version": "1.0.0",
+  "description": "Tells Countlet on this computer which site is in front, so that it can show your screen time by site.",
+  "icons": {
+    "16": "icon-16.png",
+    "48": "icon-48.png",
+    "128": "icon-128.png"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "countlet@countlet.app",
+      "strict_min_version": "115.0",
+      "data_collection_permissions": {
+        "required": [
+          "browsingActivity"
+        ]
+      }
+    }
+  },
+  "permissions": [
+    "nativeMessaging",
+    "tabs"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ]
+  },
+  "browser_action": {
+    "default_popup": "popup.html",
+    "default_title": "Countlet"
+  }
+}

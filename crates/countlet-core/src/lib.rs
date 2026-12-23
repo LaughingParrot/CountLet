@@ -1,4 +1,5 @@
 pub mod away;
+pub mod browser;
 pub mod clicks;
 pub mod engine;
 pub mod format;

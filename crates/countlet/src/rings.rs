@@ -5,20 +5,19 @@ use crate::{
     dialogs::put,
     usage::{
         figures::{AppTime, Figures, Reach, SiteTime},
-        store::Site,
         Ask,
     },
     win::clock,
     Live, ReportBlock, ReportDay, ReportMark, ReportRow, SiteLine, UsageSlice,
 };
 use countlet_core::{
+    browser::Shown,
     report::{length, percent, slice_at, slices, visits, Colours, TOP},
     status::clock_text,
 };
 use slint::{Model, ModelRc, VecModel};
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeSet,
     rc::Rc,
 };
 
@@ -71,10 +70,10 @@ fn put_all<T: Clone + PartialEq + 'static>(model: &VecModel<T>, all: Vec<T>) {
     }
 }
 
-fn site_name(s: &Site) -> &str {
+fn site_name(s: &Shown) -> &str {
     match s {
-        Site::Name(n) => n,
-        Site::Private => "Private or unknown",
+        Shown::Site(n) => n,
+        Shown::Private => "Private or unknown",
     }
 }
 
@@ -199,8 +198,8 @@ fn days(f: &Figures) -> Vec<ReportDay> {
 
 impl App {
     pub fn ask_figures(&self, reach: Reach) {
-        let hidden: BTreeSet<String> = self.settings().borrow().usage.excepted.clone();
-        self.usage().borrow().ask(Ask::Figures(reach, hidden));
+        let settings = self.settings().borrow().usage.clone();
+        self.usage().borrow().ask(Ask::Figures(reach, settings));
     }
 
     /// After something was changed or deleted.

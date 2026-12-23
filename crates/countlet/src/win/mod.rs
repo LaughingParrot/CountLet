@@ -2,11 +2,13 @@
 
 pub mod audible;
 pub mod bars;
+pub mod clipboard;
 pub mod clock;
 pub mod dialog;
 pub mod follow;
 pub mod hotkeys;
 pub mod hub;
+pub mod link;
 pub mod own_sound;
 pub mod program;
 pub mod single;

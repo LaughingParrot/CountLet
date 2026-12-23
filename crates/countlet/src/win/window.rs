@@ -239,6 +239,11 @@ pub fn report_failure(what: &str, why: &str) {
     unsafe { MessageBoxW(None, &text, w!("Countlet"), MB_OK | MB_ICONERROR) };
 }
 
+/// Shows a folder in File Explorer.
+pub fn open_folder(folder: &std::path::Path) {
+    let _ = std::process::Command::new("explorer.exe").arg(folder).spawn();
+}
+
 /// Display scale of the main screen, which always holds the point (0, 0).
 pub fn main_scale() -> f32 {
     scale_at((0, 0))

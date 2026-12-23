@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Countlet</title>
+<style>
+  :root { color-scheme: light dark; --text: #1c2028; --soft: #5e6572; --box: #ecedf1; --base: #f7f8fa; --on: #0d8c64; --off: #808794; }
+  @media (prefers-color-scheme: dark) { :root { --text: #f2f3f5; --soft: #a9afbb; --box: #1a1c22; --base: #25272f; --on: #10b981; --off: #7d8492; } }
+  body { margin: 0; width: 290px; padding: 16px; box-sizing: border-box; background: var(--base); color: var(--text); font: 13px "Segoe UI", system-ui, sans-serif; }
+  h1 { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 15px; font-weight: 600; }
+  h1 img { width: 20px; height: 20px; }
+  #state { display: flex; gap: 9px; margin: 0; line-height: 18px; }
+  #state::before { content: ""; flex: none; width: 9px; height: 9px; margin-top: 5px; border-radius: 50%; background: var(--off); }
+  #state.on::before { background: var(--on); }
+  dl { margin: 12px 0 0; padding: 10px 12px; border-radius: 8px; background: var(--box); line-height: 19px; }
+  dt { color: var(--soft); font-size: 12px; }
+  dd { margin: 0 0 6px; }
+  dd:last-child { margin: 0; }
+</style>
+<h1><img src="icon-48.png" alt="">Countlet</h1>
+<p id="state" role="status">Connecting…</p>
+<dl>
+  <dt>Sends only</dt>
+  <dd id="sends">Nothing</dd>
+  <dt>Never sent</dt>
+  <dd>Full address, searches, page contents</dd>
+</dl>
+<script src="popup.js"></script>
+</html>

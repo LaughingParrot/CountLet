@@ -32,6 +32,12 @@ fn countlet_folder(base: Option<PathBuf>) -> PathBuf {
 }
 
 fn main() {
+    let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
+    if countlet_core::browser::is_call(&args) {
+        // If it fails, the extension sees that the link is gone.
+        let _ = win::link::relay();
+        return;
+    }
     if !win::single::claim() {
         return;
     }

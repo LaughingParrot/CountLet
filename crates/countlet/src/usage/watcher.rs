@@ -2,6 +2,7 @@
 
 use super::store::{Break, Fault, Rest, RunInfo};
 use countlet_core::{
+    browser::Shown,
     settings::UsageSettings,
     usage::{Detail, Ended, Front, Period, Stamp, Tracker},
 };
@@ -154,6 +155,11 @@ impl Watcher {
     pub fn finish(&mut self, why: Ended, at: Stamp) {
         self.tracker.stop(why, at);
         self.current = None;
+    }
+
+    /// What the browser in front shows. Written down only with the user's consent.
+    pub fn shows(&mut self, shown: Option<Shown>, at: Stamp) {
+        self.tracker.detail(shown.filter(|s| self.settings.records(s)), at);
     }
 
     pub fn change(&mut self, settings: UsageSettings, at: Stamp) {

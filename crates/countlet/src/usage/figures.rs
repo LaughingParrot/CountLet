@@ -1,8 +1,11 @@
 //! What the rings and the usage report show, worked out from the database.
 
-use super::store::{KnownApp, Rows, Site};
+use super::store::{KnownApp, Rows};
 use crate::win::clock;
-use countlet_core::report::{self, Timeline, Total};
+use countlet_core::{
+    browser::Shown,
+    report::{self, Timeline, Total},
+};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Reach {
@@ -36,7 +39,7 @@ pub struct AppTime {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct SiteTime {
-    pub site: Site,
+    pub site: Shown,
     pub ms: i64,
     pub visits: u32,
 }
@@ -108,7 +111,7 @@ mod tests {
         let span = |a, b, app| Span { start: a * HOUR, stop: b * HOUR, app };
         let rows = Rows {
             apps: vec![app("unused"), app("a"), app("b")],
-            sites: vec![Site::Name("x.org".into()), Site::Private],
+            sites: vec![Shown::Site("x.org".into()), Shown::Private],
             spans: vec![span(-1, 1, Some(1)), span(1, 4, Some(2)), span(4, 5, None)],
             stays: vec![
                 Stay { start: HOUR, stop: 2 * HOUR, span: 1, site: 0 },
@@ -118,7 +121,7 @@ mod tests {
         let f = Figures::new(Reach::Today, &[0, 24 * HOUR], rows);
         assert_eq!((f.ms, f.visits, f.longest), (4 * HOUR, 2, 5 * HOUR));
         assert_eq!(f.apps.iter().map(|a| a.app.name.as_str()).collect::<Vec<_>>(), ["b", "a"]);
-        assert_eq!(f.apps[0].sites.iter().map(|s| s.site.clone()).collect::<Vec<_>>(), [Site::Private, Site::Name("x.org".into())]);
+        assert_eq!(f.apps[0].sites.iter().map(|s| s.site.clone()).collect::<Vec<_>>(), [Shown::Private, Shown::Site("x.org".into())]);
         assert!(f.apps[1].sites.is_empty());
         assert_eq!(f.days, [(0, 4 * HOUR)]);
         let shown: Vec<_> = f.timeline.blocks.iter().map(|b| b.app).collect();

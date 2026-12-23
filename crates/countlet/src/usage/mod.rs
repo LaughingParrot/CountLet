@@ -1,5 +1,6 @@
 //! Usage tracking: which app is in front, and for how long.
 
+pub mod browsers;
 pub mod figures;
 pub mod store;
 mod watch;
@@ -10,7 +11,6 @@ use countlet_core::{
     usage::Ended,
 };
 use std::{
-    collections::BTreeSet,
     path::PathBuf,
     sync::{
         atomic::{AtomicIsize, Ordering},
@@ -21,7 +21,7 @@ use std::{
     time::Duration,
 };
 use figures::{Figures, Reach};
-use store::KnownApp;
+use store::{Details, KnownApp};
 
 /// The user is waiting while Countlet closes.
 const LAST_WRITE: Duration = Duration::from_secs(2);
@@ -38,6 +38,12 @@ pub struct AppRow {
 pub enum Report {
     Figures(Box<Figures>),
     Apps(Vec<AppRow>),
+    /// The names of all saved sites.
+    Sites(Vec<String>),
+    /// Whether something of an option that was just turned off is saved.
+    Has(Details, bool),
+    /// The browsers whose extension is connected.
+    Browsers(Vec<String>),
     /// Why nothing is being saved, or nothing once it works again.
     Trouble(Option<&'static str>),
     /// Whether deleting worked.
@@ -46,10 +52,13 @@ pub enum Report {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
-    /// The time to look at, and the apps to leave out.
-    Figures(Reach, BTreeSet<String>),
+    /// The time to look at. What the settings except is left out.
+    Figures(Reach, UsageSettings),
     Apps,
+    Sites,
+    Has(Details),
     ForgetApp(String),
+    ForgetDetails(Details),
     ForgetOlder(Keep),
     DeleteAll,
 }
@@ -206,7 +215,7 @@ mod tests {
     #[test]
     fn questions_work_while_it_is_off_and_make_no_file() {
         let (u, reports, path) = usage("ask");
-        u.ask(Ask::Figures(Reach::Today, BTreeSet::new()));
+        u.ask(Ask::Figures(Reach::Today, UsageSettings::default()));
         assert!(matches!(next(&reports), Report::Figures(f) if f.ms == 0 && f.apps.is_empty()));
         for a in [Ask::ForgetApp("a.exe".into()), Ask::ForgetOlder(Keep::Forever), Ask::DeleteAll] {
             u.ask(a);
@@ -219,7 +228,7 @@ mod tests {
     fn delete_all_works_while_recording() {
         let (mut u, reports, path) = usage("delete");
         u.set(&on(), utc());
-        u.ask(Ask::Figures(Reach::Week, BTreeSet::new()));
+        u.ask(Ask::Figures(Reach::Week, UsageSettings::default()));
         assert_eq!(next(&reports), Report::Trouble(None), "an old problem on the page is taken back");
         assert!(matches!(next(&reports), Report::Figures(_)));
         u.ask(Ask::DeleteAll);
@@ -233,7 +242,7 @@ mod tests {
         let (mut u, reports, path) = usage("trouble");
         fs::write(path.parent().unwrap(), "a file, not a folder").unwrap();
         u.set(&on(), utc());
-        u.ask(Ask::Figures(Reach::Today, BTreeSet::new()));
+        u.ask(Ask::Figures(Reach::Today, UsageSettings::default()));
         assert_eq!(next(&reports), Report::Trouble(Some(watch::NOT_SAVED)));
         let start = Instant::now();
         u.end(Ended::Quit);

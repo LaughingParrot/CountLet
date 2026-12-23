@@ -274,14 +274,40 @@ export component CountBox inherits Field {
     }
 }
 
-// A question over the window. The user must answer it.
-export component Question inherits Rectangle {
+// One line of text.
+export component TextBox inherits Field {
+    in-out property <string> text <=> input.text;
+    in property <string> hint;
+    callback accepted();
+    marked: input.has-focus;
+    forward-focus: input;
+    input := TextInput {
+        x: 11px;
+        width: parent.width - 22px;
+        color: Theme.text;
+        font-size: 13px;
+        vertical-alignment: center;
+        single-line: true;
+        selection-background-color: Theme.green;
+        selection-foreground-color: white;
+        accepted => { root.accepted(); }
+    }
+    if input.text == "": Label { x: 11px; text: hint; font-size: 13px; color: Theme.text3; }
+}
+
+// A question over the window. The user must answer it. Escape cancels.
+export component Question inherits FocusScope {
     in property <string> title;
     in property <string> detail;
     in property <string> first;
     in property <string> second;
     callback answered(int);
-    background: #00000088;
+    init => { self.focus(); }
+    key-pressed(e) => {
+        if (e.text == Key.Escape) { answered(0); }
+        return accept;
+    }
+    Rectangle { background: #00000088; }
     TouchArea { }
     Rectangle {
         width: 344px;

@@ -1,17 +1,19 @@
 //! The usage thread. It listens to Windows through a hidden window and writes about once a minute.
 
 use super::{
+    browsers::{Browsers, Now as Showing, SETTLE_MS},
     figures::{Figures, Reach},
-    store::{delete_all, Fault, KnownApp, Rows, Store},
+    store::{delete_all, Details, Fault, KnownApp, Rows, Store},
     watcher::{App, Now, Presence, Watcher},
     AppRow, Ask, Order, Report,
 };
 use crate::win::{
     audible::is_audible,
-    clock,
+    clock, link,
     program::{behind, owner, Program, Seen},
 };
 use countlet_core::{
+    browser::{Message, State},
     settings::{Keep, UsageSettings},
     usage::{Ended, Stamp},
 };
@@ -26,7 +28,7 @@ use std::{
     },
 };
 use windows::{
-    core::{w, BOOL, PCWSTR},
+    core::{BOOL, PCWSTR},
     Win32::{
         Foundation::{HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, WPARAM},
         Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
@@ -49,7 +51,7 @@ pub const NOT_SAVED: &str = "Usage could not be saved. Countlet will try again."
 pub const NEWER: &str = "This usage data belongs to a newer Countlet. Nothing is being saved.";
 pub const NOT_STARTED: &str = "Usage tracking could not start.";
 
-const CLASS: PCWSTR = w!("CountletUsage");
+const CLASS: PCWSTR = link::TRACKER;
 const DAY: i64 = 86_400_000;
 
 // Messages to the hidden window.
@@ -59,20 +61,27 @@ const HEARD: u32 = WM_APP + 4;
 const ORDERS: u32 = WM_APP + 5;
 const SESSION: u32 = WM_APP + 6;
 const POWER: u32 = WM_APP + 7;
+const BROWSER: u32 = WM_APP + 8;
 
 // Its timers.
 const PRESENCE: usize = 1;
 const WRITE: usize = 2;
 const AGAIN: usize = 4;
+const SETTLE: usize = 5;
 
 const WRITE_MS: u32 = 60_000;
 const AGAIN_MS: u32 = 1000;
+const SOON_MS: u32 = 100;
+/// About a minute. After that, the look that comes with each saving is enough.
+const CHECKS: u8 = 60;
 const RETURN_MS: u32 = 10_000;
 /// A Store app can take a few seconds to appear in its frame.
 const TRIES: u8 = 5;
 
 thread_local! {
     static WINDOW: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
+    /// What browsers may send, as they are told at once.
+    static STATE: Cell<State> = const { Cell::new(State { running: true, sites: false, private: false }) };
 }
 
 fn post(window: isize, message: u32, w: usize, l: isize) {
@@ -162,6 +171,14 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, w: WPARAM, l: L
     match message {
         WM_WTSSESSION_CHANGE => post(window.0 as isize, SESSION, w.0, 0),
         WM_POWERBROADCAST => post(window.0 as isize, POWER, w.0, 0),
+        WM_COPYDATA => {
+            let Some(news) = link::read(w, l) else { return LRESULT(0) };
+            let news = Box::into_raw(Box::new(news));
+            if PostMessageW(Some(window), BROWSER, WPARAM(0), LPARAM(news as isize)).is_err() {
+                drop(Box::from_raw(news));
+            }
+            return LRESULT(STATE.get().number() as isize);
+        }
         // Countlet's other window ends the program.
         WM_CLOSE => {}
         _ => return DefWindowProcW(window, message, w, l),
@@ -204,6 +221,7 @@ pub fn run(path: PathBuf, tell: impl Fn(Report), orders: Receiver<Order>, place:
                 let _ = WTSUnRegisterSessionNotification(window);
                 let _ = DestroyWindow(window);
             }
+            link::tell_relays();
         }
         Err(_) => tell(Report::Trouble(Some(NOT_STARTED))),
     }
@@ -222,8 +240,13 @@ struct Thread<T> {
     ready: bool,
     store: Option<Store>,
     endings: HashMap<u64, Ending>,
+    browsers: Browsers,
     /// The window that was last seen in front.
     front: HWND,
+    /// The window that was in front at the last look, of whatever kind.
+    seen: HWND,
+    /// A window that Windows announced but that is not in front yet, and how often that was checked.
+    announced: Option<(isize, u8)>,
     tries: u8,
     listening: bool,
     /// What was reported last. Nothing yet at first, because the page may still show an old problem.
@@ -243,7 +266,10 @@ impl<T: Fn(Report)> Thread<T> {
             ready: false,
             store: None,
             endings: HashMap::new(),
+            browsers: Browsers::default(),
             front: HWND::default(),
+            seen: HWND::default(),
+            announced: None,
             tries: 0,
             listening: false,
             trouble: None,
@@ -268,7 +294,12 @@ impl<T: Fn(Report)> Thread<T> {
                         return;
                     }
                 }
-                FRONT => self.look(),
+                FRONT => {
+                    self.look();
+                    // Windows can announce a window well before it comes to the front, and only once.
+                    self.announced = Some((m.lParam.0, 0));
+                    self.await_announced();
+                }
                 PROGRAM_ENDED => {
                     let run = m.wParam.0 as u64;
                     self.endings.remove(&run);
@@ -282,6 +313,7 @@ impl<T: Fn(Report)> Thread<T> {
                 }
                 SESSION => self.session(m.wParam.0 as u32),
                 POWER => self.power(m.wParam.0 as u32),
+                BROWSER => self.browser(*unsafe { Box::from_raw(m.lParam.0 as *mut link::News) }),
                 WM_TIMER => self.timer(m.wParam.0),
                 _ => {
                     unsafe { DispatchMessageW(&m) };
@@ -309,6 +341,9 @@ impl<T: Fn(Report)> Thread<T> {
     fn timer(&mut self, id: usize) {
         match id {
             WRITE => {
+                if self.browsers.check(link::exists) {
+                    (self.tell)(Report::Browsers(self.browsers.names()));
+                }
                 // Also finds a change that Windows did not report.
                 self.look();
                 self.save();
@@ -316,6 +351,11 @@ impl<T: Fn(Report)> Thread<T> {
             AGAIN => {
                 self.set_timer(AGAIN, None);
                 self.look();
+                self.await_announced();
+            }
+            SETTLE => {
+                self.set_timer(SETTLE, None);
+                self.browse(true);
             }
             PRESENCE if self.watcher.is_away() => self.look(),
             PRESENCE if self.listening => {
@@ -354,6 +394,17 @@ impl<T: Fn(Report)> Thread<T> {
         }
     }
 
+    /// Looks again as long as the announced window is there but not in front.
+    fn await_announced(&mut self) {
+        let Some((window, checks)) = self.announced else { return };
+        let handle = HWND(window as *mut c_void);
+        let waits = unsafe { GetForegroundWindow() != handle && IsWindowVisible(handle).as_bool() };
+        self.announced = (waits && checks < CHECKS).then_some((window, checks + 1));
+        if self.announced.is_some() {
+            self.set_timer(AGAIN, Some(if checks == 0 { SOON_MS } else { AGAIN_MS }));
+        }
+    }
+
     /// Finds out what is in front now.
     fn look(&mut self) {
         if !self.ready {
@@ -370,11 +421,18 @@ impl<T: Fn(Report)> Thread<T> {
         let own = owner(window) == Some(std::process::id());
         let seen = if own { Seen::Shell } else { behind(window) };
         let at = now().at;
+        let came = std::mem::replace(&mut self.seen, window) != window;
         match seen {
             Seen::App(p) => {
                 self.tries = 0;
+                if came {
+                    self.browsers.came_to_front(&p.exe).into_iter().for_each(link::ask);
+                }
                 self.front = window;
                 let app = App { pid: p.pid, exe: p.exe.clone(), opened: p.opened };
+                if self.watcher.exe() != Some(&p.exe) {
+                    self.browsers.starts_anew();
+                }
                 if let Some(run) = self.watcher.front(&app, || p.name(), gone, at) {
                     self.endings.extend(Ending::new(self.window.0 as isize, run, p).map(|e| (run, e)));
                 }
@@ -388,9 +446,36 @@ impl<T: Fn(Report)> Thread<T> {
                 }
             }
         }
+        self.browse(false);
         if !self.listening {
             let next = self.watcher.presence(input, at);
             self.next_look(next);
+        }
+    }
+
+    fn browser(&mut self, news: link::News) {
+        let changed = match news.said {
+            None => self.browsers.gone(news.relay),
+            Some((_, Message::Ask)) if !self.ready => false,
+            Some((exe, Message::Ask)) => self.browsers.heard(news.relay, &exe, None),
+            Some((exe, Message::Page(page))) => self.browsers.heard(news.relay, &exe, Some(page)),
+        };
+        if changed {
+            (self.tell)(Report::Browsers(self.browsers.names()));
+        }
+        self.browse(false);
+    }
+
+    /// Notes what the browser in front shows.
+    fn browse(&mut self, asked: bool) {
+        let exe = self.watcher.exe().map(str::to_owned);
+        // The taskbar or a menu of Windows may cover the browser for a moment.
+        let settled = asked && matches!(behind(unsafe { GetForegroundWindow() }), Seen::App(p) if Some(&p.exe) == exe.as_ref());
+        match self.browsers.now(exe.as_deref(), settled, now().at) {
+            Showing::Known(shown, since) => self.watcher.shows(shown, since),
+            // Once is enough: a change of window starts it again.
+            Showing::Unsure if asked => {}
+            Showing::Unsure => self.set_timer(SETTLE, Some(SETTLE_MS)),
         }
     }
 
@@ -457,7 +542,11 @@ impl<T: Fn(Report)> Thread<T> {
 
     fn change(&mut self, s: UsageSettings) {
         let keep_changed = self.ready && s.keep != self.watcher.settings().keep;
+        let state = State { running: true, sites: s.sites, private: s.private };
         self.watcher.change(s, now().at);
+        if STATE.replace(state) != state || !self.ready {
+            link::tell_relays();
+        }
         if !std::mem::replace(&mut self.ready, true) {
             self.watcher.slept(now());
             self.set_timer(WRITE, Some(WRITE_MS));
@@ -524,7 +613,7 @@ impl<T: Fn(Report)> Thread<T> {
     }
 
     fn answer(&mut self, a: Ask) {
-        let deletes = !matches!(a, Ask::Figures(..) | Ask::Apps);
+        let deletes = !matches!(a, Ask::Figures(..) | Ask::Apps | Ask::Sites | Ask::Has(_));
         if deletes {
             self.watcher.finish(Ended::Switched, now().at);
         }
@@ -560,14 +649,20 @@ fn forget_older(store: &mut Store, keep: Keep) -> Result<(), Fault> {
 
 fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
     match a {
-        Ask::Figures(reach, hidden) => {
+        Ask::Figures(reach, settings) => {
             let days = reach.days();
             let mut rows = store.read(days[0], days[days.len() - 1])?;
-            rows.hide(|exe| hidden.contains(&exe.to_lowercase()));
+            rows.hide(&settings);
             return Ok(figures(reach, rows));
         }
         Ask::Apps => return Ok(Report::Apps(app_rows(store.apps()?))),
+        Ask::Sites => return Ok(Report::Sites(store.sites()?)),
+        Ask::Has(d) => {
+            let has = store.has(d == Details::Private)?;
+            return Ok(Report::Has(d, has));
+        }
         Ask::ForgetApp(exe) => store.forget_app(&exe)?,
+        Ask::ForgetDetails(d) => store.forget_details(&d)?,
         Ask::ForgetOlder(keep) => forget_older(store, keep)?,
         Ask::DeleteAll => {}
     }
@@ -581,10 +676,12 @@ fn figures(reach: Reach, rows: Rows) -> Report {
 /// While tracking is off. Makes no file.
 pub fn answer_alone(path: &Path, a: Ask) -> Report {
     let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-    let deletes = !matches!(a, Ask::Figures(..) | Ask::Apps);
+    let deletes = !matches!(a, Ask::Figures(..) | Ask::Apps | Ask::Sites | Ask::Has(_));
     let nothing = |a: &Ask| match a {
         Ask::Figures(reach, _) => figures(*reach, Rows::default()),
         Ask::Apps => Report::Apps(app_rows(Vec::new())),
+        Ask::Sites => Report::Sites(Vec::new()),
+        Ask::Has(d) => Report::Has(d.clone(), false),
         _ => Report::Deleted(true),
     };
     let report = if a == Ask::DeleteAll {

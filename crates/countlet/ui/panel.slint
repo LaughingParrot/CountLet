@@ -42,6 +42,8 @@ export component PanelWindow inherits Window {
     height: foot + 52px;
     default-font-family: Theme.font;
     init => { Theme.window-height = self.height; keys.focus(); }
+    property <bool> asking: Live.ask-mode;
+    changed asking => { if (!asking) { keys.focus(); } }
     changed height => { Theme.window-height = self.height; }
 
     keys := FocusScope {

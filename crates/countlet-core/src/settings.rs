@@ -1,6 +1,6 @@
 //! The user's choices, and the file that keeps them.
 
-use crate::{clicks::ClickSetup, engine::Mode, geometry::Anchor, hotkey::Hotkey};
+use crate::{browser::{self, Shown}, clicks::ClickSetup, engine::Mode, geometry::Anchor, hotkey::Hotkey};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, BTreeSet}, fs, io, path::Path, thread, time::Duration};
 
@@ -149,6 +149,11 @@ pub struct UsageSettings {
     pub keep: Keep,
     /// File names of programs that are never recorded, in lower case.
     pub excepted: BTreeSet<String>,
+    /// Save the sites that a browser with the extension shows.
+    pub sites: bool,
+    /// Save that a private or unknown browser window was in front.
+    pub private: bool,
+    pub excepted_sites: BTreeSet<String>,
 }
 
 impl Default for UsageSettings {
@@ -159,6 +164,9 @@ impl Default for UsageSettings {
             away_mins: 5,
             keep: Keep::For(1, Unit::Years),
             excepted: BTreeSet::new(),
+            sites: false,
+            private: false,
+            excepted_sites: BTreeSet::new(),
         }
     }
 }
@@ -168,6 +176,11 @@ impl UsageSettings {
         self.excepted.contains(&exe.to_lowercase())
     }
 
+    /// An excepted site stands for everything below it too: `bank.com` for `online.bank.com`.
+    pub fn is_excepted_site(&self, name: &str) -> bool {
+        self.excepted_sites.iter().any(|e| browser::is_within(name, e))
+    }
+
     pub fn except(&mut self, exe: &str, yes: bool) {
         let exe = exe.to_lowercase();
         if yes {
@@ -175,6 +188,19 @@ impl UsageSettings {
         } else {
             self.excepted.remove(&exe);
         }
+    }
+
+    /// Whether this may be written down now.
+    pub fn records(&self, shown: &Shown) -> bool {
+        match shown {
+            Shown::Private => self.private,
+            Shown::Site(name) => self.sites && !self.is_excepted_site(name),
+        }
+    }
+
+    /// Whether browsers have anything to tell.
+    pub fn needs_browsers(&self) -> bool {
+        self.on && (self.sites || self.private)
     }
 
     pub fn is_paused(&self, wall: i64) -> bool {
@@ -189,6 +215,7 @@ impl UsageSettings {
         self.away_mins = self.away_mins.clamp(1, MAX_AWAY_MINS);
         self.keep = self.keep.repaired();
         self.excepted = self.excepted.iter().map(|e| e.trim().to_lowercase()).filter(|e| !e.is_empty()).collect();
+        self.excepted_sites = self.excepted_sites.iter().filter_map(|s| browser::site(s)).collect();
     }
 }
 
@@ -549,6 +576,23 @@ mod tests {
                 (false, None, 5, Keep::For(1, Unit::Years), 0)
             );
         }
+    }
+
+    #[test]
+    fn what_a_browser_shows_is_saved_only_with_consent() {
+        let mut u = UsageSettings::default();
+        let site = |n: &str| Shown::Site(n.into());
+        assert!(!u.records(&site("a.org")) && !u.records(&Shown::Private) && !u.needs_browsers());
+        u.sites = true;
+        u.excepted_sites.insert("bank.com".into());
+        assert!(u.records(&site("a.org")) && !u.records(&site("bank.com")) && !u.records(&Shown::Private));
+        assert!(!u.records(&site("online.bank.com")) && u.records(&site("mybank.com")) && u.records(&site("com")));
+        assert!(!u.needs_browsers(), "tracking itself is off");
+        u.on = true;
+        assert!(u.needs_browsers());
+        let json = r#"{"usage":{"excepted_sites":["WWW.Bank.com","http://x/y"," "]}}"#;
+        let u = Settings::load(&file("usage-sites", Some(json))).0.usage;
+        assert_eq!(u.excepted_sites.into_iter().collect::<Vec<_>>(), ["bank.com"]);
     }
 
     #[test]

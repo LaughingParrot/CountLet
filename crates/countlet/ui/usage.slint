@@ -1,10 +1,21 @@
 import { Theme } from "theme.slint";
-import { Live } from "live.slint";
-import { CountBox, DropDown, Label, Stepper, TextButton, Toggle } from "controls.slint";
+import { AppEntry, Live } from "live.slint";
+import { CountBox, DropDown, Label, Stepper, TextBox, TextButton, Toggle } from "controls.slint";
 import { Page, Row } from "page.slint";
+
+component Heading inherits Label {
+    x: 0px;
+    height: 16px;
+    font-size: 11px;
+    strong: true;
+    color: Theme.text3;
+}
 
 export component UsageTracking inherits Page {
     callback choose-apps();
+    callback choose-sites();
+    callback connect-browser();
+    out property <length> needed: 730px;
     property <bool> on: Live.usage-on;
     title: "Usage tracking";
     detail: "Record which app is in front, and for how long. Stays on this computer.";
@@ -34,15 +45,41 @@ export component UsageTracking inherits Page {
         enabled: on;
         Stepper { x: parent.width - self.width; value: Live.away-mins; minimum: 1; maximum: 60; unit: "min"; enabled: on; changed-to(n) => { Live.set-away(n); } }
     }
+    Heading { y: 284px; text: "OPTIONAL DETAILS"; }
     Row {
-        y: 273px;
+        y: 301px;
+        name: "Websites";
+        detail: !on || !Live.save-sites ? "The site only, never the full address. Needs the extension" : Live.browsers != "" ? "Connected: " + Live.browsers : "No browser is connected yet";
+        enabled: on;
+        if on && Live.save-sites: TextButton { x: parent.width - self.width - 48px; y: 15px; text: "Connect a browser"; clicked => { Live.look-for-browsers(); connect-browser(); } }
+        Toggle { x: parent.width - self.width; on: Live.save-sites; enabled: on; switched(on) => { Live.set-save-sites(on); } }
+    }
+    Row {
+        y: 364px;
+        name: "Private windows";
+        detail: !on || !Live.save-private || Live.save-sites ? "That one was in front, never its site. Needs the extension" : Live.browsers != "" ? "Connected: " + Live.browsers : "No browser is connected yet";
+        enabled: on;
+        last: true;
+        if on && Live.save-private && !Live.save-sites: TextButton { x: parent.width - self.width - 48px; y: 15px; text: "Connect a browser"; clicked => { Live.look-for-browsers(); connect-browser(); } }
+        Toggle { x: parent.width - self.width; on: Live.save-private; enabled: on; switched(on) => { Live.set-save-private(on); } }
+    }
+    Heading { y: 439px; text: "YOUR DATA"; }
+    Row {
+        y: 456px;
         name: "Apps not recorded";
         detail: Live.excepted-text;
         enabled: on;
         TextButton { x: parent.width - self.width; y: 15px; text: "Choose apps"; enabled: on; clicked => { Live.list-apps(); choose-apps(); } }
     }
     Row {
-        y: 336px;
+        y: 519px;
+        name: "Sites not recorded";
+        detail: Live.excepted-sites-text;
+        enabled: on && Live.save-sites;
+        TextButton { x: parent.width - self.width; y: 15px; text: "Choose sites"; enabled: on && Live.save-sites; clicked => { Live.list-sites(); choose-sites(); } }
+    }
+    Row {
+        y: 582px;
         name: "Keep data for";
         detail: "Older data is deleted automatically";
         enabled: on;
@@ -50,7 +87,7 @@ export component UsageTracking inherits Page {
         DropDown { x: parent.width - self.width; width: 112px; choices: ["Days", "Months", "Years", "Forever"]; current: Live.keep-unit; enabled: on; chosen(i) => { Live.set-keep(Live.keep-count, i); } }
     }
     Row {
-        y: 399px;
+        y: 645px;
         name: "Your data";
         detail: "Not encrypted. Programs you run could read it.";
         last: true;
@@ -59,45 +96,145 @@ export component UsageTracking inherits Page {
     }
 }
 
-// Which apps are never recorded.
-export component AppList inherits Rectangle {
+// Something over the whole window. Escape and a click beside it close it, also while typing.
+component Overlay inherits FocusScope {
     callback done();
-    background: #00000088;
+    // A question on top of this takes the keyboard, and does not give it back by itself.
+    property <bool> covered: Live.usage-title != "";
+    changed covered => { if (!covered) { self.focus(); } }
+    init => { self.focus(); }
+    key-pressed(e) => {
+        if (e.text == Key.Escape) { done(); return accept; }
+        return reject;
+    }
+    Rectangle { background: #00000088; }
     TouchArea { clicked => { done(); } }
-    Rectangle {
-        width: 400px;
-        height: min(root.height - 60px, 480px);
-        border-radius: 8px;
-        background: Theme.popup;
-        border-width: 1px;
-        border-color: Theme.field-edge;
-        TouchArea { }
-        Label { x: 20px; y: 18px; text: "Apps not recorded"; font-size: 16px; strong: true; }
-        Label { x: 20px; y: 44px; text: "Turn on the ones Countlet should leave out."; font-size: 13px; color: Theme.text2; }
-        if Live.apps.length == 0: Label { text: "Looking for apps…"; font-size: 13px; color: Theme.text2; }
-        list := Flickable {
-            x: 20px;
-            y: 76px;
-            width: parent.width - 40px;
-            height: parent.height - 136px;
-            content-height: Live.apps.length * 40px;
-            for a[i] in Live.apps: Rectangle {
-                y: i * 40px;
-                height: 40px;
-                width: list.width - 12px;
-                Label { x: 0px; width: parent.width - 60px; text: a.name; overflow: elide; }
-                Toggle { x: parent.width - self.width; on: a.excepted; switched(on) => { Live.except-app(i, on); } }
-                Rectangle { y: 39px; height: 1px; background: Theme.line; }
+    @children
+}
+
+// Things that are never recorded, each with a switch.
+component ExceptionList inherits Rectangle {
+    in property <string> title;
+    in property <string> detail;
+    in property <string> empty;
+    in property <[AppEntry]> entries;
+    // Room for a line above the list.
+    in property <length> extra;
+    callback done();
+    callback except(int, bool);
+    Overlay {
+        done => { root.done(); }
+        Rectangle {
+            width: 400px;
+            height: min(root.height - 60px, 480px);
+            border-radius: 8px;
+            background: Theme.popup;
+            border-width: 1px;
+            border-color: Theme.field-edge;
+            TouchArea { }
+            Label { x: 20px; y: 18px; text: root.title; font-size: 16px; strong: true; }
+            Label { x: 20px; y: 44px; text: root.detail; font-size: 13px; color: Theme.text2; }
+            if entries.length == 0: Label { text: root.empty; font-size: 13px; color: Theme.text2; }
+            list := Flickable {
+                x: 20px;
+                y: 76px + extra;
+                width: parent.width - 40px;
+                height: parent.height - 136px - extra;
+                content-height: entries.length * 40px;
+                for a[i] in entries: Rectangle {
+                    y: i * 40px;
+                    height: 40px;
+                    width: list.width - 12px;
+                    Label { x: 0px; width: parent.width - 60px; text: a.name; overflow: elide; }
+                    Toggle { x: parent.width - self.width; on: a.excepted; switched(on) => { except(i, on); } }
+                    Rectangle { y: 39px; height: 1px; background: Theme.line; }
+                }
             }
+            if list.content-height > list.height + 1px: Rectangle {
+                x: parent.width - 14px;
+                y: list.y + (-list.content-y / list.content-height) * list.height;
+                width: 3px;
+                height: list.height * (list.height / list.content-height);
+                border-radius: 1.5px;
+                background: Theme.off;
+            }
+            TextButton { x: parent.width - self.width - 20px; y: parent.height - 46px; text: "Done"; main: true; clicked => { done(); } }
+            @children
         }
-        if list.content-height > list.height + 1px: Rectangle {
-            x: parent.width - 14px;
-            y: list.y + (-list.content-y / list.content-height) * list.height;
-            width: 3px;
-            height: list.height * (list.height / list.content-height);
-            border-radius: 1.5px;
-            background: Theme.off;
+    }
+}
+
+export component AppList inherits ExceptionList {
+    title: "Apps not recorded";
+    detail: "Turn on the ones Countlet should leave out.";
+    empty: "Looking for apps…";
+    entries: Live.apps;
+    except(i, on) => { Live.except-app(i, on); }
+}
+
+export component SiteList inherits ExceptionList {
+    title: "Sites not recorded";
+    detail: "Turn on the ones Countlet should leave out, or add one.";
+    empty: "No site is saved yet";
+    entries: Live.sites;
+    extra: 42px;
+    except(i, on) => { Live.except-site(i, on); }
+    function add() { if (Live.type-site(entry.text)) { entry.text = ""; } }
+    entry := TextBox { x: 20px; y: 78px; width: 280px; hint: "example.com"; accepted => { add(); } }
+    TextButton { x: 308px; y: 78px; width: 72px; text: "Add"; clicked => { add(); } }
+}
+
+component Step inherits Rectangle {
+    in property <string> number;
+    in property <string> text;
+    Rectangle { x: 0px; y: 1px; width: 20px; height: 20px; border-radius: 10px; background: Theme.picked; Label { text: number; font-size: 11.5px; strong: true; } }
+    Label { x: 30px; y: 1px; width: parent.width - 30px; text: root.text; font-size: 13px; wrap: word-wrap; }
+}
+
+// How to add the extension. Browsers do not let a program do this by itself.
+export component ConnectBrowser inherits Rectangle {
+    callback done();
+    Overlay {
+        done => { root.done(); }
+        Rectangle {
+            width: 440px;
+            height: 424px;
+            border-radius: 8px;
+            background: Theme.popup;
+            border-width: 1px;
+            border-color: Theme.field-edge;
+            TouchArea { }
+            Label { x: 20px; y: 18px; text: "Connect a browser"; font-size: 16px; strong: true; }
+            Label { x: 20px; y: 52px; text: "CHROME, EDGE, BRAVE AND SIMILAR"; font-size: 11px; strong: true; color: Theme.text3; }
+            Step { x: 20px; y: 74px; width: 400px; height: 22px; number: "1"; text: "Open chrome://extensions in your browser"; }
+            Step { x: 20px; y: 104px; width: 400px; height: 22px; number: "2"; text: "Turn on Developer mode"; }
+            Step { x: 20px; y: 134px; width: 400px; height: 22px; number: "3"; text: "Choose Load unpacked, and pick this folder:"; }
+            folder := Rectangle {
+                x: 50px;
+                y: 164px;
+                width: 370px;
+                height: 30px;
+                border-radius: 5px;
+                background: Theme.field;
+                Label { x: 10px; width: parent.width - 20px; text: Live.extension-folder; font-size: 12px; color: Theme.text2; overflow: elide; }
+            }
+            TextButton { x: 50px; y: 202px; text: Live.copied == 1 ? "Copied" : "Copy path"; clicked => { Live.copy(1); } }
+            TextButton { x: 150px; y: 202px; text: "Open folder"; clicked => { Live.open-extension-folder(); } }
+            Label { x: 20px; y: 250px; text: "FIREFOX"; font-size: 11px; strong: true; color: Theme.text3; }
+            Label {
+                x: 20px;
+                y: 270px;
+                width: 400px;
+                height: 72px;
+                vertical-alignment: top;
+                text: "Open about:debugging, choose This Firefox, then Load Temporary Add-on, and pick manifest.json in the folder “Firefox extension” beside the other one. Firefox forgets it when it closes, because Mozilla has not signed it.";
+                font-size: 13px;
+                color: Theme.text2;
+                wrap: word-wrap;
+            }
+            Rectangle { x: 20px; y: 385px; width: 9px; height: 9px; border-radius: 4.5px; background: Live.browsers != "" ? Theme.green : Theme.off; }
+            Label { x: 38px; y: 380px; width: 290px; text: Live.browsers != "" ? "Connected: " + Live.browsers : "Waiting for a browser…"; font-size: 13px; overflow: elide; }
+            TextButton { x: parent.width - self.width - 20px; y: parent.height - 48px; text: "Done"; main: true; clicked => { done(); } }
         }
-        TextButton { x: parent.width - self.width - 20px; y: parent.height - 46px; text: "Done"; main: true; clicked => { done(); } }
     }
 }
