@@ -72,6 +72,8 @@ struct Slide {
 #[derive(Default)]
 pub struct Snap {
     seat: RefCell<Option<Sitting>>,
+    /// The window it sat in before a full-screen app came.
+    left: Cell<isize>,
     /// The window in front that has no room for the widget, which therefore floats.
     no_room: Cell<isize>,
     /// The last place where the user let it float.
@@ -200,11 +202,23 @@ impl App {
         let found = match self.place_now() {
             Place::Free => None,
             Place::TitleBar => bars::top_window(),
-            Place::Taskbar => bars::taskbars().first().copied(),
+            Place::Taskbar => self.own_taskbar(),
         };
         if let Some(h) = found {
             self.ask_bar(h.0 as isize, Why::Switch(tries), false);
         }
+    }
+
+    /// The taskbar the user chose, or the main one if that screen is gone.
+    fn own_taskbar(&self) -> Option<HWND> {
+        let all = bars::taskbars();
+        let screen_of = |h: HWND| {
+            let b = window::bounds(h)?;
+            window::screen_at((b.x + b.w / 2, b.y + b.h / 2)).map(|s| s.all)
+        };
+        let wanted = self.snap_settings(|s| s.taskbar_at).and_then(window::screen_at).map(|s| s.all);
+        let on: Vec<_> = all.iter().map(|h| screen_of(*h)).collect();
+        all.get(same_screen(&on, wanted)).copied()
     }
 
     fn ask_bar(&self, window: isize, why: Why, unless_same: bool) {
@@ -492,15 +506,19 @@ impl App {
     pub fn leave_seat(&self) {
         self.snap.settle.stop();
         self.snap.watch.take();
-        self.snap.seat.take();
+        if let Some(s) = self.snap.seat.take() {
+            self.snap.left.set(s.window);
+        }
     }
 
     /// Full screen is over.
     pub fn return_to_place(&self) {
         self.snap.astray.set(true);
+        let left = Some(hwnd(self.snap.left.take())).filter(|h| bars::is_suitable(*h));
         let found = match self.place_now() {
             Place::Free => None,
-            Place::Taskbar => bars::taskbars().first().copied(),
+            Place::Taskbar => self.own_taskbar(),
+            Place::TitleBar if left.is_some() && !self.snap_settings(|s| s.follow) => left,
             Place::TitleBar => {
                 let front = window::front_window();
                 if bars::is_suitable(front) { Some(front) } else { bars::top_window() }
@@ -603,6 +621,7 @@ impl App {
             self.show_away(false);
         }
         snap.seat.take();
+        snap.left.set(0);
         snap.hop_to.set(None);
         snap.astray.set(false);
         self.show_look();
@@ -660,7 +679,12 @@ impl App {
         self.set_place(place);
         self.sync_snap();
         let Some(t) = target else { return false };
-        self.settings().borrow_mut().snap.remember(&t.app, t.off);
+        let at = self.rect_of(&t).filter(|_| t.taskbar).map(right_middle);
+        {
+            let snap = &mut self.settings().borrow_mut().snap;
+            snap.remember(&t.app, t.off);
+            snap.taskbar_at = at.or(snap.taskbar_at);
+        }
         self.sit(t);
         true
     }
@@ -761,6 +785,11 @@ impl App {
     }
 }
 
+/// Which of these is on the wanted screen. The first one if none is.
+fn same_screen(on: &[Option<Rect>], wanted: Option<Rect>) -> usize {
+    on.iter().position(|s| s.is_some() && *s == wanted).unwrap_or(0)
+}
+
 fn right_middle(r: Rect) -> (i32, i32) {
     (r.x + r.w, r.y + r.h / 2)
 }
@@ -773,6 +802,15 @@ mod tests {
 
     fn at(right: i32, disc: bool) -> Option<Spot> {
         Some(Spot { right, disc })
+    }
+
+    #[test]
+    fn the_chosen_taskbar_is_found_again() {
+        let screens = [Some(Rect::new(0, 0, 1920, 1080)), None, Some(Rect::new(1920, 0, 1920, 1080))];
+        assert_eq!(same_screen(&screens, screens[2]), 2);
+        assert_eq!(same_screen(&screens, Some(Rect::new(-800, 0, 800, 600))), 0, "that screen is gone");
+        assert_eq!(same_screen(&screens, None), 0);
+        assert_eq!(same_screen(&[], screens[0]), 0);
     }
 
     #[test]

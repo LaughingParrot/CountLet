@@ -144,8 +144,12 @@ impl Watcher {
     pub fn program_ended(&mut self, run: u64, at: Stamp) {
         self.open.retain(|(_, id)| *id != run);
         if let Some(r) = self.runs.get_mut(&run) {
-            r.closed = Some(at.wall);
-            self.untold.insert(run);
+            if !self.settings.is_excepted(&r.exe) {
+                r.closed = Some(at.wall);
+                self.untold.insert(run);
+            } else if !self.untold.contains(&run) {
+                self.runs.remove(&run);
+            }
         }
         if self.current.as_ref().is_some_and(|c| c.run == Some(run)) {
             self.finish(Ended::Closed, at);
@@ -317,6 +321,9 @@ impl Watcher {
         self.finish(Ended::Switched, at);
         self.tracker.take(at, i64::MAX);
         self.forget_told();
+        let settings = &self.settings;
+        self.open.retain(|(a, _)| !settings.is_excepted(&a.exe));
+        self.runs.retain(|_, r| !settings.is_excepted(&r.exe));
         self.tell_all_runs();
     }
 
@@ -394,6 +401,37 @@ mod tests {
         assert_eq!((periods[1].stop, periods[1].ended), (2000, Closed));
         // The same number can be given to a new program later.
         assert!(show(&mut w, &app(1, "a.exe"), 4000).is_some());
+    }
+
+    #[test]
+    fn nothing_more_is_written_about_an_excepted_app() {
+        let mut w = watcher(|_| {});
+        let a = show(&mut w, &app(1, "a.exe"), 0).unwrap();
+        let b = show(&mut w, &app(2, "b.exe"), 1000).unwrap();
+        written(&mut w, 1500);
+        let mut s = UsageSettings { on: true, ..Default::default() };
+        s.excepted.insert("a.exe".into());
+        w.change(s, at(2000));
+        // Its data is deleted. Only the other open app is told again.
+        w.forget_unwritten(at(2500));
+        assert_eq!(written(&mut w, 2600).0.iter().map(|r| r.id).collect::<Vec<_>>(), [b]);
+        w.program_ended(a, at(3000));
+        assert_eq!(written(&mut w, 3500).0, []);
+        // Allowed again, it starts anew.
+        w.change(UsageSettings { on: true, ..Default::default() }, at(4000));
+        assert!(show(&mut w, &app(1, "a.exe"), 4000).is_some());
+    }
+
+    #[test]
+    fn the_end_of_an_excepted_app_is_not_written() {
+        let mut w = watcher(|_| {});
+        let a = show(&mut w, &app(1, "a.exe"), 0).unwrap();
+        written(&mut w, 500);
+        let mut s = UsageSettings { on: true, ..Default::default() };
+        s.excepted.insert("a.exe".into());
+        w.change(s, at(1000));
+        w.program_ended(a, at(2000));
+        assert_eq!(written(&mut w, 3000).0, []);
     }
 
     #[test]

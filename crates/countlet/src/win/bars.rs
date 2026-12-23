@@ -76,14 +76,15 @@ pub struct Reader {
 impl Reader {
     /// The answer comes as news with the number that is returned here.
     pub fn ask(&mut self, window: isize, unless_same: Option<Rect>) -> u64 {
-        self.ticket += 1;
         if self.running.as_ref().is_some_and(|r| r.waiting.is_some_and(|t| t.elapsed() > TOO_LONG)) {
             if self.lost >= MOST_LOST {
+                // The last question still counts, so its answer starts everything again.
                 return self.ticket;
             }
             self.lost += 1;
             self.running = None;
         }
+        self.ticket += 1;
         if self.running.is_none() {
             self.running = start();
         }
@@ -478,13 +479,15 @@ mod tests {
         for i in 1..20u64 {
             let (ask, _keep) = channel();
             r.running = Some(Running { ask, waiting: Some(old) });
-            assert_eq!(r.ask(0, None), i);
+            // Nothing is sent after that, so the last question stays the one that counts.
+            assert_eq!(r.ask(0, None), i.min(MOST_LOST.into()));
             assert_eq!(u64::from(r.lost), i.min(MOST_LOST.into()));
         }
         r.answered(3);
         assert_eq!(r.lost, MOST_LOST, "an old answer changes nothing");
-        r.answered(19);
+        r.answered(MOST_LOST.into());
         assert_eq!(r.lost, 0);
+        assert_eq!(r.ask(0, None), u64::from(MOST_LOST) + 1, "it goes on once the app answers again");
         r.stop();
         assert!(r.running.is_none());
     }

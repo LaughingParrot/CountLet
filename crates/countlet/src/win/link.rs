@@ -2,13 +2,14 @@
 //! no window to see and opens no network connection. It passes on the site, and nothing else.
 
 use super::program;
-use countlet_core::browser::{manifest, Message, State, HOST, LONGEST_MESSAGE};
+use countlet_core::browser::{manifest, Message, Page, State, HOST, LONGEST_MESSAGE};
 use std::{
     cell::Cell,
     ffi::c_void,
     fs,
     io::{self, Read, Write},
     path::{Path, PathBuf},
+    sync::mpsc::channel,
 };
 use windows::{
     core::{w, Result, HSTRING, PCWSTR},
@@ -34,6 +35,9 @@ const ASK: u32 = WM_APP + 3;
 /// Asks the extension what is in front now. It does not hear of every change from the browser.
 const QUESTION: &str = r#"{"look":true}"#;
 const ANSWER_MS: u32 = 2000;
+const RETRY: usize = 1;
+const RETRY_MS: u32 = 3000;
+const NOTHING: &[u8] = br#"{"is":"nothing"}"#;
 
 /// What arrived from a relay.
 #[derive(Debug, PartialEq, Eq)]
@@ -99,13 +103,18 @@ struct Relay {
     told: Option<State>,
     /// The page it last sent.
     page: Option<Vec<u8>>,
+    /// Countlet was too busy to answer, and is asked again. Holds whether the extension waits for the answer.
+    owed: Option<bool>,
 }
 
 impl Relay {
-    fn send(&self, kind: usize, data: &[u8]) -> State {
+    /// Nothing while Countlet is too busy to answer.
+    fn send(&self, kind: usize, data: &[u8]) -> Option<State> {
         let tracker = unsafe { FindWindowW(TRACKER, None) };
-        let open = State { running: unsafe { FindWindowW(super::hub::CLASS, None) }.is_ok(), ..Default::default() };
-        let Ok(tracker) = tracker else { return open };
+        let Ok(tracker) = tracker else {
+            let running = unsafe { FindWindowW(super::hub::CLASS, None) }.is_ok();
+            return Some(State { running, ..Default::default() });
+        };
         let copy = COPYDATASTRUCT { dwData: kind, cbData: data.len() as u32, lpData: data.as_ptr() as *mut c_void };
         let mut answer = 0usize;
         unsafe {
@@ -119,7 +128,7 @@ impl Relay {
                 Some(&mut answer),
             );
         }
-        State::from_number(answer as u32).unwrap_or(open)
+        State::from_number(answer as u32)
     }
 
     /// False when the browser does not listen any more.
@@ -128,19 +137,37 @@ impl Relay {
         data.push(b'\n');
         data.extend_from_slice(said);
         let state = self.send(PAGE, &data);
-        if self.told != Some(state) {
-            // The extension sends its page again when it hears this.
-            self.page = None;
+        match self.news_from(state, is_question) {
+            Some(news) => write(&mut io::stdout().lock(), &news.text()).is_ok(),
+            None => true,
         }
-        if self.told == Some(state) && !is_question {
-            return true;
-        }
-        self.told = Some(state);
-        write(&mut io::stdout().lock(), &state.text()).is_ok()
     }
 
-    fn heard(&mut self, said: Vec<u8>) -> bool {
-        let Some(message) = Message::parse(&said) else { return true };
+    /// What the extension must hear after this answer.
+    fn news_from(&mut self, state: Option<State>, is_question: bool) -> Option<State> {
+        let is_question = is_question || self.owed == Some(true);
+        let Some(state) = state else {
+            // Not knowing is no reason to tell the extension that something was turned off.
+            self.owed = Some(is_question);
+            unsafe { SetTimer(Some(self.window), RETRY, RETRY_MS, None) };
+            return None;
+        };
+        self.owed = None;
+        if self.told == Some(state) {
+            return is_question.then_some(state);
+        }
+        // The extension sends its page again when it hears this.
+        self.page = None;
+        self.told = Some(state);
+        Some(state)
+    }
+
+    fn heard(&mut self, mut said: Vec<u8>) -> bool {
+        let message = Message::parse(&said).unwrap_or_else(|| {
+            // The site before must not go on counting.
+            said = NOTHING.to_vec();
+            Message::Page(Page::Nothing)
+        });
         let is_question = message == Message::Ask;
         if !is_question {
             self.page = Some(said.clone());
@@ -151,6 +178,10 @@ impl Relay {
     fn look_again(&mut self) -> bool {
         let said = self.page.clone().unwrap_or_else(|| br#"{"is":"ask"}"#.to_vec());
         self.pass(&said, false)
+    }
+
+    fn ask(&mut self) -> bool {
+        (self.owed.is_none() || self.look_again()) && write(&mut io::stdout().lock(), QUESTION).is_ok()
     }
 }
 
@@ -210,27 +241,32 @@ pub fn relay() -> Result<()> {
         CreateWindowExW(WS_EX_TOOLWINDOW, CLASS, CLASS, WS_POPUP, 0, 0, 0, 0, None, None, Some(instance), None)?
     };
     let to = window.0 as isize;
+    let (tell, news) = channel();
     std::thread::spawn(move || {
         let mut from = io::stdin().lock();
         loop {
             let said = next(&mut from);
             let ends = said.is_none();
-            let news = said.map_or(0, |s| Box::into_raw(Box::new(s)) as isize);
             let window = HWND(to as *mut c_void);
-            let sent = unsafe { PostMessageW(Some(window), FROM_BROWSER, WPARAM(0), LPARAM(news)) };
-            if ends || sent.is_err() {
+            // The message only wakes the other thread. Any program could send one.
+            let woken = tell.send(said).is_ok()
+                && unsafe { PostMessageW(Some(window), FROM_BROWSER, WPARAM(0), LPARAM(0)) }.is_ok();
+            if ends || !woken {
                 return;
             }
         }
     });
-    let mut r = Relay { window, browser: browser(), told: None, page: None };
+    let mut r = Relay { window, browser: browser(), told: None, page: None, owed: None };
     let mut m = MSG::default();
     while unsafe { GetMessageW(&mut m, None, 0, 0) }.0 > 0 && !STOP.get() {
         let goes_on = match m.message {
-            FROM_BROWSER if m.lParam.0 != 0 => r.heard(*unsafe { Box::from_raw(m.lParam.0 as *mut Vec<u8>) }),
-            FROM_BROWSER => false,
+            FROM_BROWSER => news.try_iter().all(|said: Option<Vec<u8>>| said.is_some_and(|s| r.heard(s))),
             LOOK_AGAIN => r.look_again(),
-            ASK => write(&mut io::stdout().lock(), QUESTION).is_ok(),
+            WM_TIMER => {
+                let _ = unsafe { KillTimer(Some(window), RETRY) };
+                r.owed.is_none() || r.look_again()
+            }
+            ASK => r.ask(),
             _ => {
                 unsafe { DispatchMessageW(&m) };
                 true
@@ -348,7 +384,7 @@ pub fn write_extension(folder: &Path, firefox: bool) -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use countlet_core::browser::{Page, Shown, CHROMIUM_ID, FIREFOX_ID};
+    use countlet_core::browser::{Shown, CHROMIUM_ID, FIREFOX_ID};
 
     #[test]
     fn messages_of_the_browser() {
@@ -363,6 +399,25 @@ mod tests {
         let long = (LONGEST_MESSAGE as u32 + 1).to_ne_bytes();
         assert_eq!(next(&mut long.as_slice()), None);
         assert_eq!(next(&mut u32::MAX.to_ne_bytes().as_slice()), None);
+    }
+
+    #[test]
+    fn a_busy_countlet_has_not_turned_anything_off() {
+        let on = State { running: true, sites: true, private: true };
+        let off = State { running: true, ..Default::default() };
+        let page = Some(br#"{"is":"private"}"#.to_vec());
+        let window = HWND::default();
+        let mut r = Relay { window, browser: String::new(), told: Some(on), page: page.clone(), owed: None };
+        assert_eq!(r.news_from(None, false), None);
+        assert_eq!((r.told, &r.page, r.owed), (Some(on), &page, Some(false)));
+        assert_eq!(r.news_from(Some(on), false), None);
+        assert_eq!((&r.page, r.owed), (&page, None));
+        // The extension still gets an answer to its question later.
+        assert_eq!(r.news_from(None, true), None);
+        assert_eq!(r.news_from(None, false), None);
+        assert_eq!(r.news_from(Some(on), false), Some(on));
+        assert_eq!(r.news_from(Some(off), false), Some(off), "really turned off");
+        assert_eq!((r.told, r.page), (Some(off), None));
     }
 
     #[test]

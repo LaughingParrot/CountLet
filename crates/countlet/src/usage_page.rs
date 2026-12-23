@@ -353,14 +353,16 @@ impl App {
     }
 
     fn except_site(&self, name: String, on: bool) {
+        let mut is_new = false;
         self.change_usage(|u| {
             if on {
-                u.excepted_sites.insert(name.clone());
+                is_new = u.excepted_sites.insert(name.clone());
             } else {
                 u.excepted_sites.remove(&name);
             }
         });
-        if on && self.dialogs.usage.known_sites.borrow().iter().any(|known| is_within(known, &name)) {
+        // "Cancel" takes the exception back, so an earlier one is not asked about.
+        if is_new && self.dialogs.usage.known_sites.borrow().iter().any(|known| is_within(known, &name)) {
             self.dialogs.usage.question.replace(Some(Question::Details(Details::Site(name))));
             self.fill();
         }

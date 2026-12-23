@@ -259,11 +259,13 @@ pub struct SnapSettings {
     pub place: Place,
     /// The chosen spot for each program: its file name, and the distance from the right end of the bar.
     pub spots: BTreeMap<String, i32>,
+    /// Where on the screens the taskbar is that was chosen. Every screen can have one.
+    pub taskbar_at: Option<(i32, i32)>,
 }
 
 impl Default for SnapSettings {
     fn default() -> Self {
-        SnapSettings { title_bar: true, follow: true, taskbar: true, place: Place::TitleBar, spots: BTreeMap::new() }
+        SnapSettings { title_bar: true, follow: true, taskbar: true, place: Place::TitleBar, spots: BTreeMap::new(), taskbar_at: None }
     }
 }
 
@@ -289,6 +291,7 @@ impl SnapSettings {
         while self.spots.len() > Self::MOST_SPOTS {
             self.spots.pop_first();
         }
+        self.taskbar_at = self.taskbar_at.filter(|(x, y)| [x, y].iter().all(|n| (-MAX_PLACE..=MAX_PLACE).contains(*n)));
         let possible = match self.place {
             Place::Free => true,
             Place::TitleBar => self.title_bar,
@@ -580,6 +583,10 @@ mod tests {
         assert_eq!(of(r#"{"snap":{"title_bar":false}}"#).snap.place, Place::Free);
         assert_eq!(of(r#"{"snap":{"title_bar":false,"place":"Taskbar"}}"#).snap.place, Place::Taskbar);
         assert_eq!(of(r#"{"snap":{"taskbar":false,"place":"Taskbar"}}"#).snap.place, Place::Free);
+        assert_eq!(of(r#"{"snap":{"taskbar_at":[-1900,1060]}}"#).snap.taskbar_at, Some((-1900, 1060)));
+        for far in ["[2000000,5]", "[5,-2147483648]", "[-2147483648,5]"] {
+            assert_eq!(of(&format!(r#"{{"snap":{{"taskbar_at":{far}}}}}"#)).snap.taskbar_at, None);
+        }
         let s = of(r#"{"snap":{"spots":{"a.exe":5,"b.exe":-1,"":7,"c.exe":2000000}},"away":{"spots":{"a.exe":[1,-2],"b.exe":[1,2]}}}"#);
         assert_eq!(s.snap.spots.into_iter().collect::<Vec<_>>(), [("a.exe".to_string(), 5)]);
         assert_eq!(s.away.spots.into_iter().collect::<Vec<_>>(), [("b.exe".to_string(), (1, 2))]);

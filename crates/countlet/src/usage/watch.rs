@@ -18,8 +18,8 @@ use countlet_core::{
     usage::{Ended, Stamp},
 };
 use std::{
-    cell::Cell,
-    collections::{BTreeMap, HashMap},
+    cell::{Cell, RefCell},
+    collections::{BTreeMap, HashMap, VecDeque},
     ffi::c_void,
     path::{Path, PathBuf},
     sync::{
@@ -80,6 +80,8 @@ const TRIES: u8 = 5;
 
 thread_local! {
     static WINDOW: Cell<HWND> = const { Cell::new(HWND(std::ptr::null_mut())) };
+    /// What browsers sent. It does not travel in a message, which any program could fake.
+    static NEWS: RefCell<VecDeque<link::News>> = const { RefCell::new(VecDeque::new()) };
     /// What browsers may send, as they are told at once.
     static STATE: Cell<State> = const { Cell::new(State { running: true, sites: false, private: false }) };
 }
@@ -173,10 +175,8 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, w: WPARAM, l: L
         WM_POWERBROADCAST => post(window.0 as isize, POWER, w.0, 0),
         WM_COPYDATA => {
             let Some(news) = link::read(w, l) else { return LRESULT(0) };
-            let news = Box::into_raw(Box::new(news));
-            if PostMessageW(Some(window), BROWSER, WPARAM(0), LPARAM(news as isize)).is_err() {
-                drop(Box::from_raw(news));
-            }
+            NEWS.with_borrow_mut(|n| n.push_back(news));
+            post(window.0 as isize, BROWSER, 0, 0);
             return LRESULT(STATE.get().number() as isize);
         }
         // Countlet's other window ends the program.
@@ -313,7 +313,11 @@ impl<T: Fn(Report)> Thread<T> {
                 }
                 SESSION => self.session(m.wParam.0 as u32),
                 POWER => self.power(m.wParam.0 as u32),
-                BROWSER => self.browser(*unsafe { Box::from_raw(m.lParam.0 as *mut link::News) }),
+                BROWSER => {
+                    while let Some(news) = NEWS.with_borrow_mut(VecDeque::pop_front) {
+                        self.browser(news);
+                    }
+                }
                 WM_TIMER => self.timer(m.wParam.0),
                 _ => {
                     unsafe { DispatchMessageW(&m) };
