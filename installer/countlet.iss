@@ -11,11 +11,10 @@
 [Setup]
 AppId={{B7A6F0C4-6C0E-4E0B-9B53-2F5E0B8C7D11}
 AppName=Countlet
-AppPublisher=Rushil Dharwal
-AppCopyright=© 2026 Rushil Dharwal. CC BY 4.0
+AppCopyright=Copyright 2026 Rushil Dharwal. CC BY 4.0
 AppVersion={#Version}
 AppVerName=Countlet
-AppPublisher=Countlet
+AppPublisher=Rushil Dharwal
 VersionInfoVersion={#Version}
 VersionInfoDescription=Countlet Setup
 PrivilegesRequired=lowest
