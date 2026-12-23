@@ -69,6 +69,10 @@ fn main() {
         ai::serve(&settings_path(), &usage_path());
         return;
     }
+    if args.first().is_some_and(|a| a == win::crash::TELL) {
+        let next = "When you open it again, you can review and send a crash report.";
+        return win::window::report_failure("Countlet closed unexpectedly.", next);
+    }
     // For the installer.
     let browser = usage_path().with_file_name("Browser");
     match args.first().map(String::as_str) {
@@ -93,23 +97,18 @@ fn main() {
 
 /// Without this, a fault would make the widget vanish without a word.
 fn report_crashes() {
+    win::crash::tell_user();
     let usual = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |fault| {
         usual(fault);
-        win::crash::panicked(fault);
-        // On its own thread, so that no more of Countlet's code runs while the message is open.
-        let shown = std::thread::Builder::new()
-            .spawn(|| win::window::report_failure("Countlet closed unexpectedly.", "When you open it again, you can review and send a crash report."));
-        if let Ok(t) = shown {
-            let _ = t.join();
-        }
+        win::crash::give_up(fault);
     }));
 }
 
 /// The processes that talk to a browser or an AI app have no window to say anything in.
 fn note_crashes_beside() {
     diag::start_beside(&log_folder());
-    std::panic::set_hook(Box::new(win::crash::panicked));
+    std::panic::set_hook(Box::new(win::crash::give_up));
 }
 
 fn run(last: Option<Crash>) -> Result<(), Box<dyn std::error::Error>> {
