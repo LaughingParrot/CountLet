@@ -32,7 +32,14 @@ fn countlet_folder(base: Option<PathBuf>) -> PathBuf {
     base.filter(|f| f.is_absolute()).unwrap_or_else(std::env::temp_dir).join("Countlet")
 }
 
+/// Libraries that Windows loads later on also come only from its own folder, not from beside Countlet.
+fn trust_only_windows() {
+    use windows::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32, LOAD_LIBRARY_SEARCH_USER_DIRS};
+    let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS) };
+}
+
 fn main() {
+    trust_only_windows();
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     if countlet_core::browser::is_call(&args) {
         // If it fails, the extension sees that the link is gone.

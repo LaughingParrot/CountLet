@@ -16,7 +16,7 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{Dwm::*, Gdi::*},
-        System::Threading::GetCurrentThreadId,
+        System::{SystemInformation::GetSystemWindowsDirectoryW, Threading::GetCurrentThreadId},
         UI::{
             HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Input::{KeyboardAndMouse::*, *},
@@ -241,7 +241,17 @@ pub fn report_failure(what: &str, why: &str) {
 
 /// Shows a folder in File Explorer.
 pub fn open_folder(folder: &std::path::Path) {
-    let _ = std::process::Command::new("explorer.exe").arg(folder).spawn();
+    if let Some(explorer) = explorer() {
+        let _ = std::process::Command::new(explorer).arg(folder).spawn();
+    }
+}
+
+/// With its whole path. The name alone would also find a file that someone put beside Countlet.
+fn explorer() -> Option<std::path::PathBuf> {
+    let mut text = [0u16; 260];
+    let len = unsafe { GetSystemWindowsDirectoryW(Some(&mut text)) } as usize;
+    let folder = text.get(..len).filter(|t| !t.is_empty())?;
+    Some(std::path::PathBuf::from(String::from_utf16(folder).ok()?).join("explorer.exe"))
 }
 
 /// Display scale of the main screen, which always holds the point (0, 0).
@@ -345,6 +355,13 @@ pub fn animations() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn explorer_is_the_one_of_windows() {
+        let path = explorer().unwrap();
+        assert!(path.is_absolute() && path.is_file(), "{path:?}");
+        assert_eq!(path.parent().unwrap().as_os_str().to_ascii_lowercase(), std::env::var_os("SystemRoot").unwrap().to_ascii_lowercase());
+    }
 
     #[test]
     fn the_main_screen_comes_first() {

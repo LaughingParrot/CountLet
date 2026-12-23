@@ -37,6 +37,7 @@ RestartApplications=no
 
 [Files]
 Source: "{#Exe}"; DestDir: "{app}"; DestName: "Countlet.exe"; Flags: ignoreversion
+Source: "..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Countlet"; Filename: "{app}\Countlet.exe"; Comment: "Timer and stopwatch"
