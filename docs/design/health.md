@@ -1,6 +1,6 @@
 # Health
 
-Status: approved on 23 December 2026 with a changed regular reminder, and built. The changes are worked in below. Video of the proposal: `design-preview/27-health-walkthrough.mp4`.
+Status: approved on 23 December 2026 with a changed regular reminder, and built. The changes are worked in below.
 
 ## Goal
 Help the user notice long screen time and late nights, without interrupting them. Low footprint. No feature without a use or without evidence.
@@ -19,7 +19,7 @@ When a notice is due: wait for an app switch or 5 seconds without input, at most
 A call means that an app uses the microphone. Windows keeps that in the registry for its own privacy page. It is read only when a notice is due.
 
 ### Pause screen
-Approved and built on 24 December 2026. Picture: `design-preview/28-pause-screen.png`. Chosen for each limit, "Notify me" is the usual one.
+Approved and built on 24 December 2026. Picture: `docs/images/pause.png`. Chosen for each limit, "Notify me" is the usual one.
 - Covers the window of the app below its title bar, or the page of a website below the tabs. Lies directly above that window: other apps, dialogs of the app and Countlet's own windows stay free. It is there only while the app or website is in front, and moves with it.
 - "15 more minutes" of use, then it comes back. "Close app" asks the app to close as its own button does. "Unlimited for today" is saved in the settings, so it also holds after a restart; "Restore limit" on the page takes it back.
 - The first time it waits for a pause like a notice, at most 3 minutes. After that it is there at once.

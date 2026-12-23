@@ -1,0 +1,57 @@
+# Contributing to Countlet
+
+Thank you for helping. For anything larger than a small fix, please open an issue first, so we can agree on the design before you spend time on it.
+
+## Build
+
+You need Windows 11 and:
+
+- [Rust](https://rustup.rs), with the MSVC toolchain
+- Visual Studio Build Tools with **Desktop development with C++** and the Windows 11 SDK
+
+```
+cargo run --release
+```
+
+The program is `target\release\countlet.exe`. Quit any installed Countlet first: only one can run at a time.
+
+## Test
+
+```
+cargo test --workspace
+cargo clippy --workspace --all-targets
+```
+
+The interface can be drawn without opening a window. The pictures go to `target/pictures`:
+
+```
+cargo test -p countlet pictures -- --ignored
+python docs/images/make.py
+```
+
+The second command needs Python with Pillow and makes the pictures of the README.
+
+## Make a release
+
+This also needs [Inno Setup 6](https://jrsoftware.org/isinfo.php), Python and Git Bash.
+
+```
+sh installer/build.sh
+```
+
+It writes `Countlet.exe`, `Countlet-Setup.exe` and `SHA256SUMS.txt` to `dist`. To sign the program, the installer and the uninstaller, tell it how `signtool` finds your certificate:
+
+```
+COUNTLET_SIGN="/sha1 <thumbprint>" sh installer/build.sh
+```
+
+After a library was added or updated, run `python installer/notices.py`, so its license is included.
+
+## Principles
+
+- **Private.** No connection to the internet. Nothing is recorded unless the user turned it on. Window titles, file names and page addresses are never saved.
+- **Light.** Countlet waits for events instead of asking again and again. A timer that runs all the time needs a good reason.
+- **Honest.** A failure is shown in plain words. Estimates are called estimates.
+- **Tested.** Rules belong in `countlet-core`, where they can be tested without Windows. A fix comes with a test that failed before.
+
+By contributing, you agree that your work is licensed under [CC BY 4.0](LICENSE), like the rest of Countlet.

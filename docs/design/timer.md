@@ -4,7 +4,7 @@ Date: 2026-12-22. Status: approved by the user on 2026-12-22.
 
 Countlet is a small floating timer and stopwatch for Windows. It stays above other windows as a **pill** (numbers) or a **disc** (ring), and can sit in the empty part of a title bar or the taskbar.
 
-Pictures and videos of this design are in `design-preview/`. If a picture and this document disagree, this document is right. Points marked **(my call)** were not discussed in detail and can be changed.
+Pictures of the finished app are in `docs/images/`. Points marked **(my call)** were not discussed in detail and can be changed.
 
 ## 1. Purpose
 

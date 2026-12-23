@@ -1,0 +1,130 @@
+"""Makes the pictures in this folder from the real interface. Needs Python with Pillow.
+
+    cargo test -p countlet pictures -- --ignored
+    python docs/images/make.py
+
+The first command draws every page into target/pictures without opening a window. All data in them is made up.
+"""
+
+import re
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+HERE = Path(__file__).parent
+ROOT = HERE.parent.parent
+FROM = ROOT / "target" / "pictures"
+INK, SOFT, GREEN = "#f4f6fa", "#a9b1bf", "#17b981"
+
+
+def convert():
+    """The tests write plain pixels, because the app itself needs no picture library."""
+    for f in FROM.glob("*.ppm"):
+        Image.open(f).save(f.with_suffix(".png"))
+        f.unlink()
+    for f in FROM.glob("*.rgba"):
+        name, w, h = re.match(r"(.+)\.(\d+)x(\d+)\.rgba$", f.name).groups()
+        Image.frombytes("RGBA", (int(w), int(h)), f.read_bytes(), "raw", "RGBa").save(FROM / f"{name}.png")
+        f.unlink()
+
+
+def font(size, strong=False):
+    return ImageFont.truetype("C:/Windows/Fonts/" + ("seguisb.ttf" if strong else "segoeui.ttf"), size)
+
+
+def paper(w, h):
+    """A dark ground with a soft green light in one corner."""
+    base = Image.new("RGB", (w, h), "#12151b")
+    light = Image.new("L", (w // 8, h // 8), 0)
+    ImageDraw.Draw(light).ellipse((-w // 24, -h // 12, w // 14, h // 11), fill=95)
+    light = light.filter(ImageFilter.GaussianBlur(w // 34)).resize((w, h), Image.BICUBIC)
+    base.paste(Image.new("RGB", (w, h), "#1d7a5c"), (0, 0), light)
+    return base
+
+
+def window(ground, name, x, y, width, corner=14):
+    """A window with rounded corners and a shadow. Gives its lower edge."""
+    im = Image.open(FROM / f"{name}.png").convert("RGB")
+    height = round(im.height * width / im.width)
+    im = im.resize((width, height), Image.LANCZOS)
+    mask = Image.new("L", (width * 4, height * 4), 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, width * 4 - 1, height * 4 - 1), corner * 4, fill=255)
+    mask = mask.resize((width, height), Image.LANCZOS)
+    shade = Image.new("L", ground.size, 0)
+    ImageDraw.Draw(shade).rounded_rectangle((x, y + 14, x + width, y + height + 14), corner, fill=150)
+    ground.paste(Image.new("RGB", ground.size, "black"), (0, 0), shade.filter(ImageFilter.GaussianBlur(24)))
+    ground.paste(im, (x, y), mask)
+    ImageDraw.Draw(ground).rounded_rectangle((x, y, x + width - 1, y + height - 1), corner, outline="#3a404d")
+    return y + height
+
+
+def widget(ground, name, x, y, scale=1.0):
+    im = Image.open(FROM / f"widget-{name}.png")
+    box = im.point(lambda v: 255 if v > 8 else 0).getchannel("A").getbbox()
+    im = im.crop(box)
+    im = im.resize((round(im.width * scale), round(im.height * scale)), Image.LANCZOS)
+    ground.paste(im, (x, y), im)
+    return x + im.width
+
+
+def write(ground, x, y, text, size, ink=INK, strong=False):
+    ImageDraw.Draw(ground).text((x, y), text, font=font(size, strong), fill=ink)
+
+
+def heading(ground, title, text):
+    write(ground, 70, 52, title, 46, strong=True)
+    write(ground, 70, 118, text, 24, SOFT)
+
+
+def hero():
+    g = paper(1600, 900)
+    icon = Image.open(ROOT / "crates/countlet/assets/countlet.png").convert("RGBA").resize((104, 104), Image.LANCZOS)
+    g.paste(icon, (90, 176), icon)
+    write(g, 90, 300, "Countlet", 92, strong=True)
+    write(g, 94, 424, "A small timer that stays in view,", 34)
+    write(g, 94, 468, "and an honest look at your screen time.", 34)
+    write(g, 94, 538, "Windows 11  ·  No account  ·  No internet connection", 23, SOFT)
+    widget(g, "disc-dark", widget(g, "pill-dark", 90, 612, 1.25) + 34, 612, 1.25)
+    window(g, "use-panel-dark", 1010, 60, 456)
+    return g
+
+
+def pair(title, text, left, right):
+    g = paper(1600, 860)
+    heading(g, title, text)
+    window(g, left, 70, 200, 715)
+    window(g, right, 815, 200, 715)
+    return g
+
+
+def pause():
+    g = paper(1600, 760)
+    heading(g, "Pause screen", "Covers an app or website at its limit. You decide what happens next.")
+    window(g, "cover-large-dark", 70, 200, 715)
+    window(g, "cover-large-light", 815, 200, 715)
+    return g
+
+
+def shapes():
+    g = paper(1600, 420)
+    heading(g, "Pill or disc", "Shows the time or a ring. Moves out of the way when you need the space.")
+    x = 80
+    for name in ["pill-dark", "disc-dark", "pill-light", "disc-light", "pill-paused-dark", "disc-paused-dark"]:
+        x = widget(g, name, x, 238, 1.12) + 62
+    return g
+
+
+PAGES = {
+    "hero": hero,
+    "widget": shapes,
+    "settings": lambda: pair("Set it once", "Timer or stopwatch, your own shortcuts, light and dark.", "use-general-dark", "use-shortcuts-light"),
+    "usage": lambda: pair("See where your time went", "By app, and by website if you add the browser extension.", "web-report-dark-apps", "web-report-light-sites"),
+    "health": lambda: pair("Breaks, limits and sleep", "Quiet reminders that wait for a good moment.", "health-reminders-dark", "health-sleep-light"),
+    "pause": pause,
+}
+
+if __name__ == "__main__":
+    convert()
+    for name, draw in PAGES.items():
+        draw().save(HERE / f"{name}.png", optimize=True)
+        print(name, (HERE / f"{name}.png").stat().st_size // 1024, "KB")

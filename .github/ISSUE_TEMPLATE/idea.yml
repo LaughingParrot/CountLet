@@ -1,0 +1,14 @@
+name: Suggest an idea
+description: Something Countlet could do better
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What would you like to do?
+      description: The situation helps more than a finished solution.
+    validations: { required: true }
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Countlet help?

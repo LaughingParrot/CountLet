@@ -8,19 +8,23 @@ use crate::{
         store::{KnownApp, Rows},
     },
     care_page::{draw_nights, set_choices},
-    AppEntry, ComponentRow, CoverWindow, LimitRow, Live, PanelWindow, SettingsWindow, SpentWindow,
+    AppEntry, ClickCell, ClickRow, ComponentRow, CoverWindow, LimitRow, Live, PanelWindow, SettingsWindow, ShortcutRow,
+    SpentWindow, WidgetState, WidgetWindow,
 };
 use countlet_core::{
     browser::Shown,
+    clicks::{Click, ClickSetup, Column},
+    engine::Mode,
+    settings::{Command, Settings},
     nights::{Night, NightReport, Schedule},
     report::{Span, Stay},
 };
 use slint::{
     platform::{
-        software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
+        software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType},
         Platform, PointerEventButton, WindowAdapter, WindowEvent,
     },
-    ComponentHandle, LogicalPosition, ModelRc, PhysicalSize, PlatformError, Rgb8Pixel, VecModel,
+    ComponentHandle, LogicalPosition, ModelRc, PhysicalSize, PlatformError, Rgb8Pixel, SharedString, VecModel,
 };
 use std::{fs, io::Write, path::PathBuf, rc::Rc};
 
@@ -83,7 +87,7 @@ fn pictures() {
     l.set_away_mins(5);
     l.set_excepted_text("3 rules".into());
     l.set_excepted_sites_text("None".into());
-    l.set_version("0.1.0".into());
+    l.set_version("1.0.0".into());
     l.set_health_text("All components are working".into());
     let weak = s.as_weak();
     let faulty = Rc::new(VecModel::default());
@@ -111,7 +115,7 @@ fn pictures() {
             c.take(&name(&format!("page{page}")));
         }
         for (kind, removed) in [(1, ""), (1, "We removed 1 folder path. Please check the text before you share it."), (2, ""), (3, "")] {
-            l.set_report_text("Countlet 0.1.0\nWindows 11, build 26300\n\nComponents\nAlert sound: Couldn't play the alert sound\n".into());
+            l.set_report_text("Countlet 1.0.0\nWindows 11, build 26300\n\nComponents\nAlert sound: Couldn't play the alert sound\n".into());
             l.set_report_warning("This log contained personal information".into());
             l.set_report_removed(removed.into());
             l.set_report_turn(l.get_report_turn() + 1);
@@ -296,7 +300,7 @@ fn pictures_of_health() {
     l.set_care_full(true);
     l.set_care_calls(true);
     let limit = |name: &str, used: &str, part, choice, pause, free| LimitRow { name: name.into(), used: used.into(), part, choice, pause, free };
-    let limits = [limit("Google Chrome", "11 h 59 min used today", 0.6, 3, true, false), limit("video.example", "Unlimited until midnight", 1.0, 2, true, true)];
+    let limits = [limit("Google Chrome", "36 min used today", 0.6, 3, true, false), limit("video.example", "Unlimited until midnight", 1.0, 2, true, true)];
     l.set_limits(ModelRc::new(VecModel::from(limits.to_vec())));
     l.set_sleep_text("7 h 30 min between bedtime and wake time".into());
     l.set_bed(94);
@@ -384,6 +388,128 @@ fn pictures_of_the_reminder_pill() {
         wait(150);
         take_sharp(&paper, &format!("pill-{look}-y"), PILL);
         wait(400);
+    }
+}
+
+fn strings(all: Vec<String>) -> ModelRc<SharedString> {
+    ModelRc::new(VecModel::from(all.into_iter().map(SharedString::from).collect::<Vec<_>>()))
+}
+
+/// 16 minutes and 42 seconds are left of 25.
+fn show_running(l: &Live<'_>) {
+    l.set_state(WidgetState::Running);
+    l.set_title("Running".into());
+    l.set_detail("16:42 left of 25 minutes".into());
+    l.set_short_detail("25-minute timer".into());
+    l.set_fraction(0.668);
+    l.set_digits(strings(["", "", "", "1", "6", ":", "4", "2"].map(Into::into).to_vec()));
+    l.set_time_width(59.3);
+    l.set_minutes(25);
+    l.set_sounds(strings(vec!["None".into(), "Soft bell".into()]));
+    l.set_sound(1);
+    l.set_alert_secs(2);
+    l.set_usage_on(true);
+    l.set_away_mins(5);
+    l.set_excepted_text("3 rules".into());
+    l.set_keep_count(3);
+    l.set_keep_unit(1);
+    l.set_snap_title(true);
+    l.set_follow(true);
+    l.set_startup(true);
+    l.on_slice_under(|_, _, _, _, _| -1);
+    let usual = Settings::default();
+    let shortcuts = Command::ALL.map(|c| ShortcutRow {
+        name: c.name().into(),
+        detail: c.detail().into(),
+        keys: strings(usual.shortcuts[&c].map(|k| k.labels()).unwrap_or_default().into_iter().map(Into::into).collect()),
+        warning: "".into(),
+    });
+    l.set_shortcuts(ModelRc::new(VecModel::from(shortcuts.to_vec())));
+    let clicks = ClickSetup::default();
+    let table = clicks.table(Mode::Timer);
+    let rows = Click::ALL.map(|c| {
+        let cells = Column::ALL.map(|col| ClickCell { action: table.cell(c, col) as i32, is_changed: false });
+        let name = if c == Click::CtrlShift { "Ctrl + Shift\n+ Click" } else { c.name() };
+        ClickRow { name: name.into(), cells: ModelRc::new(VecModel::from(cells.to_vec())), is_changed: false }
+    });
+    l.set_clicks(ModelRc::new(VecModel::from(rows.to_vec())));
+}
+
+/// For the README and the design previews: every page as it looks in use.
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_in_use() {
+    let paper = sharp_paper();
+    let s = SettingsWindow::new().unwrap();
+    let l = s.global::<Live>();
+    show_running(&l);
+    show_example(&l, &example_day(), false);
+    s.show().unwrap();
+    resize(&paper, SIZE);
+    for (look, dark) in [("dark", true), ("light", false)] {
+        s.set_dark(dark);
+        for (page, name) in [(0, "general"), (1, "alerts"), (2, "shortcuts"), (3, "clicks"), (4, "tracking"), (5, "position"), (7, "ai")] {
+            s.set_page(page);
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            slint::platform::update_timers_and_animations();
+            take_sharp(&paper, &format!("use-{name}-{look}"), SIZE);
+        }
+    }
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_the_panel_in_use() {
+    let paper = sharp_paper();
+    let p = PanelWindow::new().unwrap();
+    show_running(&p.global::<Live>());
+    p.set_ring(true);
+    p.show().unwrap();
+    resize(&paper, (384, 656));
+    show_example(&p.global::<Live>(), &example_day(), false);
+    for (look, dark) in [("dark", true), ("light", false)] {
+        p.set_dark(dark);
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        take_sharp(&paper, &format!("use-panel-{look}"), (384, 656));
+    }
+}
+
+/// The widget itself, with nothing behind it.
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_the_widget() {
+    const ROOM: (u32, u32) = (218, 100);
+    let paper = sharp_paper();
+    let w = WidgetWindow::new().unwrap();
+    w.set_digits(strings(["", "", "", "1", "6", ":", "4", "2"].map(Into::into).to_vec()));
+    w.set_time_width(59.3);
+    w.show().unwrap();
+    resize(&paper, ROOM);
+    let folder = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
+    for (look, dark) in [("dark", true), ("light", false)] {
+        for (name, disc, state, fraction) in [
+            ("pill", false, WidgetState::Running, 0.668),
+            ("disc", true, WidgetState::Running, 0.668),
+            ("pill-paused", false, WidgetState::Paused, 0.4),
+            ("disc-paused", true, WidgetState::Paused, 0.4),
+        ] {
+            w.set_dark(dark);
+            w.set_disc(disc);
+            w.set_state(state);
+            w.set_fraction(fraction);
+            for _ in 0..12 {
+                std::thread::sleep(std::time::Duration::from_millis(60));
+                slint::platform::update_timers_and_animations();
+            }
+            paper.request_redraw();
+            let (x, y) = (ROOM.0 * SCALE as u32, ROOM.1 * SCALE as u32);
+            let mut pixels = vec![PremultipliedRgbaColor::default(); (x * y) as usize];
+            paper.draw_if_needed(|r| {
+                r.render(&mut pixels, x as usize);
+            });
+            let bytes: Vec<u8> = pixels.iter().flat_map(|p| [p.red, p.green, p.blue, p.alpha]).collect();
+            fs::write(folder.join(format!("widget-{name}-{look}.{x}x{y}.rgba")), bytes).unwrap();
+        }
     }
 }
 

@@ -35,6 +35,10 @@ SolidCompression=yes
 ; Countlet ends its own copies, and saves before it does.
 CloseApplications=no
 RestartApplications=no
+#ifdef Signed
+SignTool=countlet
+SignedUninstaller=yes
+#endif
 
 [Files]
 Source: "{#Exe}"; DestDir: "{app}"; DestName: "Countlet.exe"; Flags: ignoreversion

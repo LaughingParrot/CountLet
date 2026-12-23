@@ -1,6 +1,6 @@
 # Support, exclusions, wording and licence
 
-Approved on 2026-12-23. Pictures: `design-preview/24`, `25` and `26` (kept outside Git).
+Approved on 2026-12-23.
 
 ## Exclusion rules
 - Two lists, for apps and for websites, one rule per line, at most 1,000 lines.

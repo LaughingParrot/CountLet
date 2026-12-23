@@ -1,6 +1,6 @@
 # Usage tracking: design
 
-Status: approved by the user on 2026-12-23. Pictures: `22-quick-panel-with-usage-ring.png`, `23-general-with-two-rings.png`.
+Status: approved by the user on 2026-12-23.
 
 ## 1. Purpose
 

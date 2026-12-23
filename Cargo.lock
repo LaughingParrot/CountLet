@@ -671,7 +671,7 @@ dependencies = [
 
 [[package]]
 name = "countlet"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "countlet-core",
  "serde_json",

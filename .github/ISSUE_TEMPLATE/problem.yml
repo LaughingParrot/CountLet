@@ -1,0 +1,22 @@
+name: Report a problem
+description: Something doesn't work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Anyone can read this. Please leave out names, addresses and other personal details. **Help and feedback** in Countlet can write a report for you and removes such details.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can it be repeated?
+  - type: textarea
+    id: report
+    attributes:
+      label: Report from Countlet
+      description: "Help and feedback > Report a problem. It includes the versions of Countlet and Windows."
+      render: text

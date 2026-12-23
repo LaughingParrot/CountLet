@@ -1,4 +1,8 @@
 /target
-/Screen Recording*.mp4
-/.superpowers
 /dist
+# Kept only on the computer where Countlet is made.
+/.superpowers
+/design-preview
+/Screen Recording*.mp4
+*.local.md
+*.pfx
