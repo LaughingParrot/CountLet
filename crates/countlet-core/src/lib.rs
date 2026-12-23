@@ -5,6 +5,7 @@ pub mod format;
 pub mod gaps;
 pub mod geometry;
 pub mod hotkey;
+pub mod report;
 pub mod settings;
 pub mod status;
 pub mod usage;

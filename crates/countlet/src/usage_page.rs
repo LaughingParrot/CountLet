@@ -3,7 +3,7 @@
 use crate::{
     app::App,
     dialogs::{at, put},
-    usage::{AppRow, Ask, Report},
+    usage::{figures::Reach, AppRow, Ask, Report},
     win::clock,
     AppEntry, Live,
 };
@@ -132,7 +132,12 @@ impl App {
     pub fn usage_news(&self, r: Report) {
         let page = &self.dialogs.usage;
         match r {
-            Report::Today(t) => *page.today.borrow_mut() = recorded_text(t.secs, t.visits),
+            Report::Figures(f) => {
+                if f.reach == Reach::Today {
+                    *page.today.borrow_mut() = recorded_text(f.ms, f.visits);
+                }
+                self.take_figures(*f);
+            }
             Report::Trouble(why) => page.trouble.set(why.unwrap_or_default()),
             Report::Apps(rows) => {
                 page.known.replace(rows);
@@ -145,7 +150,10 @@ impl App {
                     }
                 }
             }
-            Report::Deleted(true) => self.ask_usage(Ask::Today),
+            Report::Deleted(true) => {
+                self.dialogs.rings.forget();
+                self.ask_all_figures();
+            }
             Report::Deleted(false) => self.show_message("The usage data could not be deleted"),
         }
         self.fill();
@@ -158,6 +166,7 @@ impl App {
         let excepted: Vec<_> = u.excepted.iter().map(|e| page.name_of(e)).collect();
         let excepted = if excepted.is_empty() { "None".into() } else { excepted.join(", ") };
         self.fill_apps(u);
+        self.fill_rings(!page.trouble.get().is_empty());
         let (count, unit) = match u.keep {
             Keep::For(n, unit) => (n.into(), UNITS.iter().position(|x| *x == unit).unwrap_or(0) as i32),
             Keep::Forever => (1, UNITS.len() as i32),
@@ -209,6 +218,7 @@ impl App {
     }
 
     pub fn connect_usage(&self, l: &Live<'_>) {
+        self.connect_rings(l);
         l.set_apps(self.dialogs.usage.rows.clone().into());
         l.on_set_usage(self.link(|a, on| {
             a.change_usage(|u| {
@@ -216,10 +226,10 @@ impl App {
                 u.paused_until = None;
             });
             a.dialogs.usage.trouble.set("");
-            a.ask_usage(Ask::Today);
+            a.ask_figures(Reach::Today);
         }));
         let f = self.link(|a, ()| {
-            a.ask_usage(Ask::Today);
+            a.ask_figures(Reach::Today);
             if a.dialogs.usage.known.borrow().is_empty() {
                 a.ask_usage(Ask::Apps);
             }
@@ -244,6 +254,7 @@ impl App {
                 return;
             };
             a.change_usage(|u| u.except(&row.app.exe, on));
+            a.ask_all_figures();
             if on {
                 // This also writes what is still in memory, so the answer is up to date.
                 a.dialogs.usage.excepting.replace(Some(row.app.exe));
@@ -279,7 +290,10 @@ impl App {
             (Delete::App(exe, _), 1) => {
                 self.ask_usage(Ask::ForgetApp(exe));
             }
-            (Delete::App(exe, _), 0) => self.change_usage(|u| u.except(&exe, false)),
+            (Delete::App(exe, _), 0) => {
+                self.change_usage(|u| u.except(&exe, false));
+                self.ask_all_figures();
+            }
             (Delete::Older(keep), 1) => {
                 self.change_usage(|u| u.keep = keep);
                 self.ask_usage(Ask::ForgetOlder(keep));

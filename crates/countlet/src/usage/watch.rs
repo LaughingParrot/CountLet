@@ -1,7 +1,8 @@
 //! The usage thread. It listens to Windows through a hidden window and writes about once a minute.
 
 use super::{
-    store::{delete_all, Fault, KnownApp, Store, Today},
+    figures::{Figures, Reach},
+    store::{delete_all, Fault, KnownApp, Rows, Store},
     watcher::{App, Now, Presence, Watcher},
     AppRow, Ask, Order, Report,
 };
@@ -523,7 +524,7 @@ impl<T: Fn(Report)> Thread<T> {
     }
 
     fn answer(&mut self, a: Ask) {
-        let deletes = !matches!(a, Ask::Today | Ask::Apps);
+        let deletes = !matches!(a, Ask::Figures(..) | Ask::Apps);
         if deletes {
             self.watcher.finish(Ended::Switched, now().at);
         }
@@ -559,7 +560,12 @@ fn forget_older(store: &mut Store, keep: Keep) -> Result<(), Fault> {
 
 fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
     match a {
-        Ask::Today => return Ok(Report::Today(store.since(clock::day_start())?)),
+        Ask::Figures(reach, hidden) => {
+            let days = reach.days();
+            let mut rows = store.read(days[0], days[days.len() - 1])?;
+            rows.hide(|exe| hidden.contains(&exe.to_lowercase()));
+            return Ok(figures(reach, rows));
+        }
         Ask::Apps => return Ok(Report::Apps(app_rows(store.apps()?))),
         Ask::ForgetApp(exe) => store.forget_app(&exe)?,
         Ask::ForgetOlder(keep) => forget_older(store, keep)?,
@@ -568,12 +574,16 @@ fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
     Ok(Report::Deleted(true))
 }
 
+fn figures(reach: Reach, rows: Rows) -> Report {
+    Report::Figures(Box::new(Figures::new(reach, &reach.days(), rows)))
+}
+
 /// While tracking is off. Makes no file.
 pub fn answer_alone(path: &Path, a: Ask) -> Report {
     let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-    let deletes = !matches!(a, Ask::Today | Ask::Apps);
+    let deletes = !matches!(a, Ask::Figures(..) | Ask::Apps);
     let nothing = |a: &Ask| match a {
-        Ask::Today => Report::Today(Today::default()),
+        Ask::Figures(reach, _) => figures(*reach, Rows::default()),
         Ask::Apps => Report::Apps(app_rows(Vec::new())),
         _ => Report::Deleted(true),
     };

@@ -2,7 +2,10 @@
 
 pub use crate::win::sqlite::Fault;
 use crate::win::sqlite::{Db, Value};
-use countlet_core::usage::{Detail, Ended, Period};
+use countlet_core::{
+    report::{Span, Stay},
+    usage::{Detail, Ended, Period},
+};
 use std::{
     collections::HashMap,
     fs, io,
@@ -29,7 +32,6 @@ const TABLES: [&str; 8] = [
 const FILE: &str = "file";
 /// No single period is longer, so older ones need not be looked at.
 const LONGEST_PERIOD: i64 = 7 * 86_400_000;
-const LONGEST_DAY: i64 = 25 * 3_600_000;
 
 /// One running program.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,11 +64,21 @@ pub struct Break {
     pub stop: Option<i64>,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct Today {
-    pub secs: u64,
-    /// How many times the user came to an app.
-    pub visits: u32,
+/// What a browser showed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Site {
+    Name(String),
+    /// A private window, or one of which Countlet cannot tell.
+    Private,
+}
+
+/// The rows of some time, in the order in which they happened.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Rows {
+    pub apps: Vec<KnownApp>,
+    pub sites: Vec<Site>,
+    pub spans: Vec<Span>,
+    pub stays: Vec<Stay>,
 }
 
 /// Which rows belong to what is in memory. Its numbers start again each time Countlet runs.
@@ -218,19 +230,65 @@ impl Store {
         })
     }
 
-    /// Time and visits of the day that begins at `start`. A period that began earlier counts from `start`.
-    pub fn since(&self, start: i64) -> Result<Today, Fault> {
-        let sql = "SELECT sum(stop - max(start, ?1)), count(*) FILTER (WHERE app IS NOT before) FROM \
-                   (SELECT f.start, f.stop, r.app, lag(r.app) OVER (ORDER BY f.start, f.id) AS before \
-                    FROM focus f LEFT JOIN run r ON r.id = f.run \
-                    WHERE f.start > ?2 AND f.start < ?3 AND f.stop > ?1 AND f.stop > f.start) \
-                   WHERE app IS NOT NULL";
-        // Rows from the future are left from a time when the date was wrong.
-        let ends = [start, start.saturating_sub(LONGEST_PERIOD), start.saturating_add(LONGEST_DAY)];
-        let values = ends.map(Value::Int);
-        let found = self.db.rows(sql, &values, |r| (r.int(0).unwrap_or(0), r.int(1).unwrap_or(0)))?;
-        let (ms, visits) = found.into_iter().next().unwrap_or_default();
-        Ok(Today { secs: (ms.max(0) / 1000) as u64, visits: visits.clamp(0, u32::MAX.into()) as u32 })
+    /// Everything between two times. A period that began earlier or ends later comes as a whole.
+    pub fn read(&self, from: i64, to: i64) -> Result<Rows, Fault> {
+        let mut rows = Rows::default();
+        // Rows after `to` can be left from a time when the date was wrong.
+        let ends = [from, from.saturating_sub(LONGEST_PERIOD), to];
+        let mut apps = HashMap::new();
+        let known = self.db.rows("SELECT id, file, name FROM app", &[], |r| {
+            let text = |i| r.text(i).unwrap_or_default();
+            (r.int(0).unwrap_or(0), KnownApp { exe: text(1), name: text(2) })
+        })?;
+        for (id, app) in known {
+            apps.insert(id, rows.apps.len());
+            rows.apps.push(app);
+        }
+        let mut places = HashMap::new();
+        let found = self.db.rows(
+            "SELECT f.id, f.start, f.stop, r.app FROM focus f LEFT JOIN run r ON r.id = f.run \
+             WHERE f.start > ?2 AND f.start < ?3 AND f.stop > ?1 AND f.stop > f.start ORDER BY f.start, f.id",
+            &ends.map(Value::Int),
+            |r| (r.int(0).unwrap_or(0), r.int(1).unwrap_or(0), r.int(2).unwrap_or(0), r.int(3)),
+        )?;
+        for (id, start, stop, app) in found {
+            places.insert(id, rows.spans.len());
+            rows.spans.push(Span { start, stop, app: app.and_then(|a| apps.get(&a).copied()) });
+        }
+        let mut sites = HashMap::new();
+        let found = self.db.rows(
+            "SELECT d.focus, d.start, d.stop, t.id, t.kind, t.text FROM detail d JOIN text t ON t.id = d.text \
+             WHERE d.start > ?2 AND d.start < ?3 AND d.stop > ?1 AND d.stop > d.start \
+             AND t.kind IN ('site', 'private') ORDER BY d.start, d.id",
+            &ends.map(Value::Int),
+            |r| {
+                let n = |i| r.int(i).unwrap_or(0);
+                let private = r.text(4).as_deref() == Some("private");
+                let site = if private { Site::Private } else { Site::Name(r.text(5).unwrap_or_default()) };
+                (n(0), n(1), n(2), n(3), site)
+            },
+        )?;
+        for (focus, start, stop, text, name) in found {
+            let Some(&span) = places.get(&focus) else { continue };
+            let site = *sites.entry(text).or_insert_with(|| {
+                rows.sites.push(name);
+                rows.sites.len() - 1
+            });
+            rows.stays.push(Stay { start, stop, span, site });
+        }
+        Ok(rows)
+    }
+}
+
+impl Rows {
+    /// Leaves out apps, as if they had never been recorded.
+    pub fn hide(&mut self, is_hidden: impl Fn(&str) -> bool) {
+        let hidden: Vec<bool> = self.apps.iter().map(|a| is_hidden(&a.exe)).collect();
+        for s in &mut self.spans {
+            s.app = s.app.filter(|a| !hidden[*a]);
+        }
+        let spans = &self.spans;
+        self.stays.retain(|s| spans[s.span].app.is_some());
     }
 }
 
@@ -446,6 +504,15 @@ mod tests {
         Detail { key, period, start, stop, text: text.into(), page: Some(2) }
     }
 
+    /// Seconds and visits of a day that begins at `start`.
+    fn day(s: &Store, start: i64) -> (i64, u32) {
+        let to = start + 24 * 3_600_000;
+        let mut rows = s.read(start, to).unwrap();
+        countlet_core::report::clip(&mut rows.spans, &mut rows.stays, start, to);
+        let all = countlet_core::report::app_totals(&rows.spans);
+        (all.iter().map(|t| t.ms).sum::<i64>() / 1000, all.iter().map(|t| t.visits).sum())
+    }
+
     fn count(s: &Store, table: &str) -> i64 {
         s.db.number(&format!("SELECT count(*) FROM {table}"), &[]).unwrap().unwrap()
     }
@@ -473,15 +540,15 @@ mod tests {
     #[test]
     fn writes_and_reads_a_timeline() {
         let mut s = filled(&folder("timeline"));
-        assert_eq!(s.since(0).unwrap(), Today { secs: 7, visits: 3 });
+        assert_eq!(day(&s, 0), (7, 3));
         // Only the part after the start of the day.
-        assert_eq!(s.since(4000).unwrap(), Today { secs: 4, visits: 3 });
-        assert_eq!(s.since(8000).unwrap(), Today::default());
-        assert_eq!(s.since(-100_000_000).unwrap(), Today::default(), "all of it is on a later day");
+        assert_eq!(day(&s, 4000), (4, 3));
+        assert_eq!(day(&s, 8000), (0, 0));
+        assert_eq!(day(&s, -100_000_000), (0, 0), "all of it is on a later day");
         assert_eq!(s.newest().unwrap(), Some(8000));
         // Back from a break to the same app is not a new visit. An excepted app in between is.
         s.write(&[], &[period(6, 9000, 10_000, Some(1), Ended::Switched)], &[]).unwrap();
-        assert_eq!(s.since(0).unwrap(), Today { secs: 8, visits: 3 });
+        assert_eq!(day(&s, 0), (8, 3));
         s.write(
             &[],
             &[
@@ -491,7 +558,7 @@ mod tests {
             &[],
         )
         .unwrap();
-        assert_eq!(s.since(0).unwrap(), Today { secs: 9, visits: 4 });
+        assert_eq!(day(&s, 0), (9, 4));
     }
 
     #[test]
@@ -535,7 +602,7 @@ mod tests {
         let mut s = Store::open(&folder("gaps")).unwrap();
         s.write(&[], &[period(1, 0, 10, None, Ended::Switched)], &[]).unwrap();
         assert_eq!((count(&s, "focus"), count(&s, "app")), (1, 0));
-        assert_eq!(s.since(0).unwrap(), Today::default());
+        assert_eq!(day(&s, 0), (0, 0));
     }
 
     #[test]
@@ -692,7 +759,7 @@ mod tests {
         let sleep = Break { kind: Rest::Sleep, start: 1000, stop: Some(9000) };
         s.write_breaks(&[Break { stop: Some(2000), ..lock }, sleep]).unwrap();
         assert_eq!(breaks(&s), [("locked".into(), 1000, Some(2000)), ("sleep".into(), 1000, Some(9000))]);
-        assert_eq!(s.since(0).unwrap(), Today { secs: 7, visits: 3 }, "never counted as use");
+        assert_eq!(day(&s, 0), (7, 3), "never counted as use");
         s.forget_app("a.exe").unwrap();
         assert_eq!(breaks(&s).len(), 2);
         s.forget_older(3000).unwrap();

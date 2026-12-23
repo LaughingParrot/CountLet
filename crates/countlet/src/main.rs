@@ -3,6 +3,7 @@
 mod app;
 mod away;
 mod dialogs;
+mod rings;
 mod snap;
 mod usage;
 mod usage_page;

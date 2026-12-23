@@ -16,7 +16,7 @@ use windows::{
     },
 };
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum News {
     Hotkey(i32),
     /// Monitors, resolution, taskbar, theme, or waking from sleep.

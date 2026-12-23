@@ -2,6 +2,7 @@
 
 use crate::{
     app::App,
+    rings::Rings,
     usage_page::UsagePage,
     win::{clock, dialog, own_sound, sound, startup, theme, window},
     ClickCell, ClickRow, Live, PanelWindow, SettingsWindow, ShortcutRow, Tray, WidgetState,
@@ -26,6 +27,9 @@ use std::{
 use windows::Win32::Foundation::HWND;
 
 const PANEL: (f32, f32) = (384.0, 466.0);
+/// How much higher the panel is with the ring.
+const RING: f32 = 190.0;
+const REPORT_PAGE: i32 = 6;
 const SETTINGS: (f32, f32) = (860.0, 690.0);
 const UNDO_TIME: Duration = Duration::from_secs(5);
 /// A tray click first takes the focus, which closes the panel. The same click must not reopen it.
@@ -56,6 +60,7 @@ pub struct Dialogs {
     click_rows: Rc<VecModel<ClickRow>>,
     click_cells: RefCell<Vec<Rc<VecModel<ClickCell>>>>,
     pub usage: UsagePage,
+    pub rings: Rings,
 }
 
 fn mode_at(i: i32) -> Mode {
@@ -143,15 +148,43 @@ impl App {
             }
             EventResult::Propagate
         });
+        let (spot, ring) = self.panel_spot();
+        p.set_ring(ring);
+        self.present(&p, spot, |_| {});
+        d.panel.replace(Some(p));
+        self.fill();
+    }
+
+    /// Where the panel belongs, and whether it shows the ring.
+    fn panel_spot(&self) -> (Rect, bool) {
         let area = window::work_areas().first().copied().unwrap_or(Rect::new(0, 0, 1280, 720));
         // The panel opens on the main screen, whose scale may differ from the widget's.
         let scale = window::main_scale();
         let px = |v: f32| (v * scale).round() as i32;
         let margin = px(12.0);
-        let spot = geometry::panel_spot((px(PANEL.0), px(PANEL.1)), area, margin);
-        self.present(&p, spot, |_| {});
-        d.panel.replace(Some(p));
-        self.fill();
+        // On a low screen the report is still in the settings window.
+        let ring = self.settings().borrow().usage.on && px(PANEL.1 + RING) + margin <= area.h;
+        let height = PANEL.1 + if ring { RING } else { 0.0 };
+        (geometry::panel_spot((px(PANEL.0), px(height)), area, margin), ring)
+    }
+
+    /// Makes the panel higher or lower, with its lower edge in place.
+    fn fit_panel(&self) {
+        let panel = self.dialogs.panel.borrow();
+        let Some(p) = panel.as_ref() else { return };
+        let (spot, ring) = self.panel_spot();
+        if p.get_ring() != ring {
+            p.set_ring(ring);
+            p.window().set_size(slint::PhysicalSize::new(spot.w as u32, spot.h as u32));
+            p.window().set_position(PhysicalPosition::new(spot.x, spot.y));
+        }
+    }
+
+    pub fn open_report(&self) {
+        self.open_settings();
+        if let Some(s) = self.dialogs.settings.borrow().as_ref() {
+            s.set_page(REPORT_PAGE);
+        }
     }
 
     fn close_panel(&self) {
@@ -233,6 +266,7 @@ impl App {
         d.asked_mode.set(None);
         d.asked_keep.set(false);
         d.usage.end_question();
+        self.hold_rings(false);
         d.undo.take();
         d.undo_end.stop();
         self.end_preview();
@@ -373,6 +407,7 @@ impl App {
             return;
         }
         let d = &self.dialogs;
+        self.fit_panel();
         self.fill_status(&self.view());
         self.show_face();
         self.fill_shortcuts();

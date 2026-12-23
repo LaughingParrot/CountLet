@@ -1,0 +1,131 @@
+import { Theme } from "theme.slint";
+import { Live } from "live.slint";
+import { Label } from "controls.slint";
+import { Page } from "page.slint";
+
+component Segments inherits HorizontalLayout {
+    in property <[string]> choices;
+    in property <int> current;
+    callback chosen(int);
+    height: 28px;
+    spacing: 2px;
+    for text[i] in choices: Rectangle {
+        border-radius: 5px;
+        background: current == i ? Theme.picked : transparent;
+        width: label.preferred-width + 26px;
+        accessible-role: button;
+        accessible-label: text;
+        accessible-action-default => { chosen(i); }
+        label := Label { text: text; font-size: 13px; strong: current == i; color: current == i || touch.has-hover ? Theme.text : Theme.text2; }
+        touch := TouchArea { clicked => { chosen(i); } }
+    }
+}
+
+component Tile inherits Rectangle {
+    in property <string> value;
+    in property <string> text;
+    y: 88px;
+    width: 180px;
+    height: 58px;
+    border-radius: 8px;
+    background: Theme.box;
+    Label { x: 14px; y: 8px; text: value; font-size: 18px; strong: true; }
+    Label { x: 14px; y: 33px; text: root.text; font-size: 12px; color: Theme.text2; }
+}
+
+export component UsageReport inherits Page {
+    title: "Usage report";
+    detail: "Where your time went. Works without any AI.";
+    out property <length> needed: 330px + max(1, Live.report-rows.length) * 42px;
+    property <string> pointed-text;
+    init => { Live.look-at-report(); }
+    Timer { interval: 15s; running: true; triggered => { Live.look-at-report(); } }
+
+    Rectangle {
+        x: parent.width - self.width;
+        y: 22px;
+        width: span.preferred-width + 4px;
+        height: 32px;
+        border-radius: 7px;
+        background: Theme.box;
+        span := Segments { x: 2px; y: 2px; choices: ["Today", "Last 7 days"]; current: Live.report-week ? 1 : 0; chosen(i) => { Live.choose-report-week(i == 1); } }
+    }
+    Tile { x: 0px; value: Live.report-time; text: "Time in front"; }
+    Tile { x: 192px; value: Live.report-visits; text: "Visits"; }
+    Tile { x: 384px; value: Live.report-longest; text: "Longest without a break"; }
+
+    Label { x: 0px; y: 158px; text: Live.report-week ? "Each day" : "Timeline"; font-size: 13.5px; strong: true; }
+    Label { x: parent.width - self.width; y: 159px; text: pointed-text; font-size: 12.5px; color: Theme.text2; }
+    Rectangle {
+        y: 184px;
+        height: 74px;
+        border-radius: 8px;
+        background: Theme.box;
+        if !Live.report-week && Live.report-blocks.length == 0: Label { text: Live.report-empty; font-size: 13px; color: Theme.text2; }
+        if !Live.report-week: Rectangle {
+            x: 14px;
+            y: 12px;
+            width: parent.width - 28px;
+            height: 58px;
+            for b in Live.report-blocks: Rectangle {
+                x: b.from * parent.width;
+                width: max(1px, (b.to - b.from) * parent.width - 1px);
+                y: 0px;
+                height: 30px;
+                border-radius: min(3px, self.width / 2);
+                background: Theme.app-ink(b.colour);
+                touch := TouchArea {
+                    changed has-hover => {
+                        if (self.has-hover) { pointed-text = b.text; } else if (pointed-text == b.text) { pointed-text = ""; }
+                    }
+                }
+            }
+            for m in Live.report-marks: Label { x: m.from * parent.width - 2px; y: 36px; text: m.text; font-size: 11px; color: Theme.text2; }
+        }
+        if Live.report-week: Rectangle {
+            for d[i] in Live.report-days: Rectangle {
+                x: 26px + i * 76px;
+                y: 0px;
+                width: 46px;
+                height: 74px;
+                Rectangle {
+                    y: 52px - self.height;
+                    height: d.part > 0 ? max(2px, d.part * 44px) : 0px;
+                    border-top-left-radius: min(3px, self.height / 2);
+                    border-top-right-radius: min(3px, self.height / 2);
+                    background: Theme.app-ink(0);
+                    opacity: i == Live.report-days.length - 1 || day.has-hover ? 1 : 0.6;
+                }
+                Label { y: 55px; text: d.name; font-size: 11px; color: Theme.text2; }
+                day := TouchArea {
+                    changed has-hover => {
+                        if (self.has-hover) { pointed-text = d.text; } else if (pointed-text == d.text) { pointed-text = ""; }
+                    }
+                }
+            }
+        }
+    }
+    Segments { x: -4px; y: 269px; width: self.preferred-width; choices: ["Apps", "Websites"]; current: Live.report-sites ? 1 : 0; chosen(i) => { Live.choose-report-sites(i == 1); } }
+    for r[i] in Live.report-rows: Rectangle {
+        y: 310px + i * 42px;
+        height: 42px;
+        Label { x: 0px; y: 2px; width: parent.width - numbers.width - 16px; text: r.name; font-size: 13.5px; strong: true; overflow: elide; }
+        numbers := HorizontalLayout {
+            x: parent.width - self.width;
+            y: 3px;
+            width: self.preferred-width;
+            height: 18px;
+            spacing: 14px;
+            Label { text: r.time; font-size: 12.5px; }
+            Label { text: r.visits; font-size: 12.5px; color: Theme.text2; }
+        }
+        Rectangle {
+            y: 25px;
+            height: 7px;
+            border-radius: 3.5px;
+            background: Theme.box;
+            Rectangle { x: 0px; width: max(4px, parent.width * r.part); border-radius: min(3.5px, self.width / 2); background: Theme.app-ink(r.colour); }
+        }
+    }
+    if Live.report-rows.length == 0: Label { x: 0px; y: 312px; text: Live.report-sites ? Live.report-no-sites : Live.report-empty; font-size: 13px; color: Theme.text2; }
+}

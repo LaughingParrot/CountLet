@@ -1,5 +1,6 @@
 //! Usage tracking: which app is in front, and for how long.
 
+pub mod figures;
 pub mod store;
 mod watch;
 mod watcher;
@@ -9,6 +10,7 @@ use countlet_core::{
     usage::Ended,
 };
 use std::{
+    collections::BTreeSet,
     path::PathBuf,
     sync::{
         atomic::{AtomicIsize, Ordering},
@@ -18,7 +20,8 @@ use std::{
     thread::Builder,
     time::Duration,
 };
-use store::{KnownApp, Today};
+use figures::{Figures, Reach};
+use store::KnownApp;
 
 /// The user is waiting while Countlet closes.
 const LAST_WRITE: Duration = Duration::from_secs(2);
@@ -31,9 +34,9 @@ pub struct AppRow {
     pub recorded: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Report {
-    Today(Today),
+    Figures(Box<Figures>),
     Apps(Vec<AppRow>),
     /// Why nothing is being saved, or nothing once it works again.
     Trouble(Option<&'static str>),
@@ -43,7 +46,8 @@ pub enum Report {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
-    Today,
+    /// The time to look at, and the apps to leave out.
+    Figures(Reach, BTreeSet<String>),
     Apps,
     ForgetApp(String),
     ForgetOlder(Keep),
@@ -202,8 +206,8 @@ mod tests {
     #[test]
     fn questions_work_while_it_is_off_and_make_no_file() {
         let (u, reports, path) = usage("ask");
-        u.ask(Ask::Today);
-        assert_eq!(next(&reports), Report::Today(Today::default()));
+        u.ask(Ask::Figures(Reach::Today, BTreeSet::new()));
+        assert!(matches!(next(&reports), Report::Figures(f) if f.ms == 0 && f.apps.is_empty()));
         for a in [Ask::ForgetApp("a.exe".into()), Ask::ForgetOlder(Keep::Forever), Ask::DeleteAll] {
             u.ask(a);
             assert_eq!(next(&reports), Report::Deleted(true));
@@ -215,9 +219,9 @@ mod tests {
     fn delete_all_works_while_recording() {
         let (mut u, reports, path) = usage("delete");
         u.set(&on(), utc());
-        u.ask(Ask::Today);
+        u.ask(Ask::Figures(Reach::Week, BTreeSet::new()));
         assert_eq!(next(&reports), Report::Trouble(None), "an old problem on the page is taken back");
-        assert!(matches!(next(&reports), Report::Today(_)));
+        assert!(matches!(next(&reports), Report::Figures(_)));
         u.ask(Ask::DeleteAll);
         assert_eq!(next(&reports), Report::Deleted(true));
         u.end(Ended::Quit);
@@ -229,7 +233,7 @@ mod tests {
         let (mut u, reports, path) = usage("trouble");
         fs::write(path.parent().unwrap(), "a file, not a folder").unwrap();
         u.set(&on(), utc());
-        u.ask(Ask::Today);
+        u.ask(Ask::Figures(Reach::Today, BTreeSet::new()));
         assert_eq!(next(&reports), Report::Trouble(Some(watch::NOT_SAVED)));
         let start = Instant::now();
         u.end(Ended::Quit);

@@ -3,6 +3,7 @@
 use crate::{
     engine::{Mode, State, View},
     format::time_text,
+    report::length,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,17 +82,11 @@ fn every_text(secs: u32) -> String {
 }
 
 /// What the usage page says about today.
-pub fn recorded_text(secs: u64, visits: u32) -> String {
-    let (h, m) = (secs / 3600, secs / 60 % 60);
-    let time = match (h, m) {
-        (0, 0) => "under a minute".into(),
-        (0, m) => format!("{m} min"),
-        (h, m) => format!("{h} h {m} min"),
-    };
-    let s = if visits == 1 { "" } else { "s" };
+pub fn recorded_text(ms: i64, visits: u32) -> String {
+    let time = if ms < 60_000 { "under a minute".into() } else { length(ms) };
     match visits {
         0 => "Nothing recorded yet today".into(),
-        n => format!("Recorded today: {time}, {n} visit{s}"),
+        n => format!("Recorded today: {time}, {}", crate::report::visits(n)),
     }
 }
 
@@ -106,7 +101,8 @@ pub fn paused_text(left: u64, local_secs_of_day: u32) -> String {
     }
 }
 
-fn clock_text(secs: u64) -> String {
+/// The time on the clock, such as "5:29 PM".
+pub fn clock_text(secs: u64) -> String {
     let minutes = secs / 60 % (24 * 60);
     let (h, m) = (minutes / 60, minutes % 60);
     let half = if h < 12 { "AM" } else { "PM" };
@@ -126,7 +122,7 @@ mod tests {
             (3600, 2, "Recorded today: 1 h 0 min, 2 visits"),
             (11_520, 48, "Recorded today: 3 h 12 min, 48 visits"),
         ] {
-            assert_eq!(recorded_text(secs, visits), want);
+            assert_eq!(recorded_text(secs * 1000, visits), want);
         }
     }
 

@@ -43,15 +43,29 @@ pub fn day_start() -> i64 {
     midnight_of(unsafe { GetLocalTime() })
 }
 
+const HOUR: i64 = 3_600_000;
+
 /// The next midnight here. Not simply a day later, because of summer time.
 pub fn next_day() -> i64 {
-    let middle = (day_start() + 36 * 3_600_000 + EPOCH) * 10_000;
-    let file = FILETIME { dwHighDateTime: (middle >> 32) as u32, dwLowDateTime: middle as u32 };
+    let middle = day_start() + 36 * HOUR;
+    local(middle).map_or(middle - 12 * HOUR, midnight_of)
+}
+
+/// The midnight before a midnight.
+pub fn day_before(day: i64) -> i64 {
+    local(day - 12 * HOUR).map_or(day - 24 * HOUR, midnight_of)
+}
+
+/// A time of `utc` as the clock here shows it.
+pub fn local(ms: i64) -> Option<SYSTEMTIME> {
+    let ticks = ms.checked_add(EPOCH)?.checked_mul(10_000)?;
+    let file = FILETIME { dwHighDateTime: (ticks >> 32) as u32, dwLowDateTime: ticks as u32 };
     let (mut world, mut local) = (SYSTEMTIME::default(), SYSTEMTIME::default());
-    let known = unsafe {
-        FileTimeToSystemTime(&file, &mut world).and_then(|()| SystemTimeToTzSpecificLocalTime(None, &world, &mut local))
-    };
-    known.map_or(day_start() + 24 * 3_600_000, |()| midnight_of(local))
+    unsafe {
+        FileTimeToSystemTime(&file, &mut world).ok()?;
+        SystemTimeToTzSpecificLocalTime(None, &world, &mut local).ok()?;
+    }
+    Some(local)
 }
 
 fn midnight_of(today: SYSTEMTIME) -> i64 {
@@ -90,6 +104,10 @@ mod tests {
         assert!(off <= 1 || (3599..=3601).contains(&off), "{ago}");
         let day = (next_day() - day_start()) / 3_600_000;
         assert!((23..=25).contains(&day) && next_day() > utc(), "{day}");
+        assert!((23..=25).contains(&((day_start() - day_before(day_start())) / HOUR)));
+        let t = local(day_start()).unwrap();
+        assert_eq!((t.wHour, t.wMinute), (0, 0));
+        assert!(local(i64::MAX).is_none() && local(i64::MIN).is_none());
         assert!(awake() <= now() && since_input() < now());
     }
 

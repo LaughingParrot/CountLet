@@ -2,6 +2,7 @@ import { Theme } from "theme.slint";
 import { Live } from "live.slint";
 import { DropDown, DurationBoxes, Icon, IconButton, Label, Question, Toggle } from "controls.slint";
 import { StatusBanner } from "status.slint";
+import { PanelUsage } from "ring.slint";
 
 component FooterButton inherits Rectangle {
     callback clicked();
@@ -35,7 +36,9 @@ export component PanelWindow inherits Window {
     always-on-top: true;
     background: Theme.base;
     width: 384px;
-    property <length> foot: 414px;
+    // Usage tracking is on, and the screen is high enough.
+    in-out property <bool> ring;
+    property <length> foot: ring ? 604px : 414px;
     height: foot + 52px;
     default-font-family: Theme.font;
     init => { Theme.window-height = self.height; keys.focus(); }
@@ -100,6 +103,8 @@ export component PanelWindow inherits Window {
             Label { x: usage.x - self.width - 10px; text: Live.usage-paused != "" ? "Paused" : ""; font-size: 12.5px; color: Theme.text2; }
             usage := Toggle { x: parent.width - self.width; on: Live.usage-on; switched(on) => { Live.set-usage(on); } }
         }
+
+        if ring: PanelUsage { x: 8px; y: 412px; width: 368px; }
 
         Rectangle {
             y: foot;

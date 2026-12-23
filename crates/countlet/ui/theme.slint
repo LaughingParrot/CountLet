@@ -35,6 +35,21 @@ export global Theme {
     // Set by each window, so lists can open upwards near the bottom.
     in property <length> window-height: 600px;
 
+    // The colour of an app in the rings and the report. 5 is "Other", 6 "not recorded".
+    public pure function app-ink(i: int) -> color {
+        return i == 0 ? (dark ? #338ced : #257de0)
+            : i == 1 ? (dark ? #e76624 : #f47230)
+            : i == 2 ? (dark ? #00a888 : #00b894)
+            : i == 3 ? (dark ? #d28e05 : #f2a600)
+            : i == 4 ? (dark ? #e24d8b : #ee7fac)
+            : i == 5 ? (dark ? #7d8492 : #9aa1ae) : (dark ? #ffffff1c : #141e3220);
+    }
+
+    // The same, faded on a picked surface. See-through paths would be painted twice where changes overlap.
+    public pure function app-faded(i: int) -> color {
+        return app-ink(i).mix(dark ? #3b3d44 : #e2e4e7, 35%);
+    }
+
     out property <string> font: "Segoe UI";
     out property <string> icons: "Segoe Fluent Icons";
 }

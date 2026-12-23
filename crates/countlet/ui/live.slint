@@ -2,6 +2,16 @@ import { IconKind, WidgetState } from "widget.slint";
 
 export struct ShortcutRow { name: string, detail: string, keys: [string], warning: string }
 export struct AppEntry { name: string, excepted: bool }
+export struct SiteLine { name: string, time: string }
+// An app in the rings. Places are parts of a full turn.
+export struct UsageSlice {
+    name: string, colour: int, time: string, visits: string, share: string, visit-share: string,
+    from: float, length: float, visits-from: float, visits-length: float, sites: [SiteLine],
+}
+export struct ReportRow { name: string, colour: int, time: string, visits: string, part: float }
+export struct ReportBlock { from: float, to: float, colour: int, text: string }
+export struct ReportMark { from: float, text: string }
+export struct ReportDay { name: string, part: float, text: string }
 export struct ClickCell { action: int, is-changed: bool }
 export struct ClickRow { name: string, cells: [ClickCell], is-changed: bool }
 
@@ -61,6 +71,26 @@ export global Live {
     in property <string> usage-first;
     in property <string> usage-second;
 
+    // The rings of today.
+    in property <[UsageSlice]> usage-slices;
+    in property <string> usage-total;
+    in property <string> usage-visits;
+    // Why the rings are empty.
+    in property <string> usage-empty;
+
+    // The report.
+    in property <bool> report-week;
+    in property <bool> report-sites;
+    in property <string> report-time;
+    in property <string> report-visits;
+    in property <string> report-longest;
+    in property <string> report-empty;
+    in property <string> report-no-sites;
+    in property <[ReportRow]> report-rows;
+    in property <[ReportBlock]> report-blocks;
+    in property <[ReportMark]> report-marks;
+    in property <[ReportDay]> report-days;
+
     // Position.
     in property <bool> snap-title;
     in property <bool> follow;
@@ -110,6 +140,14 @@ export global Live {
     // Asks for fresh figures.
     callback look-at-usage();
     callback pause-usage(int);
+    // Keeps the rings as they are while the mouse is on them.
+    callback hold-usage(bool);
+    // The slice at a place, seen from the middle of the ring, or -1.
+    pure callback slice-under(bool, float, float, float, float) -> int;
+    callback open-report();
+    callback look-at-report();
+    callback choose-report-week(bool);
+    callback choose-report-sites(bool);
     callback set-away(int);
     callback list-apps();
     callback except-app(int, bool);

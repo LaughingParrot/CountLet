@@ -5,6 +5,8 @@ import { DropDown, DurationBoxes, Icon, IconButton, Label, Question, TextButton,
 import { ShortcutKeys } from "shortcut.slint";
 import { Page, Row } from "page.slint";
 import { StatusBanner } from "status.slint";
+import { TwoRings, AppDetail } from "ring.slint";
+import { UsageReport } from "report.slint";
 import { AppList, UsageTracking } from "usage.slint";
 import { IconKind, WidgetFace, WidgetState } from "widget.slint";
 
@@ -42,7 +44,7 @@ component WorkingWidget inherits Rectangle {
     face := WidgetFace {
         property <int> nudges: Live.nudges;
         x: (parent.width - self.width) / 2;
-        y: self.label ? 9px : 21px;
+        y: (self.label ? 9px : 21px) + (parent.height - 86px) / 2;
         digits: Live.digits;
         time-width: Live.time-width;
         unit: Live.unit;
@@ -65,15 +67,27 @@ component General inherits Page {
     callback about();
     title: "General";
     detail: Live.stopwatch ? "Set the stopwatch and how Countlet looks." : "Set the timer and how Countlet looks.";
-    WorkingWidget { }
+    property <bool> rings: Live.usage-on;
+    property <length> top: rings ? 240px : 180px;
+    property <length> step: rings ? 60px : 63px;
+    WorkingWidget { x: 0px; y: rings ? 80px : 84px; width: rings ? 178px : parent.width; height: rings ? 150px : 86px; }
+    if rings: usage := TwoRings {
+        x: parent.width - 376px;
+        y: 80px;
+        changed pointed => { root.pointed = self.pointed; }
+    }
+    property <int> pointed: -1;
+    changed rings => { pointed = -1; }
     Row {
-        y: 180px;
+        y: top;
+        height: step;
         name: "Mode";
         detail: "Count down from a set time, or count up from zero";
         DropDown { x: parent.width - self.width; choices: ["Timer", "Stopwatch"]; current: Live.stopwatch ? 1 : 0; chosen(i) => { Live.choose-mode(i); } }
     }
     Row {
-        y: 243px;
+        y: top + step;
+        height: step;
         name: Live.stopwatch ? "Alert every" : "Duration";
         detail: Live.stopwatch ? "The ring fills and the alert sounds each time" : "How long the timer runs";
         DurationBoxes {
@@ -89,19 +103,22 @@ component General inherits Page {
         }
     }
     Row {
-        y: 306px;
+        y: top + 2 * step;
+        height: step;
         name: "Shape";
         detail: "Pill shows the time, disc shows a ring";
         DropDown { x: parent.width - self.width; choices: ["Pill", "Disc"]; current: Live.shape; chosen(i) => { Live.choose-shape(i); } }
     }
     Row {
-        y: 369px;
+        y: top + 3 * step;
+        height: step;
         name: "Theme";
         detail: "Match Windows, or always use light or dark";
         DropDown { x: parent.width - self.width; choices: ["System", "Light", "Dark"]; current: Live.theme; chosen(i) => { Live.choose-theme(i); } }
     }
     Row {
-        y: 432px;
+        y: top + 4 * step;
+        height: step;
         name: "Launch at startup";
         detail: "Open Countlet when you sign in to Windows";
         last: true;
@@ -109,11 +126,25 @@ component General inherits Page {
     }
     link := Label {
         x: 0px;
-        y: 512px;
+        y: top + 5 * step + 14px;
         text: "Made with Slint";
         font-size: 12.5px;
         color: link-touch.has-hover ? Theme.text : Theme.text2;
         link-touch := TouchArea { mouse-cursor: pointer; clicked => { about(); } }
+    }
+    if pointed >= 0 && pointed < Live.usage-slices.length: Rectangle {
+        x: parent.width - 376px + 38px;
+        y: 234px;
+        width: 232px;
+        height: card.needed + 24px;
+        border-radius: 8px;
+        background: Theme.popup;
+        border-width: 1px;
+        border-color: Theme.field-edge;
+        drop-shadow-blur: 14px;
+        drop-shadow-offset-y: 5px;
+        drop-shadow-color: #00000066;
+        card := AppDetail { x: 14px; y: 11px; width: parent.width - 28px; height: self.needed; index: pointed; }
     }
 }
 
@@ -337,7 +368,7 @@ export component SettingsWindow inherits Window {
     property <bool> choosing-apps;
     init => { Theme.window-height = root.height; }
     changed height => { Theme.window-height = root.height; }
-    changed page => { Live.record(-1); Live.face-hovered(false); view.content-y = 0px; }
+    changed page => { Live.hold-usage(false); Live.record(-1); Live.face-hovered(false); view.content-y = 0px; }
 
     // Clicking an empty place ends typing.
     back := FocusScope {
@@ -365,6 +396,7 @@ export component SettingsWindow inherits Window {
         NavItem { y: 276px; glyph: "\u{E962}"; text: "Click actions"; current: page == 3; clicked => { page = 3; } }
         Group { y: 323px; text: "USAGE"; }
         NavItem { y: 341px; glyph: "\u{E9D9}"; text: "Usage tracking"; current: page == 4; clicked => { page = 4; } }
+        NavItem { y: 376px; glyph: "\u{E9D2}"; text: "Usage report"; current: page == 6; clicked => { page = 6; } }
         Rectangle { x: 16px; y: parent.height - 64px; width: 200px; height: 1px; background: Theme.line; }
         NavItem { y: parent.height - 50px; glyph: "\u{E7E8}"; text: "Quit Countlet"; ink: Theme.danger; clicked => { Live.quit(); } }
     }
@@ -380,12 +412,19 @@ export component SettingsWindow inherits Window {
         height: parent.height - 100px;
         interactive: self.content-height > self.height;
         content-width: self.width;
-        content-height: 588px;
+        property <length> report-height: 588px;
+        content-height: page == 6 ? max(588px, report-height) : 588px;
         if page == 0: General { x: 32px; width: view.width - 64px; about => { root.about = true; } }
         if page == 1: Alerts { x: 32px; width: view.width - 64px; }
         if page == 2: Shortcuts { x: 32px; width: view.width - 64px; }
         if page == 3: Clicks { x: 32px; width: view.width - 64px; }
         if page == 5: Position { x: 32px; width: view.width - 64px; }
+        if page == 6: UsageReport {
+            x: 32px;
+            width: view.width - 64px;
+            init => { view.report-height = self.needed; }
+            changed needed => { view.report-height = self.needed; }
+        }
         if page == 4: UsageTracking { x: 32px; width: view.width - 64px; choose-apps => { choosing-apps = true; } }
     }
 
