@@ -6,8 +6,12 @@ export component Overlay inherits FocusScope {
     callback done();
     // A question on top of this takes the keyboard, and does not give it back by itself.
     property <bool> covered: Live.usage-title != "";
-    changed covered => { if (!covered) { self.focus(); } }
-    init => { self.focus(); }
+    // With a field to type in, `focus-field` gives the keyboard to that one instead.
+    in property <bool> has-field;
+    callback focus-field();
+    function take() { if (has-field) { focus-field(); } else { self.focus(); } }
+    changed covered => { if (!covered) { take(); } }
+    init => { take(); }
     key-pressed(e) => {
         if (e.text == Key.Escape) { done(); return accept; }
         return reject;

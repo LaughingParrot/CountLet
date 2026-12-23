@@ -23,6 +23,8 @@ export component Exclusions inherits Rectangle {
     property <string> site-text: Live.site-rules;
     property <bool> is-changed;
     property <bool> helping;
+    changed helping => { if (!helping) { input.focus(); } }
+    changed adding => { if (!adding) { input.focus(); } }
     property <bool> adding;
     property <length> line: two.preferred-height - one.preferred-height;
     property <int> saved: Live.rules-saved;
@@ -35,6 +37,7 @@ export component Exclusions inherits Rectangle {
         input.text = which == 0 ? app-text : site-text;
         view.content-y = 0px;
         view.content-x = 0px;
+        input.focus();
         check();
     }
     function take(text: string) {
@@ -48,10 +51,11 @@ export component Exclusions inherits Rectangle {
         Live.list-apps();
         Live.list-sites();
         show(kind);
-        input.focus();
     }
 
     Overlay {
+        has-field: true;
+        focus-field => { input.focus(); }
         done => { root.leave(); }
         Sheet {
             width: 560px;

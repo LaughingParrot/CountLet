@@ -365,8 +365,8 @@ impl App {
     fn connect_details(&self, l: &Live<'_>) {
         let page = &self.dialogs.usage;
         l.set_sites(page.site_rows.clone().into());
-        let folder = self.browser_folder().map(|f| f.join("Extension").to_string_lossy().into_owned());
-        l.set_extension_folder(folder.unwrap_or_default().into());
+        // Shown without the user name, for whoever shares a picture of this window. Copying gives the real path.
+        l.set_extension_folder(r"%LOCALAPPDATA%\Countlet\Browser\Extension".into());
         l.on_set_save_sites(self.link(|a, on| a.save_details(Details::Sites, on)));
         l.on_set_save_private(self.link(|a, on| a.save_details(Details::Private, on)));
         let f = self.link(|a, ()| {

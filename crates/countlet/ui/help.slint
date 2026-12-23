@@ -192,9 +192,11 @@ export component Report inherits Rectangle {
     property <int> turn: Live.report-turn;
     property <bool> is-changed;
     changed turn => { typed.text = Live.report-typed; text.text = Live.report-text; }
-    init => { typed.text = Live.report-typed; text.text = Live.report-text; typed.focus(); }
+    init => { typed.text = Live.report-typed; text.text = Live.report-text; }
     function leave() { if (!is-changed) { Live.start-report(0); } }
     Overlay {
+        has-field: true;
+        focus-field => { typed.focus(); }
         done => { root.leave(); }
         sheet := Sheet {
             property <length> warning: Live.report-removed != "" ? 66px : 0px;

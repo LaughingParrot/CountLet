@@ -132,3 +132,59 @@ fn pictures() {
         c.take(&name("all-closed"));
     }
 }
+
+/// The rules editor and the report take the keyboard at once, without a click into them.
+#[test]
+fn typing_starts_at_once() {
+    let paper = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Paper(paper.clone()))).unwrap();
+    let c = Camera { paper: paper.clone(), folder: PathBuf::new() };
+    let s = SettingsWindow::new().unwrap();
+    let l = s.global::<Live>();
+    l.set_usage_on(true);
+    let seen = Rc::new(std::cell::RefCell::new(String::new()));
+    let to = seen.clone();
+    l.on_check_rules(move |_, apps, sites| drop(to.replace(format!("{apps}|{sites}"))));
+    let to = seen.clone();
+    l.on_copy_report(move |typed, _| drop(to.replace(typed.into())));
+    s.show().unwrap();
+    paper.set_size(PhysicalSize::new(SIZE.0, SIZE.1));
+    paper.dispatch_event(WindowEvent::WindowActiveChanged(true));
+    let draw = || {
+        slint::platform::update_timers_and_animations();
+        paper.request_redraw();
+        let mut pixels = vec![Rgb8Pixel::default(); (SIZE.0 * SIZE.1) as usize];
+        paper.draw_if_needed(|r| drop(r.render(&mut pixels, SIZE.0 as usize)));
+    };
+    let typed = |text: &str| {
+        for t in text.chars() {
+            paper.dispatch_event(WindowEvent::KeyPressed { text: t.into() });
+            paper.dispatch_event(WindowEvent::KeyReleased { text: t.into() });
+        }
+        draw();
+    };
+    s.set_page(4);
+    draw();
+    c.click(780.0, 598.0);
+    draw();
+    typed("ab*");
+    assert_eq!(*seen.borrow(), "ab*|");
+    c.click(297.0, 141.0);
+    draw();
+    typed("x.y");
+    assert_eq!(*seen.borrow(), "ab*|x.y");
+    // Also after looking at the help, which Escape closes.
+    c.click(215.0, 612.0);
+    draw();
+    typed("\u{1b}z");
+    assert_eq!(*seen.borrow(), "ab*|x.yz");
+    c.click(590.0, 612.0);
+    s.set_page(8);
+    l.set_report_kind(2);
+    l.set_report_turn(1);
+    draw();
+    typed("idea");
+    // Sheets of ideas are lower than those of reports.
+    c.click(667.0, 498.0);
+    assert_eq!(*seen.borrow(), "idea");
+}

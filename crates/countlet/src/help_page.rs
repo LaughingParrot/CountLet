@@ -255,7 +255,7 @@ impl App {
         let removed = help.removed.get();
         let subject = help.subject.borrow();
         let warning = if help.typed.borrow().is_empty() { "This log contained personal information" } else { "This text contained personal information" };
-        let gone = if removed.is_empty() { String::new() } else { format!("We removed {}. Please check the text before you share it.", removed.text()) };
+        let gone = if removed.is_empty() { String::new() } else { format!("Countlet replaced {} with labels. Please check the text before you share it.", removed.text()) };
         self.each_live(|l| {
             l.set_health_ok(ok);
             l.set_health_text(summary.as_str().into());

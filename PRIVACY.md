@@ -17,7 +17,7 @@ These files are not encrypted. Other programs that run under your Windows accoun
 
 ## What can leave your computer
 Only what you share yourself:
-- **Reports and ideas.** You see and can edit the whole text first. Countlet removes your user name, computer name, folder paths, email addresses, websites, app names and network addresses that it recognizes. It can miss something, so please check the text. If you submit it on the project site, anyone can read it, and the rules of that site apply.
+- **Reports and ideas.** You see and can edit the whole text first. Countlet removes your user name, computer name, folder paths, email addresses, websites, app names, network addresses, account IDs, passwords or keys, and phone or card numbers that it recognizes, and puts labels such as [name removed] in their place. It can miss something, so please check the text. If you submit it on the project site, anyone can read it, and the rules of that site apply.
 - **AI access**, off at first. If you turn it on, an AI app that you connect can read your usage data. Many AI apps process data online, under their own privacy policy. Websites and private browsing time need a separate consent each, and your exclusion rules always apply.
 
 ## Your choices

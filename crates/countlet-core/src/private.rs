@@ -19,6 +19,12 @@ pub struct Removed {
     pub sites: u32,
     pub apps: u32,
     pub addresses: u32,
+    /// Of a Windows account.
+    pub accounts: u32,
+    /// Passwords, access keys and other long random texts.
+    pub keys: u32,
+    /// Of phones, cards and the like.
+    pub numbers: u32,
 }
 
 /// Endings of files that Countlet itself is made of. Such names say nothing about the user.
@@ -28,7 +34,7 @@ const OWN_FILES: [&str; 8] = [
 ];
 
 impl Removed {
-    fn all(&self) -> [(u32, &'static str); 6] {
+    fn all(&self) -> [(u32, &'static str); 9] {
         [
             (self.names, "name"),
             (self.folders, "folder path"),
@@ -36,6 +42,9 @@ impl Removed {
             (self.sites, "website"),
             (self.apps, "app name"),
             (self.addresses, "network address"),
+            (self.accounts, "account ID"),
+            (self.keys, "password or key"),
+            (self.numbers, "phone or card number"),
         ]
     }
 
@@ -48,6 +57,8 @@ impl Removed {
         let plural = |n: u32, name: &str| match (n, name.strip_suffix("ss")) {
             (1, _) => format!("1 {name}"),
             (_, Some(_)) => format!("{n} {name}es"),
+            _ if name.starts_with("password") => format!("{n} passwords or keys"),
+            _ if name.starts_with("phone") => format!("{n} phone or card numbers"),
             _ => format!("{n} {name}s"),
         };
         let parts: Vec<_> = self.all().into_iter().filter(|(n, _)| *n > 0).map(|(n, name)| plural(n, name)).collect();
@@ -69,6 +80,9 @@ impl std::ops::Add for Removed {
             sites: self.sites + o.sites,
             apps: self.apps + o.apps,
             addresses: self.addresses + o.addresses,
+            accounts: self.accounts + o.accounts,
+            keys: self.keys + o.keys,
+            numbers: self.numbers + o.numbers,
         }
     }
 }
@@ -127,6 +141,15 @@ pub fn clean(text: &str, known: &Known) -> (String, Removed) {
     });
     let text = replace(&text, r"[^\s@<>()\[\]:;,]+@[^\s@<>()\[\]:;,]+\.[^\s@<>()\[\]:;,.]+", &mut n.emails, |_| gone("email"));
 
+    let text = replace(&text, r"\bS-1-\d+(?:-\d+)+\b", &mut n.accounts, |_| gone("account"));
+    // What follows the word is secret, however short it is.
+    let secret = r#"\b(password|passwort|passcode|pin|token|secret|api[ _-]?key)(\s*[:=]\s*|\s+is\s+)([^\s\[][^\s]*)"#;
+    let text = replace(&text, secret, &mut n.keys, |c| Some(format!("{}{}[key removed]", &c[1], &c[2])));
+    let text = replace(&text, r"[a-z0-9_-]{24,}", &mut n.keys, |c| {
+        let digits = c[0].chars().filter(char::is_ascii_digit).count();
+        if digits >= 3 && digits < c[0].len() && c[0].chars().any(|c| c.is_ascii_alphabetic()) { gone("key") } else { None }
+    });
+
     let mut text = text;
     for name in known.users.iter().chain([&known.computer]) {
         let Some(r) = name_pattern(name) else { continue };
@@ -135,6 +158,19 @@ pub fn clean(text: &str, known: &Known) -> (String, Removed) {
     }
 
     let text = replace(&text, r"\b\d{1,3}(?:\.\d{1,3}){3}\b|\b[0-9a-f]{1,4}(?::[0-9a-f]{0,4}){4,7}\b", &mut n.addresses, |_| gone("address"));
+    // Shortened with "::", which program code uses too, or with "-" as Windows shows network cards.
+    let short = r"\b(?:[0-9a-f]{1,4}:){1,6}(?::[0-9a-f]{1,4}){1,6}\b|\b[0-9a-f]{2}(?:-[0-9a-f]{2}){5}\b";
+    let has_digit = |s: &str| s.contains(|c: char| c.is_ascii_digit());
+    let text = replace(&text, short, &mut n.addresses, |c| if has_digit(&c[0]) { gone("address") } else { None });
+    let text = replace(&text, r"\+?\(?\d(?:[ .()/-]{0,2}\d){8,18}\b", &mut n.numbers, |c| {
+        let is_date = c[0].as_bytes().windows(10).any(|w| {
+            w.iter().enumerate().all(|(i, b)| if i == 4 || i == 7 { *b == b'-' } else { b.is_ascii_digit() })
+        });
+        let digits = c[0].chars().filter(char::is_ascii_digit).count();
+        // A plain shorter number can be an error of Windows.
+        let grouped = c[0].starts_with('+') || c[0].len() - digits >= 2 || digits >= 13;
+        if grouped && !is_date { gone("number") } else { None }
+    });
     let text = replace(&text, r"[\w+-]+(?:\.[\w+-]+)*\.exe\b", &mut n.apps, |c| {
         if OWN_FILES.iter().any(|f| c[0].eq_ignore_ascii_case(f)) { None } else { gone("app") }
     });
@@ -177,6 +213,13 @@ mod tests {
             ("file:///C:/Users/maria/a.pdf", "[website removed]"),
             ("Notes+.exe hides it, countlet.exe does not", "[app removed] hides it, countlet.exe does not"),
             ("from 192.168.1.20 and fe80:0:0:0:1:2:3:4", "from [address removed] and [address removed]"),
+            ("on fe80::1ff:fe23:4567 or 2001:db8::1, card 00-1A-2b-3C-4d-5E", "on [address removed] or [address removed], card [address removed]"),
+            ("user S-1-5-21-1004336348-1177238915-682003330-512.", "user [account removed]."),
+            ("Password: hunter2, API key=abc and my pin is 1234", "Password: [key removed] API key=[key removed] and my pin is [key removed]"),
+            ("used ghp_16C7e42F292c6912E7710c838347Ae178B4a today", "used [key removed] today"),
+            ("id 3f2504e0-4f89-11d3-9a0c-0305e82c3301", "id [key removed]"),
+            ("call +1 (555) 010-9999 or 030 1234 5678", "call [number removed] or [number removed]"),
+            ("card 4111 1111 1111 1111, 4111111111111111", "card [number removed], [number removed]"),
         ] {
             assert_eq!(cleaned(text), want, "{text}");
         }
@@ -195,6 +238,9 @@ mod tests {
             "fault C0000005 at countlet.exe+1A2B3C",
             "2026-12-23 14:41:07  0.1.0  USAGE-SAVE  failed  10",
             "Countlet 0.1.0, Windows 11, build 26300",
+            "2026-12-23 14:41:07  0.1.0  SETTINGS-SAVE  failed  -2147024891",
+            "panicked at core::slice::index: index 12 of std::vec::Vec, 0x800706BA",
+            "about 1234567890 ms on 2026-12-23 at 14 h",
             "It stopped at 10:15. Then it worked again, e.g. in settings.json",
             "",
         ] {

@@ -9,7 +9,7 @@ use countlet_core::{
     feedback::Crash,
     health::{Health, Problem},
     log::{tidied, Entry, What, DAYS},
-    private::Known,
+    private::{clean, Known},
 };
 use std::{
     fs,
@@ -83,6 +83,9 @@ impl Diag {
         let open = read(OPEN);
         if let Some(c) = read(CRASH).and_then(|t| Crash::parse(&t)) {
             self.write(What::Crashed);
+            // From now on the file holds no private details. The report still says what was replaced.
+            let clean = Crash { why: clean(&c.why, &known()).0, ..c.clone() };
+            let _ = fs::write(self.folder.join(CRASH), clean.text());
             return Some(c);
         }
         let last = Crash::parse(&open?);
@@ -280,8 +283,14 @@ mod tests {
         d.open();
         let c = Crash { version: "0.1.0".into(), at: 5, why: "a.rs:1:2: oops".into() };
         fs::write(dir.join(CRASH), c.text()).unwrap();
-        assert_eq!(d.last_end(i64::MAX), Some(c));
+        assert_eq!(d.last_end(i64::MAX), Some(c.clone()));
         assert_eq!(whats(&d).last(), Some(&What::Crashed));
+        // The note on the disk loses private details, and is still the same crash.
+        let c = Crash { why: r"a.rs:1:2: no C:\Users\maria\x".into(), ..c };
+        fs::write(dir.join(CRASH), c.text()).unwrap();
+        assert_eq!(d.last_end(i64::MAX).as_ref(), Some(&c));
+        let kept = Crash::parse(&fs::read_to_string(dir.join(CRASH)).unwrap()).unwrap();
+        assert_eq!((kept.why.as_str(), kept.mark()), ("a.rs:1:2: no [folder removed]", c.mark()));
         fs::remove_dir_all(dir).unwrap();
     }
 
