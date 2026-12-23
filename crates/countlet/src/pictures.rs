@@ -1,8 +1,17 @@
 //! Draws the settings window without opening it: `cargo test -p countlet pictures -- --ignored`, into target/pictures.
 
 use crate::{
+    rings::show_example,
     rules_page::{both, draw},
-    AppEntry, ComponentRow, Live, SettingsWindow,
+    usage::{
+        figures::{Figures, Reach},
+        store::{KnownApp, Rows},
+    },
+    AppEntry, ComponentRow, Live, PanelWindow, SettingsWindow,
+};
+use countlet_core::{
+    browser::Shown,
+    report::{Span, Stay},
 };
 use slint::{
     platform::{
@@ -130,6 +139,122 @@ fn pictures() {
             c.click(5.0, 5.0);
         }
         c.take(&name("all-closed"));
+    }
+}
+
+/// A made-up day, through the calculations of the real one.
+fn example_day() -> Figures {
+    let app = |name: &str| KnownApp { exe: format!("{name}.exe"), name: name.into() };
+    let site = |name: &str| Shown::Site(name.into());
+    let apps = ["Google Chrome", "Visual Studio Code", "Microsoft Word", "Spotify", "File Explorer"].map(app).to_vec();
+    let sites = vec![site("docs.example"), site("video.example"), site("mail.example"), site("news.example"), Shown::Private];
+    let day = Reach::Today.days();
+    let mut at = day[0] + 9 * 3_600_000;
+    let (mut spans, mut stays) = (Vec::new(), Vec::new());
+    // The app, or a break, and either its minutes or those of each website.
+    type Part<'a> = (Option<usize>, i64, &'a [(usize, i64)]);
+    let parts: [Part; 11] = [
+        (Some(0), 0, &[(2, 9), (0, 24)]),
+        (Some(1), 52, &[]),
+        (Some(0), 0, &[(0, 18), (3, 7)]),
+        (Some(2), 31, &[]),
+        (None, 40, &[]),
+        (Some(4), 4, &[]),
+        (Some(0), 0, &[(1, 28), (2, 6)]),
+        (Some(1), 37, &[]),
+        (Some(3), 6, &[]),
+        (Some(0), 0, &[(0, 11), (4, 5), (1, 14)]),
+        (Some(1), 22, &[]),
+    ];
+    for (app, minutes, seen) in parts {
+        let start = at;
+        for (site, minutes) in seen {
+            stays.push(Stay { start: at, stop: at + minutes * 60_000, span: spans.len(), site: *site });
+            at += minutes * 60_000;
+        }
+        at += minutes * 60_000;
+        if app.is_some() {
+            spans.push(Span { start, stop: at, app });
+        }
+    }
+    Figures::new(Reach::Today, &day, Rows { apps, sites, spans, stays })
+}
+
+const SCALE: f32 = 2.0;
+
+fn take_sharp(paper: &MinimalSoftwareWindow, name: &str, size: (u32, u32)) {
+    let (w, h) = (size.0 * SCALE as u32, size.1 * SCALE as u32);
+    slint::platform::update_timers_and_animations();
+    paper.request_redraw();
+    let mut pixels = vec![Rgb8Pixel::default(); (w * h) as usize];
+    paper.draw_if_needed(|r| {
+        r.render(&mut pixels, w as usize);
+    });
+    let folder = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
+    fs::create_dir_all(&folder).unwrap();
+    let mut file = fs::File::create(folder.join(format!("{name}.ppm"))).unwrap();
+    writeln!(file, "P6 {w} {h} 255").unwrap();
+    file.write_all(&pixels.iter().flat_map(|p| [p.r, p.g, p.b]).collect::<Vec<_>>()).unwrap();
+}
+
+fn sharp_paper() -> Rc<MinimalSoftwareWindow> {
+    let paper = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Paper(paper.clone()))).unwrap();
+    paper.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: SCALE });
+    paper
+}
+
+fn resize(paper: &MinimalSoftwareWindow, size: (u32, u32)) {
+    paper.set_size(PhysicalSize::new(size.0 * SCALE as u32, size.1 * SCALE as u32));
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_websites_in_the_report() {
+    let paper = sharp_paper();
+    let s = SettingsWindow::new().unwrap();
+    let l = s.global::<Live>();
+    l.set_usage_on(true);
+    s.show().unwrap();
+    resize(&paper, SIZE);
+    s.set_page(6);
+    for dark in [true, false] {
+        s.set_dark(dark);
+        for sites in [false, true] {
+            show_example(&l, &example_day(), sites);
+            let look = if dark { "dark" } else { "light" };
+            take_sharp(&paper, &format!("web-report-{look}-{}", if sites { "sites" } else { "apps" }), SIZE);
+        }
+    }
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_websites_in_the_panel() {
+    const PANEL: (u32, u32) = (384, 656);
+    let paper = sharp_paper();
+    let p = PanelWindow::new().unwrap();
+    let l = p.global::<Live>();
+    l.set_usage_on(true);
+    l.set_title("Ready".into());
+    l.set_detail("25-minute timer".into());
+    l.set_short_detail("25-minute timer".into());
+    l.set_minutes(25);
+    l.set_sounds(ModelRc::new(VecModel::from(vec!["None".into(), "Soft bell".into()])));
+    l.set_sound(1);
+    l.on_slice_under(|_, _, _, _, _| -1);
+    p.set_ring(true);
+    p.show().unwrap();
+    resize(&paper, PANEL);
+    show_example(&l, &example_day(), false);
+    for dark in [true, false] {
+        p.set_dark(dark);
+        let look = if dark { "dark" } else { "light" };
+        paper.dispatch_event(WindowEvent::PointerExited);
+        take_sharp(&paper, &format!("web-panel-{look}-apps"), PANEL);
+        // On the name of the browser, the first in the list.
+        paper.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(230.0, 458.0) });
+        take_sharp(&paper, &format!("web-panel-{look}-sites"), PANEL);
     }
 }
 

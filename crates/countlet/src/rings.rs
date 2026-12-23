@@ -316,6 +316,22 @@ impl App {
     }
 }
 
+/// Shows these figures in a window that is only drawn.
+#[cfg(test)]
+pub fn show_example(l: &Live<'_>, f: &Figures, sites: bool) {
+    let inks = colours(&mut Colours::default(), &f.apps);
+    l.set_usage_slices(ModelRc::new(VecModel::from(slice_rows(f, &inks))));
+    l.set_usage_total(length(f.ms).into());
+    l.set_usage_visits(f.visits.to_string().into());
+    l.set_report_rows(ModelRc::new(VecModel::from(report_rows(f, sites, &inks))));
+    l.set_report_blocks(ModelRc::new(VecModel::from(blocks(f, &inks))));
+    l.set_report_marks(ModelRc::new(VecModel::from(marks(f))));
+    l.set_report_time(length(f.ms).into());
+    l.set_report_visits(f.visits.to_string().into());
+    l.set_report_longest(length(f.longest).into());
+    l.set_report_sites(sites);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
