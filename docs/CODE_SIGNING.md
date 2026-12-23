@@ -8,6 +8,16 @@
 
 `Countlet.exe` and `Countlet-Setup.exe`, and nothing else. Both are built from a version tag of this repository by [GitHub Actions](../.github/workflows/release.yml), never on somebody's own computer. Countlet contains no closed-source components.
 
+## Proof of origin
+
+Apart from the signature that Windows checks, GitHub signs a statement for both files that they were built from this repository. With the [GitHub CLI](https://cli.github.com) anyone can check a download. Replace OWNER with the owner of this repository:
+
+```
+gh attestation verify Countlet-Setup.exe -R OWNER/countlet
+```
+
+This does not stop Windows from warning about an unknown publisher. Only the signature above does, in time.
+
 ## Who does what
 
 | Role | Who |

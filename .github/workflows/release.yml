@@ -11,6 +11,8 @@ jobs:
     permissions:
       contents: write
       actions: read
+      id-token: write
+      attestations: write
     env:
       # Set the variable when SignPath Foundation has accepted the project. Until then nothing is signed.
       SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
@@ -62,6 +64,15 @@ jobs:
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 3600
           output-artifact-directory: dist
+
+      # Proof, signed by GitHub, that these files were built here from this repository. Not offered for private ones.
+      - name: Attest where the files come from
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            dist/Countlet.exe
+            dist/Countlet-Setup.exe
 
       - name: Prepare the draft release
         env:
