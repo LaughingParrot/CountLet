@@ -559,8 +559,16 @@ impl<T: Fn(Report)> Thread<T> {
     /// Everything of today, also from before Countlet was opened.
     fn count_today(&mut self, t: Now) {
         self.save();
+        if self.store.is_none() && self.path.exists() {
+            // There was nothing to write, for example because only the desktop is in front.
+            let done = self.try_save(last_input());
+            self.report(done);
+        }
         let (from, to) = (self.day, clock::day_after(self.day));
-        let Some(mut rows) = self.store.as_ref().and_then(|s| s.read(from, to).ok()) else { return };
+        let Some(mut rows) = self.store.as_ref().and_then(|s| s.read(from, to).ok()) else {
+            self.stale = self.path.exists();
+            return;
+        };
         rows.hide(self.watcher.settings());
         let stretch = stretch(&rows, t.at.wall);
         report::clip(&mut rows.spans, &mut rows.stays, from, to);
@@ -892,4 +900,39 @@ fn app_rows(known: Vec<KnownApp>) -> Vec<AppRow> {
     let mut rows: Vec<_> = found.into_values().collect();
     rows.sort_by_key(|r| r.app.name.to_lowercase());
     rows
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::usage::store::RunInfo;
+    use countlet_core::{settings::Limit, usage::Period};
+
+    /// Such as when Countlet opens with Windows: only the desktop is there, so there is nothing to write.
+    #[test]
+    fn earlier_use_counts_even_if_no_app_is_in_front_at_first() {
+        let dir = std::env::temp_dir().join(format!("countlet-early-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("usage.db");
+        let limit = Limit { site: false, name: "a.exe".into(), title: "A".into(), mins: 15 };
+        let (_order, orders) = std::sync::mpsc::channel();
+        let mut t = Thread::new(HWND::default(), path.clone(), |_| {}, orders);
+        t.day = clock::day_start();
+        t.count_today(now());
+        assert!(!path.exists(), "looking makes no file");
+
+        let run = RunInfo { id: 1, exe: "A.exe".into(), name: "A".into(), opened: 0, closed: None };
+        let used = Period { key: 1, start: t.day, stop: t.day + 1000, run: Some(1), ended: Ended::Switched };
+        Store::open(&path).unwrap().write(&[run], &[used], &[]).unwrap();
+        t.count_today(now());
+        assert_eq!(t.care.spent(&limit, now().at.up), 1000);
+
+        // While the file cannot be read, it stays to be done.
+        (t.store, t.stale) = (None, false);
+        t.path = dir.clone();
+        t.count_today(now());
+        assert!(t.stale);
+        drop(t);
+        std::fs::remove_dir_all(dir).ok();
+    }
 }
