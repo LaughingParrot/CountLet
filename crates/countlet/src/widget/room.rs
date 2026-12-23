@@ -1,0 +1,66 @@
+//! Finds room for the widget in a bar.
+
+use super::stage::Stage;
+use countlet_core::gaps::{fit, height_in, Bar, Need, Spot};
+
+/// Heights of the widget.
+const FLOATING: f32 = 44.0;
+const IN_TITLE_BAR: f32 = 27.0;
+const IN_TASKBAR: f32 = 32.0;
+/// Kept free beside the widget.
+const MARGIN: f32 = 8.0;
+
+/// Keeps the current spot as long as it is free, so the widget does not jump around.
+/// Leaves it only when a pill has to shrink, or can be a pill again.
+fn choose(free: &[(i32, i32)], need: Need, now: Option<Spot>, wanted: Option<i32>) -> Option<Spot> {
+    let best = fit(free, need, wanted)?;
+    let Some(now) = now else { return Some(best) };
+    let stays = fit(free, need, Some(now.right)) == Some(now);
+    let could_grow = now.disc && !best.disc;
+    Some(if stays && !could_grow { now } else { best })
+}
+
+/// The spot, and how large the widget is there compared with the floating one.
+pub fn find(stage: &Stage, bar: &Bar, taskbar: bool, now: Option<Spot>, wanted: Option<i32>) -> Option<(Spot, f32)> {
+    let body = &stage.body;
+    let wish = if taskbar { IN_TASKBAR } else { IN_TITLE_BAR };
+    let size = height_in(bar.height as f32 / body.scale(), wish) / FLOATING;
+    let need = Need {
+        pill: body.px(body.pill_width() * size),
+        disc: body.px(FLOATING * size),
+        margin: body.px(MARGIN),
+        only_disc: stage.wants_disc(),
+    };
+    choose(&bar.free, need, now, wanted).map(|spot| (spot, size))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NEED: Need = Need { pill: 100, disc: 34, margin: 10, only_disc: false };
+
+    fn at(right: i32, disc: bool) -> Option<Spot> {
+        Some(Spot { right, disc })
+    }
+
+    #[test]
+    fn a_spot_is_kept_while_it_is_free() {
+        let free = [(0, 300), (400, 900)];
+        assert_eq!(choose(&free, NEED, None, None), at(890, false));
+        assert_eq!(choose(&free, NEED, at(200, false), None), at(200, false), "more room elsewhere is no reason to move");
+        assert_eq!(choose(&free, NEED, at(350, false), None), at(890, false), "something is there now");
+        assert_eq!(choose(&free, NEED, at(350, false), Some(250)), at(250, false));
+        assert_eq!(choose(&[], NEED, at(200, false), None), None);
+    }
+
+    #[test]
+    fn a_disc_becomes_a_pill_again_when_there_is_room() {
+        assert_eq!(choose(&[(0, 60)], NEED, at(200, false), None), at(50, true));
+        assert_eq!(choose(&[(0, 60)], NEED, at(50, true), None), at(50, true));
+        assert_eq!(choose(&[(0, 60), (100, 400)], NEED, at(50, true), None), at(390, false));
+        // The user's own disc stays where it is.
+        let disc = Need { only_disc: true, ..NEED };
+        assert_eq!(choose(&[(0, 60), (100, 400)], disc, at(50, true), None), at(50, true));
+    }
+}

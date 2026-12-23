@@ -1,0 +1,301 @@
+//! The page for reminders and limits.
+
+use super::{
+    boxes, pause_until,
+    questions::{Question, Questions},
+    rules::{rules_text, RulesPage},
+    strings, Page, Place,
+};
+use crate::{
+    lists::{at, put_all},
+    parts::{message::Speaker, saved::Saved, views::Views},
+    signal::Me,
+    tracking::Tracking,
+    usage::{Ask, Report},
+    win::{clock, toast},
+    LimitRow, Live,
+};
+use countlet_core::{
+    report::length,
+    rules::{Kind, Rules},
+    settings::{HealthSettings, Limit},
+    status::{paused_text, short_length},
+};
+use slint::{SharedString, VecModel};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+/// Minutes that can be chosen.
+const BREAKS: [u16; 7] = [20, 30, 40, 50, 60, 90, 120];
+const LIMITS: [u16; 11] = [15, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480];
+
+pub struct CarePage {
+    me: Me<CarePage>,
+    saved: Rc<Saved>,
+    tracking: Rc<Tracking>,
+    questions: Rc<Questions>,
+    rules: Rc<RulesPage>,
+    views: Rc<Views>,
+    speaker: Rc<dyn Speaker>,
+    /// The interval of the regular reminder as it is being typed.
+    typed: Cell<Option<(i32, i32, i32)>>,
+    /// Today's milliseconds for each limit.
+    spent: RefCell<Vec<i64>>,
+    rows: Rc<VecModel<LimitRow>>,
+    /// The notes of Countlet are turned off in Windows.
+    blocked: Cell<bool>,
+}
+
+fn minutes_text(mins: u16) -> String {
+    short_length(u32::from(mins) * 60)
+}
+
+/// The closest entry, because the file can hold any number.
+fn closest(all: &[u16], mins: u16) -> i32 {
+    all.iter().enumerate().min_by_key(|(_, m)| m.abs_diff(mins)).map_or(-1, |(i, _)| i as i32)
+}
+
+fn limit_row(l: &Limit, spent: i64, now: i64) -> LimitRow {
+    let free = l.is_free(now);
+    let used = match spent {
+        _ if free => "Unlimited until midnight".into(),
+        ..60_000 => "Not used today".into(),
+        _ => format!("{} used today", length(spent)),
+    };
+    let part = (spent as f64 / (f64::from(l.mins) * 60_000.0)).clamp(0.0, 1.0) as f32;
+    LimitRow { name: l.title.as_str().into(), used: used.into(), part, choice: closest(&LIMITS, l.mins), pause: l.pause, free }
+}
+
+/// `what` is what cannot work without usage tracking.
+pub(super) fn needs_tracking(what: &str) -> Question {
+    let detail = format!("{what} to know when you use this computer and which app is in front. This data stays on this computer.");
+    Question::new("Turn on usage tracking too?", &detail, "Turn on")
+}
+
+/// What the lists on this page offer.
+pub fn set_choices(l: &Live<'_>) {
+    l.set_break_choices(strings(BREAKS.map(minutes_text)));
+    l.set_limit_choices(strings(LIMITS.map(|m| format!("{} a day", minutes_text(m)))));
+}
+
+impl CarePage {
+    pub fn new(
+        saved: Rc<Saved>,
+        tracking: Rc<Tracking>,
+        questions: Rc<Questions>,
+        rules: Rc<RulesPage>,
+        views: Rc<Views>,
+        speaker: Rc<dyn Speaker>,
+    ) -> Rc<Self> {
+        Rc::new_cyclic(|me| CarePage {
+            me: Me::new(me),
+            saved,
+            tracking,
+            questions,
+            rules,
+            views,
+            speaker,
+            typed: Cell::new(None),
+            spent: RefCell::default(),
+            rows: Rc::default(),
+            blocked: Cell::new(false),
+        })
+    }
+
+    fn turn(&self, on: bool) {
+        if on && !self.tracking.is_on() {
+            return self.questions.ask(needs_tracking("Reminders need"), self.me.call(|p| {
+                p.tracking.change(|u| (u.on, u.paused_until) = (true, None));
+                p.turn(true);
+            }));
+        }
+        self.tracking.change_care(|h| h.on = on);
+        if on {
+            self.look();
+        }
+    }
+
+    fn look(&self) {
+        let (limits, pause) = {
+            let h = &self.saved.settings().borrow().health;
+            (h.limits.clone(), h.paused_until)
+        };
+        if pause.is_some_and(|t| t <= clock::utc()) {
+            self.tracking.change_care(|h| h.paused_until = None);
+        }
+        self.blocked.set(toast::is_blocked());
+        self.tracking.ask(Ask::Spent(limits));
+    }
+
+    /// The boxes were left, or their window closes.
+    fn end_regular(&self) {
+        let Some((h, m, s)) = self.typed.take() else { return };
+        let part = |n: i32, unit: u32| n.max(0) as u32 * unit;
+        let range = HealthSettings::REGULAR;
+        let secs = (part(h, 3600) + part(m, 60) + part(s, 1)).clamp(*range.start(), *range.end());
+        self.tracking.change_care(|h| h.regular_secs = secs);
+    }
+
+    fn save_rules(&self, which: i32, text: &str) {
+        let rules = Rules::new(Kind::Apps, text);
+        if !rules.faults().is_empty() {
+            return;
+        }
+        self.rules.close_editor();
+        self.tracking.change_care(|h| match which {
+            1 => h.regular_except = rules,
+            _ => h.quiet_apps = rules,
+        });
+    }
+
+    fn add_limit(&self, kind: i32, i: i32, choice: i32, pause: bool) {
+        let (known, site) = (&self.tracking.known, kind == 1);
+        let i = usize::try_from(i).unwrap_or(usize::MAX);
+        let found = if site {
+            known.sites.borrow().get(i).map(|s| (s.clone(), s.clone()))
+        } else {
+            known.apps.borrow().get(i).map(|r| (r.app.exe.to_lowercase(), r.app.name.clone()))
+        };
+        let (Some((name, title)), Some(mins)) = (found, at(&LIMITS, choice)) else { return };
+        if self.saved.settings().borrow().health.limits.len() >= HealthSettings::MOST_LIMITS {
+            return self.speaker.say("You have reached the maximum number of limits");
+        }
+        self.tracking.change_care(|h| h.set_limit(Limit { site, name, title, mins, pause, free_until: None }));
+        self.look();
+    }
+
+    fn connect_limits(&self, l: &Live<'_>) {
+        l.set_limits(self.rows.clone().into());
+        let f = self.me.link(|p, (row, choice): (i32, i32)| {
+            let (Ok(row), Some(mins)) = (usize::try_from(row), at(&LIMITS, choice)) else { return };
+            p.tracking.change_care(|h| {
+                if let Some(l) = h.limits.get_mut(row) {
+                    l.mins = mins;
+                }
+            });
+        });
+        l.on_choose_limit(move |row, choice| f((row, choice)));
+        let f = self.me.link(|p, (row, pause): (i32, bool)| {
+            p.tracking.change_care(|h| {
+                if let Some(l) = usize::try_from(row).ok().and_then(|i| h.limits.get_mut(i)) {
+                    l.pause = pause;
+                }
+            });
+        });
+        l.on_set_limit_pause(move |row, pause| f((row, pause)));
+        l.on_restore_limit(self.me.link(|p, row: i32| {
+            let of = |i: usize| p.saved.settings().borrow().health.limits.get(i).map(|l| (l.site, l.name.clone()));
+            if let Some((site, name)) = usize::try_from(row).ok().and_then(of) {
+                p.tracking.set_free(site, &name, false);
+            }
+        }));
+        l.on_remove_limit(self.me.link(|p, row: i32| {
+            let row = usize::try_from(row).unwrap_or(usize::MAX);
+            if row < p.spent.borrow().len() {
+                p.spent.borrow_mut().remove(row);
+            }
+            p.tracking.change_care(|h| {
+                if row < h.limits.len() {
+                    h.limits.remove(row);
+                }
+            });
+        }));
+        let f = self.me.link(|p, (kind, i, choice, pause): (i32, i32, i32, bool)| p.add_limit(kind, i, choice, pause));
+        l.on_add_limit(move |kind, i, choice, pause| f((kind, i, choice, pause)));
+    }
+
+    fn connect_quiet(&self, l: &Live<'_>) {
+        l.on_pause_care(self.me.link(|p, how| p.tracking.change_care(|h| h.paused_until = pause_until(how))));
+        l.on_set_care_full(self.me.link(|p, on| p.tracking.change_care(|h| h.quiet_in_full = on)));
+        l.on_set_care_calls(self.me.link(|p, on| p.tracking.change_care(|h| h.quiet_in_calls = on)));
+        let f = self.me.link(|p, (which, text): (i32, SharedString)| p.save_rules(which, &text));
+        l.on_save_care_rules(move |which, text| f((which, text)));
+    }
+}
+
+impl Page for CarePage {
+    fn connect(&self, l: &Live<'_>) {
+        set_choices(l);
+        self.connect_limits(l);
+        self.connect_quiet(l);
+        l.on_look_at_care(self.me.call(CarePage::look));
+        l.on_set_care(self.me.link(CarePage::turn));
+        l.on_set_break(self.me.link(|p, on| p.tracking.change_care(|h| h.break_on = on)));
+        l.on_choose_break(self.me.link(|p, i| {
+            if let Some(mins) = at(&BREAKS, i) {
+                p.tracking.change_care(|h| h.break_mins = mins);
+            }
+        }));
+        l.on_set_regular(self.me.link(|p, on| p.tracking.change_care(|h| h.regular_on = on)));
+        let f = self.me.link(|p, typed| {
+            p.typed.set(Some(typed));
+            p.views.fill();
+        });
+        l.on_type_regular(move |h, m, s| f((h, m, s)));
+        l.on_end_regular(self.me.call(CarePage::end_regular));
+    }
+
+    fn fill(&self, views: &Views) {
+        let s = self.saved.settings().borrow();
+        let (h, now) = (&s.health, clock::utc());
+        let state = match h.on {
+            false if s.usage.on => "Off",
+            false => "Off. Usage tracking turns on with this",
+            true if s.usage.is_paused(now) => "Paused together with usage tracking",
+            true if self.blocked.get() => "Notifications for Countlet are turned off in Windows",
+            true => "On. Uses your usage data on this computer",
+        };
+        let left = h.paused_until.map_or(0, |until| (until - now).max(0)) as u64;
+        let paused = if left > 0 { paused_text(left / 1000, clock::secs_of_day()) } else { String::new() };
+        let (hr, min, sec) = self.typed.get().unwrap_or(boxes(h.regular_secs));
+        let spent = self.spent.borrow();
+        let of = |i: usize| spent.get(i).copied().unwrap_or(0);
+        put_all(&self.rows, h.limits.iter().enumerate().map(|(i, l)| limit_row(l, of(i), now)).collect());
+        let (quiet, except) = (rules_text(&h.quiet_apps), rules_text(&h.regular_except));
+        views.each(|l| {
+            l.set_care_on(h.on);
+            l.set_care_state(state.into());
+            l.set_break_on(h.break_on);
+            l.set_break_choice(closest(&BREAKS, h.break_mins));
+            l.set_regular_on(h.regular_on);
+            l.set_regular_hours(hr);
+            l.set_regular_minutes(min);
+            l.set_regular_seconds(sec);
+            l.set_regular_rules(h.regular_except.text().into());
+            l.set_regular_text(except.as_str().into());
+            l.set_care_paused(paused.as_str().into());
+            l.set_care_full(h.quiet_in_full);
+            l.set_care_calls(h.quiet_in_calls);
+            l.set_quiet_rules(h.quiet_apps.text().into());
+            l.set_quiet_text(quiet.as_str().into());
+        });
+    }
+
+    fn news(&self, r: &Report) {
+        if let Report::Spent(all) = r {
+            self.spent.replace(all.clone());
+        }
+    }
+
+    fn leave(&self, _: Place) {
+        self.end_regular();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{super::HOUR, *};
+
+    #[test]
+    fn a_limit_in_the_list() {
+        let l = Limit { site: false, name: "a.exe".into(), title: "A".into(), mins: 120, ..Default::default() };
+        let r = limit_row(&l, 72 * 60_000, 0);
+        assert_eq!((r.used.as_str(), r.choice), ("1 h 12 min used today", 5));
+        assert!((r.part - 0.6).abs() < 0.001);
+        assert_eq!((limit_row(&l, 0, 0).used.as_str(), limit_row(&l, 9 * HOUR, 0).part), ("Not used today", 1.0));
+        let free = limit_row(&Limit { free_until: Some(HOUR), ..l }, 9 * HOUR, 0);
+        assert_eq!((free.used.as_str(), free.free), ("Unlimited until midnight", true));
+    }
+}

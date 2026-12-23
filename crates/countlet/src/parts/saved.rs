@@ -1,6 +1,6 @@
 //! The settings in memory and their file.
 
-use crate::diag;
+use crate::{diag, signal::Signal};
 use countlet_core::{
     health::Problem,
     settings::{set_aside, Settings},
@@ -25,6 +25,8 @@ pub struct Saved {
     in_the_way: Cell<bool>,
     soon: Timer,
     failures: Cell<u8>,
+    /// The settings are different now.
+    pub change: Signal,
 }
 
 impl Saved {
@@ -43,6 +45,7 @@ impl Saved {
             in_the_way: Cell::new(in_the_way),
             soon: Timer::default(),
             failures: Cell::new(0),
+            change: Signal::default(),
         })
     }
 
@@ -53,6 +56,19 @@ impl Saved {
     /// Where the copy of the user's own sound is kept.
     pub fn own_sound(&self) -> PathBuf {
         self.path.with_file_name("own-sound.wav")
+    }
+
+    /// Changes the settings, tells about it and saves them.
+    pub fn set<T>(self: &Rc<Self>, f: impl FnOnce(&mut Settings) -> T) -> T {
+        let answer = f(&mut self.settings.borrow_mut());
+        self.changed();
+        answer
+    }
+
+    /// For changes that were made in several steps.
+    pub fn changed(self: &Rc<Self>) {
+        self.change.send(());
+        self.save();
     }
 
     /// Saves shortly after the last change.

@@ -1,19 +1,21 @@
 //! The rings of today and the usage report.
 
+use super::{Page, Place};
 use crate::{
-    app::App,
     lists::put_all,
+    parts::views::Views,
+    signal::Me,
+    tracking::Tracking,
     usage::{
         figures::{AppTime, Figures, Reach, SiteTime},
-        Ask,
+        Report,
     },
-    win::clock,
+    win::clock::{self, text_at},
     Live, ReportBlock, ReportDay, ReportMark, ReportRow, SiteLine, UsageSlice,
 };
 use countlet_core::{
     browser::Shown,
     report::{length, percent, slice_at, slices, visits, Colours, TOP},
-    status::clock_text,
 };
 use slint::{Model, ModelRc, VecModel};
 use std::{
@@ -26,10 +28,13 @@ const OTHER: i32 = TOP as i32;
 const NOT_RECORDED: i32 = OTHER + 1;
 const MOST_ROWS: usize = 30;
 const TOP_SITES: usize = 3;
+const REPORT_PAGE: i32 = 6;
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
-#[derive(Default)]
-pub struct Rings {
+pub struct RingsPage {
+    me: Me<RingsPage>,
+    tracking: Rc<Tracking>,
+    views: Rc<Views>,
     colours: RefCell<Colours>,
     today: RefCell<Option<Figures>>,
     report: RefCell<Option<Figures>>,
@@ -42,22 +47,6 @@ pub struct Rings {
     blocks: Rc<VecModel<ReportBlock>>,
     marks: Rc<VecModel<ReportMark>>,
     days: Rc<VecModel<ReportDay>>,
-}
-
-impl Rings {
-    fn reach(&self) -> Reach {
-        if self.week.get() {
-            Reach::Week
-        } else {
-            Reach::Today
-        }
-    }
-
-    /// What was deleted must not stay in sight.
-    pub fn forget(&self) {
-        self.today.take();
-        self.report.take();
-    }
 }
 
 fn site_name(s: &Shown) -> &str {
@@ -152,11 +141,6 @@ fn report_rows(f: &Figures, sites: bool, inks: &[i32]) -> Vec<ReportRow> {
     rows
 }
 
-/// "9:05 AM".
-pub fn time_at(ms: i64) -> String {
-    clock::local(ms).map_or(String::new(), |t| clock_text(u64::from(t.wHour) * 3600 + u64::from(t.wMinute) * 60))
-}
-
 fn blocks(f: &Figures, inks: &[i32]) -> Vec<ReportBlock> {
     let t = &f.timeline;
     let at = |part: f32| t.start + (f64::from(part) * (t.stop - t.start) as f64) as i64;
@@ -165,7 +149,7 @@ fn blocks(f: &Figures, inks: &[i32]) -> Vec<ReportBlock> {
             Some(a) => (f.apps[a].app.name.as_str(), inks.get(a).copied().unwrap_or(OTHER)),
             None => ("No data", NOT_RECORDED),
         };
-        let (from, to) = (time_at(at(b.from)), time_at(at(b.to)));
+        let (from, to) = (text_at(at(b.from)), text_at(at(b.to)));
         let text = if from == to { format!("{name}, {from}") } else { format!("{name}, {from} to {to}") };
         ReportBlock { from: b.from, to: b.to, colour, text: text.into() }
     };
@@ -173,7 +157,7 @@ fn blocks(f: &Figures, inks: &[i32]) -> Vec<ReportBlock> {
 }
 
 fn marks(f: &Figures) -> Vec<ReportMark> {
-    let mark = |(from, ms): &(f32, i64)| ReportMark { from: *from, text: time_at(*ms).replace(":00", "").into() };
+    let mark = |(from, ms): &(f32, i64)| ReportMark { from: *from, text: text_at(*ms).replace(":00", "").into() };
     f.timeline.marks.iter().map(mark).collect()
 }
 
@@ -186,55 +170,108 @@ fn days(f: &Figures) -> Vec<ReportDay> {
     f.days.iter().map(day).collect()
 }
 
-impl App {
-    pub fn ask_figures(&self, reach: Reach) {
-        let settings = self.settings().borrow().usage.clone();
-        self.usage().borrow().ask(Ask::Figures(reach, settings));
+impl RingsPage {
+    pub fn new(tracking: Rc<Tracking>, views: Rc<Views>) -> Rc<Self> {
+        Rc::new_cyclic(|me| RingsPage {
+            me: Me::new(me),
+            tracking,
+            views,
+            colours: RefCell::default(),
+            today: RefCell::new(None),
+            report: RefCell::new(None),
+            held: Cell::new(false),
+            week: Cell::new(false),
+            sites: Cell::new(false),
+            slices: Rc::default(),
+            rows: Rc::default(),
+            blocks: Rc::default(),
+            marks: Rc::default(),
+            days: Rc::default(),
+        })
+    }
+
+    fn reach(&self) -> Reach {
+        if self.week.get() {
+            Reach::Week
+        } else {
+            Reach::Today
+        }
     }
 
     /// After something was changed or deleted.
-    pub fn ask_all_figures(&self) {
-        self.ask_figures(Reach::Today);
-        if self.dialogs.rings.week.get() {
-            self.ask_figures(Reach::Week);
+    pub fn ask_again(&self) {
+        self.tracking.ask_figures(Reach::Today);
+        if self.week.get() {
+            self.tracking.ask_figures(Reach::Week);
         }
     }
 
-    pub fn take_figures(&self, f: Figures) {
-        let r = &self.dialogs.rings;
-        if f.reach == r.reach() {
-            r.report.replace(Some(f.clone()));
-        }
-        if f.reach == Reach::Today {
-            r.today.replace(Some(f));
+    fn hold(&self, on: bool) {
+        if self.held.replace(on) && !on {
+            self.views.fill();
         }
     }
 
-    pub fn fill_rings(&self, trouble: bool) {
-        let r = &self.dialogs.rings;
+    fn choose_week(&self, week: bool) {
+        if self.week.replace(week) != week {
+            self.report.take();
+            if !week {
+                self.report.replace(self.today.borrow().clone());
+            }
+            self.views.fill();
+            self.tracking.ask_figures(self.reach());
+        }
+    }
+}
+
+impl Page for RingsPage {
+    fn connect(&self, l: &Live<'_>) {
+        l.set_usage_slices(self.slices.clone().into());
+        l.set_report_rows(self.rows.clone().into());
+        l.set_report_blocks(self.blocks.clone().into());
+        l.set_report_marks(self.marks.clone().into());
+        l.set_report_days(self.days.clone().into());
+        l.on_hold_usage(self.me.link(RingsPage::hold));
+        let rows = self.slices.clone();
+        l.on_slice_under(move |by_visits, x, y, inner, outer| {
+            let place = |s: UsageSlice| if by_visits { (s.visits_from, s.visits_length) } else { (s.from, s.length) };
+            let all: Vec<_> = rows.iter().map(place).collect();
+            slice_at(&all, x, y, inner, outer).map_or(-1, |i| i as i32)
+        });
+        l.on_open_report(self.me.call(|p| p.views.open_page(REPORT_PAGE)));
+        l.on_look_at_report(self.me.call(|p| p.tracking.ask_figures(p.reach())));
+        l.on_choose_report_week(self.me.link(RingsPage::choose_week));
+        l.on_choose_report_sites(self.me.link(|p, sites| {
+            p.sites.set(sites);
+            p.views.fill();
+        }));
+    }
+
+    fn fill(&self, views: &Views) {
+        let trouble = !self.tracking.known.trouble.get().is_empty();
         let cannot = "Couldn't load your usage";
-        if !r.held.get() {
-            let today = r.today.borrow();
+        if !self.held.get() {
+            let today = self.today.borrow();
             let f = today.as_ref().filter(|_| !trouble);
-            let rows = f.map_or(Vec::new(), |f| slice_rows(f, &colours(&mut r.colours.borrow_mut(), &f.apps)));
-            put_all(&r.slices, rows);
+            let rows = f.map_or(Vec::new(), |f| slice_rows(f, &colours(&mut self.colours.borrow_mut(), &f.apps)));
+            put_all(&self.slices, rows);
             let (total, count) = f.map_or(("–".into(), "–".into()), |f| (length(f.ms), f.visits.to_string()));
             let empty = if trouble { cannot } else if f.is_some() { "No usage recorded today" } else { "" };
-            self.each_live(|l| {
+            views.each(|l| {
                 l.set_usage_total(total.as_str().into());
                 l.set_usage_visits(count.as_str().into());
                 l.set_usage_empty(empty.into());
             });
         }
-        let report = r.report.borrow();
+        let report = self.report.borrow();
         let Some(f) = report.as_ref().filter(|_| !trouble) else {
-            put_all(&r.rows, Vec::new());
-            put_all(&r.blocks, Vec::new());
-            put_all(&r.marks, Vec::new());
-            put_all(&r.days, Vec::new());
-            return self.each_live(|l| {
-                l.set_report_week(r.week.get());
-                l.set_report_sites(r.sites.get());
+            put_all(&self.rows, Vec::new());
+            put_all(&self.blocks, Vec::new());
+            put_all(&self.marks, Vec::new());
+            put_all(&self.days, Vec::new());
+            return views.each(|l| {
+                l.set_report_week(self.week.get());
+                l.set_report_sites(self.sites.get());
                 l.set_report_time("–".into());
                 l.set_report_visits("–".into());
                 l.set_report_longest("–".into());
@@ -242,20 +279,20 @@ impl App {
                 l.set_report_no_sites("".into());
             });
         };
-        let inks = colours(&mut r.colours.borrow_mut(), &f.apps);
-        put_all(&r.rows, report_rows(f, r.sites.get(), &inks));
-        put_all(&r.blocks, blocks(f, &inks));
-        put_all(&r.marks, marks(f));
-        put_all(&r.days, days(f));
-        let on = self.settings().borrow().usage.on;
-        let empty = match (on, r.week.get()) {
+        let inks = colours(&mut self.colours.borrow_mut(), &f.apps);
+        put_all(&self.rows, report_rows(f, self.sites.get(), &inks));
+        put_all(&self.blocks, blocks(f, &inks));
+        put_all(&self.marks, marks(f));
+        put_all(&self.days, days(f));
+        let on = self.tracking.is_on();
+        let empty = match (on, self.week.get()) {
             (false, _) => "No usage recorded. Usage tracking is off.",
             (true, false) => "No usage recorded today",
             (true, true) => "No usage recorded in the last 7 days",
         };
-        self.each_live(|l| {
-            l.set_report_week(r.week.get());
-            l.set_report_sites(r.sites.get());
+        views.each(|l| {
+            l.set_report_week(self.week.get());
+            l.set_report_sites(self.sites.get());
             l.set_report_time(length(f.ms).into());
             l.set_report_visits(f.visits.to_string().into());
             l.set_report_longest(length(f.longest).into());
@@ -264,43 +301,28 @@ impl App {
         });
     }
 
-    pub fn hold_rings(&self, on: bool) {
-        if self.dialogs.rings.held.replace(on) && !on {
-            self.fill();
+    fn news(&self, r: &Report) {
+        match r {
+            Report::Figures(f) => {
+                if f.reach == self.reach() {
+                    self.report.replace(Some(Figures::clone(f)));
+                }
+                if f.reach == Reach::Today {
+                    self.today.replace(Some(Figures::clone(f)));
+                }
+            }
+            Report::Deleted(true) => {
+                // What was deleted must not stay in sight.
+                self.today.take();
+                self.report.take();
+                self.ask_again();
+            }
+            _ => {}
         }
     }
 
-    pub fn connect_rings(&self, l: &Live<'_>) {
-        let r = &self.dialogs.rings;
-        l.set_usage_slices(r.slices.clone().into());
-        l.set_report_rows(r.rows.clone().into());
-        l.set_report_blocks(r.blocks.clone().into());
-        l.set_report_marks(r.marks.clone().into());
-        l.set_report_days(r.days.clone().into());
-        l.on_hold_usage(self.link(App::hold_rings));
-        let rows = r.slices.clone();
-        l.on_slice_under(move |by_visits, x, y, inner, outer| {
-            let place = |s: UsageSlice| if by_visits { (s.visits_from, s.visits_length) } else { (s.from, s.length) };
-            let all: Vec<_> = rows.iter().map(place).collect();
-            slice_at(&all, x, y, inner, outer).map_or(-1, |i| i as i32)
-        });
-        l.on_open_report(self.callback(|a| a.open_report()));
-        l.on_look_at_report(self.callback(|a| a.ask_figures(a.dialogs.rings.reach())));
-        l.on_choose_report_week(self.link(|a, week| {
-            let r = &a.dialogs.rings;
-            if r.week.replace(week) != week {
-                r.report.take();
-                if !week {
-                    r.report.replace(r.today.borrow().clone());
-                }
-                a.fill();
-                a.ask_figures(r.reach());
-            }
-        }));
-        l.on_choose_report_sites(self.link(|a, sites| {
-            a.dialogs.rings.sites.set(sites);
-            a.fill();
-        }));
+    fn leave(&self, _: Place) {
+        self.held.set(false);
     }
 }
 

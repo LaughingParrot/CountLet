@@ -1,3 +1,4 @@
+use countlet_core::status::clock_text;
 use std::time::Duration;
 use windows::Win32::{
     Foundation::{FILETIME, SYSTEMTIME},
@@ -78,6 +79,11 @@ pub fn local(ms: i64) -> Option<SYSTEMTIME> {
         SystemTimeToTzSpecificLocalTime(None, &world, &mut local).ok()?;
     }
     Some(local)
+}
+
+/// "9:05 AM".
+pub fn text_at(ms: i64) -> String {
+    local(ms).map_or(String::new(), |t| clock_text(u64::from(t.wHour) * 3600 + u64::from(t.wMinute) * 60))
 }
 
 fn midnight_of(today: SYSTEMTIME) -> i64 {

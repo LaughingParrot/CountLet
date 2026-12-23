@@ -1,13 +1,17 @@
 //! Draws the settings window without opening it: `cargo test -p countlet pictures -- --ignored`, into target/pictures.
 
 use crate::{
-    rings::show_example,
-    rules_page::{both, draw},
+    pages::{
+        care,
+        help::{readable, LICENCES, PRIVACY},
+        rings::show_example,
+        rules::{both, draw},
+        sleep::{self, draw_nights},
+    },
     usage::{
         figures::{Figures, Reach},
         store::{KnownApp, Rows},
     },
-    care_page::{draw_nights, set_choices},
     AppEntry, ClickCell, ClickRow, ComponentRow, CoverWindow, LimitRow, Live, PanelWindow, SettingsWindow, ShortcutRow,
     SpentWindow, WidgetState, WidgetWindow,
 };
@@ -103,8 +107,8 @@ fn pictures() {
         row("Alert sound", 2, "Couldn't play the alert sound"),
         row("AI access", 1, "Off"),
     ])));
-    l.set_licences(crate::help_page::LICENCES.into());
-    l.set_privacy(crate::help_page::readable(crate::help_page::PRIVACY).into());
+    l.set_licences(LICENCES.into());
+    l.set_privacy(readable(PRIVACY).into());
     s.show().unwrap();
     paper.set_size(PhysicalSize::new(SIZE.0, SIZE.1));
     for dark in [true, false] {
@@ -289,7 +293,8 @@ fn pictures_of_health() {
     let paper = sharp_paper();
     let s = SettingsWindow::new().unwrap();
     let l = s.global::<Live>();
-    set_choices(&l);
+    care::set_choices(&l);
+    sleep::set_choices(&l);
     l.set_care_state("On. Uses your usage data on this computer".into());
     l.set_break_on(true);
     l.set_break_choice(3);

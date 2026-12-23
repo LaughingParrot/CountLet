@@ -1,0 +1,83 @@
+//! Shows where the widget would sit if it were dropped now.
+
+use super::{
+    room,
+    seat::Sitting,
+    stage::{right_middle, Stage},
+};
+use crate::{
+    parts::ghost::Ghost,
+    win::{bars, window},
+};
+use countlet_core::{gaps::Bar, settings::SnapSettings};
+use std::{cell::RefCell, collections::HashMap};
+use windows::Win32::Foundation::HWND;
+
+/// How far below the top of a window its title bar can be aimed at.
+const NEAR: f32 = 48.0;
+
+#[derive(Default)]
+pub struct Aim {
+    /// What is known about the bars under the current drag. Nothing yet means that it was asked.
+    seen: RefCell<HashMap<isize, Option<(String, Bar)>>>,
+    target: RefCell<Option<Sitting>>,
+    ghost: Ghost,
+}
+
+impl Aim {
+    pub fn start(&self) {
+        self.seen.borrow_mut().clear();
+    }
+
+    pub fn learn(&self, window: isize, bar: Option<(String, Bar)>) {
+        self.seen.borrow_mut().insert(window, bar);
+    }
+
+    /// Gives a window whose bar has to be read first.
+    pub fn look(&self, stage: &Stage, s: &SnapSettings) -> Option<isize> {
+        let under = bar_under(stage, s);
+        let known = under.and_then(|(h, taskbar)| Some((h, taskbar, self.seen.borrow().get(&(h.0 as isize)).cloned()?)));
+        let target = known.and_then(|(h, taskbar, bar)| landing(stage, h, taskbar, bar?));
+        let spot = target.as_ref().and_then(|t| stage.rect_of(t));
+        self.target.replace(target.filter(|_| spot.is_some()));
+        match spot {
+            Some(r) => self.ghost.show(r),
+            None => self.ghost.hide(),
+        }
+        let id = under?.0 .0 as isize;
+        if self.seen.borrow().contains_key(&id) {
+            return None;
+        }
+        self.learn(id, None);
+        Some(id)
+    }
+
+    /// The widget was let go. Gives where it sits from now on, unless it floats.
+    pub fn finish(&self) -> Option<Sitting> {
+        self.ghost.hide();
+        self.seen.borrow_mut().clear();
+        self.target.take()
+    }
+}
+
+/// The window or taskbar whose bar the widget is held over, and whether it is a taskbar.
+fn bar_under(stage: &Stage, s: &SnapSettings) -> Option<(HWND, bool)> {
+    let mouse = window::cursor();
+    let under = |h: &HWND| s.taskbar && window::bounds(*h).is_some_and(|b| b.contains(mouse, 0));
+    if let Some(h) = bars::taskbars().into_iter().find(under) {
+        return Some((h, true));
+    }
+    let r = stage.body.shape();
+    let (right, middle) = right_middle(r);
+    let h = bars::window_at((right - r.w / 2, middle)).filter(|_| s.title_bar)?;
+    let f = window::frame(h)?;
+    let top = f.y.max(window::screen_at((f.x + f.w / 2, f.y + f.h / 2)).map_or(f.y, |s| s.all.y));
+    (middle - top < stage.body.px(NEAR)).then_some((h, false))
+}
+
+fn landing(stage: &Stage, h: HWND, taskbar: bool, (app, bar): (String, Bar)) -> Option<Sitting> {
+    let f = if taskbar { window::bounds(h) } else { window::frame(h) }?;
+    let wanted = right_middle(stage.body.shape()).0 - f.x;
+    let (spot, size) = room::find(stage, &bar, taskbar, None, Some(wanted))?;
+    Some(Sitting { window: h.0 as isize, taskbar, app, off: bar.width - spot.right, bar, disc: spot.disc, size })
+}

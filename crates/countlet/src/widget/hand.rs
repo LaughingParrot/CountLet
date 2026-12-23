@@ -1,0 +1,294 @@
+//! What the user does with the mouse on the widget, and the small icon that shows what a click would do.
+
+use super::{away::Away, snap::Snap, stage::Stage};
+use crate::{
+    parts::{
+        grip::{Pull, Released},
+        views::Views,
+    },
+    signal::{Me, Signal},
+    win::window,
+    IconKind,
+};
+use countlet_core::{
+    clicks::{hover_icon, no_action_message, Click, ClickAction, Column, HoverIcon},
+    engine::{Action, Mode, View},
+    geometry::{self, Rect},
+    settings::Shape,
+};
+use slint::{
+    winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor},
+    ComponentHandle, Timer, TimerMode,
+};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+const DRAG_START: f32 = 4.0;
+const FRAME: Duration = Duration::from_millis(8);
+const KEYS: Duration = Duration::from_millis(50);
+
+pub struct Hand {
+    me: Me<Hand>,
+    stage: Rc<Stage>,
+    snap: Rc<Snap>,
+    away: Rc<Away>,
+    views: Rc<Views>,
+    drag_check: Timer,
+    key_check: Timer,
+    /// The mouse is over the working widget in the settings window.
+    face_hovered: Cell<bool>,
+    /// A click that opens the quick panel.
+    pub wants_panel: Signal,
+}
+
+fn held_click() -> Click {
+    let (ctrl, shift) = window::keys();
+    Click::from_keys(ctrl, shift)
+}
+
+impl Hand {
+    pub fn new(stage: Rc<Stage>, snap: Rc<Snap>, away: Rc<Away>, views: Rc<Views>) -> Rc<Self> {
+        let hand = Rc::new_cyclic(|me| Hand {
+            me: Me::new(me),
+            stage,
+            snap,
+            away,
+            views,
+            drag_check: Timer::default(),
+            key_check: Timer::default(),
+            face_hovered: Cell::new(false),
+            wants_panel: Signal::default(),
+        });
+        hand.connect();
+        hand
+    }
+
+    fn connect(&self) {
+        let ui = &self.stage.body.ui;
+        ui.on_pressed(self.me.call(Hand::press));
+        ui.on_dragged(self.me.call(Hand::drag));
+        ui.on_released(self.me.call(Hand::release));
+        ui.on_hovered(self.me.link(Hand::hover));
+        self.stage.concealed.connect(self.me.link(|h, ()| h.hover(false)));
+        // Another display scale: every size in pixels is different now.
+        let rescaled = Rc::new(self.me.call(|h| {
+            h.snap.take_size();
+            h.stage.place();
+        }));
+        ui.window().on_winit_window_event(move |_, e| {
+            if matches!(e, WindowEvent::ScaleFactorChanged { .. }) {
+                let f = rescaled.clone();
+                Timer::single_shot(Duration::ZERO, move || f());
+            }
+            EventResult::Propagate
+        });
+    }
+
+    fn mode(&self) -> Mode {
+        self.stage.timing.mode()
+    }
+
+    /// Shows what the timer says.
+    pub fn show(&self, v: &View) {
+        self.stage.body.show_time(v, self.mode() == Mode::Stopwatch);
+        self.fit();
+        self.stage.show_face();
+        self.show_icon(v);
+    }
+
+    /// The look and size that belong to what it shows now.
+    fn fit(&self) {
+        self.stage.show_look();
+        self.snap.take_size();
+    }
+
+    // ---- Hover ----
+
+    fn is_over(&self) -> bool {
+        self.stage.hovered.get() || self.face_hovered.get()
+    }
+
+    fn show_icon(&self, v: &View) {
+        let icon = if self.is_over() {
+            let click = held_click();
+            let action = self.stage.saved.settings().borrow().clicks.table(self.mode()).get(click, v.state);
+            hover_icon(action, click, v.state).into()
+        } else {
+            IconKind::Dot
+        };
+        self.stage.body.ui.set_action(icon);
+        self.views.each(|l| l.set_action(icon));
+    }
+
+    fn hover(&self, on: bool) {
+        if self.stage.hovered.replace(on) != on {
+            self.fit();
+            self.watch_keys();
+        }
+    }
+
+    /// The working widget in the settings window.
+    pub fn hover_face(&self, on: bool) {
+        if self.face_hovered.replace(on) != on {
+            self.watch_keys();
+        }
+    }
+
+    /// While the mouse is over the widget, its icon follows the keys that are held.
+    fn watch_keys(&self) {
+        self.show_icon(&self.stage.timing.view());
+        if self.is_over() {
+            self.key_check.start(TimerMode::Repeated, KEYS, self.me.call(Hand::check_keys));
+        } else {
+            self.key_check.stop();
+        }
+    }
+
+    fn check_keys(&self) {
+        let (stage, mouse) = (&self.stage, window::cursor());
+        // Windows can miss the moment the mouse leaves, which would keep this check running.
+        if stage.hovered.get() && !stage.grip.is_pressed() && !stage.body.shape().contains(mouse, stage.body.px(4.0)) {
+            stage.hovered.set(false);
+            // Slint must know as well, or it will not notice when the mouse comes back.
+            stage.body.ui.window().dispatch_event(slint::platform::WindowEvent::PointerExited);
+            self.fit();
+        }
+        let settings = self.views.settings_in_view().and_then(window::bounds);
+        if !settings.is_some_and(|s| s.contains(mouse, 0)) {
+            self.face_hovered.set(false);
+        }
+        self.show_icon(&stage.timing.view());
+        if !self.is_over() {
+            self.key_check.stop();
+        }
+    }
+
+    // ---- Clicks ----
+
+    /// Also for the working widget in the settings window.
+    pub fn click(&self) {
+        let click = held_click();
+        let state = self.stage.timing.state();
+        let action = self.stage.saved.settings().borrow().clicks.table(self.mode()).get(click, state);
+        self.run(action, click);
+    }
+
+    fn run(&self, a: ClickAction, click: Click) {
+        let timing = &self.stage.timing;
+        match a {
+            ClickAction::Start => timing.act(Action::Start),
+            ClickAction::Resume => timing.act(Action::Resume),
+            ClickAction::Pause => timing.act(Action::Pause),
+            ClickAction::Restart => timing.act(Action::Restart),
+            ClickAction::Stop => timing.act(Action::Stop),
+            ClickAction::SwitchShape => self.switch_shape(),
+            ClickAction::Settings => self.wants_panel.send(()),
+            ClickAction::NoAction => {
+                let (col, mode) = (Column::from(timing.state()), self.mode());
+                let changed = self.stage.saved.settings().borrow().clicks.table(mode).is_changed(click, col);
+                self.stage.refuse(no_action_message(click, changed, mode));
+            }
+        }
+    }
+
+    pub fn switch_shape(&self) {
+        {
+            let mut s = self.stage.saved.settings().borrow_mut();
+            s.shape = if s.shape == Shape::Pill { Shape::Disc } else { Shape::Pill };
+        }
+        self.fit();
+        self.stage.saved.changed();
+    }
+
+    // ---- Dragging ----
+
+    fn press(&self) {
+        // In a quick movement the mouse is already elsewhere.
+        self.stage.grip.press(window::cursor_of_message(), self.stage.body.shape());
+    }
+
+    fn drag(&self) {
+        let far = (DRAG_START * self.stage.body.scale()) as i32;
+        match self.stage.grip.pull(window::cursor(), window::button_held(), Instant::now(), far) {
+            Pull::Nothing => {}
+            Pull::Lost { moving } => {
+                self.drag_check.stop();
+                if moving {
+                    self.end_move();
+                }
+            }
+            Pull::Moved { start, by, picked_up } => {
+                if picked_up {
+                    self.snap.lift();
+                    // Some moves are never reported: those that end at the same point of the moving window.
+                    self.drag_check.start(TimerMode::Repeated, FRAME, self.me.call(Hand::drag));
+                }
+                self.carry(start, by);
+            }
+        }
+    }
+
+    /// Follows the mouse from where the widget was picked up.
+    fn carry(&self, start: Rect, (dx, dy): (i32, i32)) {
+        let stage = &self.stage;
+        let r = stage.with_size(start);
+        let to = Rect { x: r.x + dx, y: r.y + dy, ..r };
+        stage.body.set_shape(geometry::keep_visible(to, &self.drag_areas()));
+        stage.update_outline();
+        stage.place();
+        if !stage.sight.is_full() {
+            self.snap.aim();
+        }
+    }
+
+    /// The taskbar can be a target, so the widget may move over it.
+    fn drag_areas(&self) -> Vec<Rect> {
+        let all = self.stage.saved.settings().borrow().snap.taskbar || self.stage.sight.is_full();
+        window::screens().into_iter().map(|s| if all { s.all } else { s.work }).collect()
+    }
+
+    fn release(&self) {
+        if self.stage.grip.is_moving() {
+            self.drag_check.stop();
+            self.drag();
+        }
+        match self.stage.grip.release() {
+            Some(Released::Move) => self.end_move(),
+            Some(Released::Click) => self.click(),
+            None => {}
+        }
+    }
+
+    fn end_move(&self) {
+        let stage = &self.stage;
+        if stage.sight.is_full() {
+            stage.settle(stage.fitted());
+        } else if !self.snap.drop_in_bar() {
+            stage.settle(stage.fitted());
+            stage.keep_floating();
+        }
+        self.fit();
+        stage.place();
+        self.away.moved_by_hand();
+        stage.saved.save();
+    }
+}
+
+impl From<HoverIcon> for IconKind {
+    fn from(i: HoverIcon) -> Self {
+        match i {
+            HoverIcon::Play => IconKind::Play,
+            HoverIcon::Pause => IconKind::Pause,
+            HoverIcon::Restart => IconKind::Restart,
+            HoverIcon::Stop => IconKind::Stop,
+            HoverIcon::Gear => IconKind::Gear,
+            HoverIcon::Shape => IconKind::Shape,
+            HoverIcon::GreyPause => IconKind::GreyPause,
+            HoverIcon::GreyStop => IconKind::GreyStop,
+            HoverIcon::GreyDot => IconKind::GreyDot,
+        }
+    }
+}

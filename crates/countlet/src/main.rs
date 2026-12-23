@@ -1,21 +1,20 @@
 #![windows_subsystem = "windows"]
 
 mod ai;
+mod announcer;
 mod app;
-mod away;
-mod care_page;
 mod diag;
-mod dialogs;
-mod help_page;
 mod lists;
+mod pages;
 mod parts;
 #[cfg(test)]
 mod pictures;
-mod rings;
-mod rules_page;
-mod snap;
+mod reminders;
+mod signal;
+mod timing;
+mod tracking;
 mod usage;
-mod usage_page;
+mod widget;
 mod win;
 slint::include_modules!();
 
@@ -122,21 +121,9 @@ fn run(last: Option<Crash>) -> Result<(), Box<dyn std::error::Error>> {
         .select()?;
 
     let app = App::new(settings_path(), usage_path())?;
-    app.show()?;
-    app.show_tray()?;
-    app.start_usage();
-    win::startup::repair();
-    app.greet(last);
+    app.start(last)?;
     slint::run_event_loop_until_quit()?;
-    app.end_usage();
-    win::toast::clear();
-    // Nothing can be shown any more, so give a busy file a little more time.
-    for _ in 0..5 {
-        if app.saved.save_now().is_ok() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(50));
-    }
+    app.end();
     Ok(())
 }
 

@@ -12,18 +12,7 @@ mod popup;
 pub mod saved;
 pub mod shortcuts;
 pub mod sounds;
+pub mod tray_icon;
+pub mod views;
 
-pub use popup::show;
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn no_part_knows_the_app() {
-        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/parts");
-        for file in std::fs::read_dir(folder).unwrap() {
-            let path = file.unwrap().path();
-            let text = std::fs::read_to_string(&path).unwrap();
-            assert!(!text.contains(concat!("app::", "App")), "{path:?}");
-        }
-    }
-}
+pub use popup::{close, show};

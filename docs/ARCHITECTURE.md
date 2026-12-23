@@ -7,9 +7,23 @@ Countlet is one program file. `crates/countlet-core` holds the rules and no Wind
 | `countlet-core` | Decides: time, clicks, settings, reminders, positions | Nothing of Windows or the interface |
 | `src/win` | Talks to Windows, one topic for each file | The rules |
 | `src/usage` | Records usage and keeps the database | The rules, `win` |
-| `src/parts` | One window or one job each, such as the pause screen, the settings file or dragging | The rules, `win`, but never `App`. A test checks this |
-| `src/*_page.rs` | One page of the settings window each. `PAGES` in `dialogs.rs` lists them | `App` |
-| `src/app.rs`, `snap.rs`, `away.rs` | `App` connects all of these | Everything |
+| `src/parts` | One window or one job each, such as the message, the settings file or a pause screen | The rules, `win` |
+| `src/timing.rs` | The running timer or stopwatch and its alert | `parts` |
+| `src/widget` | The widget in layers: how it looks, moving, sitting in a bar, staying out of the way, the mouse | `parts`, `timing` |
+| `src/announcer.rs` | Notes and cards that may need an answer | `widget` |
+| `src/tracking.rs`, `reminders.rs` | Usage tracking as the interface sees it, and what reminders show | All above |
+| `src/pages` | One page of the windows each | All above |
+| `src/app.rs` | Makes the parts, connects them, and passes on news from Windows | Everything |
+
+Each row uses only the rows above it. A test in `app.rs` checks this. A part that has something to tell to a row below sends a `Signal`, without knowing who listens.
+
+How this follows the SOLID principles:
+
+- **Single responsibility.** Each type has one job and owns its own state.
+- **Open for extension.** A new page implements `Page` and is added to one list in `app.rs`. A new question brings its texts and its answer with it.
+- **Substitution.** `Dialogs` treats all pages alike and asks none of them what it is.
+- **Small interfaces.** A page that only has something to say gets a `Speaker`, not the widget.
+- **Dependency inversion.** Parts get what they use when they are made, and reach upwards only through `Signal` and traits.
 
 ```mermaid
 flowchart LR

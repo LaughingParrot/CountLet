@@ -1,0 +1,155 @@
+//! The place of the widget in a title bar or in the taskbar.
+
+use crate::win::{bars, window};
+use countlet_core::{gaps::Bar, geometry::Rect};
+use std::{
+    cell::{Cell, RefCell},
+    time::{Duration, Instant},
+};
+use windows::Win32::Foundation::HWND;
+
+pub const SLIDE: Duration = Duration::from_millis(200);
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Sitting {
+    /// Zero once it is gone.
+    pub window: isize,
+    pub taskbar: bool,
+    pub app: String,
+    pub bar: Bar,
+    /// From the right end of the bar to the right edge of the widget.
+    pub off: i32,
+    pub disc: bool,
+    /// Compared with the floating widget.
+    pub size: f32,
+}
+
+#[derive(Clone, Copy)]
+pub struct Slide {
+    pub from: (i32, i32),
+    pub start: Instant,
+}
+
+impl Slide {
+    pub fn is_over(&self) -> bool {
+        self.start.elapsed() >= SLIDE
+    }
+}
+
+#[derive(Default)]
+pub struct Seat {
+    sitting: RefCell<Option<Sitting>>,
+    pub hopping: Cell<bool>,
+    pub slide: Cell<Option<Slide>>,
+}
+
+pub fn hwnd(id: isize) -> HWND {
+    HWND(id as *mut _)
+}
+
+/// The frame of the window or taskbar that holds the bar.
+pub fn frame_of(id: isize, taskbar: bool) -> Option<Rect> {
+    let h = hwnd(id);
+    if taskbar {
+        window::bounds(h)
+    } else {
+        window::frame(h).filter(|_| bars::is_suitable(h))
+    }
+}
+
+impl Seat {
+    pub fn get(&self) -> Option<Sitting> {
+        self.sitting.borrow().clone()
+    }
+
+    /// A part of it, without a copy of everything.
+    pub fn with<T>(&self, f: impl FnOnce(&Sitting) -> T) -> Option<T> {
+        self.sitting.borrow().as_ref().map(f)
+    }
+
+    pub fn take(&self) -> Option<Sitting> {
+        self.sitting.take()
+    }
+
+    pub fn put(&self, s: Sitting) -> Option<Sitting> {
+        self.sitting.replace(Some(s))
+    }
+
+    /// Its window is gone. The widget stays where it is until there is another place.
+    pub fn lose_window(&self) {
+        if let Some(s) = self.sitting.borrow_mut().as_mut() {
+            s.window = 0;
+        }
+    }
+
+    /// 1 while floating.
+    pub fn size(&self) -> f32 {
+        self.with(|s| s.size).unwrap_or(1.0)
+    }
+
+    pub fn is_taken(&self) -> bool {
+        self.sitting.borrow().is_some()
+    }
+
+    pub fn is_in(&self, window: isize) -> bool {
+        self.with(|s| s.window) == Some(window)
+    }
+
+    /// It sits in a gap that is too narrow for the pill.
+    pub fn must_be_disc(&self) -> bool {
+        self.with(|s| s.disc).unwrap_or(false)
+    }
+
+    /// Whether the bar it sits in is dark.
+    pub fn dark_bar(&self) -> Option<bool> {
+        self.with(|s| s.bar.dark)
+    }
+
+    pub fn taskbar(&self) -> Option<HWND> {
+        self.with(|s| s.taskbar.then(|| hwnd(s.window))).flatten()
+    }
+
+    /// Whether the taskbar that holds the widget has slid out of view.
+    pub fn is_tucked(&self) -> bool {
+        self.taskbar().and_then(window::bounds).is_some_and(bars::is_tucked)
+    }
+
+    /// Where the window is right now on its way to `end`.
+    pub fn on_the_way(&self, end: (i32, i32)) -> (i32, i32) {
+        let Some(s) = self.slide.get() else { return end };
+        let left = 1.0 - (s.start.elapsed().as_secs_f32() / SLIDE.as_secs_f32()).min(1.0);
+        let k = left * left * left;
+        let mix = |from: i32, to: i32| to + ((from - to) as f32 * k).round() as i32;
+        (mix(s.from.0, end.0), mix(s.from.1, end.1))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slide_starts_at_the_old_place_and_ends_at_the_new_one() {
+        let s = Seat::default();
+        assert_eq!(s.on_the_way((5, 6)), (5, 6));
+        s.slide.set(Some(Slide { from: (1000, -50), start: Instant::now() }));
+        let (x, y) = s.on_the_way((0, 0));
+        assert!((900..=1000).contains(&x) && (-50..=-45).contains(&y), "{x} {y}");
+        s.slide.set(Instant::now().checked_sub(SLIDE).map(|start| Slide { from: (1000, -50), start }));
+        assert_eq!(s.on_the_way((0, 0)), (0, 0));
+        assert!(s.slide.get().is_some_and(|s| s.is_over()));
+    }
+
+    #[test]
+    fn a_seat_outlives_its_window() {
+        let bar = Bar { width: 500, top: 0, height: 32, dark: true, free: vec![(0, 300)] };
+        let s = Seat::default();
+        assert_eq!((s.size(), s.is_taken(), s.must_be_disc(), s.dark_bar()), (1.0, false, false, None));
+        s.put(Sitting { window: 7, taskbar: false, app: "a".into(), bar, off: 10, disc: true, size: 0.6 });
+        assert!(s.is_in(7) && s.must_be_disc() && s.taskbar().is_none());
+        s.lose_window();
+        assert!(s.is_taken() && s.is_in(0) && !s.is_in(7));
+        s.take();
+        assert!(!s.is_in(0), "floating is no window either");
+    }
+}

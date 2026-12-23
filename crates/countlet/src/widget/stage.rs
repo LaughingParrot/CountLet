@@ -1,0 +1,252 @@
+//! How the widget looks, how large it is and where it is.
+
+use super::{seat::{frame_of, Seat, Sitting}, sight::Sight};
+use crate::{
+    parts::{
+        body::Body,
+        grip::Grip,
+        message::{Message, Speaker},
+        saved::Saved,
+        views::Views,
+    },
+    signal::Signal,
+    timing::Timing,
+    win::{theme, window},
+};
+use countlet_core::{
+    engine::{Mode, State},
+    geometry::{self, Anchor, Rect},
+    settings::{Shape, WhenFull},
+};
+use std::{cell::Cell, rc::Rc};
+
+pub struct Stage {
+    pub body: Rc<Body>,
+    pub saved: Rc<Saved>,
+    pub timing: Rc<Timing>,
+    pub seat: Seat,
+    pub sight: Sight,
+    pub grip: Grip,
+    pub hovered: Cell<bool>,
+    views: Rc<Views>,
+    hidden: Cell<bool>,
+    nudges: Cell<i32>,
+    message: Rc<Message>,
+    /// The widget has just been hidden, so the mouse is not on it any more.
+    pub concealed: Signal,
+}
+
+/// The right edge and the middle, which stay in place while the size changes.
+pub fn right_middle(r: Rect) -> (i32, i32) {
+    (r.x + r.w, r.y + r.h / 2)
+}
+
+impl Stage {
+    pub fn new(body: Rc<Body>, saved: Rc<Saved>, timing: Rc<Timing>, views: Rc<Views>) -> Rc<Self> {
+        Rc::new(Stage {
+            body,
+            saved,
+            timing,
+            seat: Seat::default(),
+            sight: Sight::default(),
+            grip: Grip::default(),
+            hovered: Cell::new(false),
+            views,
+            hidden: Cell::new(false),
+            nudges: Cell::new(0),
+            message: Rc::default(),
+            concealed: Signal::default(),
+        })
+    }
+
+    // ---- The look ----
+
+    /// How the widget looks at the place where it is now.
+    pub fn show_look(&self) {
+        // On its way to another bar it keeps its look until it is out of sight.
+        if self.seat.hopping.get() {
+            return;
+        }
+        let (ui, noticed) = (&self.body.ui, self.is_noticed());
+        let quiet = self.seat.is_taken() && !noticed;
+        ui.set_size(self.seat.size());
+        ui.set_quiet(quiet);
+        ui.set_disc(self.is_disc());
+        ui.set_dark(self.seat.dark_bar().filter(|_| quiet).unwrap_or_else(|| self.is_dark()));
+        ui.set_faint(!noticed && self.sight.is_faint());
+        ui.set_still(self.sight.is_full());
+    }
+
+    pub fn is_dark(&self) -> bool {
+        theme::is_dark(self.saved.settings().borrow().theme)
+    }
+
+    /// It is used, or has something to say.
+    fn is_noticed(&self) -> bool {
+        let v = self.timing.view();
+        self.hovered.get() || self.grip.is_moving() || v.state == State::TimeUp || v.alerting
+    }
+
+    fn is_disc(&self) -> bool {
+        self.wants_disc() || self.seat.must_be_disc()
+    }
+
+    pub fn wants_disc(&self) -> bool {
+        self.saved.settings().borrow().shape == Shape::Disc
+    }
+
+    /// The same widget in the settings window.
+    pub fn show_face(&self) {
+        let ui = &self.body.ui;
+        self.views.each(|l| {
+            l.set_digits(ui.get_digits());
+            l.set_time_width(ui.get_time_width());
+            l.set_unit(ui.get_unit());
+            l.set_low(ui.get_low());
+            l.set_alerting(ui.get_alerting());
+            l.set_final_text(ui.get_final_text());
+            l.set_nudges(self.nudges.get());
+        });
+    }
+
+    /// Shakes it and says why something cannot be done.
+    pub fn refuse(&self, text: &str) {
+        self.body.ui.invoke_nudge();
+        self.nudges.set(self.nudges.get().wrapping_add(1));
+        self.show_face();
+        self.say(text);
+    }
+
+    // ---- In sight or not ----
+
+    pub fn is_hidden(&self) -> bool {
+        self.hidden.get()
+    }
+
+    /// The widget makes way for the open settings window, and returns to its place afterwards.
+    /// It also returns while that window is minimised, so that a running time is never out of sight.
+    pub fn show_or_hide(&self) {
+        let hide = self.views.settings_in_view().is_some() || self.seat.is_tucked() || self.is_hidden_by_full_screen();
+        let Some(h) = self.body.handle() else { return };
+        if self.hidden.replace(hide) != hide {
+            window::conceal(h, hide);
+            if hide {
+                self.concealed.send(());
+            }
+        }
+    }
+
+    /// With Notify only, a timer is out of sight until it ends.
+    fn is_hidden_by_full_screen(&self) -> bool {
+        let (notifies, silent) = {
+            let s = self.saved.settings().borrow();
+            (s.away.full == WhenFull::Notify, s.alert_sound.is_none())
+        };
+        self.sight.is_full()
+            && notifies
+            && self.timing.mode() == Mode::Timer
+            && !self.sight.is_shown_for_a_moment()
+            // Without a sound, the red alert shows that time is up.
+            && !(silent && self.timing.state() == State::TimeUp)
+    }
+
+    // ---- Size and place ----
+
+    /// Size of the shape once any narrowing has finished.
+    pub fn shape_size(&self) -> (i32, i32) {
+        let quiet = self.seat.is_taken() && !self.is_noticed();
+        self.body.size_at(self.seat.size(), self.is_disc(), quiet)
+    }
+
+    /// The same place with today's size; the fixed edge and the middle stay put.
+    pub fn with_size(&self, r: Rect) -> Rect {
+        let new = geometry::resize(r, self.shape_size(), self.body.anchor());
+        Rect { y: r.y + r.h / 2 - new.h / 2, ..new }
+    }
+
+    /// Today's size, moved only as far as needed to stay on screen.
+    pub fn fitted(&self) -> Rect {
+        geometry::fit(self.body.shape(), self.shape_size(), self.body.anchor(), &window::work_areas())
+    }
+
+    /// Today's size around the right end and the middle of `r`.
+    pub fn around(&self, r: Rect) -> Rect {
+        let (right, middle) = right_middle(r);
+        let (w, h) = self.shape_size();
+        Rect::new(right - w, middle - h / 2, w, h)
+    }
+
+    /// The saved place, or the top right of the main screen, at the size known so far.
+    pub fn start_place(&self) -> Rect {
+        let areas = window::work_areas();
+        let main = areas.first().copied().unwrap_or(Rect::new(0, 0, 1280, 720));
+        let size = self.shape_size();
+        let s = self.saved.settings().borrow();
+        let wanted = match s.position {
+            Some(p) => Rect::from_edge(p, size, s.fixed_edge),
+            None => geometry::first_position(size, main, self.body.px(24.0)),
+        };
+        geometry::keep_visible(wanted, &areas)
+    }
+
+    /// Where it would sit in this bar.
+    pub fn rect_of(&self, s: &Sitting) -> Option<Rect> {
+        let f = frame_of(s.window, s.taskbar)?;
+        let (w, h) = self.body.size_at(s.size, s.disc || self.wants_disc(), true);
+        Some(Rect::new(f.x + f.w - s.off - w, f.y + s.bar.top + s.bar.height / 2 - h / 2, w, h))
+    }
+
+    /// The widget's place in its bar at its size right now.
+    pub fn seat_rect(&self) -> Option<Rect> {
+        self.seat.with(|s| self.rect_of(s)).flatten().map(|r| self.around(r))
+    }
+
+    /// Accepts a resting place and decides which edge stays fixed from now on.
+    pub fn settle(&self, r: Rect) {
+        self.put_shape(r, self.edge_for(r));
+    }
+
+    pub fn edge_for(&self, r: Rect) -> Anchor {
+        geometry::nearest(r, &window::work_areas()).map_or(Anchor::Right, |a| geometry::anchor_for(r, a))
+    }
+
+    pub fn put_shape(&self, r: Rect, edge: Anchor) {
+        self.body.put(r, edge);
+        self.update_outline();
+    }
+
+    pub fn update_outline(&self) {
+        self.body.update_outline(self.shape_size());
+    }
+
+    pub fn place(&self) {
+        if self.seat.hopping.get() {
+            return;
+        }
+        if let Some(h) = self.body.handle() {
+            let (x, y) = self.seat.on_the_way(self.body.window_spot(self.body.shape()));
+            window::move_to(h, x, y);
+        }
+    }
+
+    /// This is where the widget floats, now and when no bar has room for it.
+    pub fn keep_floating(&self) {
+        let edge = self.body.anchor();
+        let mut s = self.saved.settings().borrow_mut();
+        s.position = Some(self.body.shape().fixed_edge(edge));
+        s.fixed_edge = edge;
+    }
+}
+
+impl Speaker for Stage {
+    fn say(&self, text: &str) {
+        // Over a film or a game nothing may pop up.
+        if self.sight.is_full() {
+            return;
+        }
+        // Beside the widget, or near the bottom of the settings window while that hides the widget.
+        let settings = self.views.settings_in_view().and_then(window::bounds);
+        let beside = settings.map_or(self.body.shape(), |s| Rect::new(s.x, s.y + s.h - self.body.px(56.0), s.w, 0));
+        self.message.show(text, self.is_dark(), beside, self.body.scale());
+    }
+}

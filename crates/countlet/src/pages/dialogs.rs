@@ -1,0 +1,215 @@
+//! Opens and closes the quick panel and the settings window. Each exists only while it is open.
+
+use super::{Page, Place};
+use crate::{
+    parts::{self, views::Views},
+    signal::Me,
+    widget::stage::Stage,
+    win::{dialog, window},
+    Live, PanelWindow, SettingsWindow,
+};
+use countlet_core::geometry::{self, Rect};
+use slint::{
+    winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor},
+    CloseRequestResponse, ComponentHandle, PhysicalPosition, PhysicalSize, Timer,
+};
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+const PANEL: (f32, f32) = (384.0, 466.0);
+/// How much higher the panel is with the ring.
+const RING: f32 = 190.0;
+const SETTINGS: (f32, f32) = (860.0, 690.0);
+/// A tray click first takes the focus, which closes the panel. The same click must not reopen it.
+const SAME_CLICK: Duration = Duration::from_millis(400);
+
+pub struct Dialogs {
+    me: Me<Dialogs>,
+    views: Rc<Views>,
+    stage: Rc<Stage>,
+    pages: Vec<Rc<dyn Page>>,
+    panel_closed: Cell<Option<Instant>>,
+}
+
+impl Dialogs {
+    pub fn new(views: Rc<Views>, stage: Rc<Stage>, pages: Vec<Rc<dyn Page>>) -> Rc<Self> {
+        let d = Rc::new_cyclic(|me| Dialogs { me: Me::new(me), views, stage, pages, panel_closed: Cell::new(None) });
+        d.views.outdated.connect(d.me.link(|d, ()| d.fill()));
+        d.views.wanted.connect(d.me.link(|d, page| {
+            d.open_settings();
+            if let (Some(page), Some(s)) = (page, d.views.settings.borrow().as_ref()) {
+                s.set_page(page);
+            }
+        }));
+        d
+    }
+
+    pub fn pages(&self) -> &[Rc<dyn Page>] {
+        &self.pages
+    }
+
+    /// Everything the windows show.
+    fn fill(&self) {
+        if !self.views.any_open() {
+            return;
+        }
+        self.fit_panel();
+        let dark = self.stage.is_dark();
+        if let Some(p) = self.views.panel.borrow().as_ref() {
+            p.set_dark(dark);
+        }
+        if let Some(s) = self.views.settings.borrow().as_ref() {
+            s.set_dark(dark);
+        }
+        self.pages.iter().for_each(|p| p.fill(&self.views));
+    }
+
+    fn enter(&self, at: Place, l: &Live<'_>) {
+        for p in &self.pages {
+            p.enter(at);
+            p.connect(l);
+        }
+    }
+
+    fn leave(&self, at: Place) {
+        self.pages.iter().for_each(|p| p.leave(at));
+        self.fill();
+    }
+
+    // ---- The quick panel ----
+
+    /// Opens the quick panel beside the tray, or closes it.
+    pub fn open_panel(&self) {
+        if self.views.panel.borrow().is_some() {
+            return self.close_panel();
+        }
+        if self.panel_closed.take().is_some_and(|t| t.elapsed() < SAME_CLICK) {
+            return;
+        }
+        let Ok(p) = window::as_panel(PanelWindow::new) else { return };
+        self.enter(Place::Panel, &p.global::<Live>());
+        p.on_dismiss(self.me.call(Dialogs::close_panel));
+        let lost = Rc::new(self.me.call(Dialogs::panel_lost_focus));
+        p.window().on_winit_window_event(move |_, e| {
+            if matches!(e, WindowEvent::Focused(false)) {
+                let lost = lost.clone();
+                Timer::single_shot(Duration::ZERO, move || lost());
+            }
+            EventResult::Propagate
+        });
+        let (spot, ring) = self.panel_spot();
+        p.set_ring(ring);
+        parts::show(&p, (spot.x, spot.y), |_, h| window::focus(h));
+        self.views.panel.replace(Some(p));
+        self.fill();
+    }
+
+    fn panel_lost_focus(&self) {
+        let settings = self.views.settings.borrow().as_ref().and_then(|s| window::handle(s.window()));
+        if !window::ours_in_front() || settings.is_some_and(window::in_front) {
+            self.panel_closed.set(Some(Instant::now()));
+            self.close_panel();
+        }
+    }
+
+    /// Where the panel belongs, and whether it shows the ring.
+    fn panel_spot(&self) -> (Rect, bool) {
+        let area = window::work_areas().first().copied().unwrap_or(Rect::new(0, 0, 1280, 720));
+        // The panel opens on the main screen, whose scale may differ from the widget's.
+        let scale = window::main_scale();
+        let px = |v: f32| (v * scale).round() as i32;
+        let margin = px(12.0);
+        // On a low screen the report is still in the settings window.
+        let ring = self.stage.saved.settings().borrow().usage.on && px(PANEL.1 + RING) + margin <= area.h;
+        let height = PANEL.1 + if ring { RING } else { 0.0 };
+        (geometry::panel_spot((px(PANEL.0), px(height)), area, margin), ring)
+    }
+
+    /// Makes the panel higher or lower, with its lower edge in place.
+    fn fit_panel(&self) {
+        let panel = self.views.panel.borrow();
+        let Some(p) = panel.as_ref() else { return };
+        let (spot, ring) = self.panel_spot();
+        if p.get_ring() != ring {
+            p.set_ring(ring);
+            p.window().set_size(PhysicalSize::new(spot.w as u32, spot.h as u32));
+            p.window().set_position(PhysicalPosition::new(spot.x, spot.y));
+        }
+    }
+
+    fn close_panel(&self) {
+        if let Some(p) = self.views.panel.take() {
+            parts::close(p);
+            self.leave(Place::Panel);
+        }
+    }
+
+    // ---- The settings window ----
+
+    /// Opens the settings window, or brings the open one to the front.
+    pub fn open_settings(&self) {
+        self.close_panel();
+        if let Some(h) = self.views.settings.borrow().as_ref().and_then(|s| window::handle(s.window())) {
+            return window::focus(h);
+        }
+        let Ok(s) = SettingsWindow::new() else { return };
+        self.enter(Place::Settings, &s.global::<Live>());
+        self.connect(&s);
+        let spot = self.settings_spot();
+        let scale = self.stage.body.scale();
+        s.set_fixed_width(spot.w as f32 / scale);
+        s.set_fixed_height(spot.h as f32 / scale);
+        parts::show(&s, (spot.x, spot.y), |_, h| {
+            dialog::attach(h);
+            window::focus(h);
+        });
+        self.views.settings.replace(Some(s));
+        self.fill();
+    }
+
+    fn connect(&self, s: &SettingsWindow) {
+        s.on_dismiss(self.me.call(Dialogs::close_settings));
+        let weak = s.as_weak();
+        s.on_minimise(move || {
+            if let Some(s) = weak.upgrade() {
+                s.window().set_minimized(true);
+            }
+        });
+        let close = self.me.call(Dialogs::close_settings);
+        s.window().on_close_requested(move || {
+            close();
+            CloseRequestResponse::HideWindow
+        });
+        let changed = Rc::new(self.me.call(|d| d.stage.show_or_hide()));
+        s.window().on_winit_window_event(move |_, e| {
+            // Opening, minimising and restoring all bring one of these.
+            if matches!(e, WindowEvent::Focused(_) | WindowEvent::Resized(_) | WindowEvent::Occluded(_)) {
+                let changed = changed.clone();
+                Timer::single_shot(Duration::ZERO, move || changed());
+            }
+            EventResult::Propagate
+        });
+    }
+
+    /// In the middle of the widget's screen.
+    fn settings_spot(&self) -> Rect {
+        let body = &self.stage.body;
+        let areas = window::work_areas();
+        let area = geometry::nearest(body.shape(), &areas).unwrap_or(Rect::new(0, 0, 1280, 720));
+        // On a low screen the window is shorter and its page scrolls.
+        let margin = body.px(16.0);
+        let (w, h) = (body.px(SETTINGS.0).min(area.w - margin), body.px(SETTINGS.1).min(area.h - margin));
+        Rect::new(area.x + (area.w - w) / 2, area.y + (area.h - h) / 2, w, h)
+    }
+
+    fn close_settings(&self) {
+        if let Some(s) = self.views.settings.take() {
+            parts::close(s);
+            self.leave(Place::Settings);
+            self.stage.show_or_hide();
+        }
+    }
+}

@@ -1,0 +1,278 @@
+//! Help and feedback: the state of the components, and reports to the developer.
+
+use super::{
+    clip::Clip,
+    questions::{Question, Questions},
+    Page, Place,
+};
+use crate::{
+    diag,
+    lists::put,
+    parts::{message::Speaker, saved::Saved, views::Views},
+    signal::Me,
+    win::{startup, window},
+    ComponentRow, Live,
+};
+use countlet_core::{
+    feedback::{address, whole, Crash, Here, Subject, SITE},
+    health::Component,
+    private::Removed,
+    settings::Settings,
+};
+use slint::{SharedString, VecModel};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
+
+pub const PRIVACY: &str = include_str!("../../../../PRIVACY.md");
+pub const LICENCES: &str = "Countlet\n\
+Copyright © 2026 Rushil Dharwal\n\n\
+Countlet’s own code, icon, pictures and documents are licensed under the Apache License, Version 2.0. You may use, \
+change and share them, also commercially.\n\n\
+If you share them, keep the copyright notice, include the license and say what you changed:\n\
+https://www.apache.org/licenses/LICENSE-2.0\n\n\
+Countlet comes without any warranty, as far as the law allows.\n\n\
+Countlet is built with libraries by other people. These keep their own licenses, which are in the third-party \
+notices. The interface is made with Slint, which is used under the GNU General Public License, version 3. This \
+program as a whole is therefore distributed under the terms of that license.";
+
+/// The button that copies the report.
+const COPY_REPORT: i32 = 3;
+
+pub struct HelpPage {
+    me: Me<HelpPage>,
+    saved: Rc<Saved>,
+    questions: Rc<Questions>,
+    clip: Rc<Clip>,
+    views: Rc<Views>,
+    speaker: Rc<dyn Speaker>,
+    /// Not reported and not declined yet. The card may have been missed.
+    pub crash: RefCell<Option<Crash>>,
+    subject: RefCell<Option<Subject>>,
+    typed: RefCell<String>,
+    text: RefCell<String>,
+    turn: Cell<i32>,
+    removed: Cell<Removed>,
+    rows: Rc<VecModel<ComponentRow>>,
+}
+
+fn kind_of(s: Option<&Subject>) -> i32 {
+    match s {
+        None => 0,
+        Some(Subject::Problem(_) | Subject::Crash(_)) => 1,
+        Some(Subject::Idea) => 2,
+        Some(Subject::Join) => 3,
+    }
+}
+
+/// Whether the user has turned this part off, or does not use it.
+fn is_off(c: Component, s: &Settings, startup: bool) -> bool {
+    match c {
+        Component::Widget | Component::Timer | Component::Tray | Component::Settings => false,
+        Component::Sound => s.alert_sound.is_none(),
+        Component::Shortcuts => s.shortcuts.values().all(Option::is_none),
+        Component::Snapping => !(s.snap.title_bar || s.snap.taskbar),
+        Component::Away => !s.away.on,
+        Component::Usage => !s.usage.on,
+        Component::Browsers => !s.usage.needs_browsers(),
+        Component::Ai => !s.usage.ai.on,
+        Component::Startup => !startup,
+    }
+}
+
+impl HelpPage {
+    pub fn new(
+        saved: Rc<Saved>,
+        questions: Rc<Questions>,
+        clip: Rc<Clip>,
+        views: Rc<Views>,
+        speaker: Rc<dyn Speaker>,
+    ) -> Rc<Self> {
+        Rc::new_cyclic(|me| HelpPage {
+            me: Me::new(me),
+            saved,
+            questions,
+            clip,
+            views,
+            speaker,
+            crash: RefCell::new(None),
+            subject: RefCell::new(None),
+            typed: RefCell::default(),
+            text: RefCell::default(),
+            turn: Cell::new(0),
+            removed: Cell::default(),
+            rows: Rc::default(),
+        })
+    }
+
+    // ---- Reports ----
+
+    pub fn start_report(&self, subject: Option<Subject>) {
+        let report = subject.as_ref().map(|s| {
+            let known = diag::known();
+            let here = Here { version: diag::VERSION, windows: &window::version(), known: &known };
+            s.report(&here, &diag::health(), &diag::entries())
+        });
+        let report = report.unwrap_or_default();
+        self.typed.take();
+        self.text.replace(report.text);
+        self.removed.set(report.removed);
+        self.turn.set(self.turn.get().wrapping_add(1));
+        self.subject.replace(subject);
+        self.views.fill();
+    }
+
+    /// Takes private details out of what is about to be shared. True if there was anything new to take out.
+    fn clean_report(&self, typed: &str, text: &str) -> bool {
+        let known = diag::known();
+        let (typed, text) = (whole(typed, "", &known), whole("", text, &known));
+        let removed = typed.removed + text.removed;
+        self.typed.replace(typed.text);
+        self.text.replace(text.text);
+        if removed.is_empty() {
+            return false;
+        }
+        self.removed.set(self.removed.get() + removed);
+        self.turn.set(self.turn.get().wrapping_add(1));
+        self.views.fill();
+        true
+    }
+
+    fn copy_report(&self, typed: &str, text: &str) {
+        self.clean_report(typed, text);
+        let all = whole(&self.typed.borrow(), &self.text.borrow(), &diag::known()).text;
+        self.clip.copy(COPY_REPORT, &all);
+    }
+
+    /// Opens the issue in the browser. After anything was taken out, the user looks at the text once more.
+    fn send_report(&self, typed: &str, text: &str) {
+        if self.clean_report(typed, text) {
+            return;
+        }
+        let subject = self.subject.borrow().clone();
+        let to = SITE.zip(subject).and_then(|(site, s)| address(site, &s, &self.typed.borrow(), &self.text.borrow()));
+        if to.is_some_and(|a| window::open(&a)) {
+            self.start_report(None);
+        } else {
+            self.speaker.say("Couldn't open your browser");
+        }
+    }
+
+    fn connect_reports(&self, l: &Live<'_>) {
+        l.set_site_known(SITE.is_some());
+        l.on_start_report(self.me.link(|p, kind| {
+            p.start_report(match kind {
+                1 => Some(match p.crash.borrow().clone() {
+                    Some(c) => Subject::Crash(c),
+                    None => Subject::Problem(diag::health().any()),
+                }),
+                2 => Some(Subject::Idea),
+                3 => Some(Subject::Join),
+                _ => None,
+            });
+        }));
+        let f = self.me.link(|p, (typed, text): (SharedString, SharedString)| p.copy_report(&typed, &text));
+        l.on_copy_report(move |typed, text| f((typed, text)));
+        let f = self.me.link(|p, (typed, text): (SharedString, SharedString)| p.send_report(&typed, &text));
+        l.on_send_report(move |typed, text| f((typed, text)));
+    }
+
+    // ---- The log and the notices ----
+
+    fn connect_files(&self, l: &Live<'_>) {
+        l.on_open_log(self.me.call(|p| match diag::folder().filter(|f| f.is_dir()) {
+            Some(folder) => window::open_folder(&folder),
+            None => p.speaker.say("Couldn't open the folder"),
+        }));
+        l.on_clear_log(self.me.call(|p| {
+            let q = Question::new("Clear the diagnostic log?", "It can help to find the cause of a problem.", "Clear");
+            p.questions.ask(q, p.me.call(|p| {
+                p.speaker.say(if diag::clear() { "Diagnostic log cleared" } else { "Couldn't clear the diagnostic log" });
+            }));
+        }));
+        l.on_open_notices(self.me.call(|p| {
+            let file = std::env::current_exe().ok().map(|e| e.with_file_name("THIRD-PARTY-NOTICES.txt"));
+            if !file.filter(|f| f.is_file()).is_some_and(|f| window::open(&f.to_string_lossy())) {
+                p.speaker.say("The notices file isn't beside Countlet");
+            }
+        }));
+    }
+}
+
+impl Page for HelpPage {
+    fn connect(&self, l: &Live<'_>) {
+        l.set_version(diag::VERSION.into());
+        l.set_components(self.rows.clone().into());
+        l.set_licences(LICENCES.into());
+        l.set_privacy(readable(PRIVACY).into());
+        l.on_look_at_health(self.me.call(|p| p.fill(&p.views)));
+        l.on_set_notify_failures(self.me.link(|p, on| p.saved.set(|s| s.diagnostics.notify = on)));
+        self.connect_reports(l);
+        self.connect_files(l);
+    }
+
+    fn fill(&self, views: &Views) {
+        let health = diag::health();
+        let startup = startup::is_on();
+        let s = self.saved.settings().borrow();
+        for (i, c) in Component::ALL.into_iter().enumerate() {
+            let (state, text) = match health.problem(c) {
+                Some(p) => (2, p.title()),
+                None if is_off(c, &s, startup) => (1, "Off"),
+                None => (0, "Working"),
+            };
+            put(&self.rows, i, ComponentRow { name: c.name().into(), state, text: text.into() });
+        }
+        let (ok, summary) = health.summary();
+        let removed = self.removed.get();
+        let subject = self.subject.borrow();
+        let warning = if self.typed.borrow().is_empty() { "This log contained personal information" } else { "This text contained personal information" };
+        let gone = if removed.is_empty() { String::new() } else { format!("Countlet replaced {} with labels. Please check the text before you share it.", removed.text()) };
+        views.each(|l| {
+            l.set_health_ok(ok);
+            l.set_health_text(summary.as_str().into());
+            l.set_notify_failures(s.diagnostics.notify);
+            l.set_report_typed(self.typed.borrow().as_str().into());
+            l.set_report_text(self.text.borrow().as_str().into());
+            l.set_report_warning(warning.into());
+            l.set_report_removed(gone.as_str().into());
+            l.set_report_turn(self.turn.get());
+            l.set_report_kind(kind_of(subject.as_ref()));
+        });
+    }
+
+    fn leave(&self, at: Place) {
+        if at == Place::Settings {
+            self.subject.take();
+        }
+    }
+}
+
+/// The policy is one file for the project page and for here, where headings need no signs.
+pub fn readable(text: &str) -> String {
+    let line = |l: &str| l.trim_start_matches('#').trim_start().replace("**", "").replace('`', "").replace("- ", "•  ");
+    text.lines().skip(1).map(line).collect::<Vec<_>>().join("\n").trim().to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_policy_is_readable_without_signs() {
+        let text = readable(PRIVACY);
+        assert!(!text.contains('#') && !text.contains("**") && text.len() > 500);
+        assert_eq!(readable("# T\n\n## A\n- **b** `c`"), "A\n•  b c");
+    }
+
+    #[test]
+    fn unused_components_are_off() {
+        let mut s = Settings::default();
+        let off = |s: &Settings| Component::ALL.into_iter().filter(|c| is_off(*c, s, false)).count();
+        let before = off(&s);
+        s.alert_sound = None;
+        assert_eq!(off(&s), before + 1);
+        assert!(!is_off(Component::Startup, &s, true));
+    }
+}

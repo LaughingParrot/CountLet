@@ -9,6 +9,11 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 const STAYS: Duration = Duration::from_millis(2000);
 const FADES: Duration = Duration::from_millis(300);
 
+/// Whoever can say something to the user in a few words.
+pub trait Speaker {
+    fn say(&self, text: &str);
+}
+
 #[derive(Default)]
 pub struct Message {
     window: RefCell<Option<MessageWindow>>,
