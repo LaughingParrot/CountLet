@@ -35,6 +35,8 @@ pub enum News {
     Ending,
     /// Something failed that the user should know about.
     Failure,
+    /// The user answered a note in the notification centre.
+    Noted(super::toast::Answer),
     /// An answer from usage tracking.
     Usage(crate::usage::Report),
     /// The settings window lost the keyboard while recording.

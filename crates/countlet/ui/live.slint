@@ -14,6 +14,13 @@ export struct ReportRow { name: string, colour: int, time: string, visits: strin
 export struct ReportBlock { from: float, to: float, colour: int, text: string }
 export struct ReportMark { from: float, text: string }
 export struct ReportDay { name: string, part: float, text: string }
+export struct LimitRow { name: string, used: string, part: float, choice: int }
+// Places are parts of the time that the chart shows. Choices are quarters of an hour since midnight.
+export struct NightPart { from: float, length: float }
+export struct NightRow {
+    name: string, title: string, text: string, estimate: string, known: bool, corrected: bool,
+    from: float, length: float, uses: [NightPart], from-choice: int, to-choice: int,
+}
 export struct ClickCell { action: int, is-changed: bool }
 export struct ClickRow { name: string, cells: [ClickCell], is-changed: bool }
 
@@ -94,6 +101,44 @@ export global Live {
     in property <bool> ai-sites;
     in property <bool> ai-private;
     in property <string> ai-read;
+
+    // Health reminders.
+    in property <bool> care-on;
+    in property <string> care-state;
+    in property <bool> break-on;
+    in property <int> break-choice;
+    in property <[string]> break-choices;
+    in property <bool> regular-on;
+    in property <int> regular-hours;
+    in property <int> regular-minutes;
+    in property <int> regular-seconds;
+    in property <string> regular-rules;
+    in property <string> regular-text;
+    in property <[LimitRow]> limits;
+    in property <[string]> limit-choices;
+    in property <string> care-paused;
+    in property <bool> care-full;
+    in property <bool> care-calls;
+    in property <string> quiet-rules;
+    in property <string> quiet-text;
+
+    // Sleep.
+    in property <bool> sleep-on;
+    in property <string> sleep-text;
+    // Every quarter of an hour.
+    in property <[string]> clock-choices;
+    in property <int> bed;
+    in property <int> wake;
+    in property <bool> sleep-notify;
+    in property <bool> sleep-before;
+    in property <[NightRow]> nights;
+    in property <[ReportMark]> night-marks;
+    in property <float> plan-from;
+    in property <float> plan-length;
+    in property <string> night-average;
+    in property <string> night-difference;
+    in property <string> night-late;
+
     // A question about usage data, unless the title is empty.
     in property <string> usage-title;
     in property <string> usage-detail;
@@ -206,6 +251,8 @@ export global Live {
     // Adds an entry of the list to the text and gives the new one.
     callback add-rule(int, int, string) -> string;
     callback save-rules(string, string);
+    // 1 for the apps without regular reminders, 2 for the quiet ones.
+    callback save-care-rules(int, string);
     callback look-for-browsers();
     callback open-extension-folder();
     callback copy(int);
@@ -222,6 +269,28 @@ export global Live {
     callback set-ai(bool);
     callback set-ai-sites(bool);
     callback set-ai-private(bool);
+    callback look-at-care();
+    callback set-care(bool);
+    callback set-break(bool);
+    callback choose-break(int);
+    callback set-regular(bool);
+    callback type-regular(int, int, int);
+    callback end-regular();
+    callback choose-limit(int, int);
+    callback remove-limit(int);
+    // Apps or websites, the place in the list, and the length.
+    callback add-limit(int, int, int);
+    callback pause-care(int);
+    callback set-care-full(bool);
+    callback set-care-calls(bool);
+    callback look-at-nights();
+    callback set-sleep(bool);
+    callback choose-bed(int);
+    callback choose-wake(int);
+    callback set-sleep-notify(bool);
+    callback set-sleep-before(bool);
+    callback correct-night(int, int, int);
+    callback use-estimate(int);
     callback open-usage-folder();
     callback delete-usage();
     callback answer-usage(int);

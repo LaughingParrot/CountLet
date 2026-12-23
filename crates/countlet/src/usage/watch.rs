@@ -1,6 +1,7 @@
 //! The usage thread. It listens to Windows through a hidden window and writes about once a minute.
 
 use super::{
+    nights::last_nights,
     browsers::{Browsers, Now as Showing, SETTLE_MS},
     figures::{Figures, Reach},
     store::{delete_all, Details, Fault, KnownApp, Rows, Store},
@@ -10,13 +11,16 @@ use super::{
 use crate::diag;
 use crate::win::{
     audible::is_audible,
-    clock, link,
+    bars, clock, link, mic,
     program::{behind, owner, Program, Seen},
+    window,
 };
 use countlet_core::{
-    browser::{Message, State},
+    browser::{Message, Shown, State},
+    care::{Care, Moment, REST},
     health::Problem,
-    settings::{Keep, UsageSettings},
+    report,
+    settings::{HealthSettings, Keep, UsageSettings},
     usage::{Ended, Stamp},
 };
 use std::{
@@ -70,6 +74,7 @@ const PRESENCE: usize = 1;
 const WRITE: usize = 2;
 const AGAIN: usize = 4;
 const SETTLE: usize = 5;
+const CARE: usize = 6;
 
 const WRITE_MS: u32 = 60_000;
 const AGAIN_MS: u32 = 1000;
@@ -77,6 +82,8 @@ const SOON_MS: u32 = 100;
 /// About a minute. After that, the look that comes with each saving is enough.
 const CHECKS: u8 = 60;
 const RETURN_MS: u32 = 10_000;
+/// As long as the pill can be seen.
+const PILL_MS: i64 = 5000;
 /// A Store app can take a few seconds to appear in its frame.
 const TRIES: u8 = 5;
 
@@ -259,6 +266,15 @@ struct Thread<T> {
     trouble: Option<Option<&'static str>>,
     /// The day on which old rows were last deleted.
     tidied: i64,
+    health: HealthSettings,
+    care: Care,
+    /// The day that `care` counts, and whether it must read the database first.
+    day: i64,
+    stale: bool,
+    /// How many ends of the watcher `care` knows.
+    stops: u64,
+    /// The app for which the pill was shown, and when.
+    pill: Option<(String, i64)>,
 }
 
 impl<T: Fn(Report)> Thread<T> {
@@ -280,6 +296,12 @@ impl<T: Fn(Report)> Thread<T> {
             listening: false,
             trouble: None,
             tidied: 0,
+            health: HealthSettings::default(),
+            care: Care::default(),
+            day: 0,
+            stale: true,
+            stops: 0,
+            pill: None,
         }
     }
 
@@ -287,6 +309,7 @@ impl<T: Fn(Report)> Thread<T> {
         if self.obey() {
             return;
         }
+        self.attend();
         let mut m = MSG::default();
         while unsafe { GetMessageW(&mut m, None, 0, 0) }.0 > 0 {
             if m.hwnd != self.window {
@@ -332,6 +355,7 @@ impl<T: Fn(Report)> Thread<T> {
             if slept {
                 self.look();
             }
+            self.attend();
         }
     }
 
@@ -489,6 +513,84 @@ impl<T: Fn(Report)> Thread<T> {
         }
     }
 
+    // ---- Health reminders ----
+
+    /// Tells the reminders what is in front, and the user what is due.
+    fn attend(&mut self) {
+        if !self.ready || !self.health.is_active() {
+            return;
+        }
+        let t = now();
+        let today = clock::day_start();
+        let before = std::mem::replace(&mut self.day, today);
+        if before != today {
+            self.stale = true;
+            self.care.new_day();
+        }
+        let (stops, over) = self.watcher.stops();
+        if std::mem::replace(&mut self.stops, stops) != stops {
+            self.care.stop(over);
+        }
+        if std::mem::take(&mut self.stale) {
+            self.count_today(t);
+        }
+        match self.watcher.in_front() {
+            Some(f) => self.care.front(f, t.at.up),
+            None => self.care.stop(t.at.up),
+        }
+        let gone = |(app, since): &(String, i64)| Some(app.as_str()) != self.watcher.exe() && t.at.up - since < PILL_MS;
+        if self.pill.as_ref().is_some_and(gone) {
+            self.pill = None;
+            (self.tell)(Report::PillOver);
+        }
+        let m = Moment { up: t.at.up, wall: t.at.wall, of_day: i64::from(clock::secs_of_day()) * 1000 };
+        let (health, exe, front) = (&self.health, self.watcher.exe(), self.front);
+        let step = self.care.look(m, clock::since_input().as_millis() as i64, || is_busy(health, exe, front));
+        if let Some(secs) = step.spent {
+            self.pill = self.watcher.exe().map(|exe| (exe.to_owned(), t.at.up));
+            (self.tell)(Report::Pill { secs, window: self.front.0 as isize });
+        }
+        if let Some(n) = step.notice {
+            (self.tell)(Report::Notice(n));
+        }
+        self.set_timer(CARE, step.next.map(|ms| ms.clamp(10, 3_600_000) as u32));
+    }
+
+    /// Everything of today, also from before Countlet was opened.
+    fn count_today(&mut self, t: Now) {
+        self.save();
+        let (from, to) = (self.day, clock::day_after(self.day));
+        let Some(mut rows) = self.store.as_ref().and_then(|s| s.read(from, to).ok()) else { return };
+        rows.hide(self.watcher.settings());
+        let stretch = stretch(&rows, t.at.wall);
+        report::clip(&mut rows.spans, &mut rows.stays, from, to);
+        let mut apps = HashMap::new();
+        for s in &rows.spans {
+            if let Some(app) = s.app {
+                *apps.entry(rows.apps[app].exe.to_lowercase()).or_default() += s.stop - s.start;
+            }
+        }
+        let mut sites = HashMap::new();
+        for s in &rows.stays {
+            if let Shown::Site(name) = &rows.sites[s.site] {
+                *sites.entry(name.clone()).or_default() += s.stop - s.start;
+            }
+        }
+        self.care.seed(apps, sites, stretch, t.at.up);
+    }
+
+    fn mind(&mut self, s: HealthSettings) {
+        if !self.health.is_active() {
+            self.care = Care::default();
+            self.stale = true;
+        }
+        self.care.set(s.clone());
+        self.health = s;
+        if !self.health.is_active() {
+            self.set_timer(CARE, None);
+        }
+    }
+
     fn covered(&mut self, gone: bool, at: Stamp) {
         self.watcher.covered(gone, at);
         if gone {
@@ -533,6 +635,8 @@ impl<T: Fn(Report)> Thread<T> {
         loop {
             match self.orders.try_recv() {
                 Ok(Order::Set(s)) => self.change(s),
+                Ok(Order::Care(s)) => self.mind(s),
+                Ok(Order::Reply(a)) => self.care.reply(&a, now().at.up),
                 Ok(Order::Ask(a)) => self.answer(a),
                 Ok(Order::End(why)) => {
                     self.watcher.finish(why, now().at);
@@ -552,6 +656,7 @@ impl<T: Fn(Report)> Thread<T> {
 
     fn change(&mut self, s: UsageSettings) {
         let keep_changed = self.ready && s.keep != self.watcher.settings().keep;
+        self.stale |= s != *self.watcher.settings();
         let state = State { running: true, sites: s.sites, private: s.private };
         self.watcher.change(s, now().at);
         if STATE.replace(state) != state || !self.ready {
@@ -630,7 +735,12 @@ impl<T: Fn(Report)> Thread<T> {
     }
 
     fn answer(&mut self, a: Ask) {
-        let deletes = !matches!(a, Ask::Figures(..) | Ask::Apps | Ask::Sites | Ask::Has(_));
+        if let Ask::Spent(limits) = &a {
+            self.attend();
+            let up = now().at.up;
+            return (self.tell)(Report::Spent(limits.iter().map(|l| self.care.spent(l, up)).collect()));
+        }
+        let deletes = a.deletes();
         if deletes {
             self.watcher.finish(Ended::Switched, now().at);
         }
@@ -658,9 +768,31 @@ impl<T: Fn(Report)> Thread<T> {
             }
         }
         if deletes {
+            self.stale = true;
             self.look();
         }
     }
+}
+
+/// The user does not want to be disturbed now.
+fn is_busy(s: &HealthSettings, exe: Option<&str>, front: HWND) -> bool {
+    let middle = || window::frame(front).map(|r| (r.x + r.w / 2, r.y + r.h / 2));
+    s.is_paused(clock::utc())
+        || exe.is_some_and(|e| s.quiet_apps.matches(e))
+        || s.quiet_in_full && middle().and_then(window::screen_at).is_some_and(|s| bars::fills(s.all).is_some())
+        || s.quiet_in_calls && mic::is_in_use()
+}
+
+/// How long the user has been at the computer without a break, if they still are.
+fn stretch(rows: &Rows, now: i64) -> Option<i64> {
+    let mut found: Option<(i64, i64)> = None;
+    for s in rows.spans.iter().filter(|s| s.stop > s.start) {
+        match &mut found {
+            Some((_, stop)) if s.start - *stop < REST => *stop = s.stop.max(*stop),
+            _ => found = Some((s.start, s.stop)),
+        }
+    }
+    found.filter(|(_, stop)| now - stop < REST).map(|(start, _)| (now - start).max(0))
 }
 
 fn forget_older(store: &mut Store, keep: Keep) -> Result<(), Fault> {
@@ -681,6 +813,14 @@ fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
             let has = store.has(d == Details::Private)?;
             return Ok(Report::Has(d, has));
         }
+        Ask::Spent(limits) => return Ok(Report::Spent(vec![0; limits.len()])),
+        Ask::Nights(plan) => return Ok(Report::Nights(last_nights(store, &plan)?)),
+        Ask::CorrectNight(day, times, plan) => {
+            store.correct_night(day, times)?;
+            return Ok(Report::Nights(last_nights(store, &plan)?));
+        }
+        Ask::HasNights => return Ok(Report::HasNights(!store.nights()?.is_empty())),
+        Ask::ForgetNights => store.forget_nights()?,
         Ask::ForgetNames(kind, names) => store.forget_named(kind, |n| names.contains(n))?,
         Ask::ForgetDetails(d) => store.forget_details(&d)?,
         Ask::ForgetOlder(keep) => forget_older(store, keep)?,
@@ -696,12 +836,15 @@ fn figures(reach: Reach, rows: Rows) -> Report {
 /// While tracking is off. Makes no file.
 pub fn answer_alone(path: &Path, a: Ask) -> Report {
     let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
-    let deletes = !matches!(a, Ask::Figures(..) | Ask::Apps | Ask::Sites | Ask::Has(_));
+    let deletes = a.deletes();
     let nothing = |a: &Ask| match a {
         Ask::Figures(reach, _) => figures(*reach, Rows::default()),
         Ask::Apps => Report::Apps(app_rows(Vec::new())),
         Ask::Sites => Report::Sites(Vec::new()),
         Ask::Has(d) => Report::Has(d.clone(), false),
+        Ask::Spent(limits) => Report::Spent(vec![0; limits.len()]),
+        Ask::Nights(_) | Ask::CorrectNight(..) => Report::Nights(Vec::new()),
+        Ask::HasNights => Report::HasNights(false),
         _ => Report::Deleted(true),
     };
     let report = if a == Ask::DeleteAll {

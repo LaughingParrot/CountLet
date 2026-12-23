@@ -41,9 +41,18 @@ Source: "{#Exe}"; DestDir: "{app}"; DestName: "Countlet.exe"; Flags: ignoreversi
 Source: "..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\PRIVACY.md"; DestDir: "{app}"; DestName: "PRIVACY.txt"; Flags: ignoreversion
+Source: "..\crates\countlet\assets\countlet.png"; DestDir: "{app}"; DestName: "Countlet.png"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Countlet"; Filename: "{app}\Countlet.exe"; Comment: "Timer and stopwatch"
+
+[Registry]
+; Lets Countlet use the notification centre, and Windows tell it which button was chosen. Also in win/toast.rs.
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\RushilDharwal.Countlet"; ValueType: string; ValueName: "DisplayName"; ValueData: "Countlet"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\RushilDharwal.Countlet"; ValueType: string; ValueName: "IconUri"; ValueData: "{app}\Countlet.png"
+Root: HKCU; Subkey: "Software\Classes\AppUserModelId\RushilDharwal.Countlet"; ValueType: string; ValueName: "CustomActivator"; ValueData: "{{6D2F1A54-93C7-4E0A-B1D8-5C7E2F90A3B6}"
+Root: HKCU; Subkey: "Software\Classes\CLSID\{{6D2F1A54-93C7-4E0A-B1D8-5C7E2F90A3B6}"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\CLSID\{{6D2F1A54-93C7-4E0A-B1D8-5C7E2F90A3B6}\LocalServer32"; ValueType: string; ValueData: """{app}\Countlet.exe"""
 
 [Run]
 ; A copy from another folder may be open. It would keep this one from starting.

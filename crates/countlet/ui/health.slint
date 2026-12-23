@@ -1,0 +1,347 @@
+import { Theme } from "theme.slint";
+import { Live, AppEntry, NightRow } from "live.slint";
+import { DropDown, DurationBoxes, Icon, IconButton, Label, TextButton, Toggle } from "controls.slint";
+import { Page, Row } from "page.slint";
+import { Overlay, ScrollMark, Sheet } from "overlay.slint";
+
+component Heading inherits Label {
+    x: 0px;
+    height: 16px;
+    font-size: 11px;
+    strong: true;
+    color: Theme.text3;
+}
+
+export component Reminders inherits Page {
+    // 1 for the apps without regular reminders, 2 for the quiet ones.
+    callback edit-rules(int);
+    callback add-limit();
+    property <bool> on: Live.care-on;
+    property <length> after: 364px + Live.limits.length * 63px;
+    out property <length> needed: after + 364px;
+    title: "Reminders";
+    detail: "Notice long screen time without being interrupted.";
+    init => { Live.look-at-care(); }
+    Timer { interval: 10s; running: root.on; triggered => { Live.look-at-care(); } }
+
+    Row {
+        y: 84px;
+        name: "Health reminders";
+        detail: Live.care-state;
+        Toggle { x: parent.width - self.width; on: on; switched(on) => { Live.set-care(on); } }
+    }
+    Row {
+        y: 147px;
+        name: "Break reminder";
+        detail: "After continuous use without a break";
+        enabled: on;
+        DropDown { x: parent.width - self.width - 48px; width: 112px; choices: Live.break-choices; current: Live.break-choice; enabled: on && Live.break-on; chosen(i) => { Live.choose-break(i); } }
+        Toggle { x: parent.width - self.width; on: Live.break-on; enabled: on; switched(on) => { Live.set-break(on); } }
+    }
+    Row {
+        y: 210px;
+        name: "Regular reminder";
+        detail: "Each time you spend this long in one app";
+        enabled: on;
+        DurationBoxes {
+            x: parent.width - 48px - self.width;
+            y: 15px;
+            width: self.preferred-width;
+            height: 30px;
+            box-width: 66px;
+            hours: Live.regular-hours;
+            minutes: Live.regular-minutes;
+            seconds: Live.regular-seconds;
+            enabled: on && Live.regular-on;
+            typed(h, m, s) => { Live.type-regular(h, m, s); }
+            done => { Live.end-regular(); }
+        }
+        Toggle { x: parent.width - self.width; on: Live.regular-on; enabled: on; switched(on) => { Live.set-regular(on); } }
+    }
+    Row {
+        y: 273px;
+        name: "Apps without regular reminders";
+        detail: Live.regular-text;
+        sub: true;
+        last: true;
+        enabled: on && Live.regular-on;
+        TextButton { x: parent.width - self.width; y: 15px; text: "Edit rules"; enabled: on && Live.regular-on; clicked => { edit-rules(1); } }
+    }
+    Heading { y: 347px; text: "TIME LIMITS"; }
+    for l[i] in Live.limits: Row {
+        y: 364px + i * 63px;
+        name: l.name;
+        enabled: on;
+        Rectangle {
+            x: 0px;
+            y: 38px;
+            width: 150px;
+            height: 5px;
+            border-radius: 2.5px;
+            background: Theme.picked;
+            opacity: on ? 1 : 0.4;
+            Rectangle { x: 0px; width: l.part * parent.width; border-radius: min(2.5px, self.width / 2); background: l.part >= 1 ? Theme.amber : Theme.app-ink(0); }
+        }
+        Label { x: 160px; y: 41px - self.height / 2; text: l.used; font-size: 12.5px; color: on ? Theme.text2 : Theme.disabled; }
+        DropDown { x: parent.width - self.width - 38px; width: 128px; choices: Live.limit-choices; current: l.choice; enabled: on; chosen(n) => { Live.choose-limit(i, n); } }
+        IconButton { x: parent.width - self.width; glyph: "\u{E711}"; enabled: on; accessible-label: "Remove this limit"; clicked => { Live.remove-limit(i); } }
+    }
+    Row {
+        y: after;
+        name: "Add a time limit";
+        detail: "Choose an app or website";
+        enabled: on;
+        last: true;
+        TextButton { x: parent.width - self.width; y: 15px; text: "Add limit"; enabled: on; clicked => { add-limit(); } }
+    }
+    Heading { y: after + 74px; text: "DO NOT DISTURB"; }
+    Row {
+        property <bool> any: on || Live.sleep-on;
+        y: after + 91px;
+        name: "Pause all reminders";
+        detail: Live.care-paused != "" ? Live.care-paused : "Including the ones about bedtime";
+        enabled: any;
+        if Live.care-paused == "": TextButton { x: parent.width - self.width - 118px; y: 15px; text: "For 1 hour"; enabled: any; clicked => { Live.pause-care(1); } }
+        if Live.care-paused == "": TextButton { x: parent.width - self.width; y: 15px; width: 112px; text: "Until tomorrow"; enabled: any; clicked => { Live.pause-care(2); } }
+        if Live.care-paused != "": TextButton { x: parent.width - self.width; y: 15px; text: "Resume"; enabled: any; clicked => { Live.pause-care(0); } }
+    }
+    Row {
+        property <bool> any: on || Live.sleep-on;
+        y: after + 154px;
+        name: "In full screen";
+        detail: "Games, videos and presentations";
+        enabled: any;
+        Toggle { x: parent.width - self.width; on: Live.care-full; enabled: any; switched(on) => { Live.set-care-full(on); } }
+    }
+    Row {
+        property <bool> any: on || Live.sleep-on;
+        y: after + 217px;
+        name: "During calls";
+        detail: "While an app is using the microphone";
+        enabled: any;
+        Toggle { x: parent.width - self.width; on: Live.care-calls; enabled: any; switched(on) => { Live.set-care-calls(on); } }
+    }
+    Row {
+        property <bool> any: on || Live.sleep-on;
+        y: after + 280px;
+        name: "Quiet apps";
+        detail: Live.quiet-text == "None" ? "No reminders while one of these is in front" : Live.quiet-text;
+        enabled: any;
+        last: true;
+        TextButton { x: parent.width - self.width; y: 15px; text: "Edit rules"; enabled: any; clicked => { edit-rules(2); } }
+    }
+}
+
+component Figure inherits Rectangle {
+    in property <string> number;
+    in property <string> name;
+    height: 42px;
+    Label { x: 0px; y: 0px; height: 24px; text: number; font-size: 18px; strong: true; }
+    Label { x: 0px; y: 25px; height: 16px; text: name; font-size: 12px; color: Theme.text2; }
+}
+
+component LegendItem inherits Rectangle {
+    in property <color> ink;
+    in property <string> text;
+    width: label.preferred-width + 17px;
+    height: 16px;
+    Rectangle { x: 0px; width: 10px; height: 10px; border-radius: 3px; background: ink; }
+    label := Label { x: 17px; text: root.text; font-size: 12px; color: Theme.text2; }
+}
+
+export component Sleep inherits Page {
+    callback correct(int);
+    property <bool> on: Live.sleep-on;
+    out property <length> needed: 694px;
+    title: "Sleep";
+    detail: "Keep regular sleep times and see how late you use this computer.";
+    init => { Live.look-at-nights(); }
+
+    Row {
+        y: 84px;
+        name: "Sleep schedule";
+        detail: Live.sleep-text;
+        if on: DropDown { x: parent.width - self.width - 182px; width: 104px; choices: Live.clock-choices; current: Live.bed; chosen(i) => { Live.choose-bed(i); } }
+        if on: Label { x: parent.width - 178px; width: 22px; text: "to"; font-size: 13px; color: Theme.text2; horizontal-alignment: center; }
+        if on: DropDown { x: parent.width - self.width - 48px; width: 104px; choices: Live.clock-choices; current: Live.wake; chosen(i) => { Live.choose-wake(i); } }
+        Toggle { x: parent.width - self.width; on: on; switched(on) => { Live.set-sleep(on); } }
+    }
+    Row {
+        y: 147px;
+        name: "Notify me during sleep time";
+        detail: "Once, then every 30 minutes while you keep using it";
+        enabled: on;
+        Toggle { x: parent.width - self.width; on: Live.sleep-notify; enabled: on; switched(on) => { Live.set-sleep-notify(on); } }
+    }
+    Row {
+        y: 210px;
+        name: "Remind me before bedtime";
+        detail: "30 minutes earlier, so you can finish what you are doing";
+        enabled: on;
+        last: true;
+        Toggle { x: parent.width - self.width; on: Live.sleep-before; enabled: on; switched(on) => { Live.set-sleep-before(on); } }
+    }
+    Heading { y: 284px; text: "LAST 7 NIGHTS"; }
+    if !on || Live.nights.length == 0: Rectangle {
+        y: 306px;
+        height: 84px;
+        border-radius: 8px;
+        background: Theme.box;
+        Label { text: on ? "Nothing yet. The first night appears after your next wake time" : "Turn on the sleep schedule to see your nights"; font-size: 13px; color: Theme.text2; }
+    }
+    if on && Live.nights.length > 0: Rectangle {
+        y: 306px;
+        height: 322px;
+        border-radius: 8px;
+        background: Theme.box;
+        Figure { x: 16px; y: 14px; width: 150px; number: Live.night-average; name: "Average, estimated"; }
+        Figure { x: 176px; y: 14px; width: 150px; number: Live.night-difference; name: "Bedtime difference"; }
+        Figure { x: 336px; y: 14px; width: 200px; number: Live.night-late; name: "Used during sleep time"; }
+
+        plot := Rectangle {
+            x: 70px;
+            y: 72px;
+            width: 396px;
+            height: 7 * 26px;
+            Rectangle { x: Live.plan-from * parent.width; width: Live.plan-length * parent.width; border-radius: 4px; background: Theme.text.with-alpha(0.06); }
+            for m in Live.night-marks: Label { x: m.from * plot.width - self.width / 2; y: plot.height + 5px; height: 14px; text: m.text; font-size: 11px; color: Theme.text3; }
+        }
+        for n[i] in Live.nights: Rectangle {
+            x: 8px;
+            y: 72px + i * 26px;
+            width: parent.width - 16px;
+            height: 26px;
+            border-radius: 5px;
+            background: touch.has-hover ? Theme.picked : transparent;
+            accessible-role: button;
+            accessible-label: n.title + ", " + n.text;
+            Label { x: 8px; text: n.name; font-size: 12.5px; color: Theme.text2; }
+            if n.corrected: Icon { x: 38px; width: 12px; text: "\u{E70F}"; font-size: 10px; color: Theme.text3; }
+            Rectangle {
+                x: plot.x - parent.x;
+                width: plot.width;
+                clip: true;
+                if n.known: Rectangle { x: n.from * parent.width; width: n.length * parent.width; height: 12px; border-radius: 4px; background: Theme.app-ink(0); }
+                for u in n.uses: Rectangle { x: u.from * parent.width; width: max(3px, u.length * parent.width - 2px); height: 12px; border-radius: min(3px, self.width / 2); background: Theme.amber; }
+            }
+            Label { x: parent.width - 78px; text: n.text; font-size: 12.5px; color: n.known ? Theme.text : Theme.text3; }
+            touch := TouchArea { clicked => { correct(i); } }
+        }
+        LegendItem { x: 16px; y: 294px; ink: Theme.app-ink(0); text: "Estimated sleep"; }
+        LegendItem { x: 150px; y: 294px; ink: Theme.amber; text: "Computer used in sleep time"; }
+    }
+    if on: Label {
+        y: Live.nights.length > 0 ? 638px : 400px;
+        width: parent.width;
+        height: 36px;
+        vertical-alignment: top;
+        wrap: word-wrap;
+        text: "Estimated from when this computer was not used. Your phone isn't included. This is not a medical measurement." + (Live.nights.length > 0 ? " Select a night to correct it." : "");
+        font-size: 12px;
+        color: Theme.text3;
+    }
+}
+
+export component AddLimit inherits Rectangle {
+    callback done();
+    property <int> kind;
+    property <int> picked: -1;
+    property <int> choice: 3;
+    property <[AppEntry]> entries: kind == 0 ? Live.apps : Live.sites;
+    init => {
+        Live.list-apps();
+        Live.list-sites();
+        // This also marks what is excluded.
+        Live.check-rules(0, Live.app-rules, Live.site-rules);
+    }
+    Overlay {
+        done => { root.done(); }
+        Sheet {
+            width: 500px;
+            height: min(root.height - 40px, 520px);
+            Label { x: 24px; y: 20px; text: "Add a time limit"; font-size: 17px; strong: true; }
+            Label { x: 24px; y: 47px; text: "Countlet notifies you. It never closes or blocks anything."; font-size: 13px; color: Theme.text2; }
+            Rectangle {
+                x: 24px;
+                y: 78px;
+                width: 172px;
+                height: 32px;
+                border-radius: 6px;
+                background: Theme.box;
+                for name[i] in ["Apps", "Websites"]: Rectangle {
+                    x: 3px + i * 74px;
+                    y: 3px;
+                    width: i == 0 ? 74px : 92px;
+                    height: 26px;
+                    border-radius: 4px;
+                    background: kind == i ? Theme.picked : transparent;
+                    accessible-role: tab;
+                    accessible-label: name;
+                    Label { text: name; font-size: 13px; strong: kind == i; color: kind == i ? Theme.text : Theme.text2; }
+                    TouchArea { clicked => { kind = i; picked = -1; list.content-y = 0px; } }
+                }
+            }
+            Rectangle {
+                x: 24px;
+                y: 120px;
+                width: parent.width - 48px;
+                height: parent.height - 120px - 114px;
+                border-radius: 6px;
+                background: Theme.box;
+                clip: true;
+                if entries.length == 0: Label {
+                    width: parent.width - 60px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    text: kind == 0 ? "Looking for apps…" : Live.save-sites ? "No websites have been recorded yet" : "Limits for websites need website tracking. You can turn it on under Usage tracking.";
+                    font-size: 13px;
+                    color: Theme.text2;
+                }
+                list := Flickable {
+                    content-height: entries.length * 38px + 8px;
+                    for e[i] in entries: Rectangle {
+                        x: 6px;
+                        y: 4px + i * 38px;
+                        width: list.width - 18px;
+                        height: 38px;
+                        Rectangle { y: 1px; height: 35px; border-radius: 5px; background: picked == i ? Theme.picked : touch.has-hover && !e.excepted ? Theme.picked.with-alpha(0.05) : transparent; }
+                        Label { x: 10px; width: parent.width * 0.55 - 10px; text: e.name; overflow: elide; color: e.excepted ? Theme.disabled : Theme.text; }
+                        Label { x: parent.width * 0.55 + 6px; width: parent.width * 0.45 - 40px; text: e.excepted ? "Excluded from tracking" : e.file; font-size: 12px; color: Theme.text3; overflow: elide; }
+                        if picked == i: Icon { x: parent.width - 26px; width: 16px; text: "\u{E73E}"; font-size: 13px; color: Theme.accent-text; }
+                        touch := TouchArea { enabled: !e.excepted; clicked => { picked = i; } }
+                    }
+                }
+                ScrollMark { x: parent.width - 7px; y: 3px; height: parent.height - 6px; content: list.content-height; at: list.content-y; }
+            }
+            Label { x: 24px; y: parent.height - 97px; height: 30px; text: "Limit for each day"; }
+            DropDown { x: parent.width - self.width - 24px; y: parent.height - 97px; choices: Live.limit-choices; current: choice; chosen(i) => { choice = i; } }
+            TextButton { x: save.x - self.width - 8px; y: parent.height - 48px; text: "Cancel"; clicked => { done(); } }
+            save := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Add limit"; main: true; enabled: picked >= 0; clicked => { Live.add-limit(kind, picked, choice); done(); } }
+        }
+    }
+}
+
+export component CorrectNight inherits Rectangle {
+    in property <int> which;
+    callback done();
+    property <NightRow> night;
+    property <int> from;
+    property <int> to;
+    init => { night = Live.nights[which]; from = night.from-choice; to = night.to-choice; }
+    Overlay {
+        done => { root.done(); }
+        Sheet {
+            width: 420px;
+            height: 188px;
+            Label { x: 24px; y: 20px; text: "Correct " + night.title; font-size: 17px; strong: true; }
+            Label { x: 24px; y: 47px; text: night.estimate; font-size: 13px; color: Theme.text2; }
+            Label { x: 24px; y: 84px; height: 30px; text: "Asleep from"; }
+            DropDown { x: 118px; y: 84px; width: 116px; choices: Live.clock-choices; current: from; chosen(i) => { from = i; } }
+            Label { x: 234px; y: 84px; width: 40px; height: 30px; text: "to"; horizontal-alignment: center; color: Theme.text2; }
+            DropDown { x: 274px; y: 84px; width: 116px; choices: Live.clock-choices; current: to; chosen(i) => { to = i; } }
+            if night.corrected: TextButton { x: 24px; y: parent.height - 48px; text: "Use estimate"; clicked => { Live.use-estimate(which); done(); } }
+            TextButton { x: save.x - self.width - 8px; y: parent.height - 48px; text: "Cancel"; clicked => { done(); } }
+            save := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Save"; main: true; enabled: from != to; clicked => { Live.correct-night(which, from, to); done(); } }
+        }
+    }
+}

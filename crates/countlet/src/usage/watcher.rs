@@ -3,6 +3,7 @@
 use super::store::{Break, Fault, Rest, RunInfo};
 use countlet_core::{
     browser::Shown,
+    care::Front as InFront,
     settings::UsageSettings,
     usage::{Detail, Ended, Front, Period, Stamp, Tracker},
 };
@@ -65,6 +66,10 @@ pub struct Watcher {
     resting: Vec<(Break, i64)>,
     /// When the last sleep ended, on the same clock.
     woken: i64,
+    /// The website in front, if it may be recorded.
+    site: Option<String>,
+    /// How often the time in front has ended, and when it last did, on the clock that only goes forward.
+    stops: (u64, i64),
     // Not written yet.
     untold: BTreeSet<u64>,
     periods: BTreeMap<u64, Period>,
@@ -87,6 +92,8 @@ impl Watcher {
             last: None,
             resting: Vec::new(),
             woken: i64::MIN / 2,
+            site: None,
+            stops: (0, 0),
             untold: BTreeSet::new(),
             periods: BTreeMap::new(),
             details: BTreeMap::new(),
@@ -105,6 +112,16 @@ impl Watcher {
     /// The program in front, if one is being recorded or left out.
     pub fn exe(&self) -> Option<&str> {
         self.current.as_ref().map(|c| c.exe.as_str())
+    }
+
+    /// The same for the health reminders.
+    pub fn in_front(&self) -> Option<InFront> {
+        let c = self.current.as_ref()?;
+        Some(InFront { exe: c.exe.clone(), counted: c.run.is_some(), site: self.site.clone().filter(|_| c.run.is_some()) })
+    }
+
+    pub fn stops(&self) -> (u64, i64) {
+        self.stops
     }
 
     /// `app` is in front now. Gives a number for a program seen for the first time,
@@ -128,6 +145,9 @@ impl Watcher {
             new = Some(id);
             new
         };
+        if self.current.as_ref().is_none_or(|c| c.run != run) {
+            self.site = None;
+        }
         self.current = Some(Current { exe: app.exe.clone(), run });
         self.tracker.front(Front { run }, old_gone, at);
         new
@@ -159,11 +179,18 @@ impl Watcher {
     pub fn finish(&mut self, why: Ended, at: Stamp) {
         self.tracker.stop(why, at);
         self.current = None;
+        self.site = None;
+        self.stops = (self.stops.0 + 1, at.up);
     }
 
     /// What the browser in front shows. Written down only with the user's consent.
     pub fn shows(&mut self, shown: Option<Shown>, at: Stamp) {
-        self.tracker.detail(shown.filter(|s| self.settings.records(s)), at);
+        let shown = shown.filter(|s| self.settings.records(s));
+        self.site = match &shown {
+            Some(Shown::Site(name)) => Some(name.clone()),
+            _ => None,
+        };
+        self.tracker.detail(shown, at);
     }
 
     pub fn change(&mut self, settings: UsageSettings, at: Stamp) {
@@ -172,6 +199,7 @@ impl Watcher {
             self.tracker.front(Front { run: None }, false, at);
         }
         self.settings = settings;
+        self.site = self.site.take().filter(|s| self.settings.records(&Shown::Site(s.clone())));
     }
 
     pub fn locked(&mut self, yes: bool, at: Stamp) {
@@ -379,6 +407,25 @@ mod tests {
         w.covered(false, at(1000));
         assert_eq!(show(&mut w, &app(1, "a.exe"), 2000), None, "known already");
         assert_eq!(periods(&mut w, 3000), [(0, 3000, id, Unfinished)]);
+    }
+
+    #[test]
+    fn what_the_reminders_see() {
+        let mut w = watcher(|s| (s.sites, s.private) = (true, true));
+        w.settings.hidden_apps.add("secret.exe");
+        assert_eq!(w.in_front(), None);
+        show(&mut w, &app(1, "b.exe"), 0);
+        w.shows(Some(Shown::Site("a.example".into())), at(10));
+        let seen = |exe: &str, counted, site: Option<&str>| Some(InFront { exe: exe.into(), counted, site: site.map(Into::into) });
+        assert_eq!(w.in_front(), seen("b.exe", true, Some("a.example")));
+        w.shows(Some(Shown::Private), at(20));
+        assert_eq!(w.in_front(), seen("b.exe", true, None), "no limits for private windows");
+        w.shows(Some(Shown::Site("a.example".into())), at(30));
+        show(&mut w, &app(2, "secret.exe"), 40);
+        assert_eq!(w.in_front(), seen("secret.exe", false, None));
+        let before = w.stops().0;
+        w.locked(true, at(50));
+        assert_eq!((w.in_front(), w.stops()), (None, (before + 1, 50)));
     }
 
     #[test]

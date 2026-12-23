@@ -137,7 +137,7 @@ impl App {
         match note {
             Note::Failure(p) => {
                 let does = if p.remedy() == Remedy::Report { "Report issue" } else { "Open Settings" };
-                self.show_card([p.title(), p.detail(), "Dismiss", does], FAILURE_TIME, move |a, yes| {
+                self.say("failure", [p.title(), p.detail(), "Dismiss", does], FAILURE_TIME, move |a, yes| {
                     if yes {
                         a.remedy(p);
                     }
@@ -150,7 +150,7 @@ impl App {
                     "Don't send",
                     "Review report",
                 ];
-                self.show_card(texts, CRASH_TIME, move |a, yes| {
+                self.say("crash", texts, CRASH_TIME, move |a, yes| {
                     diag::forget_crash();
                     a.dialogs.help.crash.take();
                     if yes {

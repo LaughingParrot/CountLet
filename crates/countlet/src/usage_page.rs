@@ -44,6 +44,10 @@ pub enum Question {
     All,
     /// To let AI apps read.
     Ai,
+    /// The reminders or the sleep schedule need usage tracking.
+    Track { sleep: bool },
+    /// The corrected nights, after the sleep schedule was turned off.
+    Nights,
 }
 
 impl Question {
@@ -87,6 +91,16 @@ impl Question {
                 };
                 let detail = format!("Countlet no longer saves {what}. You can also delete what it saved before.");
                 [title.into(), detail, "Delete".into(), "Keep".into(), String::new()]
+            }
+            Question::Track { sleep } => {
+                let what = if *sleep { "The sleep schedule needs" } else { "Reminders need" };
+                let detail = format!("{what} to know when you use this computer and which app is in front. This data stays on this computer.");
+                texts("Turn on usage tracking too?", &detail, "Turn on")
+            }
+            Question::Nights => {
+                let mut t = texts("Delete the nights you corrected?", "Countlet no longer looks at your nights. You can also delete the times you entered.", "Delete");
+                (t[3], t[4]) = ("Keep".into(), String::new());
+                t
             }
             Question::All => texts("Delete all usage data?", "This can't be undone.", "Delete"),
         }
@@ -143,6 +157,17 @@ fn browser_name(exe: &str) -> String {
     name.unwrap_or(exe.trim_end_matches(".exe")).to_owned()
 }
 
+/// "None" or "3 rules".
+pub fn rules_text(r: &Rules) -> String {
+    match (r.faults().len(), r.count()) {
+        (0, 0) => "None".into(),
+        (0, 1) => "1 rule".into(),
+        (0, n) => format!("{n} rules"),
+        (1, _) => "1 rule needs to be corrected".into(),
+        (n, _) => format!("{n} rules need to be corrected"),
+    }
+}
+
 impl UsagePage {
     pub fn end_question(&self) {
         self.question.take();
@@ -165,6 +190,7 @@ impl App {
         }
         let u = self.settings().borrow().usage.clone();
         self.usage().borrow_mut().set(&u, now);
+        self.usage().borrow().care(&self.settings().borrow().health);
         self.set_tip(match (u.on, u.is_paused(now)) {
             (false, _) => "Countlet",
             (true, true) => "Countlet: usage tracking paused",
@@ -219,6 +245,11 @@ impl App {
         let was = self.settings().borrow().usage.on;
         change(&mut self.settings().borrow_mut().usage);
         let on = self.settings().borrow().usage.on;
+        if !on {
+            // Nothing knows any more how long an app was used.
+            let mut s = self.settings().borrow_mut();
+            (s.health.on, s.health.sleep.on) = (false, false);
+        }
         if on != was {
             diag::note(if on { What::TrackingOn } else { What::TrackingOff });
         }
@@ -267,6 +298,9 @@ impl App {
             Report::Browsers(exes) => {
                 page.browsers.replace(exes.iter().map(|e| browser_name(e)).collect());
             }
+            r @ (Report::Pill { .. } | Report::PillOver | Report::Notice(_) | Report::Spent(_) | Report::Nights(_) | Report::HasNights(_)) => {
+                return self.care_news(r);
+            }
             Report::Deleted(true) => {
                 self.dialogs.rings.forget();
                 self.ask_all_figures();
@@ -280,14 +314,7 @@ impl App {
         let page = &self.dialogs.usage;
         let left = u.paused_until.map_or(0, |until| (until - clock::utc()).max(0)) as u64;
         let paused = if u.on && left > 0 { paused_text(left / 1000, clock::secs_of_day()) } else { String::new() };
-        let rules = |r: &Rules| match (r.faults().len(), r.count()) {
-            (0, 0) => "None".into(),
-            (0, 1) => "1 rule".into(),
-            (0, n) => format!("{n} rules"),
-            (1, _) => "1 rule needs to be corrected".into(),
-            (n, _) => format!("{n} rules need to be corrected"),
-        };
-        let (excepted, excepted_sites) = (rules(&u.hidden_apps), rules(&u.hidden_sites));
+        let (excepted, excepted_sites) = (rules_text(&u.hidden_apps), rules_text(&u.hidden_sites));
         self.fill_lists();
         let browsers = page.browsers.borrow().join(", ");
         self.fill_rings(!page.trouble.get().is_empty());
@@ -488,6 +515,11 @@ impl App {
                 self.ask_usage(Ask::ForgetOlder(keep));
             }
             (Question::Ai, 1) => self.change_usage(|u| u.ai.on = true),
+            (Question::Track { sleep }, 1) => {
+                self.change_usage(|u| (u.on, u.paused_until) = (true, None));
+                self.start_care(sleep);
+            }
+            (Question::Nights, 1) => self.ask_usage(Ask::ForgetNights),
             (Question::All, 1) => self.ask_usage(Ask::DeleteAll),
             (Question::Allow(Details::Private), 1) => self.change_usage(|u| u.private = true),
             (Question::Allow(_), 1) => self.change_usage(|u| u.sites = true),

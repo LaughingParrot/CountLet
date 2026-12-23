@@ -15,12 +15,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const VERSION: i64 = 2;
+const VERSION: i64 = 3;
 /// New in version 2.
 const BREAKS: &str = "CREATE TABLE break (id INTEGER PRIMARY KEY, kind TEXT NOT NULL, start INTEGER NOT NULL, \
                       stop INTEGER, UNIQUE (kind, start))";
-const TABLES: [&str; 8] = [
+/// New in version 3: the nights that the user corrected. The others are worked out when they are looked at.
+const NIGHTS: &str = "CREATE TABLE night (day INTEGER PRIMARY KEY, start INTEGER NOT NULL, stop INTEGER NOT NULL)";
+const TABLES: [&str; 9] = [
     BREAKS,
+    NIGHTS,
     "CREATE TABLE app (id INTEGER PRIMARY KEY, file TEXT NOT NULL UNIQUE COLLATE NOCASE, name TEXT NOT NULL)",
     "CREATE TABLE run (id INTEGER PRIMARY KEY, app INTEGER NOT NULL REFERENCES app, opened INTEGER NOT NULL, \
      closed INTEGER)",
@@ -154,9 +157,12 @@ impl Store {
                 db.run(&format!("PRAGMA user_version = {VERSION}"), &[])
             })?;
         }
-        if version == 1 {
+        if (1..VERSION).contains(&version) {
             whole(&db, || {
-                db.run(BREAKS, &[])?;
+                if version == 1 {
+                    db.run(BREAKS, &[])?;
+                }
+                db.run(NIGHTS, &[])?;
                 db.run(&format!("PRAGMA user_version = {VERSION}"), &[])
             })?;
         }
@@ -243,6 +249,7 @@ impl Store {
         if age.is_some_and(|t| (t.as_millis() as i64) < before) {
             remove(&copy)?;
         }
+        self.db.run("DELETE FROM night WHERE stop < ?1", &[Value::Int(before)])?;
         self.db.run("DELETE FROM break WHERE coalesce(stop, start) < ?1", &[Value::Int(before)])?;
         self.forget("DELETE FROM focus WHERE stop < ?1", &[Value::Int(before)])
     }
@@ -270,6 +277,30 @@ impl Store {
     pub fn sites(&self) -> Result<Vec<String>, Fault> {
         let sql = "SELECT text FROM text WHERE kind = 'site' ORDER BY text";
         self.db.rows(sql, &[], |r| r.text(0).unwrap_or_default())
+    }
+
+    /// The nights that the user corrected, by their dates such as 20261223.
+    pub fn nights(&self) -> Result<HashMap<i64, (i64, i64)>, Fault> {
+        let n = |r: &crate::win::sqlite::Row, at| r.int(at).unwrap_or(0);
+        let all = self.db.rows("SELECT day, start, stop FROM night", &[], |r| (n(r, 0), (n(r, 1), n(r, 2))))?;
+        Ok(all.into_iter().collect())
+    }
+
+    /// Without times, the estimate counts again.
+    pub fn correct_night(&mut self, day: i64, times: Option<(i64, i64)>) -> Result<(), Fault> {
+        match times {
+            Some((start, stop)) => self.db.run(
+                "INSERT INTO night (day, start, stop) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT (day) DO UPDATE SET start = excluded.start, stop = excluded.stop",
+                &[day, start, stop].map(Value::Int),
+            ),
+            None => self.forget("DELETE FROM night WHERE day = ?1", &[Value::Int(day)]),
+        }
+    }
+
+    pub fn forget_nights(&mut self) -> Result<(), Fault> {
+        remove(&damaged(&self.path))?;
+        self.forget("DELETE FROM night", &[])
     }
 
     /// Whether anything of this kind is saved.
@@ -876,6 +907,7 @@ mod tests {
         let path = folder("upgrade");
         let s = filled(&path);
         s.db.run("DROP TABLE break", &[]).unwrap();
+        s.db.run("DROP TABLE night", &[]).unwrap();
         s.db.run("PRAGMA user_version = 1", &[]).unwrap();
         drop(s);
         for _ in 0..2 {
@@ -883,6 +915,13 @@ mod tests {
             s.write_breaks(&[Break { kind: Rest::Sleep, start: 1, stop: Some(2) }]).unwrap();
             assert_eq!((count(&s, "focus"), count(&s, "break")), (3, 1));
         }
+        let s = Store::open(&path).unwrap();
+        s.db.run("DROP TABLE night", &[]).unwrap();
+        s.db.run("PRAGMA user_version = 2", &[]).unwrap();
+        drop(s);
+        let mut s = Store::open(&path).unwrap();
+        s.correct_night(20_261_223, Some((1, 2))).unwrap();
+        assert_eq!((count(&s, "focus"), count(&s, "break"), s.nights().unwrap().len()), (3, 1, 1));
     }
 
     #[test]

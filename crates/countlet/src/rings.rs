@@ -61,7 +61,7 @@ impl Rings {
 }
 
 /// Changes only what differs.
-fn put_all<T: Clone + PartialEq + 'static>(model: &VecModel<T>, all: Vec<T>) {
+pub fn put_all<T: Clone + PartialEq + 'static>(model: &VecModel<T>, all: Vec<T>) {
     while model.row_count() > all.len() {
         model.remove(all.len());
     }

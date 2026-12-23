@@ -2,6 +2,7 @@
 
 use crate::{
     app::App,
+    care_page::CarePage,
     diag,
     help_page::HelpPage,
     rings::Rings,
@@ -67,6 +68,7 @@ pub struct Dialogs {
     pub rings: Rings,
     pub rules: RulesPage,
     pub help: HelpPage,
+    pub care: CarePage,
 }
 
 fn mode_at(i: i32) -> Mode {
@@ -278,6 +280,7 @@ impl App {
         d.asked_mode.set(None);
         d.asked_keep.set(false);
         d.usage.end_question();
+        self.end_regular();
         self.hold_rings(false);
         d.undo.take();
         d.undo_end.stop();
@@ -442,6 +445,7 @@ impl App {
         let startup = startup::is_on();
         self.fill_usage(&s.usage);
         self.fill_rules();
+        self.fill_care();
         self.fill_help();
         self.each_live(|l| {
             l.set_stopwatch(stopwatch);
@@ -626,6 +630,7 @@ impl App {
         l.on_set_when_full(self.link(App::set_when_full));
         self.connect_usage(l);
         self.connect_help(l);
+        self.connect_care(l);
     }
 
     pub fn changed(&self) {

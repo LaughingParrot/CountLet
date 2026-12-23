@@ -3,7 +3,7 @@
 use crate::{
     app::App,
     diag,
-    win::{bars, clock, hub::{self, News}, program::{behind, Seen}, window},
+    win::{bars, clock, hub::{self, News}, program::{behind, Seen}, toast, window},
     CardWindow,
 };
 use countlet_core::{
@@ -58,6 +58,8 @@ pub struct Away {
     shown_until: Cell<Option<Instant>>,
     card: RefCell<Option<CardWindow>>,
     card_end: Timer,
+    /// Goes to the notification centre if nobody answers the card.
+    missed: RefCell<Option<[String; 2]>>,
 }
 
 impl Away {
@@ -304,6 +306,8 @@ impl App {
                     a.act(Action::Start);
                 }
             });
+            let when = format!("It ended at {}.", crate::rings::time_at(clock::utc()));
+            self.away.missed.replace(Some([name, when]));
         }
     }
 
@@ -354,11 +358,19 @@ impl App {
             }
         });
         self.away.card.replace(Some(c));
-        let f = self.link(|a, ()| a.close_card());
+        let f = self.link(|a, ()| {
+            let missed = a.away.missed.take();
+            a.close_card();
+            if let Some([title, text]) = missed.filter(|_| toast::is_ready()) {
+                let note = toast::Note { tag: "missed", title: &title, text: &text, buttons: ["", ""], silent: true };
+                let _ = toast::show(&note);
+            }
+        });
         self.away.card_end.start(TimerMode::SingleShot, time, move || f(()));
     }
 
     fn close_card(&self) {
+        self.away.missed.take();
         self.away.card_end.stop();
         if let Some(c) = self.away.card.take() {
             let _ = c.hide();

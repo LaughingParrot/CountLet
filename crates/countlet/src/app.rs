@@ -10,7 +10,7 @@ use crate::{
         clock,
         hotkeys::Hotkeys,
         hub::{self, News},
-        sound, theme, window,
+        sound, theme, toast, window,
     },
     IconKind, MessageWindow, WidgetState, WidgetWindow,
 };
@@ -45,6 +45,7 @@ const DRAG_START: f32 = 4.0;
 /// A release normally arrives at once. After this long it is lost, for example to a lock screen.
 const RELEASE_LOST: Duration = Duration::from_millis(150);
 const MESSAGE_TIME: Duration = Duration::from_millis(2000);
+const BREAK_TIMER: Duration = Duration::from_secs(5 * 60);
 const MESSAGE_FADE: Duration = Duration::from_millis(300);
 /// The display was not updated in time, although the computer was awake.
 const MUCH_TOO_LATE: Duration = Duration::from_secs(5);
@@ -438,6 +439,21 @@ impl App {
         self.finish(was, result);
     }
 
+    /// Five minutes, without changing the length that the user has set. A timer that is running goes on.
+    pub fn start_break(&self) {
+        if matches!(self.view().state, State::Running | State::Paused) {
+            return self.show_message("Your current timer keeps running");
+        }
+        if self.mode() != Mode::Timer {
+            self.set_mode(Mode::Timer);
+        }
+        let usual = self.settings.borrow().duration_secs;
+        self.engine.borrow_mut().set_duration(BREAK_TIMER);
+        self.act(Action::Start);
+        self.engine.borrow_mut().set_duration(secs(usual));
+        self.refresh();
+    }
+
     fn finish(&self, was: View, result: Result<Option<Event>, Refused>) {
         match result {
             Ok(event) => {
@@ -541,10 +557,12 @@ impl App {
             News::Key(k) => self.key_pressed(k),
             News::OwnSound(result) => self.take_own_sound(result),
             News::Usage(r) => self.usage_news(r),
+            News::Noted(a) => self.noted(a),
             News::Failure => self.failure_news(),
             News::Ending => {
                 let _ = self.save_now();
                 self.end_usage();
+                toast::clear();
                 diag::end();
             }
             News::KeysLost => self.stop_recording(),

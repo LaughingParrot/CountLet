@@ -1,5 +1,6 @@
 pub mod away;
 pub mod browser;
+pub mod care;
 pub mod clicks;
 pub mod engine;
 pub mod feedback;
@@ -10,6 +11,7 @@ pub mod health;
 pub mod hotkey;
 pub mod log;
 pub mod mcp;
+pub mod nights;
 pub mod private;
 pub mod report;
 pub mod rules;

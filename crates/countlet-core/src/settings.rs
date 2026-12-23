@@ -1,6 +1,6 @@
 //! The user's choices, and the file that keeps them.
 
-use crate::{browser::{self, Shown}, clicks::ClickSetup, engine::Mode, geometry::Anchor, hotkey::Hotkey, rules::{self, Kind, Rules}};
+use crate::{browser::{self, Shown}, clicks::ClickSetup, engine::Mode, geometry::Anchor, hotkey::Hotkey, nights::Schedule, rules::{self, Kind, Rules}};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, BTreeSet}, fs, io, path::Path, thread, time::Duration};
 
@@ -260,6 +260,124 @@ impl Default for Diagnostics {
     }
 }
 
+/// A daily limit for an app or a website.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Limit {
+    pub site: bool,
+    /// The file name of the app or the name of the website, in lower case.
+    pub name: String,
+    /// What the user reads.
+    pub title: String,
+    pub mins: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SleepSettings {
+    pub on: bool,
+    /// Minutes since midnight.
+    pub bed: u16,
+    pub wake: u16,
+    /// Say it when the computer is used during sleep time.
+    pub notify: bool,
+    /// Say it half an hour earlier.
+    pub before: bool,
+}
+
+impl Default for SleepSettings {
+    fn default() -> Self {
+        SleepSettings { on: false, bed: 23 * 60 + 30, wake: 7 * 60, notify: false, before: false }
+    }
+}
+
+impl SleepSettings {
+    pub fn schedule(&self) -> Schedule {
+        Schedule { bed: self.bed, wake: self.wake }
+    }
+}
+
+/// Reminders about long screen time and late nights.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HealthSettings {
+    pub on: bool,
+    pub break_on: bool,
+    pub break_mins: u16,
+    pub regular_on: bool,
+    pub regular_secs: u32,
+    /// Apps without regular reminders.
+    #[serde(deserialize_with = "rules::read_apps", serialize_with = "rules::write")]
+    pub regular_except: Rules,
+    pub limits: Vec<Limit>,
+    /// UTC in milliseconds.
+    pub paused_until: Option<i64>,
+    pub quiet_in_full: bool,
+    pub quiet_in_calls: bool,
+    /// Nothing is said while one of these is in front.
+    #[serde(deserialize_with = "rules::read_apps", serialize_with = "rules::write")]
+    pub quiet_apps: Rules,
+    pub sleep: SleepSettings,
+}
+
+impl Default for HealthSettings {
+    fn default() -> Self {
+        HealthSettings {
+            on: false,
+            break_on: false,
+            break_mins: 50,
+            regular_on: false,
+            regular_secs: 30 * 60,
+            regular_except: Rules::new(Kind::Apps, ""),
+            limits: Vec::new(),
+            paused_until: None,
+            quiet_in_full: true,
+            quiet_in_calls: true,
+            quiet_apps: Rules::new(Kind::Apps, ""),
+            sleep: SleepSettings::default(),
+        }
+    }
+}
+
+impl HealthSettings {
+    pub const REGULAR: std::ops::RangeInclusive<u32> = 5..=12 * 3600;
+    pub const MOST_LIMITS: usize = 50;
+
+    /// Whether the usage thread has anything to watch for.
+    pub fn is_active(&self) -> bool {
+        self.on || self.sleep.on
+    }
+
+    pub fn is_paused(&self, wall: i64) -> bool {
+        self.paused_until.is_some_and(|until| wall < until)
+    }
+
+    /// One limit for each app or website.
+    pub fn set_limit(&mut self, l: Limit) {
+        match self.limits.iter().position(|old| old.site == l.site && old.name == l.name) {
+            Some(i) => self.limits[i] = l,
+            None if self.limits.len() < Self::MOST_LIMITS => self.limits.push(l),
+            None => {}
+        }
+    }
+
+    fn repair(&mut self) {
+        self.break_mins = self.break_mins.clamp(5, 12 * 60);
+        self.regular_secs = self.regular_secs.clamp(*Self::REGULAR.start(), *Self::REGULAR.end());
+        for mut l in std::mem::take(&mut self.limits) {
+            l.name = l.name.trim().to_lowercase();
+            l.mins = l.mins.clamp(1, 24 * 60);
+            if !l.name.is_empty() {
+                self.set_limit(l);
+            }
+        }
+        let day = 24 * 60;
+        if self.sleep.bed >= day || self.sleep.wake >= day || self.sleep.bed == self.sleep.wake {
+            let usual = SleepSettings::default();
+            (self.sleep.bed, self.sleep.wake) = (usual.bed, usual.wake);
+        }
+    }
+}
+
 /// Where the user last put the widget.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Place {
@@ -406,6 +524,7 @@ pub struct Settings {
     pub snap: SnapSettings,
     pub away: AwaySettings,
     pub usage: UsageSettings,
+    pub health: HealthSettings,
     pub diagnostics: Diagnostics,
 }
 
@@ -427,6 +546,7 @@ impl Default for Settings {
             snap: SnapSettings::default(),
             away: AwaySettings::default(),
             usage: UsageSettings::default(),
+            health: HealthSettings::default(),
             diagnostics: Diagnostics::default(),
         }
     }
@@ -455,6 +575,10 @@ impl Settings {
         s.snap.repair();
         s.away.repair();
         s.usage.repair();
+        s.health.repair();
+        // Without tracking, nothing knows how long an app was used.
+        s.health.on &= s.usage.on;
+        s.health.sleep.on &= s.usage.on;
         (s, false)
     }
 
@@ -464,6 +588,7 @@ impl Settings {
         let read = read_patiently(path).ok().and_then(|b| serde_json::from_slice::<Settings>(&b).ok());
         let mut s = read.unwrap_or_default();
         s.usage.repair();
+        s.health.repair();
         s
     }
 
@@ -589,6 +714,24 @@ mod tests {
         s.save(&path).unwrap();
         s.save(&path).unwrap();
         assert_eq!(Settings::load(&path), (s, false));
+    }
+
+    #[test]
+    fn health_starts_off_and_is_repaired() {
+        let of = |json: &str| Settings::load(&file("health", Some(json))).0;
+        let h = of("{}").health;
+        assert!(!h.on && !h.sleep.on && !h.break_on && !h.regular_on && h.quiet_in_full && h.quiet_in_calls);
+        assert!(!of(r#"{"health":{"on":true,"sleep":{"on":true}}}"#).health.is_active(), "it needs usage tracking");
+        let h = of(
+            r#"{"usage":{"on":true},"health":{"on":true,"regular_secs":0,"break_mins":0,"quiet_apps":"Game.exe",
+            "limits":[{"site":false,"name":" A.exe","title":"A","mins":0},{"site":false,"name":"a.EXE","title":"A","mins":60},
+            {"site":true,"name":"","title":"","mins":5}],"sleep":{"on":true,"bed":5000,"wake":1}}}"#,
+        )
+        .health;
+        assert_eq!((h.on, h.regular_secs, h.break_mins, h.limits.len()), (true, 5, 5, 1));
+        assert_eq!((h.limits[0].name.as_str(), h.limits[0].mins), ("a.exe", 60));
+        assert_eq!((h.sleep.bed, h.sleep.wake), (1410, 420));
+        assert!(h.quiet_apps.matches("game.exe"));
     }
 
     #[test]

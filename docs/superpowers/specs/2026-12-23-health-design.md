@@ -1,6 +1,6 @@
-# Health: design proposal
+# Health
 
-Status: proposal, not approved, nothing built. Video: `design-preview/27-health-walkthrough.mp4`.
+Status: approved on 23 December 2026 with a changed regular reminder, and built. The changes are worked in below. Video of the proposal: `design-preview/27-health-walkthrough.mp4`.
 
 ## Goal
 Help the user notice long screen time and late nights, without interrupting them. Low footprint. No feature without a use or without evidence.
@@ -10,11 +10,11 @@ Help the user notice long screen time and late nights, without interrupting them
 |---|---|---|
 | Health reminders | Off | Turns on usage tracking, after telling the user |
 | Break reminder | Off, 50 min | Counts use without a break. 5 minutes away starts it over. "Start break" runs a 5-minute Countlet timer, unless a timer is running already; "In 10 minutes" repeats it |
-| Regular reminder | Off, 30 min | Each time this much is spent in one app or website today. "Not today" silences that app until midnight. An allow list uses the exclusion rule editor |
+| Regular reminder | Off, 30 min | 5 seconds to 12 hours. Each time this much is spent in one app today, a pill like the widget opens in the middle near the top of that app, says "Spent 20 minutes", then "Spent 40 minutes", and leaves after about 3 seconds. It names no app, makes no sound and lets clicks through. A browser counts as one app. The allow list uses the exclusion rule editor |
 | Time limits | None | Per app or website and day. One notice at the limit, "15 more minutes" gives another. Never closes or blocks |
 | Do not disturb | Full screen and calls on | Also: for 1 hour, until tomorrow, quiet apps (rules) |
 
-When a notice is due: wait for an app switch or 5 seconds without input, at most 3 minutes. While do not disturb applies, hold it. Afterwards show at most one, the most important that is still true (limit, bedtime, break, regular). Never two within 5 minutes. Excluded apps are never counted and never named. Private windows get no website limits.
+When a notice is due: wait for an app switch or 5 seconds without input, at most 3 minutes. While do not disturb applies, hold it. Afterwards show at most one, the most important that is still true (limit, bedtime, break). Never two within 5 minutes. The pill does not wait and is not kept: during do not disturb it is left out. Excluded apps are never counted and never named. Private windows get no website limits.
 
 A call means that an app uses the microphone. Windows keeps that in the registry for its own privacy page. It is read only when a notice is due.
 
@@ -26,13 +26,15 @@ A call means that an app uses the microphone. Windows keeps that in the registry
 - Always called an estimate. No score, no advice about illness.
 
 ## Data
-Two tables in the usage database: `nights` (date, from, to, use in sleep time, corrected) and `notices` (time, kind). They follow "Keep data for" and "Delete all data". AI access to them is a separate switch, off at first. Sleep data is about health, so PRIVACY.md must name it before release.
+One table in the usage database, `night`, with only the nights that the user corrected. Estimates are worked out when they are looked at and never saved, and notices are not recorded. The table follows "Keep data for" and "Delete all data", and turning the schedule off offers to delete it. AI apps cannot read sleep times. PRIVACY.md names all of this.
+
+Turning usage tracking off turns reminders and the sleep schedule off too.
 
 ## Notifications
 Rule: what is still useful later goes to the Windows notification center, what matters only now is shown by Countlet.
-- Windows: limits, reminders, bedtime, a finished timer that was missed in full screen, a failed component, a crash report. Silent.
-- Countlet: timer finished, full-screen question, short confirmations, questions before deleting.
-Needs a Start menu entry with an app ID, which the installer can make. Without it (portable use), the present card is used.
+- Windows: limits, reminders, bedtime, a finished timer that was missed in full screen, a failed component, a crash report. Silent. Windows keeps them for up to 12 hours, and Countlet removes them when it closes.
+- Countlet: the regular reminder, timer finished, full-screen question, short confirmations, questions before deleting.
+Needs an app ID in the registry of the user, which the installer makes. Without it (portable use), the present card is used.
 
 ## Footprint
 No polling. The usage tracker already knows every app change; one timer waits for the earliest due notice. Goal: no measurable change in processor use while waiting, less than 0.5 MB of memory. To be measured before release.

@@ -2,13 +2,16 @@
 
 pub mod browsers;
 pub mod figures;
+pub mod nights;
 pub mod store;
 mod watch;
 mod watcher;
 
 use countlet_core::{
+    care::{Notice, Reply},
+    nights::{NightReport, Schedule},
     rules::Kind,
-    settings::{Keep, UsageSettings},
+    settings::{HealthSettings, Keep, Limit, UsageSettings},
     usage::Ended,
 };
 use std::{
@@ -48,6 +51,17 @@ pub enum Report {
     Browsers(Vec<String>),
     /// Why nothing is being saved, or nothing once it works again.
     Trouble(Option<&'static str>),
+    /// So many seconds were spent today in the app of this window, as a step of the regular reminder.
+    Pill { secs: i64, window: isize },
+    /// Another app is in front now, so the pill no longer fits.
+    PillOver,
+    Notice(Notice),
+    /// Today's time for each limit that was asked for, in milliseconds.
+    Spent(Vec<i64>),
+    /// The last nights, the oldest first.
+    Nights(Vec<NightReport>),
+    /// Whether the user corrected any night.
+    HasNights(bool),
     /// Whether deleting worked.
     Deleted(bool),
 }
@@ -59,6 +73,12 @@ pub enum Ask {
     Apps,
     Sites,
     Has(Details),
+    Spent(Vec<Limit>),
+    Nights(Schedule),
+    /// The date of a night such as 20261223, and when the user slept, or nothing for the estimate.
+    CorrectNight(i64, Option<(i64, i64)>, Schedule),
+    HasNights,
+    ForgetNights,
     /// Apps or websites, in lower case.
     ForgetNames(Kind, BTreeSet<String>),
     ForgetDetails(Details),
@@ -66,8 +86,19 @@ pub enum Ask {
     DeleteAll,
 }
 
+impl Ask {
+    fn deletes(&self) -> bool {
+        matches!(
+            self,
+            Ask::ForgetNames(..) | Ask::ForgetDetails(_) | Ask::ForgetOlder(_) | Ask::ForgetNights | Ask::DeleteAll
+        )
+    }
+}
+
 enum Order {
     Set(UsageSettings),
+    Care(HealthSettings),
+    Reply(Reply),
     Ask(Ask),
     End(Ended),
 }
@@ -113,6 +144,19 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
         }
         if let Some(r) = &self.running {
             r.order(Order::Set(s.clone()));
+        }
+    }
+
+    /// Call it after `set`. Without a running thread there is nothing to remind of.
+    pub fn care(&self, s: &HealthSettings) {
+        if let Some(r) = &self.running {
+            r.order(Order::Care(s.clone()));
+        }
+    }
+
+    pub fn reply(&self, a: Reply) {
+        if let Some(r) = &self.running {
+            r.order(Order::Reply(a));
         }
     }
 

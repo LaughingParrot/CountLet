@@ -7,10 +7,12 @@ use crate::{
         figures::{Figures, Reach},
         store::{KnownApp, Rows},
     },
-    AppEntry, ComponentRow, Live, PanelWindow, SettingsWindow,
+    care_page::{draw_nights, set_choices},
+    AppEntry, ComponentRow, LimitRow, Live, PanelWindow, SettingsWindow, SpentWindow,
 };
 use countlet_core::{
     browser::Shown,
+    nights::{Night, NightReport, Schedule},
     report::{Span, Stay},
 };
 use slint::{
@@ -104,7 +106,7 @@ fn pictures() {
     for dark in [true, false] {
         s.set_dark(dark);
         let name = |n: &str| format!("{}-{n}", if dark { "dark" } else { "light" });
-        for page in 0..9 {
+        for page in 0..11 {
             s.set_page(page);
             c.take(&name(&format!("page{page}")));
         }
@@ -255,6 +257,116 @@ fn pictures_of_websites_in_the_panel() {
         // On the name of the browser, the first in the list.
         paper.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(230.0, 458.0) });
         take_sharp(&paper, &format!("web-panel-{look}-sites"), PANEL);
+    }
+}
+
+/// A week with one short night, one unknown and one that the user corrected.
+fn example_nights() -> Vec<NightReport> {
+    const MIN: i64 = 60_000;
+    let first = crate::win::clock::midnight(2026, 12, 16).unwrap();
+    // Minutes after the bedtime, and before or after the wake time. Then the use after bedtime.
+    let plans = [(10, 5, 0), (25, 20, 14), (75, -10, 66), (-12, 30, 0), (0, 0, 0), (48, 15, 41), (5, -25, 0)];
+    let night = |(i, (late, end, used)): (usize, (i64, i64, i64))| {
+        let day = first + i as i64 * 24 * 60 * MIN;
+        let night = Night::new(day, day + 24 * 60 * MIN, &Schedule { bed: 1410, wake: 420 });
+        NightReport {
+            night,
+            sleep: (i != 4).then_some((night.bed + late * MIN, night.wake + end * MIN)),
+            used: if used > 0 { vec![(night.bed, night.bed + used * MIN)] } else { Vec::new() },
+            corrected: i == 3,
+        }
+    };
+    plans.into_iter().enumerate().map(night).collect()
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_health() {
+    let paper = sharp_paper();
+    let s = SettingsWindow::new().unwrap();
+    let l = s.global::<Live>();
+    set_choices(&l);
+    l.set_care_state("On. Uses your usage data on this computer".into());
+    l.set_break_on(true);
+    l.set_break_choice(3);
+    l.set_regular_on(true);
+    l.set_regular_minutes(20);
+    l.set_regular_text("2 rules".into());
+    l.set_quiet_text("None".into());
+    l.set_care_full(true);
+    l.set_care_calls(true);
+    let limit = |name: &str, used: &str, part, choice| LimitRow { name: name.into(), used: used.into(), part, choice };
+    let limits = [limit("Google Chrome", "1 h 12 min used today", 0.6, 5), limit("video.example", "46 min used today", 1.0, 2)];
+    l.set_limits(ModelRc::new(VecModel::from(limits.to_vec())));
+    l.set_sleep_text("7 h 30 min between bedtime and wake time".into());
+    l.set_bed(94);
+    l.set_wake(28);
+    l.set_sleep_notify(true);
+    draw_nights(&l, &Rc::new(VecModel::default()), &example_nights());
+    let entry = |name: &str, file: &str, excepted| AppEntry { name: name.into(), file: file.into(), excepted };
+    l.set_apps(ModelRc::new(VecModel::from(vec![
+        entry("Google Chrome", "chrome.exe", false),
+        entry("KeePass", "keepass.exe", true),
+        entry("Notepad", "notepad.exe", false),
+    ])));
+    let c = Camera { paper: paper.clone(), folder: PathBuf::new() };
+    s.show().unwrap();
+    resize(&paper, SIZE);
+    for (look, dark) in [("dark", true), ("light", false)] {
+        s.set_dark(dark);
+        for on in [true, false] {
+            l.set_care_on(on);
+            l.set_sleep_on(on);
+            let on = if on { "" } else { "-off" };
+            for (page, name) in [(9, "reminders"), (10, "sleep")] {
+                s.set_page(page);
+                take_sharp(&paper, &format!("health-{name}{on}-{look}"), SIZE);
+                paper.dispatch_event(WindowEvent::PointerScrolled { position: LogicalPosition::new(500.0, 400.0), delta_x: 0.0, delta_y: -900.0 });
+                take_sharp(&paper, &format!("health-{name}{on}-end-{look}"), SIZE);
+            }
+        }
+        l.set_care_on(true);
+        l.set_sleep_on(true);
+        for (page, name, (x, y)) in [(9, "add", (787.0, 620.0)), (10, "correct", (400.0, 569.0)), (9, "rules", (787.0, 403.0))] {
+            s.set_page(page);
+            take_sharp(&paper, "unused", SIZE);
+            c.click(x, y);
+            take_sharp(&paper, &format!("health-{name}-{look}"), SIZE);
+            c.click(5.0, 5.0);
+        }
+    }
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_the_reminder_pill() {
+    const PILL: (u32, u32) = (420, 52);
+    let paper = sharp_paper();
+    let p = SpentWindow::new().unwrap();
+    p.set_time("5 seconds".into());
+    p.show().unwrap();
+    resize(&paper, PILL);
+    let wait = |ms| {
+        std::thread::sleep(std::time::Duration::from_millis(ms));
+        slint::platform::update_timers_and_animations();
+    };
+    for (look, dark) in [("dark", true), ("light", false)] {
+        p.set_dark(dark);
+        take_sharp(&paper, &format!("pill-{look}-0"), PILL);
+        for (i, time) in ["5 seconds", "10 seconds", "20 minutes", "1 hour 20 minutes", "11 hours 59 minutes"].iter().enumerate() {
+            p.set_time((*time).into());
+            p.set_shown(true);
+            take_sharp(&paper, &format!("pill-{look}-{i}a"), PILL);
+            wait(150);
+            take_sharp(&paper, &format!("pill-{look}-{i}b"), PILL);
+            wait(400);
+            take_sharp(&paper, &format!("pill-{look}-{i}c"), PILL);
+        }
+        p.set_shown(false);
+        take_sharp(&paper, &format!("pill-{look}-x"), PILL);
+        wait(150);
+        take_sharp(&paper, &format!("pill-{look}-y"), PILL);
+        wait(400);
     }
 }
 

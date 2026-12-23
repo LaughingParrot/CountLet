@@ -147,14 +147,20 @@ impl App {
         }
     }
 
+    /// Closes the editor.
+    pub fn rules_were_saved(&self) {
+        let page = &self.dialogs.rules;
+        page.saved.set(page.saved.get().wrapping_add(1));
+        self.each_live(|l| l.set_rules_saved(page.saved.get()));
+    }
+
     pub fn save_rules(&self, [apps, sites]: Both) {
         let page = &self.dialogs.rules;
         let old = {
             let u = &self.settings().borrow().usage;
             [u.hidden_apps.clone(), u.hidden_sites.clone()]
         };
-        page.saved.set(page.saved.get().wrapping_add(1));
-        self.each_live(|l| l.set_rules_saved(page.saved.get()));
+        self.rules_were_saved();
         if old == [apps.clone(), sites.clone()] {
             return;
         }

@@ -10,6 +10,7 @@ import { UsageReport } from "report.slint";
 import { AiAccess } from "ai.slint";
 import { ConnectBrowser, UsageTracking } from "usage.slint";
 import { Exclusions } from "rules.slint";
+import { AddLimit, CorrectNight, Reminders, Sleep } from "health.slint";
 import { Components, Document, Help, Report } from "help.slint";
 import { IconKind, WidgetFace, WidgetState } from "widget.slint";
 
@@ -361,6 +362,10 @@ export component SettingsWindow inherits Window {
     property <bool> about;
     // 0 for apps, 1 for websites, or -1.
     property <int> excluding: -1;
+    property <int> rules-about;
+    property <bool> limiting;
+    // The night that is being corrected, or -1.
+    property <int> correcting: -1;
     property <bool> showing-status;
     // 0 for the licences, 1 for the privacy policy, or -1.
     property <int> reading: -1;
@@ -385,20 +390,32 @@ export component SettingsWindow inherits Window {
         background: Theme.side;
         Image { x: 17px; y: 19px; width: 18px; height: 18px; source: @image-url("../assets/tray-32.png"); image-rendering: smooth; }
         Label { x: 43px; y: 28px - self.height / 2; text: "Countlet"; font-size: 15px; strong: true; }
-        Group { y: 58px; text: Live.stopwatch ? "STOPWATCH" : "TIMER"; }
-        NavItem { y: 76px; glyph: "\u{E713}"; text: "General"; current: page == 0; clicked => { page = 0; } }
-        NavItem { y: 111px; glyph: "\u{EA8F}"; text: "Alerts"; current: page == 1; clicked => { page = 1; } }
-        Group { y: 158px; text: "WIDGET"; }
-        NavItem { y: 176px; glyph: "\u{E7C4}"; text: "Position"; current: page == 5; clicked => { page = 5; } }
-        Group { y: 223px; text: "CONTROLS"; }
-        NavItem { y: 241px; glyph: "\u{E765}"; text: "Shortcuts"; current: page == 2; clicked => { page = 2; } }
-        NavItem { y: 276px; glyph: "\u{E962}"; text: "Click actions"; current: page == 3; clicked => { page = 3; } }
-        Group { y: 323px; text: "USAGE"; }
-        NavItem { y: 341px; glyph: "\u{E9D9}"; text: "Usage tracking"; current: page == 4; clicked => { page = 4; } }
-        NavItem { y: 376px; glyph: "\u{E9D2}"; text: "Usage report"; current: page == 6; clicked => { page = 6; } }
-        NavItem { y: 411px; glyph: "\u{E99A}"; text: "AI access"; current: page == 7; clicked => { page = 7; } }
-        Group { y: 458px; text: "SUPPORT"; }
-        NavItem { y: 476px; glyph: "\u{ED15}"; text: "Help and feedback"; current: page == 8; clicked => { page = 8; } }
+        menu := Flickable {
+            // On a low window the entries move together, and scroll if that is not enough.
+            property <length> step: root.height < 680px ? 33px : 35px;
+            property <length> gap: root.height < 680px ? 27px : 30px;
+            y: 54px;
+            height: parent.height - 54px - 68px;
+            content-height: 6 * self.gap + 11 * self.step;
+            interactive: self.content-height > self.height;
+            Group { y: 4px + 0 * menu.gap + 0 * menu.step; text: Live.stopwatch ? "STOPWATCH" : "TIMER"; }
+            NavItem { y: 1 * menu.gap + 0 * menu.step - 8px; glyph: "\u{E713}"; text: "General"; current: page == 0; clicked => { page = 0; } }
+            NavItem { y: 1 * menu.gap + 1 * menu.step - 8px; glyph: "\u{EA8F}"; text: "Alerts"; current: page == 1; clicked => { page = 1; } }
+            Group { y: 4px + 1 * menu.gap + 2 * menu.step; text: "WIDGET"; }
+            NavItem { y: 2 * menu.gap + 2 * menu.step - 8px; glyph: "\u{E7C4}"; text: "Position"; current: page == 5; clicked => { page = 5; } }
+            Group { y: 4px + 2 * menu.gap + 3 * menu.step; text: "CONTROLS"; }
+            NavItem { y: 3 * menu.gap + 3 * menu.step - 8px; glyph: "\u{E765}"; text: "Shortcuts"; current: page == 2; clicked => { page = 2; } }
+            NavItem { y: 3 * menu.gap + 4 * menu.step - 8px; glyph: "\u{E962}"; text: "Click actions"; current: page == 3; clicked => { page = 3; } }
+            Group { y: 4px + 3 * menu.gap + 5 * menu.step; text: "USAGE"; }
+            NavItem { y: 4 * menu.gap + 5 * menu.step - 8px; glyph: "\u{E9D9}"; text: "Usage tracking"; current: page == 4; clicked => { page = 4; } }
+            NavItem { y: 4 * menu.gap + 6 * menu.step - 8px; glyph: "\u{E9D2}"; text: "Usage report"; current: page == 6; clicked => { page = 6; } }
+            NavItem { y: 4 * menu.gap + 7 * menu.step - 8px; glyph: "\u{E99A}"; text: "AI access"; current: page == 7; clicked => { page = 7; } }
+            Group { y: 4px + 4 * menu.gap + 8 * menu.step; text: "HEALTH"; }
+            NavItem { y: 5 * menu.gap + 8 * menu.step - 8px; glyph: "\u{E916}"; text: "Reminders"; current: page == 9; clicked => { page = 9; } }
+            NavItem { y: 5 * menu.gap + 9 * menu.step - 8px; glyph: "\u{E708}"; text: "Sleep"; current: page == 10; clicked => { page = 10; } }
+            Group { y: 4px + 5 * menu.gap + 10 * menu.step; text: "SUPPORT"; }
+            NavItem { y: 6 * menu.gap + 10 * menu.step - 8px; glyph: "\u{ED15}"; text: "Help and feedback"; current: page == 8; clicked => { page = 8; } }
+        }
         Rectangle { x: 16px; y: parent.height - 64px; width: 200px; height: 1px; background: Theme.line; }
         NavItem { y: parent.height - 50px; glyph: "\u{E7E8}"; text: "Quit Countlet"; ink: Theme.danger; clicked => { Live.quit(); } }
     }
@@ -415,7 +432,7 @@ export component SettingsWindow inherits Window {
         interactive: self.content-height > self.height;
         content-width: self.width;
         property <length> page-height: 588px;
-        content-height: page == 4 || page == 6 ? max(588px, page-height) : 588px;
+        content-height: page == 4 || page == 6 || page >= 9 ? max(588px, page-height) : 588px;
         if page == 0: General { x: 32px; width: view.width - 64px; }
         if page == 8: Help {
             x: 32px;
@@ -435,12 +452,26 @@ export component SettingsWindow inherits Window {
             init => { view.page-height = self.needed; }
             changed needed => { view.page-height = self.needed; }
         }
+        if page == 9: Reminders {
+            x: 32px;
+            width: view.width - 64px;
+            init => { view.page-height = self.needed; }
+            changed needed => { view.page-height = self.needed; }
+            edit-rules(which) => { rules-about = which; excluding = 0; }
+            add-limit => { limiting = true; }
+        }
+        if page == 10: Sleep {
+            x: 32px;
+            width: view.width - 64px;
+            init => { view.page-height = self.needed; }
+            correct(i) => { correcting = i; }
+        }
         if page == 4: UsageTracking {
             x: 32px;
             width: view.width - 64px;
             init => { view.page-height = self.needed; }
-            choose-apps => { excluding = 0; }
-            choose-sites => { excluding = 1; }
+            choose-apps => { rules-about = 0; excluding = 0; }
+            choose-sites => { rules-about = 0; excluding = 1; }
             connect-browser => { connecting = true; }
         }
     }
@@ -470,7 +501,9 @@ export component SettingsWindow inherits Window {
         second: "Keep Stopwatch";
         answered(i) => { Live.answer-keep(i); }
     }
-    if excluding >= 0: Exclusions { kind: excluding; done => { excluding = -1; } }
+    if excluding >= 0: Exclusions { about: rules-about; kind: excluding; done => { excluding = -1; } }
+    if limiting: AddLimit { done => { limiting = false; } }
+    if correcting >= 0: CorrectNight { which: correcting; done => { correcting = -1; } }
     if showing-status: Components { done => { showing-status = false; } }
     if reading >= 0: Document {
         title: reading == 0 ? "Licenses" : "Privacy policy";

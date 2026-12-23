@@ -3,6 +3,7 @@
 mod ai;
 mod app;
 mod away;
+mod care_page;
 mod diag;
 mod dialogs;
 mod help_page;
@@ -126,6 +127,7 @@ fn run(last: Option<Crash>) -> Result<(), Box<dyn std::error::Error>> {
     app.greet(last);
     slint::run_event_loop_until_quit()?;
     app.end_usage();
+    win::toast::clear();
     // Nothing can be shown any more, so give a busy file a little more time.
     for _ in 0..5 {
         if app.save_now().is_ok() {
