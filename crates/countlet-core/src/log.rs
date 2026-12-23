@@ -112,7 +112,7 @@ mod tests {
             "hello",
             "2026-12-23 14:41:07",
             "2026-12-23 14:41:07  0.1.0  SECRET",
-            "2026-12-23 14:41:07  Rushil  OPENED",
+            "2026-12-23 14:41:07  Someone  OPENED",
             "2026-12-23 14:41:07  0.1.0  USAGE-SAVE  failed  shop.example",
             "2026-12-23 14:41:07  0.1.0  USAGE-SAVE  failed  10  more",
             "2026-12-2x 14:41:07  0.1.0  OPENED",

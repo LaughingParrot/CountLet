@@ -201,8 +201,7 @@ impl App {
             Some(until) => {
                 // The clock can be changed meanwhile, so it looks again at least every minute.
                 let wait = Duration::from_millis((until - now).clamp(100, 60_000) as u64);
-                let f = self.link(|a, ()| a.check_usage_pause());
-                self.usage_check().start(TimerMode::SingleShot, wait, move || f(()));
+                self.usage_check().start(TimerMode::SingleShot, wait, self.callback(|a| a.check_usage_pause()));
             }
             None => self.usage_check().stop(),
         }
@@ -381,11 +380,10 @@ impl App {
             return self.show_message("The clipboard is busy. Please try again");
         }
         d.copied.set(which);
-        let f = self.link(|a, ()| {
+        d.copied_end.start(TimerMode::SingleShot, Duration::from_secs(2), self.callback(|a| {
             a.dialogs.usage.copied.set(0);
             a.fill();
-        });
-        d.copied_end.start(TimerMode::SingleShot, Duration::from_secs(2), move || f(()));
+        }));
         self.fill();
     }
 
@@ -396,17 +394,15 @@ impl App {
         l.set_extension_folder(r"%LOCALAPPDATA%\Countlet\Browser\Extension".into());
         l.on_set_save_sites(self.link(|a, on| a.save_details(Details::Sites, on)));
         l.on_set_save_private(self.link(|a, on| a.save_details(Details::Private, on)));
-        let f = self.link(|a, ()| {
+        l.on_look_for_browsers(self.callback(|a| {
             if a.write_extension().is_none() {
                 a.show_message("Couldn't save the browser extension");
             }
-        });
-        l.on_look_for_browsers(move || f(()));
-        let f = self.link(|a, ()| match a.write_extension() {
+        }));
+        l.on_open_extension_folder(self.callback(|a| match a.write_extension() {
             Some(folder) => window::open_folder(&folder),
             None => a.show_message("Couldn't open the folder"),
-        });
-        l.on_open_extension_folder(move || f(()));
+        }));
         l.on_copy(self.link(|a, which| {
             if which == 2 {
                 let exe = std::env::current_exe().unwrap_or_default();
@@ -429,8 +425,7 @@ impl App {
     }
 
     fn connect_ai(&self, l: &Live<'_>) {
-        let f = self.link(|a, ()| a.look_at_ai());
-        l.on_look_at_ai(move || f(()));
+        l.on_look_at_ai(self.callback(|a| a.look_at_ai()));
         l.on_set_ai(self.link(|a, on| {
             if on {
                 a.dialogs.usage.question.replace(Some(Question::Ai));
@@ -457,13 +452,12 @@ impl App {
             a.dialogs.usage.trouble.set("");
             a.ask_figures(Reach::Today);
         }));
-        let f = self.link(|a, ()| {
+        l.on_look_at_usage(self.callback(|a| {
             a.ask_figures(Reach::Today);
             if a.dialogs.usage.known.borrow().is_empty() {
                 a.ask_usage(Ask::Apps);
             }
-        });
-        l.on_look_at_usage(move || f(()));
+        }));
         l.on_pause_usage(self.link(|a, how| {
             let until = match how {
                 1 => Some(clock::utc() + HOUR),
@@ -486,13 +480,11 @@ impl App {
             }
         });
         l.on_set_keep(move |n, unit| f((n, unit)));
-        let f = self.link(|a, ()| a.open_usage_folder());
-        l.on_open_usage_folder(move || f(()));
-        let f = self.link(|a, ()| {
+        l.on_open_usage_folder(self.callback(|a| a.open_usage_folder()));
+        l.on_delete_usage(self.callback(|a| {
             a.dialogs.usage.question.replace(Some(Question::All));
             a.fill();
-        });
-        l.on_delete_usage(move || f(()));
+        }));
         l.on_answer_usage(self.link(App::answer_usage));
     }
 

@@ -84,8 +84,7 @@ impl App {
     pub fn sync_away(&self) {
         if self.away_is_on() {
             if !self.away.look.running() {
-                let f = self.link(|a, ()| a.look_around());
-                self.away.look.start(TimerMode::Repeated, LOOK, move || f(()));
+                self.away.look.start(TimerMode::Repeated, LOOK, self.callback(|a| a.look_around()));
             }
         } else {
             let was_full = self.away.full.borrow().is_some();
@@ -358,15 +357,14 @@ impl App {
             }
         });
         self.away.card.replace(Some(c));
-        let f = self.link(|a, ()| {
+        self.away.card_end.start(TimerMode::SingleShot, time, self.callback(|a| {
             let missed = a.away.missed.take();
             a.close_card();
             if let Some([title, text]) = missed.filter(|_| toast::is_ready()) {
                 let note = toast::Note { tag: "missed", title: &title, text: &text, buttons: ["", ""], silent: true };
                 let _ = toast::show(&note);
             }
-        });
-        self.away.card_end.start(TimerMode::SingleShot, time, move || f(()));
+        }));
     }
 
     fn close_card(&self) {

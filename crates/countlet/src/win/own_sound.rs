@@ -1,10 +1,8 @@
 //! The user's own alert sound: choosing a file, and keeping a copy that Windows can always play.
 
 use super::hub::{tell, News};
-use std::{
-    fs,
-    path::{Path, PathBuf},
-};
+use countlet_core::replace_file;
+use std::path::{Path, PathBuf};
 use windows::{
     core::{w, HSTRING, PCWSTR},
     Win32::{
@@ -78,18 +76,7 @@ fn ask(owner: HWND) -> Option<PathBuf> {
 /// Writes the start of any sound or video file as a plain wave file. The old copy stays if this fails.
 pub fn copy(from: &Path, to: &Path) -> Result<(), &'static str> {
     let wave = read(from).ok().flatten().ok_or(CANNOT_PLAY)?;
-    let new = to.with_extension("new.wav");
-    let keep = || {
-        if let Some(dir) = to.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        fs::write(&new, &wave)?;
-        fs::rename(&new, to)
-    };
-    keep().map_err(|_: std::io::Error| {
-        let _ = fs::remove_file(&new);
-        CANNOT_KEEP
-    })
+    replace_file(to, &wave).map_err(|_| CANNOT_KEEP)
 }
 
 struct Media;
@@ -183,6 +170,7 @@ fn wave_file(data: &[u8], rate: u32, channels: usize) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("countlet-sound-{}-{name}", std::process::id()));

@@ -821,10 +821,7 @@ impl<T: Fn(Report)> Thread<T> {
             // After a long break, or because the date is wrong. Then nothing may be deleted yet.
             self.tidied = today;
         }
-        self.watcher.flush(now().at, sure, |r, p, d, b| {
-            store.write_breaks(b)?;
-            store.write(r, p, d)
-        })?;
+        self.watcher.flush(now().at, sure, |r, p, d, b| store.write(r, p, d, b))?;
         if self.tidied != today {
             forget_older(store, self.watcher.settings().keep)?;
             self.tidied = today;
@@ -1013,7 +1010,7 @@ mod tests {
 
         let run = RunInfo { id: 1, exe: "A.exe".into(), name: "A".into(), opened: 0, closed: None };
         let used = Period { key: 1, start: t.day, stop: t.day + 1000, run: Some(1), ended: Ended::Switched };
-        Store::open(&path).unwrap().write(&[run], &[used], &[]).unwrap();
+        Store::open(&path).unwrap().write(&[run], &[used], &[], &[]).unwrap();
         t.count_today(now());
         assert_eq!(t.care.spent(&limit, now().at.up), 1000);
 

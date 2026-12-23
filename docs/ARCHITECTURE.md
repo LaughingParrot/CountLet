@@ -32,13 +32,13 @@ Usage data is in a SQLite database, using the copy of SQLite that is part of Win
 | | How |
 |---|---|
 | **Atomic** | Everything that belongs together is written in one transaction. After an error it is rolled back and tried again later. |
-| **Consistent** | Rows can't point to something that doesn't exist (`foreign_keys = ON`). Deleting checks all links before it is final. The file is checked when it is opened, and a damaged one is set aside, not overwritten. |
-| **Isolated** | One thread writes. Others, such as the MCP process, read a finished state and never half of a change (`journal_mode = WAL`, `BEGIN IMMEDIATE`). |
+| **Consistent** | Rows can't point to something that doesn't exist (`foreign_keys = ON`). The links are checked during every change, deletions included. The file is checked when it is opened, and a damaged one is set aside, not overwritten. |
+| **Isolated** | One thread writes. Others, such as the MCP process, read one finished moment, even if something is written meanwhile (`journal_mode = WAL`, one transaction for each answer). |
 | **Durable** | A finished transaction is on the disk before Countlet goes on, also if the power fails (`synchronous = FULL`). |
 
 Usage that is newer than the last write, about a minute, is lost if Countlet or Windows crashes.
 
-Settings are one small file. The new version is written beside the old one, flushed to the disk, and then takes its place. After a crash there is the old file or the new one, never half of one. A damaged file is kept under another name.
+Settings and other small files are replaced as a whole. The new version is written beside the old one, flushed to the disk, and then takes its place. After a crash there is the old file or the new one, never half of one. A damaged settings file is kept under another name.
 
 Deleted data is overwritten (`secure_delete = ON`), so it can't be found in the file afterwards.
 

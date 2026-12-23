@@ -125,7 +125,7 @@ impl Subject {
         let last = &log[log.len().saturating_sub(MOST_LINES)..];
         if !last.is_empty() {
             text.push('\n');
-            last.iter().for_each(|e| text.push_str(&format!("{}\n", line(e))));
+            text.extend(last.iter().map(|e| line(e) + "\n"));
         }
         Report { text: text.trim_end().into(), removed }
     }

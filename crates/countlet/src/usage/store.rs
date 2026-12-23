@@ -35,6 +35,13 @@ const TABLES: [&str; 9] = [
     "CREATE INDEX focus_start ON focus(start)",
     "CREATE INDEX detail_start ON detail(start)",
 ];
+/// They change no answer, only how fast it comes. So they need no version of their own.
+const INDEXES: [&str; 4] = [
+    "CREATE INDEX IF NOT EXISTS detail_focus ON detail(focus)",
+    "CREATE INDEX IF NOT EXISTS detail_text ON detail(text)",
+    "CREATE INDEX IF NOT EXISTS focus_run ON focus(run)",
+    "CREATE INDEX IF NOT EXISTS run_app ON run(app, opened)",
+];
 const SITE: &str = "site";
 const PRIVATE: &str = "private";
 /// No single period is longer, so older ones need not be looked at.
@@ -129,10 +136,9 @@ impl Store {
         match Self::open_once(path) {
             Err(f) if f.is_damage() => {
                 crate::diag::failed(countlet_core::health::Problem::UsageDamaged, f.code);
+                // First, so that the new database can never meet the journal of the old one.
+                side_files(path).iter().try_for_each(|f| remove(f))?;
                 fs::rename(path, damaged(path)).map_err(file_fault)?;
-                for side in side_files(path) {
-                    remove(&side)?;
-                }
                 Self::open_once(path)
             }
             done => done,
@@ -166,6 +172,7 @@ impl Store {
                 db.run(&format!("PRAGMA user_version = {VERSION}"), &[])
             })?;
         }
+        whole(&db, || INDEXES.iter().try_for_each(|i| db.run(i, &[])))?;
         Ok(Store { path: path.into(), db, known: Known::default(), unclean: false })
     }
 
@@ -179,9 +186,18 @@ impl Store {
     }
 
     /// Writes all of it, or nothing. After a fault the same call can simply be made again.
-    pub fn write(&mut self, runs: &[RunInfo], periods: &[Period], details: &[Detail]) -> Result<(), Fault> {
+    pub fn write(
+        &mut self,
+        runs: &[RunInfo],
+        periods: &[Period],
+        details: &[Detail],
+        breaks: &[Break],
+    ) -> Result<(), Fault> {
         let mut known = self.known.clone();
-        whole(&self.db, || known.write(&self.db, runs, periods, details))?;
+        whole(&self.db, || {
+            self.write_breaks(breaks)?;
+            known.write(&self.db, runs, periods, details)
+        })?;
         self.known = known;
         if self.unclean {
             self.clean_files();
@@ -190,23 +206,23 @@ impl Store {
     }
 
     /// Writing the same ones again changes nothing.
-    pub fn write_breaks(&self, breaks: &[Break]) -> Result<(), Fault> {
-        if breaks.is_empty() {
-            return Ok(());
-        }
-        whole(&self.db, || {
-            breaks.iter().try_for_each(|b| {
-                let kind = match b.kind {
-                    Rest::Locked => "locked",
-                    Rest::Sleep => "sleep",
-                };
-                self.db.run(
-                    "INSERT INTO break (kind, start, stop) VALUES (?1, ?2, ?3) \
-                     ON CONFLICT (kind, start) DO UPDATE SET stop = excluded.stop",
-                    &[Value::Text(kind), Value::Int(b.start), b.stop.into()],
-                )
-            })
+    fn write_breaks(&self, breaks: &[Break]) -> Result<(), Fault> {
+        breaks.iter().try_for_each(|b| {
+            let kind = match b.kind {
+                Rest::Locked => "locked",
+                Rest::Sleep => "sleep",
+            };
+            self.db.run(
+                "INSERT INTO break (kind, start, stop) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT (kind, start) DO UPDATE SET stop = excluded.stop",
+                &[Value::Text(kind), Value::Int(b.start), b.stop.into()],
+            )
         })
+    }
+
+    /// Several questions about the same moment, whatever is written meanwhile.
+    fn at_once<T>(&self, ask: impl FnOnce() -> Result<T, Fault>) -> Result<T, Fault> {
+        transaction(&self.db, "BEGIN", ask)
     }
 
     /// The end of the newest period.
@@ -221,6 +237,10 @@ impl Store {
 
     /// When apps were opened and closed, and when the computer was locked or asleep.
     pub fn marks(&self, from: i64, to: i64) -> Result<Vec<Mark>, Fault> {
+        self.at_once(|| self.marks_now(from, to))
+    }
+
+    fn marks_now(&self, from: i64, to: i64) -> Result<Vec<Mark>, Fault> {
         let ends = [Value::Int(from), Value::Int(to)];
         let mut all = Vec::new();
         for (time, make) in [("opened", MarkKind::Opened as fn(_) -> _), ("closed", MarkKind::Closed)] {
@@ -318,18 +338,10 @@ impl Store {
 
     /// Deletes, then everything that nothing points to any more, then the traces in the files.
     fn forget_all(&mut self, sql: &[&str], values: &[Value]) -> Result<(), Fault> {
-        // SQLite would search all rows again for each deleted one. They are checked once at the end instead.
-        self.db.run("PRAGMA foreign_keys = OFF", &[])?;
-        let done = self.forget_whole(sql, values);
-        self.db.run("PRAGMA foreign_keys = ON", &[])?;
-        done?;
-        self.known.check(&self.db)?;
-        self.clean_files();
-        Ok(())
-    }
-
-    fn forget_whole(&self, sql: &[&str], values: &[Value]) -> Result<(), Fault> {
+        let mut known = self.known.clone();
         whole(&self.db, || {
+            // What points to a deleted row goes next. The end of the transaction fails if anything is left.
+            self.db.run("PRAGMA defer_foreign_keys = ON", &[])?;
             sql.iter().try_for_each(|sql| self.db.run(sql, values))?;
             for unused in [
                 "DELETE FROM detail WHERE focus NOT IN (SELECT id FROM focus)",
@@ -339,11 +351,11 @@ impl Store {
             ] {
                 self.db.run(unused, &[])?;
             }
-            match self.db.rows("PRAGMA foreign_key_check", &[], |_| ())?.is_empty() {
-                true => Ok(()),
-                false => Err(Fault::new(19, "a row points to nothing")),
-            }
-        })
+            known.check(&self.db)
+        })?;
+        self.known = known;
+        self.clean_files();
+        Ok(())
     }
 
     fn clean_files(&mut self) {
@@ -360,6 +372,10 @@ impl Store {
 
     /// Everything between two times. A period that began earlier or ends later comes as a whole.
     pub fn read(&self, from: i64, to: i64) -> Result<Rows, Fault> {
+        self.at_once(|| self.read_now(from, to))
+    }
+
+    fn read_now(&self, from: i64, to: i64) -> Result<Rows, Fault> {
         let mut rows = Rows::default();
         // Rows after `to` can be left from a time when the date was wrong.
         let ends = [from, from.saturating_sub(LONGEST_PERIOD), to];
@@ -457,8 +473,8 @@ impl Known {
             let done = p.ended != Ended::Unfinished;
             let row = match row {
                 Some(row) if done && p.stop <= p.start => {
-                    db.run("DELETE FROM focus WHERE id = ?1", &[Value::Int(row)])?;
                     db.run("DELETE FROM detail WHERE focus = ?1", &[Value::Int(row)])?;
+                    db.run("DELETE FROM focus WHERE id = ?1", &[Value::Int(row)])?;
                     emptied = true;
                     None
                 }
@@ -569,8 +585,12 @@ impl Known {
 
 /// All of the changes, or none of them.
 fn whole(db: &Db, change: impl FnOnce() -> Result<(), Fault>) -> Result<(), Fault> {
-    db.run("BEGIN IMMEDIATE", &[])?;
-    let done = change().and_then(|()| db.run("COMMIT", &[]));
+    transaction(db, "BEGIN IMMEDIATE", change)
+}
+
+fn transaction<T>(db: &Db, begin: &str, work: impl FnOnce() -> Result<T, Fault>) -> Result<T, Fault> {
+    db.run(begin, &[])?;
+    let done = work().and_then(|t| db.run("COMMIT", &[]).map(|()| t));
     if done.is_err() {
         // SQLite may have ended it already; then this has nothing to do.
         let _ = db.run("ROLLBACK", &[]);
@@ -587,11 +607,11 @@ pub fn delete_all(path: &Path) -> Result<(), Fault> {
         }
     }
     remove(&damaged(path))?;
-    match remove(path) {
+    // The journal goes first: left alone, it could bring deleted rows back into a new database.
+    match side_files(path).iter().try_for_each(|f| remove(f)).and_then(|()| remove(path)) {
         // In use, but empty by now.
         Err(_) if empty(path).is_ok() => Ok(()),
-        Err(f) => Err(f),
-        Ok(()) => side_files(path).iter().try_for_each(|f| remove(f)),
+        done => done,
     }
 }
 
@@ -678,8 +698,7 @@ mod tests {
                 period(2, 5000, 7000, Some(2), Ended::Switched),
                 period(3, 7000, 8000, Some(1), Ended::Quit),
             ],
-            &[detail(4, 1, 1000, 2000, "secret-name.pdf"), detail(5, 2, 5000, 6000, "other.txt")],
-        )
+            &[detail(4, 1, 1000, 2000, "secret-name.pdf"), detail(5, 2, 5000, 6000, "other.txt")], &[])
         .unwrap();
         s
     }
@@ -694,7 +713,7 @@ mod tests {
         assert_eq!(day(&s, -100_000_000), (0, 0), "all of it is on a later day");
         assert_eq!(s.newest().unwrap(), Some(8000));
         // Back from a break to the same app is not a new visit. An excepted app in between is.
-        s.write(&[], &[period(6, 9000, 10_000, Some(1), Ended::Switched)], &[]).unwrap();
+        s.write(&[], &[period(6, 9000, 10_000, Some(1), Ended::Switched)], &[], &[]).unwrap();
         assert_eq!(day(&s, 0), (8, 3));
         s.write(
             &[],
@@ -702,8 +721,7 @@ mod tests {
                 period(7, 10_000, 20_000, None, Ended::Switched),
                 period(8, 20_000, 21_000, Some(1), Ended::Switched),
             ],
-            &[],
-        )
+            &[], &[])
         .unwrap();
         assert_eq!(day(&s, 0), (9, 4));
     }
@@ -732,9 +750,9 @@ mod tests {
     #[test]
     fn a_replaced_period_is_one_row() {
         let mut s = Store::open(&folder("replaced")).unwrap();
-        s.write(&[run(1, "a.exe")], &[period(1, 0, 10, Some(1), Ended::Unfinished)], &[detail(2, 1, 0, 10, "x")])
+        s.write(&[run(1, "a.exe")], &[period(1, 0, 10, Some(1), Ended::Unfinished)], &[detail(2, 1, 0, 10, "x")], &[])
             .unwrap();
-        s.write(&[], &[period(1, 0, 25, Some(1), Ended::Switched)], &[detail(2, 1, 0, 20, "x")]).unwrap();
+        s.write(&[], &[period(1, 0, 25, Some(1), Ended::Switched)], &[detail(2, 1, 0, 20, "x")], &[]).unwrap();
         assert_eq!((count(&s, "focus"), count(&s, "detail")), (1, 1));
         assert_eq!(s.db.number("SELECT stop FROM focus WHERE ended = 'switched'", &[]).unwrap(), Some(25));
         assert_eq!(s.db.number("SELECT stop FROM detail", &[]).unwrap(), Some(20));
@@ -746,21 +764,21 @@ mod tests {
         let path = folder("restart");
         for _ in 0..2 {
             let mut s = Store::open(&path).unwrap();
-            s.write(&[run(1, "A.exe")], &[period(1, 0, 10, Some(1), Ended::Quit)], &[]).unwrap();
+            s.write(&[run(1, "A.exe")], &[period(1, 0, 10, Some(1), Ended::Quit)], &[], &[]).unwrap();
         }
         let mut s = Store::open(&path).unwrap();
         assert_eq!((count(&s, "app"), count(&s, "run"), count(&s, "focus")), (1, 1, 2));
-        s.write(&[RunInfo { closed: Some(99), ..run(7, "a.exe") }], &[], &[]).unwrap();
+        s.write(&[RunInfo { closed: Some(99), ..run(7, "a.exe") }], &[], &[], &[]).unwrap();
         assert_eq!(s.db.number("SELECT closed FROM run", &[]).unwrap(), None, "a run without a period is not written");
-        s.write(&[], &[period(9, 20, 30, Some(7), Ended::Quit)], &[]).unwrap();
+        s.write(&[], &[period(9, 20, 30, Some(7), Ended::Quit)], &[], &[]).unwrap();
         assert_eq!(count(&s, "run"), 2);
     }
 
     #[test]
     fn closing_is_written_later() {
         let mut s = Store::open(&folder("closing")).unwrap();
-        s.write(&[run(1, "a.exe")], &[period(1, 0, 10, Some(1), Ended::Switched)], &[]).unwrap();
-        s.write(&[RunInfo { closed: Some(50), ..run(1, "a.exe") }], &[], &[]).unwrap();
+        s.write(&[run(1, "a.exe")], &[period(1, 0, 10, Some(1), Ended::Switched)], &[], &[]).unwrap();
+        s.write(&[RunInfo { closed: Some(50), ..run(1, "a.exe") }], &[], &[], &[]).unwrap();
         assert_eq!((count(&s, "run"), s.db.number("SELECT closed FROM run", &[]).unwrap()), (1, Some(50)));
         assert!(s.known.runs.is_empty(), "a closed program is forgotten");
     }
@@ -768,7 +786,7 @@ mod tests {
     #[test]
     fn gaps_have_no_name() {
         let mut s = Store::open(&folder("gaps")).unwrap();
-        s.write(&[], &[period(1, 0, 10, None, Ended::Switched)], &[]).unwrap();
+        s.write(&[], &[period(1, 0, 10, None, Ended::Switched)], &[], &[]).unwrap();
         assert_eq!((count(&s, "focus"), count(&s, "app")), (1, 0));
         assert_eq!(day(&s, 0), (0, 0));
     }
@@ -780,7 +798,7 @@ mod tests {
         assert_eq!((count(&s, "focus"), count(&s, "detail"), count(&s, "text")), (1, 0, 0));
         assert_eq!((apps(&s), count(&s, "run")), (vec!["a.exe".to_owned()], 1));
         // A program that is still open can come to the front again.
-        s.write(&[], &[period(9, 9000, 9500, Some(2), Ended::Switched)], &[]).unwrap();
+        s.write(&[], &[period(9, 9000, 9500, Some(2), Ended::Switched)], &[], &[]).unwrap();
         assert_eq!(apps(&s), ["a.exe", "b.exe"]);
     }
 
@@ -822,7 +840,7 @@ mod tests {
         reader.number("SELECT count(*) FROM text", &[]).unwrap();
         s.forget_named(Kind::Apps, |n| apps_like("a.exe").matches(n)).unwrap();
         reader.run("COMMIT", &[]).unwrap();
-        s.write(&[], &[period(9, 1, 2, None, Ended::Quit)], &[]).unwrap();
+        s.write(&[], &[period(9, 1, 2, None, Ended::Quit)], &[], &[]).unwrap();
         assert!(!files_contain(&path, "secret-name.pdf"));
     }
 
@@ -899,9 +917,9 @@ mod tests {
         let other = Db::open(&path).unwrap();
         other.run("BEGIN IMMEDIATE", &[]).unwrap();
         let new = (vec![run(3, "c.exe")], vec![period(9, 9000, 9500, Some(3), Ended::Quit)]);
-        assert_eq!(s.write(&new.0, &new.1, &[]).unwrap_err().code, 5);
+        assert_eq!(s.write(&new.0, &new.1, &[], &[]).unwrap_err().code, 5);
         other.run("ROLLBACK", &[]).unwrap();
-        s.write(&new.0, &new.1, &[]).unwrap();
+        s.write(&new.0, &new.1, &[], &[]).unwrap();
         assert_eq!((count(&s, "focus"), apps(&s).len()), (4, 3));
     }
 
@@ -916,7 +934,7 @@ mod tests {
     fn text_is_never_run_as_sql() {
         let mut s = Store::open(&folder("sql")).unwrap();
         let exe = "x'); DROP TABLE app;--";
-        s.write(&[run(1, exe)], &[period(1, 0, 10, Some(1), Ended::Quit)], &[detail(2, 1, 0, 9, exe)]).unwrap();
+        s.write(&[run(1, exe)], &[period(1, 0, 10, Some(1), Ended::Quit)], &[detail(2, 1, 0, 9, exe)], &[]).unwrap();
         assert_eq!(apps(&s), [exe]);
     }
 
@@ -929,10 +947,10 @@ mod tests {
     fn breaks_are_saved_and_go_with_old_rows() {
         let mut s = filled(&folder("breaks"));
         let lock = Break { kind: Rest::Locked, start: 1000, stop: None };
-        s.write_breaks(std::slice::from_ref(&lock)).unwrap();
+        s.write(&[], &[], &[], std::slice::from_ref(&lock)).unwrap();
         assert_eq!(breaks(&s), [("locked".into(), 1000, None)]);
         let sleep = Break { kind: Rest::Sleep, start: 1000, stop: Some(9000) };
-        s.write_breaks(&[Break { stop: Some(2000), ..lock }, sleep]).unwrap();
+        s.write(&[], &[], &[], &[Break { stop: Some(2000), ..lock }, sleep]).unwrap();
         assert_eq!(breaks(&s), [("locked".into(), 1000, Some(2000)), ("sleep".into(), 1000, Some(9000))]);
         assert_eq!(day(&s, 0), (7, 3), "never counted as use");
         s.forget_named(Kind::Apps, |n| apps_like("a.exe").matches(n)).unwrap();
@@ -950,8 +968,8 @@ mod tests {
         s.db.run("PRAGMA user_version = 1", &[]).unwrap();
         drop(s);
         for _ in 0..2 {
-            let s = Store::open(&path).unwrap();
-            s.write_breaks(&[Break { kind: Rest::Sleep, start: 1, stop: Some(2) }]).unwrap();
+            let mut s = Store::open(&path).unwrap();
+            s.write(&[], &[], &[], &[Break { kind: Rest::Sleep, start: 1, stop: Some(2) }]).unwrap();
             assert_eq!((count(&s, "focus"), count(&s, "break")), (3, 1));
         }
         let s = Store::open(&path).unwrap();
@@ -968,7 +986,7 @@ mod tests {
         let path = folder("sites");
         let mut s = filled(&path);
         let private = Detail { key: 9, period: 7, start: 0, stop: 50, shown: Shown::Private };
-        s.write(&[run(1, "a.exe")], &[period(7, 0, 100, Some(1), Ended::Quit)], &[private]).unwrap();
+        s.write(&[run(1, "a.exe")], &[period(7, 0, 100, Some(1), Ended::Quit)], &[private], &[]).unwrap();
         assert_eq!(s.sites().unwrap(), ["other.txt", "secret-name.pdf"]);
         assert!(s.has(true).unwrap() && s.has(false).unwrap());
         let rows = s.read(-1, 10_000).unwrap();
@@ -1001,6 +1019,124 @@ mod tests {
         rows.hide(&settings);
         assert_eq!((rows.stays.len(), rows.spans.len()), (0, 3), "the app's time stays");
         drop(s);
+        fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn breaks_and_periods_are_written_together_or_not_at_all() {
+        let path = folder("together");
+        let mut s = filled(&path);
+        s.db.run("CREATE TRIGGER full BEFORE INSERT ON focus BEGIN SELECT RAISE(ABORT, 'full'); END", &[]).unwrap();
+        let lock = [Break { kind: Rest::Locked, start: 1, stop: None }];
+        let new = [period(50, 0, 100, None, Ended::Quit)];
+        assert!(s.write(&[], &new, &[], &lock).is_err());
+        assert_eq!((count(&s, "focus"), count(&s, "break")), (3, 0));
+        s.db.run("DROP TRIGGER full", &[]).unwrap();
+        s.write(&[], &new, &[], &lock).unwrap();
+        assert_eq!((count(&s, "focus"), count(&s, "break")), (4, 1));
+        fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_reader_sees_one_moment() {
+        let path = folder("moment");
+        let mut s = filled(&path);
+        let reader = Store::only_read(&path).unwrap();
+        let seen = reader.at_once(|| {
+            let before = count(&reader, "focus");
+            s.write(&[], &[period(50, 0, 100, None, Ended::Quit)], &[], &[])?;
+            Ok((before, count(&reader, "focus")))
+        });
+        assert_eq!(seen, Ok((3, 3)));
+        assert_eq!(count(&reader, "focus"), 4);
+        fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_failed_deletion_changes_nothing_and_links_stay_checked() {
+        let path = folder("undone");
+        let mut s = filled(&path);
+        s.db.run("CREATE TRIGGER kept BEFORE DELETE ON app BEGIN SELECT RAISE(ABORT, 'kept'); END", &[]).unwrap();
+        let before = ["app", "run", "focus", "detail", "text"].map(|t| count(&s, t));
+        assert!(s.forget_named(Kind::Apps, |_| true).is_err());
+        assert_eq!(["app", "run", "focus", "detail", "text"].map(|t| count(&s, t)), before);
+        assert!(s.db.run("DELETE FROM focus", &[]).is_err(), "details still point to it");
+        fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn links_are_found_without_reading_whole_tables() {
+        let path = folder("quick");
+        // Also in a database from before there were indexes.
+        let s = filled(&path);
+        for name in ["detail_focus", "detail_text", "focus_run", "run_app"] {
+            s.db.run(&format!("DROP INDEX {name}"), &[]).unwrap();
+        }
+        drop(s);
+        let s = Store::open(&path).unwrap();
+        for sql in [
+            "DELETE FROM focus WHERE id = 1",
+            "DELETE FROM text WHERE id = 1",
+            "DELETE FROM run WHERE id = 1",
+            "DELETE FROM app WHERE id = 1",
+            "SELECT id FROM run WHERE app = 1 AND opened = 2",
+        ] {
+            let plan = s.db.rows(&format!("EXPLAIN QUERY PLAN {sql}"), &[], |r| r.text(3).unwrap()).unwrap();
+            assert!(plan.iter().all(|p| !p.starts_with("SCAN")), "{sql}: {plan:?}");
+        }
+        fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    const VICTIM: &str = "COUNTLET_WRITES_TO";
+
+    /// Runs in a process of its own, which the next test ends in the middle.
+    #[test]
+    #[ignore = "only for the next test"]
+    fn writes_until_it_is_killed() {
+        let Some(path) = std::env::var_os(VICTIM) else { return };
+        let mut s = Store::open(Path::new(&path)).unwrap();
+        let first = s.newest().unwrap().unwrap_or(0) + 1;
+        for at in first..first + 1_000_000 {
+            let key = at as u64;
+            let shown = Shown::Site(format!("s{}.example", at % 7));
+            let detail = Detail { key, period: key, start: at - 1, stop: at, shown };
+            let rest = Break { kind: Rest::Sleep, start: at, stop: Some(at) };
+            s.write(&[run(key, "a.exe")], &[period(key, at - 1, at, Some(key), Ended::Quit)], &[detail], &[rest]).unwrap();
+            println!("done {at}");
+            if at % 5 == 0 {
+                s.forget_details(&Details::Sites).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn a_killed_process_loses_nothing_finished_and_leaves_nothing_half_done() {
+        use std::io::{BufRead, BufReader};
+        let path = folder("killed");
+        let mut finished = 0;
+        for round in 1..=6 {
+            let mut victim = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "usage::store::tests::writes_until_it_is_killed", "--ignored", "--nocapture"])
+                .env(VICTIM, &path)
+                .stdout(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            let lines = BufReader::new(victim.stdout.take().unwrap()).lines().map_while(Result::ok);
+            let mut told = lines.filter_map(|l| l.rsplit_once("done ").and_then(|(_, n)| n.parse::<i64>().ok()));
+            finished = told.nth(3 + 7 * round).unwrap();
+            victim.kill().unwrap();
+            finished = told.last().unwrap_or(finished);
+            victim.wait().unwrap();
+
+            let s = Store::open(&path).unwrap();
+            let (periods, breaks) = (count(&s, "focus"), count(&s, "break"));
+            // The last one may have been written but not told any more.
+            assert!((finished..=finished + 1).contains(&periods), "{periods} of {finished}");
+            assert_eq!(periods, breaks, "written together");
+            assert!(s.db.rows("PRAGMA foreign_key_check", &[], |_| ()).unwrap().is_empty());
+        }
+        assert!(finished > 100, "{finished}");
+        assert!(!damaged(&path).exists());
         fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 }

@@ -29,10 +29,38 @@ pub fn replace_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
         fs::create_dir_all(dir)?;
     }
     let new = path.with_extension("new");
-    let mut file = fs::File::create(&new)?;
+    let done = write_through(&new, bytes).and_then(|()| fs::rename(&new, path));
+    if done.is_err() {
+        let _ = fs::remove_file(new);
+    }
+    done
+}
+
+/// It must be on the disk before it takes the place of the old one.
+fn write_through(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = fs::File::create(path)?;
     file.write_all(bytes)?;
-    // It must be on the disk before it takes the place of the old one.
-    file.sync_all()?;
-    drop(file);
-    fs::rename(new, path)
+    file.sync_all()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_file_is_replaced_as_a_whole_and_a_failure_leaves_nothing_behind() {
+        let dir = std::env::temp_dir().join(format!("countlet-replace-{}", std::process::id()));
+        let file = dir.join("a.json");
+        replace_file(&file, b"one").unwrap();
+        replace_file(&file, b"two").unwrap();
+        assert_eq!(fs::read(&file).unwrap(), b"two");
+        // A folder cannot be replaced by a file.
+        let folder = dir.join("b.json");
+        fs::create_dir_all(folder.join("inside")).unwrap();
+        assert!(replace_file(&folder, b"three").is_err());
+        let mut left: Vec<_> = fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["a.json", "b.json"]);
+        fs::remove_dir_all(dir).unwrap();
+    }
 }

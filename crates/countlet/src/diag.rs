@@ -10,6 +10,7 @@ use countlet_core::{
     health::{Health, Problem},
     log::{tidied, Entry, What, DAYS},
     private::{clean, Known},
+    replace_file,
 };
 use std::{
     fs,
@@ -70,9 +71,7 @@ impl Diag {
         let text = fs::read(&path)?;
         let first = time_text(clock::utc() - i64::from(DAYS) * 86_400_000);
         if let Some(short) = tidied(&String::from_utf8_lossy(&text), &first[..10]) {
-            let new = path.with_extension("new");
-            fs::write(&new, short)?;
-            fs::rename(new, path)?;
+            replace_file(&path, short.as_bytes())?;
         }
         Ok(())
     }
@@ -85,7 +84,7 @@ impl Diag {
             self.write(What::Crashed);
             // From now on the file holds no private details. The report still says what was replaced.
             let clean = Crash { why: clean(&c.why, &known()).0, ..c.clone() };
-            let _ = fs::write(self.folder.join(CRASH), clean.text());
+            let _ = replace_file(&self.folder.join(CRASH), clean.text().as_bytes());
             return Some(c);
         }
         let last = Crash::parse(&open?);

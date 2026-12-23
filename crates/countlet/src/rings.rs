@@ -294,10 +294,8 @@ impl App {
             let all: Vec<_> = rows.iter().map(place).collect();
             slice_at(&all, x, y, inner, outer).map_or(-1, |i| i as i32)
         });
-        let f = self.link(|a, ()| a.open_report());
-        l.on_open_report(move || f(()));
-        let f = self.link(|a, ()| a.ask_figures(a.dialogs.rings.reach()));
-        l.on_look_at_report(move || f(()));
+        l.on_open_report(self.callback(|a| a.open_report()));
+        l.on_look_at_report(self.callback(|a| a.ask_figures(a.dialogs.rings.reach())));
         l.on_choose_report_week(self.link(|a, week| {
             let r = &a.dialogs.rings;
             if r.week.replace(week) != week {

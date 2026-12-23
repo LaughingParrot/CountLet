@@ -98,8 +98,7 @@ pub fn put<T: Clone + PartialEq + 'static>(model: &VecModel<T>, i: usize, value:
 impl App {
     pub fn show_tray(&self) -> Result<(), slint::PlatformError> {
         let tray = Tray::new()?;
-        let f = self.link(|a, ()| a.open_panel());
-        tray.on_open(move || f(()));
+        tray.on_open(self.callback(|a| a.open_panel()));
         tray.on_quit(|| {
             let _ = slint::quit_event_loop();
         });
@@ -143,8 +142,7 @@ impl App {
         }
         let Ok(p) = window::as_panel(PanelWindow::new) else { return };
         self.connect_live(&p.global::<Live>());
-        let f = self.link(|a, ()| a.close_panel());
-        p.on_dismiss(move || f(()));
+        p.on_dismiss(self.callback(|a| a.close_panel()));
         let lost = self.link(|a, ()| {
             let settings = a.dialogs.settings.borrow().as_ref().and_then(|s| window::handle(s.window()));
             if !window::ours_in_front() || settings.is_some_and(window::in_front) {
@@ -223,8 +221,7 @@ impl App {
         d.stopwatch_tab.set(self.mode() == Mode::Stopwatch);
         self.connect_live(&s.global::<Live>());
         self.hover_face(false);
-        let f = self.link(|a, ()| a.close_settings());
-        s.on_dismiss(move || f(()));
+        s.on_dismiss(self.callback(|a| a.close_settings()));
         let weak = s.as_weak();
         s.on_minimise(move || {
             if let Some(s) = weak.upgrade() {
@@ -344,8 +341,7 @@ impl App {
         let Some(file) = &s.alert_sound else { return };
         let length = self.alert_length();
         sound::play_for(file, &self.own_sound(), length);
-        let f = self.link(|a, ()| a.end_preview());
-        d.preview_end.start(TimerMode::SingleShot, length, move || f(()));
+        d.preview_end.start(TimerMode::SingleShot, length, self.callback(|a| a.end_preview()));
         self.show_preview(true);
     }
 
@@ -523,13 +519,19 @@ impl App {
         l.set_sounds(self.sound_names());
         l.set_shortcuts(self.dialogs.shortcut_rows.clone().into());
         l.set_clicks(self.dialogs.click_rows.clone().into());
+        self.connect_timer(l);
+        self.connect_general(l);
+        self.connect_clicks(l);
+        self.connect_places(l);
+        self.connect_usage(l);
+        self.connect_help(l);
+        self.connect_care(l);
+    }
 
-        let f = self.link(|a, ()| a.start_or_pause());
-        l.on_toggle_run(move || f(()));
-        let f = self.link(|a, ()| a.act(Action::Restart));
-        l.on_restart(move || f(()));
-        let f = self.link(|a, ()| a.act(Action::Stop));
-        l.on_stop(move || f(()));
+    fn connect_timer(&self, l: &Live<'_>) {
+        l.on_toggle_run(self.callback(|a| a.start_or_pause()));
+        l.on_restart(self.callback(|a| a.act(Action::Restart)));
+        l.on_stop(self.callback(|a| a.act(Action::Stop)));
         l.on_choose_mode(self.link(|a, i| a.choose_mode(mode_at(i))));
         l.on_answer_mode(self.link(|a, yes| {
             if let (Some(m), true) = (a.dialogs.asked_mode.take(), yes) {
@@ -539,11 +541,15 @@ impl App {
         }));
         let f = self.link(|a, (h, m, s)| a.type_duration(h, m, s));
         l.on_type_duration(move |h, m, s| f((h, m, s)));
-        let f = self.link(|a, ()| {
+        l.on_end_duration(self.callback(|a| {
             a.dialogs.typed.set(None);
             a.fill();
-        });
-        l.on_end_duration(move || f(()));
+        }));
+        l.on_face_clicked(self.callback(|a| a.click_face()));
+        l.on_face_hovered(self.link(App::hover_face));
+    }
+
+    fn connect_general(&self, l: &Live<'_>) {
         l.on_choose_shape(self.link(|a, i| {
             if (a.settings().borrow().shape as i32) != i {
                 a.switch_shape();
@@ -560,13 +566,8 @@ impl App {
             a.settings().borrow_mut().alert_sound = if i > 0 { file } else { None };
             a.changed();
         }));
-        let f = self.link(|a, ()| a.preview());
-        l.on_preview_sound(move || f(()));
-        let f = self.link(|a, ()| a.choose_own_sound());
-        l.on_own_sound(move || f(()));
-        let f = self.link(|a, ()| a.click_face());
-        l.on_face_clicked(move || f(()));
-        l.on_face_hovered(self.link(App::hover_face));
+        l.on_preview_sound(self.callback(|a| a.preview()));
+        l.on_own_sound(self.callback(|a| a.choose_own_sound()));
         l.on_set_alert(self.link(|a, n: i32| {
             a.set_alert(n.clamp(1, MAX_ALERT_SECS.into()) as u8);
             a.changed();
@@ -579,12 +580,14 @@ impl App {
                 a.show_message("Windows didn't allow this change");
             }
         }));
-        let f = self.link(|a, ()| a.open_settings());
-        l.on_open_settings(move || f(()));
+        l.on_open_settings(self.callback(|a| a.open_settings()));
         l.on_quit(|| {
             let _ = slint::quit_event_loop();
         });
+    }
 
+    /// Shortcuts, and what each click does.
+    fn connect_clicks(&self, l: &Live<'_>) {
         l.on_record(self.link(App::record));
         let f = self.link(|a, (r, c, action): (i32, i32, i32)| {
             let choice = (at(&Click::ALL, r), at(&Column::ALL, c), at(&ClickAction::ALL, action));
@@ -592,12 +595,9 @@ impl App {
             let mode = a.tab_mode();
             a.settings().borrow_mut().clicks.table_mut(mode).set(click, col, action);
             a.dialogs.undo.take();
+            a.changed();
         });
-        let done = self.link(|a, ()| a.changed());
-        l.on_choose_click(move |r, c, action| {
-            f((r, c, action));
-            done(());
-        });
+        l.on_choose_click(move |r, c, action| f((r, c, action)));
         l.on_reset_row(self.link(|a, r: i32| {
             let Some(click) = at(&Click::ALL, r) else { return };
             let mode = a.tab_mode();
@@ -617,22 +617,21 @@ impl App {
             }
             a.changed();
         }));
-        let f = self.link(|a, ()| {
+        l.on_undo(self.callback(|a| {
             if let Some((before, _)) = a.dialogs.undo.take() {
                 a.settings().borrow_mut().clicks = before;
             }
             a.changed();
-        });
-        l.on_undo(move || f(()));
+        }));
+    }
+
+    fn connect_places(&self, l: &Live<'_>) {
         l.on_set_snap_title(self.link(App::set_snap_title_bar));
         l.on_set_follow(self.link(App::set_follow));
         l.on_set_snap_taskbar(self.link(App::set_snap_taskbar));
         l.on_set_move_away(self.link(App::set_move_away));
         l.on_set_when_floating(self.link(App::set_when_floating));
         l.on_set_when_full(self.link(App::set_when_full));
-        self.connect_usage(l);
-        self.connect_help(l);
-        self.connect_care(l);
     }
 
     pub fn changed(&self) {
@@ -756,11 +755,10 @@ impl App {
             d.undo.replace(Some((s.clicks, text)));
             change(&mut s.clicks);
         }
-        let f = self.link(|a, ()| {
+        d.undo_end.start(TimerMode::SingleShot, UNDO_TIME, self.callback(|a| {
             a.dialogs.undo.take();
             a.fill();
-        });
-        d.undo_end.start(TimerMode::SingleShot, UNDO_TIME, move || f(()));
+        }));
         self.changed();
     }
 }

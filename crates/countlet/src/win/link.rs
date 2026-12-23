@@ -2,7 +2,10 @@
 //! no window to see and opens no network connection. It passes on the site, and nothing else.
 
 use super::program;
-use countlet_core::browser::{manifest, Message, Page, Shown, State, HOST, LONGEST_MESSAGE};
+use countlet_core::{
+    browser::{manifest, Message, Page, Shown, State, HOST, LONGEST_MESSAGE},
+    replace_file,
+};
 use std::{
     cell::Cell,
     ffi::c_void,
@@ -386,7 +389,7 @@ fn register_in(root: &str, folder: &Path, on: bool) -> io::Result<()> {
         for (file, firefox) in files.iter().zip([false, true]) {
             let text = manifest(&exe.to_string_lossy(), firefox);
             if fs::read_to_string(file).ok().as_ref() != Some(&text) {
-                fs::write(file, text)?;
+                replace_file(file, text.as_bytes())?;
             }
         }
     }
@@ -438,7 +441,7 @@ pub fn write_extension(folder: &Path, firefox: bool) -> io::Result<PathBuf> {
     };
     let texts = [("background.js", SCRIPT), ("popup.html", POPUP), ("popup.js", POPUP_SCRIPT), ("manifest.json", manifest)];
     for (name, bytes) in texts.map(|(n, t)| (n, t.as_bytes())).into_iter().chain(ICONS) {
-        fs::write(to.join(name), bytes)?;
+        replace_file(&to.join(name), bytes)?;
     }
     Ok(to)
 }

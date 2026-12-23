@@ -207,8 +207,7 @@ impl App {
 
     fn notice(&self, n: Notice) {
         if !toast::is_ready() && self.is_card_open() {
-            let f = self.link(move |a, ()| a.notice(n.clone()));
-            self.dialogs.care.later.start(TimerMode::SingleShot, NEXT_CARD, move || f(()));
+            self.dialogs.care.later.start(TimerMode::SingleShot, NEXT_CARD, self.callback(move |a| a.notice(n.clone())));
             return;
         }
         let [title, text] = n.texts(clock::secs_of_day());
@@ -261,8 +260,7 @@ impl App {
         let below = px(if whole { IN_FULL } else { BELOW_TITLE });
         let spot = pill_spot(frame, area, (px(PILL.0), px(PILL.1)), below, px(8.0));
         let care = &self.dialogs.care;
-        let f = self.link(|a, ()| a.close_pill());
-        care.pill_end.start(TimerMode::SingleShot, PILL_TIME, move || f(()));
+        care.pill_end.start(TimerMode::SingleShot, PILL_TIME, self.callback(|a| a.close_pill()));
         let text: SharedString = in_words(secs).into();
         if let Some(p) = care.pill.borrow().as_ref() {
             p.set_dark(self.is_dark());
@@ -302,12 +300,11 @@ impl App {
         if let Some(p) = p.upgrade() {
             p.set_shown(false);
         }
-        let f = self.link(|a, ()| {
+        care.pill_end.start(TimerMode::SingleShot, PILL_LEAVES, self.callback(|a| {
             if let Some(p) = a.dialogs.care.pill.take() {
                 let _ = p.hide();
             }
-        });
-        care.pill_end.start(TimerMode::SingleShot, PILL_LEAVES, move || f(()));
+        }));
     }
 
     pub fn care_news(&self, r: Report) {
@@ -496,8 +493,7 @@ impl App {
     pub fn connect_care(&self, l: &Live<'_>) {
         set_choices(l);
         l.set_limits(self.dialogs.care.limit_rows.clone().into());
-        let f = self.link(|a, ()| a.look_at_care());
-        l.on_look_at_care(move || f(()));
+        l.on_look_at_care(self.callback(|a| a.look_at_care()));
         l.on_set_care(self.link(|a, on| if on { a.start_care(false) } else { a.change_care(|h| h.on = false) }));
         l.on_set_break(self.link(|a, on| a.change_care(|h| h.break_on = on)));
         l.on_choose_break(self.link(|a, i| {
@@ -511,8 +507,7 @@ impl App {
             a.fill();
         });
         l.on_type_regular(move |h, m, s| f((h, m, s)));
-        let f = self.link(|a, ()| a.end_regular());
-        l.on_end_regular(move || f(()));
+        l.on_end_regular(self.callback(|a| a.end_regular()));
         let f = self.link(|a, (row, choice): (i32, i32)| {
             let (Ok(row), Some(mins)) = (usize::try_from(row), at(&LIMITS, choice)) else { return };
             a.change_care(|h| {
@@ -565,8 +560,7 @@ impl App {
     }
 
     fn connect_sleep(&self, l: &Live<'_>) {
-        let f = self.link(|a, ()| a.look_at_nights());
-        l.on_look_at_nights(move || f(()));
+        l.on_look_at_nights(self.callback(|a| a.look_at_nights()));
         l.on_set_sleep(self.link(App::set_sleep));
         let minute = |q: i32| q.clamp(0, i32::from(QUARTERS) - 1) as u16 * 15;
         l.on_choose_bed(self.link(move |a, q| a.set_plan(Some(minute(q)), None)));

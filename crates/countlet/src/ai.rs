@@ -376,10 +376,9 @@ mod tests {
                 period(3, nine + 20 * MIN, nine + 50 * MIN, 1),
                 period(4, day + 23 * HOUR + 30 * MIN, day + 23 * HOUR + 45 * MIN, 1),
             ],
-            &[detail(1, 10, 14, Shown::Site("a.org".into())), detail(2, 14, 20, Shown::Private)],
-        )
+            &[detail(1, 10, 14, Shown::Site("a.org".into())), detail(2, 14, 20, Shown::Private)], &[])
         .unwrap();
-        s.write_breaks(&[Break { kind: Rest::Sleep, start: nine + 60 * MIN, stop: Some(nine + 90 * MIN) }]).unwrap();
+        s.write(&[], &[], &[], &[Break { kind: Rest::Sleep, start: nine + 60 * MIN, stop: Some(nine + 90 * MIN) }]).unwrap();
         (path, day)
     }
 
@@ -490,8 +489,8 @@ mod tests {
         let before = fs::read(&path).unwrap();
         ask(&open(), &path, "usage_summary", json!({ "from": "2026-03-10" , "to": "2026-03-10"})).unwrap();
         assert_eq!(fs::read(&path).unwrap(), before);
-        let s = Store::only_read(&path).unwrap();
-        assert!(s.write_breaks(&[Break { kind: Rest::Locked, start: 1, stop: None }]).is_err());
+        let mut s = Store::only_read(&path).unwrap();
+        assert!(s.write(&[], &[], &[], &[Break { kind: Rest::Locked, start: 1, stop: None }]).is_err());
         assert_eq!(last_read(&path), None);
         note_reading(&path);
         assert!(last_read(&path).is_some_and(|t| clock::utc() - t < 5000));

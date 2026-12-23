@@ -203,10 +203,8 @@ impl App {
         l.on_save_rules(move |apps, sites| f((apps, sites)));
         let me = self.weak();
         l.on_add_rule(move |kind, i, text| me.upgrade().map_or(text.clone(), |a| a.add_rule(kind, i, &text)));
-        let f = self.link(|a, ()| a.ask_usage(Ask::Apps));
-        l.on_list_apps(move || f(()));
-        let f = self.link(|a, ()| a.ask_usage(Ask::Sites));
-        l.on_list_sites(move || f(()));
+        l.on_list_apps(self.callback(|a| a.ask_usage(Ask::Apps)));
+        l.on_list_sites(self.callback(|a| a.ask_usage(Ask::Sites)));
     }
 }
 

@@ -122,8 +122,7 @@ impl App {
     fn tell_later(&self, wait: Duration) {
         let help = &self.dialogs.help;
         if !help.notes.borrow().is_empty() {
-            let f = self.link(|a, ()| a.tell_next());
-            help.look.start(TimerMode::SingleShot, wait, move || f(()));
+            help.look.start(TimerMode::SingleShot, wait, self.callback(|a| a.tell_next()));
         }
     }
 
@@ -281,8 +280,7 @@ impl App {
         l.set_site_known(SITE.is_some());
         l.set_licences(LICENCES.into());
         l.set_privacy(readable(PRIVACY).into());
-        let f = self.link(|a, ()| a.fill_help());
-        l.on_look_at_health(move || f(()));
+        l.on_look_at_health(self.callback(|a| a.fill_help()));
         l.on_start_report(self.link(|a, kind| {
             a.start_report(match kind {
                 1 => Some(match a.dialogs.help.crash.borrow().clone() {
@@ -298,20 +296,17 @@ impl App {
         l.on_copy_report(move |typed, text| f((typed, text)));
         let f = self.link(|a, (typed, text): (SharedString, SharedString)| a.send_report(&typed, &text));
         l.on_send_report(move |typed, text| f((typed, text)));
-        let f = self.link(|a, ()| match diag::folder().filter(|f| f.is_dir()) {
+        l.on_open_log(self.callback(|a| match diag::folder().filter(|f| f.is_dir()) {
             Some(folder) => window::open_folder(&folder),
             None => a.show_message("Couldn't open the folder"),
-        });
-        l.on_open_log(move || f(()));
-        let f = self.link(|a, ()| a.ask_question(Question::Log));
-        l.on_clear_log(move || f(()));
-        let f = self.link(|a, ()| {
+        }));
+        l.on_clear_log(self.callback(|a| a.ask_question(Question::Log)));
+        l.on_open_notices(self.callback(|a| {
             let file = std::env::current_exe().ok().map(|e| e.with_file_name("THIRD-PARTY-NOTICES.txt"));
             if !file.filter(|f| f.is_file()).is_some_and(|f| window::open(&f.to_string_lossy())) {
                 a.show_message("The notices file isn't beside Countlet");
             }
-        });
-        l.on_open_notices(move || f(()));
+        }));
         l.on_set_notify_failures(self.link(|a, on| {
             a.settings().borrow_mut().diagnostics.notify = on;
             a.changed();

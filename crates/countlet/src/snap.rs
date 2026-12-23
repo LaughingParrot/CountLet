@@ -192,8 +192,7 @@ impl App {
             self.snap.settle.stop();
             self.snap.reader.borrow_mut().stop();
         } else if !self.snap.check.running() {
-            let f = self.link(|a, ()| a.check_bar());
-            self.snap.check.start(TimerMode::Repeated, CHECK, move || f(()));
+            self.snap.check.start(TimerMode::Repeated, CHECK, self.callback(|a| a.check_bar()));
         }
     }
 
@@ -245,8 +244,7 @@ impl App {
     }
 
     fn settle_then(&self, wait: Duration, then: impl Fn(&App) + 'static) {
-        let f = self.link(move |a, ()| then(a));
-        self.snap.settle.start(TimerMode::SingleShot, wait, move || f(()));
+        self.snap.settle.start(TimerMode::SingleShot, wait, self.callback(move |a| then(a)));
     }
 
     fn look_at_front(&self) {
@@ -488,12 +486,11 @@ impl App {
         snap.slide.set(None);
         snap.hopping.set(true);
         self.show_away(true);
-        let f = self.link(|a, ()| {
+        snap.hop_end.start(TimerMode::SingleShot, HOP, self.callback(|a| {
             a.snap.hopping.set(false);
             a.arrive();
             a.show_away(false);
-        });
-        snap.hop_end.start(TimerMode::SingleShot, HOP, move || f(()));
+        }));
     }
 
     /// Appears at a floating place.
@@ -564,15 +561,14 @@ impl App {
         }));
         self.place();
         if slide {
-            let f = self.link(|a, ()| {
+            self.snap.frames.start(TimerMode::Repeated, Duration::from_millis(8), self.callback(|a| {
                 a.place();
                 if a.snap.slide.get().is_none_or(|s| s.start.elapsed() >= SLIDE) {
                     a.snap.slide.set(None);
                     a.snap.frames.stop();
                     a.place();
                 }
-            });
-            self.snap.frames.start(TimerMode::Repeated, Duration::from_millis(8), move || f(()));
+            }));
         }
     }
 

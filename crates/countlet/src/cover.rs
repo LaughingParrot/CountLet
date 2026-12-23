@@ -59,18 +59,15 @@ impl App {
         w.set_site(c.site);
         w.set_spent(format!("{}: {} today", c.title, about(c.spent)).into());
         let (site, name) = (c.site, c.name.clone());
-        let f = self.link(move |a, ()| {
+        w.on_more(self.callback(move |a| {
             a.close_cover();
             a.reply(Reply::More { site, name: name.clone() });
-        });
-        w.on_more(move || f(()));
-        let f = self.link(move |a, ()| {
+        }));
+        w.on_free(self.callback(move |a| {
             a.close_cover();
             a.set_free(c.site, &c.name, true);
-        });
-        w.on_free(move || f(()));
-        let f = self.link(|a, ()| a.close_covered_app());
-        w.on_close_app(move || f(()));
+        }));
+        w.on_close_app(self.callback(|a| a.close_covered_app()));
         w.window().set_position(PhysicalPosition::new(r.x, r.y));
         w.window().set_size(PhysicalSize::new(r.w as u32, r.h as u32));
         if w.show().is_err() {
@@ -135,9 +132,8 @@ impl App {
 
     fn close_covered_app(&self) {
         self.usage().borrow().closes_covered();
-        let f = self.link(|a, ()| a.ask_covered_to_close());
         // Its sound comes back first.
-        slint::Timer::single_shot(SOUND_BACK, move || f(()));
+        slint::Timer::single_shot(SOUND_BACK, self.callback(|a| a.ask_covered_to_close()));
     }
 
     fn ask_covered_to_close(&self) {

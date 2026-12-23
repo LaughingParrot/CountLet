@@ -166,13 +166,16 @@ impl App {
         }
     }
 
+    /// The same for one that is told nothing.
+    pub fn callback(&self, f: impl Fn(&App) + 'static) -> impl Fn() + 'static {
+        let f = self.link(move |a, ()| f(a));
+        move || f(())
+    }
+
     fn connect(&self) {
-        let f = self.link(|a, ()| a.press());
-        self.ui.on_pressed(move || f(()));
-        let f = self.link(|a, ()| a.drag());
-        self.ui.on_dragged(move || f(()));
-        let f = self.link(|a, ()| a.release());
-        self.ui.on_released(move || f(()));
+        self.ui.on_pressed(self.callback(|a| a.press()));
+        self.ui.on_dragged(self.callback(|a| a.drag()));
+        self.ui.on_released(self.callback(|a| a.release()));
         self.ui.on_hovered(self.link(App::hover));
         // Without its widget Countlet would go on unseen.
         self.ui.window().on_close_requested(|| {
@@ -340,8 +343,7 @@ impl App {
         match next {
             // A little late is safer than a little early, which would need a second look.
             Some(wait) => {
-                let f = self.link(|a, ()| a.refresh());
-                self.tick.start(TimerMode::SingleShot, wait + Duration::from_millis(1), move || f(()));
+                self.tick.start(TimerMode::SingleShot, wait + Duration::from_millis(1), self.callback(|a| a.refresh()));
             }
             None => self.tick.stop(),
         }
@@ -637,7 +639,7 @@ impl App {
     fn watch_keys(&self) {
         self.show_icon(self.view().state);
         if self.hovered.get() || self.face_hovered.get() {
-            let f = self.link(|a, ()| {
+            self.key_check.start(TimerMode::Repeated, Duration::from_millis(50), self.callback(|a| {
                 // Windows can miss the moment the mouse leaves, which would keep this check running.
                 let mouse = window::cursor();
                 if a.hovered.get() && a.drag.borrow().is_none() && !a.shape.get().contains(mouse, a.px(4.0)) {
@@ -655,8 +657,7 @@ impl App {
                 if !a.hovered.get() && !a.face_hovered.get() {
                     a.key_check.stop();
                 }
-            });
-            self.key_check.start(TimerMode::Repeated, Duration::from_millis(50), move || f(()));
+            }));
         } else {
             self.key_check.stop();
         }
@@ -700,8 +701,7 @@ impl App {
             self.held.set(true);
             self.lift();
             // Some moves are never reported: those that end at the same point of the moving window.
-            let f = self.link(|a, ()| a.drag());
-            self.drag_check.start(TimerMode::Repeated, Duration::from_millis(8), move || f(()));
+            self.drag_check.start(TimerMode::Repeated, Duration::from_millis(8), self.callback(|a| a.drag()));
         }
         if moving {
             let r = self.with_size(start);
@@ -805,20 +805,18 @@ impl App {
         if let Some(old) = self.message.replace(Some(m)) {
             let _ = old.hide();
         }
-        let f = self.link(|a, ()| a.fade_message());
-        self.message_end.start(TimerMode::SingleShot, MESSAGE_TIME, move || f(()));
+        self.message_end.start(TimerMode::SingleShot, MESSAGE_TIME, self.callback(|a| a.fade_message()));
     }
 
     fn fade_message(&self) {
         if let Some(m) = self.message.borrow().as_ref() {
             m.set_shown(false);
         }
-        let f = self.link(|a, ()| {
+        self.message_end.start(TimerMode::SingleShot, MESSAGE_FADE, self.callback(|a| {
             if let Some(m) = a.message.take() {
                 let _ = m.hide();
             }
-        });
-        self.message_end.start(TimerMode::SingleShot, MESSAGE_FADE, move || f(()));
+        }));
     }
 
     // ---- Position ----
@@ -972,8 +970,7 @@ impl App {
         }
         window::set_outline(h, &[old, new].concat());
         self.ui.set_redraw(!self.ui.get_redraw());
-        let f = self.link(move |a, ()| window::set_outline(h, &a.outline.borrow()));
-        self.outline_end.start(TimerMode::SingleShot, Duration::from_millis(400), move || f(()));
+        self.outline_end.start(TimerMode::SingleShot, Duration::from_millis(400), self.callback(move |a| window::set_outline(h, &a.outline.borrow())));
     }
 
     // ---- Saving ----
@@ -984,8 +981,7 @@ impl App {
     }
 
     fn save_after(&self, wait: Duration) {
-        let f = self.link(|a, ()| a.save_or_say());
-        self.save_soon.start(TimerMode::SingleShot, wait, move || f(()));
+        self.save_soon.start(TimerMode::SingleShot, wait, self.callback(|a| a.save_or_say()));
     }
 
     /// Another program may hold the file for a moment, so a failure is tried once more before it is shown.

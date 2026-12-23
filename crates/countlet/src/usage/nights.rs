@@ -63,7 +63,7 @@ mod tests {
         let run = RunInfo { id: 1, exe: "a.exe".into(), name: "a".into(), opened: 0, closed: None };
         let period = |key, start, stop, run| Period { key, start, stop, run, ended: Ended::Switched };
         // The second belongs to an app that is excluded. It still shows that someone was there.
-        store.write(&[run], &[period(1, day + 20 * H, next + H, Some(1)), period(2, next + 8 * H, next + 9 * H, None)], &[]).unwrap();
+        store.write(&[run], &[period(1, day + 20 * H, next + H, Some(1)), period(2, next + 8 * H, next + 9 * H, None)], &[], &[]).unwrap();
         let all = last_nights(&store, &plan).unwrap();
         assert_eq!(all.len(), NIGHTS);
         let night = all.iter().find(|n| n.night.day == day).unwrap();
