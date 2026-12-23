@@ -5,7 +5,7 @@ use crate::{
     settings::{HealthSettings, Limit},
     status::clock_text,
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 const SECOND: i64 = 1000;
 const MINUTE: i64 = 60 * SECOND;
@@ -60,6 +60,15 @@ pub enum Notice {
     Break { used: i64 },
 }
 
+/// A limit whose app or website is to be covered now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cover {
+    pub site: bool,
+    pub name: String,
+    pub title: String,
+    pub spent: i64,
+}
+
 /// What the user chose in a notice.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {
@@ -73,9 +82,13 @@ pub struct Step {
     /// The seconds spent in the app in front today, at a step of the regular reminder.
     pub spent: Option<i64>,
     pub notice: Option<Notice>,
+    /// Belongs on the screen as long as it is given.
+    pub cover: Option<Cover>,
     /// Look again after this many milliseconds.
     pub next: Option<i64>,
 }
+
+type Key = (bool, String, u16);
 
 #[derive(Default)]
 struct Tonight {
@@ -96,7 +109,11 @@ pub struct Care {
     /// The step of the regular reminder that each app has reached.
     steps: HashMap<String, i64>,
     /// When a limit is said next, if that is not simply at the limit.
-    limits: HashMap<(bool, String, u16), i64>,
+    limits: HashMap<Key, i64>,
+    /// The limits whose pause screen was up already. It comes back without waiting for a pause.
+    covered: HashSet<Key>,
+    /// The limit that waits for its pause screen, and since when.
+    to_cover: Option<(Key, i64)>,
     /// The start of the time without a break.
     begun: Option<i64>,
     /// When the user was last there, while they are away.
@@ -128,6 +145,13 @@ impl Care {
         if s.sleep != self.settings.sleep {
             self.tonight = Tonight::default();
         }
+        // The same limit handled in another way, or restored, starts again.
+        let old = &self.settings.limits;
+        let same = |l: &Limit| old.iter().find(|o| key(o) == key(l)).is_none_or(|o| (o.pause, o.free_until) == (l.pause, l.free_until));
+        for l in s.limits.iter().filter(|l| !same(l)) {
+            self.limits.remove(&key(l));
+            self.covered.remove(&key(l));
+        }
         self.settings = s;
     }
 
@@ -145,6 +169,7 @@ impl Care {
     pub fn new_day(&mut self) {
         self.steps.clear();
         self.limits.clear();
+        self.covered.clear();
     }
 
     fn credit(&mut self, up: i64) {
@@ -224,13 +249,14 @@ impl Care {
         let mut asked = None;
         let mut disturb = Some(disturbed);
         let mut held = || *asked.get_or_insert_with(|| disturb.take().is_some_and(|f| f()));
+        step.cover = self.cover(&m, idle, &mut held, &mut step.next);
         if let Some((exe, total, told)) = self.step(m.up) {
             let each = i64::from(self.settings.regular_secs) * SECOND;
             let reached = total / each;
             if reached > told {
                 self.steps.insert(exe, reached);
                 // It only matters now, so it is not kept for later.
-                step.spent = (!held()).then_some(reached * each / SECOND);
+                step.spent = (step.cover.is_none() && !held()).then_some(reached * each / SECOND);
             }
             sooner(&mut step.next, (reached.max(told) + 1) * each - total);
         }
@@ -246,15 +272,8 @@ impl Care {
             sooner(&mut step.next, gap);
             return step;
         }
-        let here = self.switched.map_or(i64::MAX, |t| m.up - t);
-        if here < SETTLED {
-            sooner(&mut step.next, SETTLED - here);
-            return step;
-        }
-        let paused = idle >= PAUSE || here <= SETTLED + SWITCHED;
-        let patience = since + PATIENCE - m.up;
-        if !paused && patience > 0 {
-            sooner(&mut step.next, (PAUSE - idle).min(patience));
+        if let Some(wait) = self.wait(since, idle, m.up) {
+            sooner(&mut step.next, wait);
         } else if held() {
             self.held = true;
             sooner(&mut step.next, HELD);
@@ -271,11 +290,63 @@ impl Care {
     }
 
     /// Everything that is due, the most important first. The rest tells when to look again.
+    /// How long to wait for a good moment for what is due since then.
+    fn wait(&self, since: i64, idle: i64, up: i64) -> Option<i64> {
+        let here = self.switched.map_or(i64::MAX, |t| up - t);
+        if here < SETTLED {
+            return Some(SETTLED - here);
+        }
+        let paused = idle >= PAUSE || here <= SETTLED + SWITCHED;
+        let patience = since + PATIENCE - up;
+        (!paused && patience > 0).then(|| (PAUSE - idle).min(patience))
+    }
+
+    /// When a limit is reached, in milliseconds of today's use.
+    fn at(&self, l: &Limit) -> i64 {
+        self.limits.get(&key(l)).copied().unwrap_or(i64::from(l.mins) * MINUTE)
+    }
+
+    /// The limit in front whose pause screen belongs on the screen now.
+    fn cover(&mut self, m: &Moment, idle: i64, held: &mut impl FnMut() -> bool, next: &mut Option<i64>) -> Option<Cover> {
+        let mut reached = None;
+        if let Some((f, _)) = self.front.as_ref().filter(|(f, _)| self.settings.on && f.counted) {
+            let here = |l: &&Limit| l.pause && !l.is_free(m.wall) && self.is_front(f, l.site, &l.name);
+            for l in self.settings.limits.iter().filter(here) {
+                match self.at(l) - self.spent(l, m.up) {
+                    left if left > 0 => sooner(next, left),
+                    _ => reached = reached.or(Some(l)),
+                }
+            }
+        }
+        let Some(l) = reached.cloned() else {
+            self.to_cover = None;
+            return None;
+        };
+        let key = key(&l);
+        if !self.covered.contains(&key) {
+            let since = self.to_cover.take().filter(|(k, _)| *k == key).map_or(m.up, |(_, t)| t);
+            self.to_cover = Some((key.clone(), since));
+            if let Some(wait) = self.wait(since, idle, m.up) {
+                sooner(next, wait);
+                return None;
+            }
+        }
+        // Also while it is up, because a call may begin.
+        sooner(next, HELD);
+        if held() {
+            return None;
+        }
+        self.covered.insert(key);
+        self.to_cover = None;
+        let spent = self.spent(&l, m.up);
+        Some(Cover { site: l.site, name: l.name, title: l.title, spent })
+    }
+
     fn due(&mut self, m: &Moment, next: &mut Option<i64>) -> Vec<Notice> {
         let mut due = Vec::new();
         let s = &self.settings;
-        for l in s.limits.iter().filter(|_| s.on) {
-            let at = self.limits.get(&key(l)).copied().unwrap_or(i64::from(l.mins) * MINUTE);
+        for l in s.limits.iter().filter(|l| s.on && !l.pause && !l.is_free(m.wall)) {
+            let at = self.at(l);
             let spent = self.spent(l, m.up);
             if spent >= at {
                 due.push(Notice::Limit { site: l.site, name: l.name.clone(), title: l.title.clone(), spent });
@@ -329,6 +400,7 @@ impl Care {
     fn move_limit(&mut self, site: bool, name: &str, at: i64) {
         for l in self.settings.limits.iter().filter(|l| l.site == site && l.name == name) {
             self.limits.insert(key(l), at);
+            self.covered.remove(&key(l));
         }
     }
 
@@ -342,7 +414,7 @@ impl Care {
 }
 
 /// A changed limit is a new one.
-fn key(l: &Limit) -> (bool, String, u16) {
+fn key(l: &Limit) -> Key {
     (l.site, l.name.clone(), l.mins)
 }
 
@@ -354,7 +426,7 @@ pub fn in_words(secs: i64) -> String {
 }
 
 /// Without the seconds.
-fn about(ms: i64) -> String {
+pub fn about(ms: i64) -> String {
     in_words((ms / MINUTE).max(1) * 60)
 }
 

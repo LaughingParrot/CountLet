@@ -261,7 +261,7 @@ impl Default for Diagnostics {
 }
 
 /// A daily limit for an app or a website.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limit {
     pub site: bool,
     /// The file name of the app or the name of the website, in lower case.
@@ -269,6 +269,20 @@ pub struct Limit {
     /// What the user reads.
     pub title: String,
     pub mins: u16,
+    /// Covers the app or website at the limit, instead of only a notice.
+    #[serde(default)]
+    pub pause: bool,
+    /// The user needs it without a limit until then. UTC in milliseconds.
+    #[serde(default)]
+    pub free_until: Option<i64>,
+}
+
+impl Limit {
+    /// Never for longer than a day, even if the clock was wrong when the user chose it.
+    pub fn is_free(&self, wall: i64) -> bool {
+        const LONGEST_DAY: i64 = 25 * 3_600_000;
+        self.free_until.is_some_and(|until| (1..=LONGEST_DAY).contains(&(until - wall)))
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

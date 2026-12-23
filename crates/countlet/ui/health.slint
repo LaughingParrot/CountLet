@@ -75,15 +75,17 @@ export component Reminders inherits Page {
         Rectangle {
             x: 0px;
             y: 38px;
-            width: 150px;
+            width: 110px;
             height: 5px;
             border-radius: 2.5px;
             background: Theme.picked;
             opacity: on ? 1 : 0.4;
             Rectangle { x: 0px; width: l.part * parent.width; border-radius: min(2.5px, self.width / 2); background: l.part >= 1 ? Theme.amber : Theme.app-ink(0); }
         }
-        Label { x: 160px; y: 41px - self.height / 2; text: l.used; font-size: 12.5px; color: on ? Theme.text2 : Theme.disabled; }
-        DropDown { x: parent.width - self.width - 38px; width: 128px; choices: Live.limit-choices; current: l.choice; enabled: on; chosen(n) => { Live.choose-limit(i, n); } }
+        Label { x: 120px; y: 41px - self.height / 2; text: l.used; font-size: 12.5px; color: on ? Theme.text2 : Theme.disabled; }
+        if !l.free: DropDown { x: parent.width - self.width - 160px; width: 128px; choices: Live.limit-choices; current: l.choice; enabled: on; chosen(n) => { Live.choose-limit(i, n); } }
+        if !l.free: DropDown { x: parent.width - self.width - 38px; width: 114px; choices: ["Notify me", "Pause screen"]; current: l.pause ? 1 : 0; enabled: on; chosen(n) => { Live.set-limit-pause(i, n == 1); } }
+        if l.free: TextButton { x: parent.width - self.width - 38px; y: 15px; text: "Restore limit"; enabled: on; clicked => { Live.restore-limit(i); } }
         IconButton { x: parent.width - self.width; glyph: "\u{E711}"; enabled: on; accessible-label: "Remove this limit"; clicked => { Live.remove-limit(i); } }
     }
     Row {
@@ -247,6 +249,7 @@ export component AddLimit inherits Rectangle {
     property <int> kind;
     property <int> picked: -1;
     property <int> choice: 3;
+    property <int> how;
     property <[AppEntry]> entries: kind == 0 ? Live.apps : Live.sites;
     init => {
         Live.list-apps();
@@ -260,7 +263,7 @@ export component AddLimit inherits Rectangle {
             width: 500px;
             height: min(root.height - 40px, 520px);
             Label { x: 24px; y: 20px; text: "Add a time limit"; font-size: 17px; strong: true; }
-            Label { x: 24px; y: 47px; text: "Countlet notifies you. It never closes or blocks anything."; font-size: 13px; color: Theme.text2; }
+            Label { x: 24px; y: 47px; text: "Countlet notifies you, or covers it with a pause screen that you can lift."; font-size: 13px; color: Theme.text2; }
             Rectangle {
                 x: 24px;
                 y: 78px;
@@ -314,9 +317,10 @@ export component AddLimit inherits Rectangle {
                 ScrollMark { x: parent.width - 7px; y: 3px; height: parent.height - 6px; content: list.content-height; at: list.content-y; }
             }
             Label { x: 24px; y: parent.height - 97px; height: 30px; text: "Limit for each day"; }
-            DropDown { x: parent.width - self.width - 24px; y: parent.height - 97px; choices: Live.limit-choices; current: choice; chosen(i) => { choice = i; } }
+            DropDown { x: parent.width - self.width - 146px; y: parent.height - 97px; width: 128px; choices: Live.limit-choices; current: choice; chosen(i) => { choice = i; } }
+            DropDown { x: parent.width - self.width - 24px; y: parent.height - 97px; width: 114px; choices: ["Notify me", "Pause screen"]; current: how; chosen(i) => { how = i; } }
             TextButton { x: save.x - self.width - 8px; y: parent.height - 48px; text: "Cancel"; clicked => { done(); } }
-            save := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Add limit"; main: true; enabled: picked >= 0; clicked => { Live.add-limit(kind, picked, choice); done(); } }
+            save := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Add limit"; main: true; enabled: picked >= 0; clicked => { Live.add-limit(kind, picked, choice, how == 1); done(); } }
         }
     }
 }

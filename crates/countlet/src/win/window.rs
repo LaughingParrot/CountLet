@@ -226,6 +226,76 @@ pub fn is_open(h: HWND) -> bool {
     unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() }
 }
 
+/// Lets a window lie on that of another app: it takes no focus and is not in Alt+Tab.
+pub fn make_cover(h: HWND) {
+    unsafe {
+        let mut ex = WINDOW_EX_STYLE(GetWindowLongPtrW(h, GWL_EXSTYLE) as u32);
+        ex |= WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
+        ex &= !(WS_EX_APPWINDOW | WS_EX_TOPMOST);
+        SetWindowLongPtrW(h, GWL_EXSTYLE, ex.0 as isize);
+        let _ = SetWindowSubclass(h, Some(no_frame), 1, 0);
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
+        let _ = SetWindowPos(h, None, 0, 0, 0, 0, flags);
+    }
+}
+
+/// Puts a window directly above another one, so that what lies above that also lies above this.
+pub fn lay_over(h: HWND, under: HWND, r: Rect) {
+    unsafe {
+        let above = GetWindow(under, GW_HWNDPREV).ok();
+        let stays = if above == Some(h) { SWP_NOZORDER } else { SET_WINDOW_POS_FLAGS(0) };
+        let above = above.filter(|a| *a != h).unwrap_or(HWND_TOP);
+        // On another screen Windows changes the size once more.
+        for _ in 0..2 {
+            let _ = SetWindowPos(h, Some(above), r.x, r.y, r.w, r.h, SWP_NOACTIVATE | stays);
+            if bounds(h) == Some(r) {
+                break;
+            }
+        }
+    }
+}
+
+/// The height of what Windows draws above the contents of a window with this frame.
+pub fn above_contents(h: HWND, frame: Rect) -> i32 {
+    let mut p = POINT::default();
+    let known = unsafe { ClientToScreen(h, &mut p) }.as_bool();
+    if known { p.y - frame.y } else { 0 }
+}
+
+/// The window to which a dialog belongs, or the window itself.
+pub fn whole_app(h: HWND) -> HWND {
+    let root = unsafe { GetAncestor(h, GA_ROOTOWNER) };
+    if root.is_invalid() { h } else { root }
+}
+
+pub fn is_maximised(h: HWND) -> bool {
+    unsafe { IsZoomed(h) }.as_bool()
+}
+
+/// The part of a browser window that shows the page. Only browsers related to Chrome tell it.
+pub fn page_of(browser: HWND) -> Option<Rect> {
+    unsafe extern "system" fn look(h: HWND, out: LPARAM) -> windows::core::BOOL {
+        let mut name = [0; 40];
+        let n = unsafe { GetClassNameW(h, &mut name) } as usize;
+        if String::from_utf16_lossy(&name[..n]) == "Chrome_RenderWidgetHostHWND" && unsafe { IsWindowVisible(h) }.as_bool() {
+            let best = unsafe { &mut *(out.0 as *mut Option<Rect>) };
+            let size = |r: Rect| i64::from(r.w) * i64::from(r.h);
+            // The others are panels at the side.
+            *best = bounds(h).into_iter().chain(*best).max_by_key(|r| size(*r));
+        }
+        true.into()
+    }
+    let mut best: Option<Rect> = None;
+    let _ = unsafe { EnumChildWindows(Some(browser), Some(look), LPARAM(&raw mut best as isize)) };
+    best
+}
+
+/// Asks a window to close, as its own button does. False if it cannot be asked now.
+pub fn ask_to_close(h: HWND) -> bool {
+    // It is disabled while one of its dialogs waits for an answer.
+    unsafe { IsWindowEnabled(h).as_bool() && PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() }
+}
+
 /// Also false for a window that is closed.
 pub fn is_minimised(window: isize) -> bool {
     unsafe { IsIconic(HWND(window as _)) }.as_bool()

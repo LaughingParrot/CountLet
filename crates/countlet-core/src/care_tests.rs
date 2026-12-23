@@ -11,7 +11,7 @@ fn on(change: impl FnOnce(&mut HealthSettings)) -> HealthSettings {
 }
 
 fn limit(name: &str, mins: u16) -> Limit {
-    Limit { site: false, name: name.into(), title: name.trim_end_matches(".exe").into(), mins }
+    Limit { site: false, name: name.into(), title: name.trim_end_matches(".exe").into(), mins, ..Default::default() }
 }
 
 fn app(name: &str) -> Front {
@@ -329,4 +329,133 @@ fn it_sleeps_long_after_a_notice() {
         assert!(looks < 20, "{up}: {step:?}");
         up += step.next.unwrap();
     }
+}
+
+fn pausing(change: impl FnOnce(&mut HealthSettings)) -> Bench {
+    let mut l = limit("a.exe", 60);
+    l.pause = true;
+    let mut s = on(|s| s.limits = vec![l]);
+    change(&mut s);
+    let mut b = Bench::new(s);
+    b.front(app("a.exe"), 0);
+    b
+}
+
+fn is_covered(b: &mut Bench, up: i64) -> bool {
+    b.look(up).cover.is_some()
+}
+
+#[test]
+fn the_pause_screen_comes_at_the_limit_instead_of_a_notice() {
+    let mut b = pausing(|_| {});
+    assert_eq!(b.look(0).next, Some(60 * MIN));
+    let step = b.look(60 * MIN);
+    assert_eq!(step.cover, Some(Cover { site: false, name: "a.exe".into(), title: "a".into(), spent: 60 * MIN }));
+    assert_eq!((step.notice, step.next), (None, Some(HELD)));
+    assert!(is_covered(&mut b, 61 * MIN));
+}
+
+#[test]
+fn the_pause_screen_waits_for_a_pause_the_first_time() {
+    let mut b = pausing(|_| {});
+    b.idle = 1000;
+    let step = b.look(60 * MIN);
+    assert_eq!((step.cover, step.next), (None, Some(4000)));
+    assert!(!is_covered(&mut b, 62 * MIN));
+    assert!(is_covered(&mut b, 63 * MIN), "three minutes at most");
+    assert!(is_covered(&mut b, 64 * MIN), "it does not go because the mouse moves");
+    // Another app is free, and coming back does not give more time.
+    b.front(app("b.exe"), 65 * MIN);
+    assert!(!is_covered(&mut b, 65 * MIN));
+    b.front(app("a.exe"), 66 * MIN);
+    assert!(is_covered(&mut b, 66 * MIN));
+}
+
+#[test]
+fn more_minutes_lift_the_pause_screen() {
+    let mut b = pausing(|_| {});
+    assert!(is_covered(&mut b, 60 * MIN));
+    b.care.reply(&Reply::More { site: false, name: "a.exe".into() }, 62 * MIN);
+    assert_eq!(b.look(62 * MIN), Step { next: Some(15 * MIN), ..Step::default() });
+    b.idle = 0;
+    assert!(!is_covered(&mut b, 77 * MIN), "it waits for a pause again");
+    b.idle = 5000;
+    assert!(is_covered(&mut b, 77 * MIN + 1));
+}
+
+#[test]
+fn no_limit_until_midnight() {
+    for pause in [true, false] {
+        let mut b = pausing(|s| s.limits[0].pause = pause);
+        let mut s = b.care.settings().clone();
+        let step = b.look(60 * MIN);
+        assert_eq!((step.cover.is_some(), step.notice.is_some()), (pause, !pause));
+        s.limits[0].free_until = Some(12 * 60 * MIN);
+        b.care.set(s.clone());
+        let step = b.look(70 * MIN);
+        assert_eq!((step.cover, step.notice), (None, None));
+        // The user wants the limit back.
+        s.limits[0].free_until = None;
+        b.care.set(s);
+        let step = b.look(80 * MIN);
+        assert_eq!((step.cover.is_some(), step.notice.is_some()), (pause, !pause));
+    }
+    let mut l = limit("a.exe", 60);
+    l.free_until = Some(100 * 60 * MIN);
+    assert!(!l.is_free(0), "a day at most");
+    assert!(l.is_free(99 * 60 * MIN) && !l.is_free(100 * 60 * MIN));
+}
+
+#[test]
+fn no_pause_screen_while_the_user_must_not_be_disturbed() {
+    let mut b = pausing(|_| {});
+    b.disturbed = true;
+    let step = b.look(60 * MIN);
+    assert_eq!((step.cover, step.next), (None, Some(HELD)));
+    b.disturbed = false;
+    assert!(is_covered(&mut b, 61 * MIN));
+    // A call begins.
+    b.disturbed = true;
+    assert!(!is_covered(&mut b, 62 * MIN));
+}
+
+#[test]
+fn the_pause_screen_for_a_website_leaves_the_others_alone() {
+    let mut b = pausing(|s| s.limits = vec![Limit { site: true, name: "x.y".into(), title: "x.y".into(), mins: 1, pause: true, ..Default::default() }]);
+    let site = |name: &str| Front { site: Some(name.into()), ..app("a.exe") };
+    assert!(!is_covered(&mut b, 5 * MIN));
+    b.front(site("x.y"), 5 * MIN);
+    assert!(is_covered(&mut b, 6 * MIN));
+    b.front(site("other.z"), 7 * MIN);
+    assert!(!is_covered(&mut b, 7 * MIN));
+}
+
+#[test]
+fn a_change_of_the_kind_starts_the_limit_again() {
+    let mut b = pausing(|s| s.limits[0].pause = false);
+    assert!(b.notice(60 * MIN).is_some());
+    let mut s = b.care.settings().clone();
+    s.limits[0].pause = true;
+    b.care.set(s.clone());
+    assert!(is_covered(&mut b, 61 * MIN));
+    s.on = false;
+    b.care.set(s);
+    assert!(!is_covered(&mut b, 62 * MIN));
+}
+
+#[test]
+fn a_new_day_lifts_the_pause_screen() {
+    let mut b = pausing(|_| {});
+    assert!(is_covered(&mut b, 60 * MIN));
+    b.care.new_day();
+    b.care.seed(Default::default(), Default::default(), None, 61 * MIN);
+    assert_eq!(b.look(61 * MIN), Step { next: Some(60 * MIN), ..Step::default() });
+}
+
+#[test]
+fn nothing_else_is_said_over_the_pause_screen() {
+    let mut b = pausing(|s| (s.regular_on, s.regular_secs) = (true, 60));
+    b.look(59 * MIN);
+    let step = b.look(60 * MIN);
+    assert!(step.cover.is_some() && step.spent.is_none());
 }

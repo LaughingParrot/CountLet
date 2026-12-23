@@ -269,6 +269,7 @@ impl App {
     /// Theme and shape.
     pub fn apply_look(&self) {
         self.show_look();
+        self.dress_cover();
         self.fill();
     }
 
@@ -582,6 +583,7 @@ impl App {
             News::Front(_) => self.front_changed(),
             News::Moved(id) => self.window_moved(id),
             News::Gone(id) => self.window_gone(id),
+            News::Covered => self.place_cover(),
             News::Bar(found) => self.bar_found(found),
             News::QuietPlace { front, spot } => self.go_to_quiet_place(front, spot),
         }

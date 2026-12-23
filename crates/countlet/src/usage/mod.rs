@@ -8,7 +8,7 @@ mod watch;
 mod watcher;
 
 use countlet_core::{
-    care::{Notice, Reply},
+    care::{Cover, Notice, Reply},
     nights::{NightReport, Schedule},
     rules::Kind,
     settings::{HealthSettings, Keep, Limit, UsageSettings},
@@ -56,6 +56,8 @@ pub enum Report {
     /// Another app is in front now, so the pill no longer fits.
     PillOver,
     Notice(Notice),
+    /// The pause screen belongs over this window, or nowhere any more.
+    Cover(Option<(Cover, isize)>),
     /// Today's time for each limit that was asked for, in milliseconds.
     Spent(Vec<i64>),
     /// The last nights, the oldest first.

@@ -8,7 +8,7 @@ use crate::{
         store::{KnownApp, Rows},
     },
     care_page::{draw_nights, set_choices},
-    AppEntry, ComponentRow, LimitRow, Live, PanelWindow, SettingsWindow, SpentWindow,
+    AppEntry, ComponentRow, CoverWindow, LimitRow, Live, PanelWindow, SettingsWindow, SpentWindow,
 };
 use countlet_core::{
     browser::Shown,
@@ -295,8 +295,8 @@ fn pictures_of_health() {
     l.set_quiet_text("None".into());
     l.set_care_full(true);
     l.set_care_calls(true);
-    let limit = |name: &str, used: &str, part, choice| LimitRow { name: name.into(), used: used.into(), part, choice };
-    let limits = [limit("Google Chrome", "1 h 12 min used today", 0.6, 5), limit("video.example", "46 min used today", 1.0, 2)];
+    let limit = |name: &str, used: &str, part, choice, pause, free| LimitRow { name: name.into(), used: used.into(), part, choice, pause, free };
+    let limits = [limit("Google Chrome", "11 h 59 min used today", 0.6, 3, true, false), limit("video.example", "Unlimited until midnight", 1.0, 2, true, true)];
     l.set_limits(ModelRc::new(VecModel::from(limits.to_vec())));
     l.set_sleep_text("7 h 30 min between bedtime and wake time".into());
     l.set_bed(94);
@@ -333,6 +333,23 @@ fn pictures_of_health() {
             c.click(x, y);
             take_sharp(&paper, &format!("health-{name}-{look}"), SIZE);
             c.click(5.0, 5.0);
+        }
+    }
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_the_pause_screen() {
+    let paper = sharp_paper();
+    let w = CoverWindow::new().unwrap();
+    w.show().unwrap();
+    for (name, size) in [("large", (840, 550)), ("middle", (420, 300)), ("least", (290, 140))] {
+        resize(&paper, size);
+        for (look, dark) in [("dark", true), ("light", false)] {
+            w.set_dark(dark);
+            w.set_site(!dark);
+            w.set_spent(if dark { "Video player: 1 hour today" } else { "video.example: 1 hour 30 minutes today" }.into());
+            take_sharp(&paper, &format!("cover-{name}-{look}"), size);
         }
     }
 }

@@ -1,0 +1,78 @@
+import { Theme } from "theme.slint";
+import { Icon, Label, TextButton } from "controls.slint";
+
+component Line inherits Label {
+    horizontal-alignment: center;
+    wrap: word-wrap;
+}
+
+// The pause screen: covers an app or website at its limit. It never takes the keyboard. In small windows only
+// what the user can do is left.
+export component CoverWindow inherits Window {
+    in property <bool> dark <=> Theme.dark;
+    // Such as "Video player: 1 hour today".
+    in property <string> spent;
+    in property <bool> site;
+    callback more();
+    callback close-app();
+    callback free();
+    title: "Countlet pause screen";
+    no-frame: true;
+    background: Theme.base;
+    default-font-family: Theme.font;
+
+    property <length> room: root.width - 32px;
+    property <bool> tall: root.height >= 330px;
+    property <bool> low: root.height < 210px;
+
+    // With a place of its own it does not decide how large the window is.
+    VerticalLayout {
+        y: (root.height - self.height) / 2;
+        width: root.width;
+        height: self.preferred-height;
+        alignment: center;
+        padding-left: 16px;
+        padding-right: 16px;
+        if tall: HorizontalLayout {
+            alignment: center;
+            padding-bottom: 18px;
+            Rectangle {
+                width: 60px;
+                height: 60px;
+                border-radius: 30px;
+                background: Theme.field;
+                border-width: 1px;
+                border-color: Theme.field-edge;
+                Icon { text: "\u{E916}"; font-size: 27px; color: Theme.accent-text; }
+            }
+        }
+        Line { width: room; text: "You have reached your limit"; font-size: tall ? 22px : 16px; strong: true; }
+        Rectangle { height: tall ? 8px : 4px; }
+        if !low: Line { width: room; text: spent; font-size: tall ? 15px : 13px; }
+        if tall: Rectangle { height: 4px; }
+        if tall: Line { width: room; text: site ? "Other tabs stay open to you." : "It is still open underneath. Nothing is lost."; font-size: 13px; color: Theme.text2; }
+        Rectangle { height: tall ? 24px : 12px; }
+        HorizontalLayout {
+            alignment: center;
+            spacing: 10px;
+            TextButton { height: 32px; text: "15 more minutes"; main: true; clicked => { more(); } }
+            if !site: TextButton { height: 32px; text: "Close app"; clicked => { close-app(); } }
+        }
+        Rectangle { height: tall ? 18px : 8px; }
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: link.preferred-width + 20px;
+                height: 26px;
+                border-radius: 5px;
+                background: touch.has-hover ? Theme.picked : transparent;
+                accessible-role: button;
+                accessible-label: link.text;
+                accessible-action-default => { free(); }
+                link := Label { text: "Unlimited for today"; font-size: 13px; strong: true; color: Theme.accent-text; }
+                touch := TouchArea { mouse-cursor: pointer; clicked => { free(); } }
+            }
+        }
+        if !low: Line { width: room; text: "For something urgent. The limit is back tomorrow."; font-size: 12px; color: Theme.text2; }
+    }
+}

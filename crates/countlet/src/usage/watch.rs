@@ -17,7 +17,7 @@ use crate::win::{
 };
 use countlet_core::{
     browser::{Message, Shown, State},
-    care::{Care, Moment, REST},
+    care::{Care, Cover, Moment, REST},
     health::Problem,
     report,
     settings::{HealthSettings, Keep, UsageSettings},
@@ -275,6 +275,8 @@ struct Thread<T> {
     stops: u64,
     /// The app for which the pill was shown, and when.
     pill: Option<(String, i64)>,
+    /// The website or app, its name and the window under the pause screen.
+    cover: Option<(bool, String, isize)>,
 }
 
 impl<T: Fn(Report)> Thread<T> {
@@ -302,6 +304,7 @@ impl<T: Fn(Report)> Thread<T> {
             stale: true,
             stops: 0,
             pill: None,
+            cover: None,
         }
     }
 
@@ -550,10 +553,21 @@ impl<T: Fn(Report)> Thread<T> {
             self.pill = self.watcher.exe().map(|exe| (exe.to_owned(), t.at.up));
             (self.tell)(Report::Pill { secs, window: self.front.0 as isize });
         }
+        self.cover(step.cover);
         if let Some(n) = step.notice {
             (self.tell)(Report::Notice(n));
         }
         self.set_timer(CARE, step.next.map(|ms| ms.clamp(10, 3_600_000) as u32));
+    }
+
+    /// Tells it only when something changes.
+    fn cover(&mut self, c: Option<Cover>) {
+        let window = window::whole_app(self.front).0 as isize;
+        let new = c.as_ref().map(|c| (c.site, c.name.clone(), window));
+        if self.cover != new {
+            self.cover = new;
+            (self.tell)(Report::Cover(c.map(|c| (c, window))));
+        }
     }
 
     /// Everything of today, also from before Countlet was opened.
@@ -596,6 +610,7 @@ impl<T: Fn(Report)> Thread<T> {
         self.health = s;
         if !self.health.is_active() {
             self.set_timer(CARE, None);
+            self.cover(None);
         }
     }
 
@@ -647,6 +662,7 @@ impl<T: Fn(Report)> Thread<T> {
                 Ok(Order::Reply(a)) => self.care.reply(&a, now().at.up),
                 Ok(Order::Ask(a)) => self.answer(a),
                 Ok(Order::End(why)) => {
+                    self.cover(None);
                     self.watcher.finish(why, now().at);
                     self.save_last();
                     return true;
@@ -914,7 +930,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("countlet-early-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("usage.db");
-        let limit = Limit { site: false, name: "a.exe".into(), title: "A".into(), mins: 15 };
+        let limit = Limit { site: false, name: "a.exe".into(), title: "A".into(), mins: 15, ..Default::default() };
         let (_order, orders) = std::sync::mpsc::channel();
         let mut t = Thread::new(HWND::default(), path.clone(), |_| {}, orders);
         t.day = clock::day_start();

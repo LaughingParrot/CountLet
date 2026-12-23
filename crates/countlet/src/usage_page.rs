@@ -298,7 +298,7 @@ impl App {
             Report::Browsers(exes) => {
                 page.browsers.replace(exes.iter().map(|e| browser_name(e)).collect());
             }
-            r @ (Report::Pill { .. } | Report::PillOver | Report::Notice(_) | Report::Spent(_) | Report::Nights(_) | Report::HasNights(_)) => {
+            r @ (Report::Pill { .. } | Report::PillOver | Report::Cover(_) | Report::Notice(_) | Report::Spent(_) | Report::Nights(_) | Report::HasNights(_)) => {
                 return self.care_news(r);
             }
             Report::Deleted(true) => {

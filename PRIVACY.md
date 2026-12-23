@@ -10,7 +10,7 @@ Countlet works on your computer only. It has no account, no advertising and no a
 - **Usage data**, only if you turn on usage tracking: which app was in front and for how long, when apps were opened and closed, and when the computer was locked or asleep. Never window titles, file names, what you type or what is on your screen.
 - **Websites**, only if you turn this on and add the browser extension: the name of the website, never the full address. The extension sends it to Countlet on this computer and to nobody else.
 - **Private browsing time**, only if you turn this on: that a private window was in use and when, never the website.
-- **Your limits and reminders**, only if you turn on Health reminders: the settings you choose, such as a daily limit for an app or website. The reminders use your usage data on this computer.
+- **Your limits and reminders**, only if you turn on Health reminders: the settings you choose, such as a daily limit for an app or website, and until when you lifted it. The reminders use your usage data on this computer.
 - **Your sleep schedule**, only if you turn it on: your bedtime and wake time, and the times of nights that you correct yourself. Countlet estimates your sleep from when this computer wasn't used. The estimates aren't saved, and they aren't medical information.
 - **A diagnostic log**: when Countlet was opened and closed, and which component failed, with an error number. It holds no app names and no websites. Lines are deleted after 14 days.
 - **A crash note**, if Countlet closes unexpectedly: the place in the program and the error message. It stays until you decide about the report.

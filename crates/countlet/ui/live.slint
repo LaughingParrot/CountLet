@@ -14,7 +14,7 @@ export struct ReportRow { name: string, colour: int, time: string, visits: strin
 export struct ReportBlock { from: float, to: float, colour: int, text: string }
 export struct ReportMark { from: float, text: string }
 export struct ReportDay { name: string, part: float, text: string }
-export struct LimitRow { name: string, used: string, part: float, choice: int }
+export struct LimitRow { name: string, used: string, part: float, choice: int, pause: bool, free: bool }
 // Places are parts of the time that the chart shows. Choices are quarters of an hour since midnight.
 export struct NightPart { from: float, length: float }
 export struct NightRow {
@@ -277,9 +277,11 @@ export global Live {
     callback type-regular(int, int, int);
     callback end-regular();
     callback choose-limit(int, int);
+    callback set-limit-pause(int, bool);
+    callback restore-limit(int);
     callback remove-limit(int);
-    // Apps or websites, the place in the list, and the length.
-    callback add-limit(int, int, int);
+    // Apps or websites, the place in the list, the length, and whether it opens the pause screen.
+    callback add-limit(int, int, int, bool);
     callback pause-care(int);
     callback set-care-full(bool);
     callback set-care-calls(bool);

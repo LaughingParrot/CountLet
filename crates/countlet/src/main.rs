@@ -4,6 +4,7 @@ mod ai;
 mod app;
 mod away;
 mod care_page;
+mod cover;
 mod diag;
 mod dialogs;
 mod help_page;

@@ -3,6 +3,7 @@
 use crate::{
     app::App,
     care_page::CarePage,
+    cover::CoverPage,
     diag,
     help_page::HelpPage,
     rings::Rings,
@@ -69,6 +70,7 @@ pub struct Dialogs {
     pub rules: RulesPage,
     pub help: HelpPage,
     pub care: CarePage,
+    pub cover: CoverPage,
 }
 
 fn mode_at(i: i32) -> Mode {

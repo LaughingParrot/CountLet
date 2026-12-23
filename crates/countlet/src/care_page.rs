@@ -148,10 +148,15 @@ pub fn draw_nights(l: &Live<'_>, rows: &Rc<VecModel<NightRow>>, all: &[NightRepo
     l.set_nights(rows.clone().into());
 }
 
-fn limit_row(l: &Limit, spent: i64) -> LimitRow {
-    let used = if spent < 60_000 { "Not used today".into() } else { format!("{} used today", length(spent)) };
+fn limit_row(l: &Limit, spent: i64, now: i64) -> LimitRow {
+    let free = l.is_free(now);
+    let used = match spent {
+        _ if free => "Unlimited until midnight".into(),
+        ..60_000 => "Not used today".into(),
+        _ => format!("{} used today", length(spent)),
+    };
     let part = (spent as f64 / (f64::from(l.mins) * 60_000.0)).clamp(0.0, 1.0) as f32;
-    LimitRow { name: l.title.as_str().into(), used: used.into(), part, choice: closest(&LIMITS, l.mins) }
+    LimitRow { name: l.title.as_str().into(), used: used.into(), part, choice: closest(&LIMITS, l.mins), pause: l.pause, free }
 }
 
 /// What the lists on the two pages offer.
@@ -196,7 +201,7 @@ impl App {
         }
     }
 
-    fn reply(&self, a: Reply) {
+    pub fn reply(&self, a: Reply) {
         self.usage().borrow().reply(a);
     }
 
@@ -213,11 +218,13 @@ impl App {
         match n {
             Notice::Limit { site, name, .. } => say(
                 "limit",
+                "Unlimited for today",
                 "15 more minutes",
-                "OK",
-                Rc::new(move |a, ok| {
-                    if !ok {
+                Rc::new(move |a, more| {
+                    if more {
                         a.reply(Reply::More { site, name: name.clone() });
+                    } else {
+                        a.set_free(site, &name, true);
                     }
                 }),
             ),
@@ -309,6 +316,7 @@ impl App {
             Report::Pill { secs, window } => return self.show_pill(secs, HWND(window as *mut c_void)),
             Report::PillOver => return self.close_pill(),
             Report::Notice(n) => return self.notice(n),
+            Report::Cover(c) => return self.show_cover(c),
             Report::Spent(all) => drop(care.spent.replace(all)),
             Report::Nights(all) => drop(care.nights.replace(all)),
             // The schedule may have been turned on again meanwhile.
@@ -387,7 +395,7 @@ impl App {
         let (hr, min, sec) = care.typed.get().unwrap_or((secs / 3600, secs / 60 % 60, secs % 60));
         let spent = care.spent.borrow();
         let of = |i: usize| spent.get(i).copied().unwrap_or(0);
-        put_all(&care.limit_rows, h.limits.iter().enumerate().map(|(i, l)| limit_row(l, of(i))).collect());
+        put_all(&care.limit_rows, h.limits.iter().enumerate().map(|(i, l)| limit_row(l, of(i), now)).collect());
         let (quiet, except) = (rules_text(&h.quiet_apps), rules_text(&h.regular_except));
         let plan = h.sleep.schedule();
         let sleep = length(i64::from(plan.length()) * 60_000);
@@ -444,7 +452,7 @@ impl App {
         });
     }
 
-    fn add_limit(&self, kind: i32, i: i32, choice: i32) {
+    fn add_limit(&self, kind: i32, i: i32, choice: i32, pause: bool) {
         let page = &self.dialogs.usage;
         let i = usize::try_from(i).unwrap_or(usize::MAX);
         let found = if kind == 1 {
@@ -456,7 +464,7 @@ impl App {
         if self.settings().borrow().health.limits.len() >= HealthSettings::MOST_LIMITS {
             return self.show_message("You have reached the maximum number of limits");
         }
-        self.change_care(|h| h.set_limit(Limit { site: kind == 1, name, title, mins }));
+        self.change_care(|h| h.set_limit(Limit { site: kind == 1, name, title, mins, pause, free_until: None }));
         self.look_at_care();
     }
 
@@ -514,6 +522,20 @@ impl App {
             });
         });
         l.on_choose_limit(move |row, choice| f((row, choice)));
+        let f = self.link(|a, (row, pause): (i32, bool)| {
+            a.change_care(|h| {
+                if let Some(l) = usize::try_from(row).ok().and_then(|i| h.limits.get_mut(i)) {
+                    l.pause = pause;
+                }
+            });
+        });
+        l.on_set_limit_pause(move |row, pause| f((row, pause)));
+        l.on_restore_limit(self.link(|a, row: i32| {
+            let of = |i: usize| a.settings().borrow().health.limits.get(i).map(|l| (l.site, l.name.clone()));
+            if let Some((site, name)) = usize::try_from(row).ok().and_then(of) {
+                a.set_free(site, &name, false);
+            }
+        }));
         l.on_remove_limit(self.link(|a, row: i32| {
             let row = usize::try_from(row).unwrap_or(usize::MAX);
             if row < a.dialogs.care.spent.borrow().len() {
@@ -525,8 +547,8 @@ impl App {
                 }
             });
         }));
-        let f = self.link(|a, (kind, i, choice): (i32, i32, i32)| a.add_limit(kind, i, choice));
-        l.on_add_limit(move |kind, i, choice| f((kind, i, choice)));
+        let f = self.link(|a, (kind, i, choice, pause): (i32, i32, i32, bool)| a.add_limit(kind, i, choice, pause));
+        l.on_add_limit(move |kind, i, choice, pause| f((kind, i, choice, pause)));
         l.on_pause_care(self.link(|a, how| {
             let until = match how {
                 1 => Some(clock::utc() + HOUR),
@@ -594,10 +616,12 @@ mod tests {
 
     #[test]
     fn a_limit_in_the_list() {
-        let l = Limit { site: false, name: "a.exe".into(), title: "A".into(), mins: 120 };
-        let r = limit_row(&l, 72 * 60_000);
+        let l = Limit { site: false, name: "a.exe".into(), title: "A".into(), mins: 120, ..Default::default() };
+        let r = limit_row(&l, 72 * 60_000, 0);
         assert_eq!((r.used.as_str(), r.choice), ("1 h 12 min used today", 5));
         assert!((r.part - 0.6).abs() < 0.001);
-        assert_eq!((limit_row(&l, 0).used.as_str(), limit_row(&l, 9 * HOUR).part), ("Not used today", 1.0));
+        assert_eq!((limit_row(&l, 0, 0).used.as_str(), limit_row(&l, 9 * HOUR, 0).part), ("Not used today", 1.0));
+        let free = limit_row(&Limit { free_until: Some(HOUR), ..l }, 9 * HOUR, 0);
+        assert_eq!((free.used.as_str(), free.free), ("Unlimited until midnight", true));
     }
 }

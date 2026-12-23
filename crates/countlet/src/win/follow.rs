@@ -16,14 +16,23 @@ thread_local! {
     static WATCHED: Cell<isize> = const { Cell::new(0) };
     /// Moves come in quick succession. The next one is told only after the last one was handled.
     static TOLD: Cell<bool> = const { Cell::new(false) };
+    /// The same for the window under the pause screen.
+    static COVERED: Cell<isize> = const { Cell::new(0) };
+    static COVER_TOLD: Cell<bool> = const { Cell::new(false) };
 }
+
+type Event = unsafe extern "system" fn(HWINEVENTHOOK, u32, HWND, i32, i32, u32, u32);
 
 struct Hook(HWINEVENTHOOK);
 
 impl Hook {
-    fn new(events: (u32, u32), (process, thread): (u32, u32)) -> Option<Hook> {
+    fn new(events: (u32, u32), place: (u32, u32)) -> Option<Hook> {
+        Self::with(on_event, events, place)
+    }
+
+    fn with(tell: Event, events: (u32, u32), (process, thread): (u32, u32)) -> Option<Hook> {
         let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
-        let h = unsafe { SetWinEventHook(events.0, events.1, None, Some(on_event), process, thread, flags) };
+        let h = unsafe { SetWinEventHook(events.0, events.1, None, Some(tell), process, thread, flags) };
         if h.is_invalid() {
             diag::failed(Problem::SnapStart, unsafe { GetLastError() }.0);
             return None;
@@ -54,6 +63,47 @@ unsafe extern "system" fn on_event(
             }
         }
         _ => tell(News::Gone(id)),
+    }
+}
+
+unsafe extern "system" fn on_cover_event(
+    _: HWINEVENTHOOK, _: u32, window: HWND, object: i32, child: i32, _: u32, _: u32,
+) {
+    let ours = object == OBJID_WINDOW.0 && child == 0 && window.0 as isize == COVERED.get();
+    if ours && !COVER_TOLD.replace(true) {
+        tell(News::Covered);
+    }
+}
+
+/// The window under the pause screen. There is only one at a time.
+pub struct Under(#[allow(dead_code)] Vec<Hook>);
+
+impl Under {
+    pub fn new(window: isize) -> Under {
+        COVERED.set(window);
+        COVER_TOLD.set(false);
+        let mut process = 0;
+        let thread = unsafe { GetWindowThreadProcessId(HWND(window as *mut _), Some(&mut process)) };
+        let events = [
+            (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+            (EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MINIMIZEEND),
+            (EVENT_OBJECT_DESTROY, EVENT_OBJECT_HIDE),
+            (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+            (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
+        ];
+        let hook = |e| Hook::with(on_cover_event, e, (process, thread));
+        Under(events.into_iter().filter(|_| thread != 0).filter_map(hook).collect())
+    }
+
+    /// The last change was handled.
+    pub fn handled() {
+        COVER_TOLD.set(false);
+    }
+}
+
+impl Drop for Under {
+    fn drop(&mut self) {
+        COVERED.set(0);
     }
 }
 
