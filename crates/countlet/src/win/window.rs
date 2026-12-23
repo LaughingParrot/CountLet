@@ -226,6 +226,11 @@ pub fn is_open(h: HWND) -> bool {
     unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() }
 }
 
+/// Also false for a window that is closed.
+pub fn is_minimised(window: isize) -> bool {
+    unsafe { IsIconic(HWND(window as _)) }.as_bool()
+}
+
 pub fn bounds(h: HWND) -> Option<Rect> {
     let mut r = RECT::default();
     unsafe { GetWindowRect(h, &mut r) }.ok()?;

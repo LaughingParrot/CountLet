@@ -189,8 +189,8 @@ impl App {
     // ---- Full screen ----
 
     fn look_for_full_screen(&self) {
-        // Countlet's own panel over a film changes nothing.
-        if window::ours_in_front() || self.is_dragging() {
+        let known = self.away.full.borrow().as_ref().map(|f| window::is_minimised(f.window));
+        if can_wait(window::ours_in_front(), known) || self.is_dragging() {
             return;
         }
         let r = self.shape();
@@ -409,5 +409,24 @@ impl App {
         let (w, h) = self.shape_size();
         let edge = if self.anchor() == Anchor::Left { r.x } else { r.x + r.w - w };
         Rect::new(edge, r.y + r.h / 2 - h / 2, w, h)
+    }
+}
+
+/// Countlet's own panel over a film changes nothing, also if the film steps aside for it.
+/// `known` is whether the app that filled the screen is minimised now.
+fn can_wait(ours_in_front: bool, known: Option<bool>) -> bool {
+    ours_in_front && known != Some(false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_end_of_a_film_is_seen_also_from_a_window_of_countlet() {
+        assert!(can_wait(true, None), "the panel is no reason to begin");
+        assert!(can_wait(true, Some(true)), "a game that minimised itself for the panel comes back");
+        assert!(!can_wait(true, Some(false)), "closed, or no longer in full screen");
+        assert!(!can_wait(false, None) && !can_wait(false, Some(true)) && !can_wait(false, Some(false)));
     }
 }
