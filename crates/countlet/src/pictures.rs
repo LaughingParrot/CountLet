@@ -3,6 +3,7 @@
 use crate::{
     pages::{
         care,
+        failures::CRASH_CARD,
         help::{readable, LICENCES, PRIVACY},
         rings::show_example,
         rules::{both, draw},
@@ -12,13 +13,15 @@ use crate::{
         figures::{Figures, Reach},
         store::{KnownApp, Rows},
     },
-    AppEntry, ClickCell, ClickRow, ComponentRow, CoverWindow, LimitRow, Live, PanelWindow, SettingsWindow, ShortcutRow,
-    SpentWindow, WidgetState, WidgetWindow,
+    AppEntry, CardWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, IconKind, LimitRow, Live, PanelWindow,
+    SettingsWindow, ShortcutRow, SpentWindow, WidgetState, WidgetWindow,
 };
 use countlet_core::{
     browser::Shown,
+    care::Notice,
     clicks::{Click, ClickSetup, Column},
     engine::Mode,
+    health::Problem,
     settings::{Command, Settings},
     nights::{Night, NightReport, Schedule},
     report::{Span, Stay},
@@ -420,6 +423,8 @@ fn show_running(l: &Live<'_>) {
     l.set_keep_unit(1);
     l.set_snap_title(true);
     l.set_follow(true);
+    l.set_snap_taskbar(true);
+    l.set_move_away(true);
     l.set_startup(true);
     l.on_slice_under(|_, _, _, _, _| -1);
     let usual = Settings::default();
@@ -492,12 +497,22 @@ fn pictures_of_the_widget() {
     resize(&paper, ROOM);
     let folder = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
     for (look, dark) in [("dark", true), ("light", false)] {
-        for (name, disc, state, fraction) in [
-            ("pill", false, WidgetState::Running, 0.668),
-            ("disc", true, WidgetState::Running, 0.668),
-            ("pill-paused", false, WidgetState::Paused, 0.4),
-            ("disc-paused", true, WidgetState::Paused, 0.4),
+        for (name, disc, state, fraction, action) in [
+            ("pill", false, WidgetState::Running, 0.668, IconKind::Dot),
+            ("disc", true, WidgetState::Running, 0.668, IconKind::Dot),
+            ("pill-paused", false, WidgetState::Paused, 0.4, IconKind::Dot),
+            ("disc-paused", true, WidgetState::Paused, 0.4, IconKind::Dot),
+            ("pill-pause", false, WidgetState::Running, 0.668, IconKind::Pause),
+            ("pill-restart", false, WidgetState::Running, 0.668, IconKind::Restart),
+            ("pill-stop", false, WidgetState::Running, 0.668, IconKind::Stop),
+            ("pill-settings", false, WidgetState::Running, 0.668, IconKind::Gear),
+            ("pill-shape", false, WidgetState::Running, 0.668, IconKind::Shape),
+            ("pill-snapped", false, WidgetState::Running, 0.668, IconKind::Dot),
+            ("disc-over", true, WidgetState::TimeUp, 1.0, IconKind::Dot),
         ] {
+            w.set_quiet(name == "pill-snapped");
+            w.set_final_text(if state == WidgetState::TimeUp { "25 min" } else { "" }.into());
+            w.set_action(action);
             w.set_dark(dark);
             w.set_disc(disc);
             w.set_state(state);
@@ -514,6 +529,32 @@ fn pictures_of_the_widget() {
             });
             let bytes: Vec<u8> = pixels.iter().flat_map(|p| [p.red, p.green, p.blue, p.alpha]).collect();
             fs::write(folder.join(format!("widget-{name}-{look}.{x}x{y}.rgba")), bytes).unwrap();
+        }
+    }
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_notes() {
+    let paper = sharp_paper();
+    let card = CardWindow::new().unwrap();
+    card.show().unwrap();
+    resize(&paper, (350, 170));
+    let failure = Problem::ShortcutTaken;
+    let [title, detail] = Notice::Break { used: 50 * 60_000 }.texts(0);
+    for (name, texts) in [
+        ("break", [title.as_str(), &detail, "In 10 minutes", "Start break"]),
+        ("failure", [failure.title(), failure.detail(), "Dismiss", "Open Settings"]),
+        ("crash", CRASH_CARD),
+    ] {
+        let [title, detail, first, second] = texts.map(SharedString::from);
+        card.set_name(title);
+        card.set_detail(detail);
+        card.set_first(first);
+        card.set_second(second);
+        for (look, dark) in [("dark", true), ("light", false)] {
+            card.set_dark(dark);
+            take_sharp(&paper, &format!("card-{name}-{look}"), (350, 170));
         }
     }
 }

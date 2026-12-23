@@ -5,4 +5,5 @@
 /design-preview
 /Screen Recording*.mp4
 *.local.md
+__pycache__/
 *.pfx

@@ -34,11 +34,9 @@ Pictures of the finished app are in `docs/images/`. Points marked **(my call)** 
 | Tauri | Easy to style, but runs a web view, which is heavy for a tiny widget. |
 | Flutter | Smooth, but transparent overlay windows on the desktop depend on add-ons, and the app is larger. |
 
-The user asked for Rust + Slint, and it remains the best fit. Slint's free licence requires credit: a small "Made with Slint" About link goes at the bottom of the General page **(my call)**.
+The user asked for Rust + Slint, and it remains the best fit. Slint's free licence requires credit: a small "Made with Slint" About link goes on the Help and feedback page **(my call)**.
 
 ## 3. Shapes and time
-
-Pictures: `7-time-formats.png`, `8-time-animation.mp4`, `9-light-and-dark.png`.
 
 - **Pill:** the time and a status dot.
 - **Disc:** a ring for the time left, with the status dot in the centre. The moving end of the ring goes clockwise from 12, like a clock hand: a timer empties behind it and a stopwatch fills.
@@ -63,8 +61,6 @@ Pictures: `7-time-formats.png`, `8-time-animation.mp4`, `9-light-and-dark.png`.
 
 ## 4. Modes
 
-Picture: `13-operating-modes.png`.
-
 **Timer** counts down from a set duration, which starts at 25 minutes. Allowed range: 1 second to 99:59:59 **(my call)**.
 
 **Stopwatch** counts up from `0 sec`. The user chooses how often it alerts, one minute at first. The ring fills once per interval; then the alert sound plays and the widget glows green for the alert duration, or until the next interval if that is sooner, while the stopwatch goes on. Missed intervals, for example during sleep, give one alert. A sound of None gives only the glow. Stop freezes the final time, and the next click starts from zero. The disc shows the final time in a small label below it.
@@ -86,17 +82,15 @@ Alert sounds come from `C:\Windows\Media`. The default is Windows Notify Calenda
 
 ## 5. Clicks
 
-Pictures: `6-click-and-hover-dark.png`, `6-click-and-hover-light.png`, `10-nothing-to-pause-message.mp4`, `14-click-actions.png`.
-
 | | Running | Paused | Ready, stopped or time up |
 |---|---|---|---|
 | Click | Restart | Resume | Start |
-| Shift + Click | Pause | Restart | "Timer is not running" |
-| Ctrl + Click | Stop | Stop | "Timer is not running" |
+| Shift + Click | Pause | Restart | "The timer isn't running" |
+| Ctrl + Click | Stop | Stop | "The timer isn't running" |
 | Ctrl + Shift + Click | Settings | Settings | Settings |
 
 - "Settings" opens the quick panel (section 9).
-- When there is nothing to do, the hover icon is grey. Clicking pulses the widget twice and shows the small message for about 2 s, below the widget, or above it at the bottom of the screen. If the user set another click to No Action, the message is "No action assigned" **(my call)**. Messages name the mode, for example "Stopwatch is not running".
+- When there is nothing to do, the hover icon is grey. Clicking pulses the widget twice and shows the small message for about 2 s, below the widget, or above it at the bottom of the screen. If the user set another click to No Action, the message is "No action assigned" **(my call)**. Messages name the mode, for example "The stopwatch isn't running".
 - Pressing and moving more than a few pixels is a drag, not a click.
 
 **Customising**
@@ -120,8 +114,6 @@ Pictures: `6-click-and-hover-dark.png`, `6-click-and-hover-light.png`, `10-nothi
 The defaults avoid Ctrl+Alt with a letter, which types symbols on many keyboard layouts, and the Windows key, which belongs to Windows. They use only the main part of the keyboard, not the number pad, and were checked against VS Code, Antigravity and PowerToys. They work in any app and can be changed or cleared. If another app already uses a combination, the row shows a warning and the old shortcut is kept.
 
 ## 7. Position
-
-Pictures: `1-pill-on-title-bar.png`, `2-disc-on-title-bar.png`, `3-stick-or-drag.png`, `11-snapped-look.png`, `12-snap-animation.mp4`, `15-snap-to-taskbar.png`.
 
 ### Dragging
 - It can be dragged from any point, and always stays fully on screen and on one monitor.
@@ -148,7 +140,7 @@ To find free space in a window's title bar, Countlet:
 - **No usable gap in the new window:** it stays at the same spot on the screen, even though that can be over the new window's title bar. It takes the floating look, no longer belongs to the old window, and the fading rules in section 8 apply. It snaps again at the next window with a suitable gap **(the details are my call; staying put is the user's decision)**.
 - **Off:** it stays with its window, and stays visible if another window covers that one **(my call)**.
 - If its window closes or is minimised and there is no other suitable window, it slides out and fades in at its last floating position.
-- The shortcut shows "Follow on" or "Follow off".
+- The shortcut shows "Following the active window" or "No longer following".
 
 **Movement between windows:** slides up out of the old title bar, then down into the new one, about 0.34 s in total. It does not move if the spot is the same. It is instant if Windows animations are off.
 
@@ -160,7 +152,7 @@ To find free space in a window's title bar, Countlet:
 
 ## 8. Staying out of the way
 
-Picture: `20-staying-out-of-the-way.png`. The main switch is **Move out of the way** (default On).
+The main switch is **Avoid covering your work** (default On).
 
 ### When floating
 - **Fade only (default):** it goes faint while the user works right beside it. Hover restores it.
@@ -168,7 +160,7 @@ Picture: `20-staying-out-of-the-way.png`. The main switch is **Move out of the w
 
 Both use only the positions of the mouse and text cursor. Keys typed are never read.
 
-### When the screen is full
+### In full screen
 Only real full screen counts, such as a video, game or presentation. A maximised window does not.
 
 With several monitors, these rules apply only when the full-screen app is on the same monitor as the widget. A full-screen video on another monitor changes nothing, and Follow active window does not pull the widget onto it **(my call)**.
@@ -184,11 +176,9 @@ With several monitors, these rules apply only when the full-screen app is on the
 
 **Known limit:** some older games take over the screen completely, and Countlet cannot appear above them. It will not inject itself into games.
 
-When Move out of the way is off, the widget stays fully visible everywhere, including full screen.
+When Avoid covering your work is off, the widget stays fully visible everywhere, including full screen.
 
 ## 9. Tray, quick panel and settings
-
-Pictures: `4-settings-from-tray.png`, `5-start-menu.png`, `16-settings-dark.png`, `17-settings-light.png`, `18-live-status.png`, `19-quick-panel.png`.
 
 **Quick panel:** clicking the tray icon opens a small panel beside the tray. It has live status with pause, restart and stop, then Mode, Duration, Shape, Alert sound with preview, Snap to title bar, Follow active window, Usage tracking, today's usage ring while tracking is on, Advanced settings and Quit. Shortcuts are only on their settings page. It closes when the user clicks elsewhere **(my call)**.
 
@@ -200,7 +190,7 @@ Pictures: `4-settings-from-tray.png`, `5-start-menu.png`, `16-settings-dark.png`
 |---|---|---|
 | Timer | General | Mode, Duration, Shape, Theme, Launch at startup (default Off) |
 | Timer | Alerts | Alert sound, Alert duration |
-| Widget | Position | Snap to title bar, Follow active window, Snap to taskbar, Move out of the way, When floating, When the screen is full |
+| Widget | Position | Snap to title bar, Follow active window, Snap to taskbar, Avoid covering your work, When floating, In full screen |
 | Controls | Shortcuts | The five shortcuts |
 | Controls | Click actions | The click table |
 | Usage | Usage tracking, Usage report, AI access | See the usage tracking design |

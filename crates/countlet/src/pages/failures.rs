@@ -27,6 +27,13 @@ const HELP_PAGE: i32 = 8;
 const SHORTCUTS_PAGE: i32 = 2;
 const USAGE_PAGE: i32 = 4;
 
+pub const CRASH_CARD: [&str; 4] = [
+    "Countlet closed unexpectedly",
+    "A crash report is ready. Would you like to send it to the developer?",
+    "Don't send",
+    "Review report",
+];
+
 /// Something to tell on a card.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Note {
@@ -120,13 +127,7 @@ impl Failures {
     }
 
     fn tell_crash(&self, c: Crash) {
-        let texts = [
-            "Countlet closed unexpectedly",
-            "A crash report is ready. Would you like to send it to the developer?",
-            "Don't send",
-            "Review report",
-        ];
-        self.announcer.tell("crash", texts, CRASH_TIME, self.me.link(move |f, yes| {
+        self.announcer.tell("crash", CRASH_CARD, CRASH_TIME, self.me.link(move |f, yes| {
             diag::forget_crash();
             f.help.crash.take();
             if yes {
