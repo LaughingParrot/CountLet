@@ -56,8 +56,8 @@ pub enum Report {
     /// Another app is in front now, so the pill no longer fits.
     PillOver,
     Notice(Notice),
-    /// The pause screen belongs over this window, or nowhere any more.
-    Cover(Option<(Cover, isize)>),
+    /// The pause screens belong over these windows, and nowhere else.
+    Covers(Vec<(Cover, isize)>),
     /// Today's time for each limit that was asked for, in milliseconds.
     Spent(Vec<i64>),
     /// The last nights, the oldest first.
@@ -101,8 +101,8 @@ enum Order {
     Set(UsageSettings),
     Care(HealthSettings),
     Reply(Reply),
-    /// The app under the pause screen is about to be asked to close.
-    Closing,
+    /// The app of this window under a pause screen is about to be asked to close.
+    Closing(isize),
     Ask(Ask),
     End(Ended),
 }
@@ -175,9 +175,9 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
         }
     }
 
-    pub fn closes_covered(&self) {
+    pub fn closes_covered(&self, window: isize) {
         if let Some(r) = &self.running {
-            r.order(Order::Closing);
+            r.order(Order::Closing(window));
         }
     }
 

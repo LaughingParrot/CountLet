@@ -504,7 +504,7 @@ impl Desk {
     /// Reports that fit nothing on the screen.
     fn live_free_reports(&self) {
         let none: Vec<AppRow> = Vec::new();
-        let all = [Report::Apps(none), Report::Spent(vec![1; 90]), Report::Nights(Vec::new()), Report::PillOver, Report::Cover(None)];
+        let all = [Report::Apps(none), Report::Spent(vec![1; 90]), Report::Nights(Vec::new()), Report::PillOver, Report::Covers(Vec::new())];
         all.into_iter().for_each(|r| self.news(News::Usage(r)));
     }
 }

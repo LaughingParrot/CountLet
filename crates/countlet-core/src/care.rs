@@ -1,6 +1,8 @@
 //! When a health reminder is due. Everything comes in as numbers, so nothing here needs Windows.
 
 use crate::{
+    breaks::{Breaks, When},
+    browser::is_within,
     nights::Schedule,
     settings::{HealthSettings, Limit},
     status::clock_text,
@@ -10,12 +12,12 @@ use std::collections::{HashMap, HashSet};
 const SECOND: i64 = 1000;
 const MINUTE: i64 = 60 * SECOND;
 const DAY: i64 = 24 * 60 * MINUTE;
-/// So long away from the computer is a break.
-pub const REST: i64 = 5 * MINUTE;
+pub use crate::breaks::REST;
 /// Between two notices.
 const GAP: i64 = 5 * MINUTE;
 /// Without input for this long, the user is at a good place to be told something.
 const PAUSE: i64 = 5 * SECOND;
+/// How long to look for such a place.
 const PATIENCE: i64 = 3 * MINUTE;
 /// A change of app is a pause for this long.
 const SWITCHED: i64 = SECOND;
@@ -24,7 +26,6 @@ const SETTLED: i64 = 700;
 /// How often to look whether the user may be disturbed again.
 const HELD: i64 = MINUTE;
 const MORE: i64 = 15 * MINUTE;
-const LATER: i64 = 10 * MINUTE;
 const NIGHTLY: i64 = 30 * MINUTE;
 /// This long before bedtime comes the early reminder.
 const EARLY: i64 = 30 * MINUTE;
@@ -48,7 +49,15 @@ pub struct Front {
     pub exe: String,
     /// Not for an app that the user excluded. Its time only counts as time at the computer.
     pub counted: bool,
+    /// With the part of it that the user has named, if one is shown.
     pub site: Option<String>,
+}
+
+impl Front {
+    /// Whether a limit for this app or website counts now.
+    fn is(&self, site: bool, name: &str) -> bool {
+        if site { self.site.as_deref().is_some_and(|s| is_within(s, name)) } else { self.exe == name }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,7 +69,7 @@ pub enum Notice {
     Break { used: i64 },
 }
 
-/// A limit whose app or website is to be covered now.
+/// A limit that is reached, and whose app or website stays covered wherever it can be seen.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Cover {
     pub site: bool,
@@ -74,6 +83,8 @@ pub struct Cover {
 pub enum Reply {
     More { site: bool, name: String },
     BreakLater,
+    /// The user has seen the break reminder, whatever they do now.
+    BreakSeen,
     NotTonight,
 }
 
@@ -82,13 +93,21 @@ pub struct Step {
     /// The seconds spent in the app in front today, at a step of the regular reminder.
     pub spent: Option<i64>,
     pub notice: Option<Notice>,
-    /// Belongs on the screen as long as it is given.
-    pub cover: Option<Cover>,
+    /// They belong on the screen as long as they are given.
+    pub covers: Vec<Cover>,
+    /// Only not now, because the user must not be disturbed.
+    pub lifted: bool,
     /// Look again after this many milliseconds.
     pub next: Option<i64>,
 }
 
 type Key = (bool, String, u16);
+
+/// Something to say, and how long it may wait for a good moment.
+struct Due {
+    notice: Notice,
+    patience: i64,
+}
 
 #[derive(Default)]
 struct Tonight {
@@ -110,20 +129,16 @@ pub struct Care {
     steps: HashMap<String, i64>,
     /// When a limit is said next, if that is not simply at the limit.
     limits: HashMap<Key, i64>,
-    /// The limits whose pause screen was up already. It comes back without waiting for a pause.
+    /// The limits whose pause screen is up. It stays, whatever is in front.
     covered: HashSet<Key>,
-    /// The limit that waits for its pause screen, and since when.
-    to_cover: Option<(Key, i64)>,
-    /// The start of the time without a break.
-    begun: Option<i64>,
-    /// When the user was last there, while they are away.
-    left: Option<i64>,
-    /// The length at which the next break is due, if it is not the usual one.
-    next_break: Option<i64>,
+    /// The limits that wait for their pause screen, and since when.
+    to_cover: HashMap<Key, i64>,
+    breaks: Breaks,
     tonight: Tonight,
     due_since: Option<i64>,
     held: bool,
-    last_notice: Option<i64>,
+    /// When it came, and whether it was about a break.
+    last_notice: Option<(i64, bool)>,
 }
 
 fn sooner(next: &mut Option<i64>, ms: i64) {
@@ -139,9 +154,7 @@ impl Care {
         if s.regular_secs != self.settings.regular_secs || s.regular_on != self.settings.regular_on {
             self.steps.clear();
         }
-        if s.break_mins != self.settings.break_mins || s.break_on != self.settings.break_on {
-            self.next_break = None;
-        }
+        self.breaks.set((s.on && s.break_on).then_some(s.break_mins));
         if s.sleep != self.settings.sleep {
             self.tonight = Tonight::default();
         }
@@ -152,6 +165,7 @@ impl Care {
             self.limits.remove(&key(l));
             self.covered.remove(&key(l));
         }
+        self.covered.retain(|k| s.limits.iter().any(|l| key(l) == *k));
         self.settings = s;
     }
 
@@ -161,9 +175,7 @@ impl Care {
         if let Some((_, since)) = &mut self.front {
             *since = up;
         }
-        if self.begun.is_none() {
-            self.begun = stretch.map(|ms| up - ms);
-        }
+        self.breaks.seed(stretch, up);
     }
 
     pub fn new_day(&mut self) {
@@ -189,11 +201,7 @@ impl Care {
         if self.front.as_ref().is_some_and(|(old, _)| *old == f) {
             return;
         }
-        if self.left.take().is_some_and(|t| up - t >= REST) {
-            self.begun = None;
-            self.next_break = None;
-        }
-        self.begun.get_or_insert(up);
+        self.breaks.here(up);
         self.credit(up);
         if self.front.as_ref().is_none_or(|(old, _)| old.exe != f.exe) {
             self.switched = Some(up);
@@ -206,18 +214,17 @@ impl Care {
     pub fn stop(&mut self, up: i64) {
         self.credit(up);
         if self.front.take().is_some() {
-            self.left = Some(up);
+            self.breaks.away(up);
         }
     }
 
     fn total(&self, site: bool, name: &str, up: i64) -> i64 {
-        let known = if site { &self.sites } else { &self.apps }.get(name).copied().unwrap_or(0);
-        let now = self.front.as_ref().filter(|(f, _)| f.counted && self.is_front(f, site, name));
+        let known = match site {
+            true => self.sites.iter().filter(|(n, _)| is_within(n, name)).map(|(_, ms)| ms).sum(),
+            false => self.apps.get(name).copied().unwrap_or(0),
+        };
+        let now = self.front.as_ref().filter(|(f, _)| f.counted && f.is(site, name));
         known + now.map_or(0, |(_, since)| (up - since).max(0))
-    }
-
-    fn is_front(&self, f: &Front, site: bool, name: &str) -> bool {
-        if site { f.site.as_deref() == Some(name) } else { f.exe == name }
     }
 
     /// Milliseconds spent today in what has this limit.
@@ -243,62 +250,64 @@ impl Care {
     /// touched mouse or keyboard. `disturbed` is asked only when something is due.
     pub fn look(&mut self, m: Moment, idle: i64, disturbed: impl FnOnce() -> bool) -> Step {
         let mut step = Step::default();
-        if self.front.is_none() {
-            return step;
-        }
         let mut asked = None;
         let mut disturb = Some(disturbed);
         let mut held = || *asked.get_or_insert_with(|| disturb.take().is_some_and(|f| f()));
-        step.cover = self.cover(&m, idle, &mut held, &mut step.next);
+        step.covers = self.covers(&m, idle, &mut held, &mut step.next);
+        step.lifted = !step.covers.is_empty() && held();
+        let Some((front, _)) = &self.front else { return step };
+        let is_covered = cover_of(&step.covers, &front.exe, front.site.as_deref()).is_some();
         if let Some((exe, total, told)) = self.step(m.up) {
             let each = i64::from(self.settings.regular_secs) * SECOND;
             let reached = total / each;
             if reached > told {
                 self.steps.insert(exe, reached);
                 // It only matters now, so it is not kept for later.
-                step.spent = (step.cover.is_none() && !held()).then_some(reached * each / SECOND);
+                step.spent = (!is_covered && !held()).then_some(reached * each / SECOND);
             }
             sooner(&mut step.next, (reached.max(told) + 1) * each - total);
         }
         let due = self.due(&m, &mut step.next);
-        let Some(first) = due.first().cloned() else {
+        let Some(first) = due.first() else {
             self.due_since = None;
             self.held = false;
             return step;
         };
         let since = *self.due_since.get_or_insert(m.up);
-        let gap = self.last_notice.map_or(0, |t| t + GAP - m.up);
+        let is_break = matches!(first.notice, Notice::Break { .. });
+        // Break reminders keep their own distance from each other.
+        let last = self.last_notice.filter(|(_, was_break)| first.patience > 0 && !(is_break && *was_break));
+        let gap = last.map_or(0, |(t, _)| t + GAP - m.up);
         if gap > 0 {
             sooner(&mut step.next, gap);
             return step;
         }
-        if let Some(wait) = self.wait(since, idle, m.up) {
+        if let Some(wait) = self.wait(since + first.patience, idle, m.up).filter(|_| first.patience > 0) {
             sooner(&mut step.next, wait);
         } else if held() {
             self.held = true;
             sooner(&mut step.next, HELD);
         } else {
             let all = std::mem::take(&mut self.held);
-            due.iter().take(if all { due.len() } else { 1 }).for_each(|n| self.said(n, m.up));
-            self.last_notice = Some(m.up);
+            self.said(&first.notice, m.up);
+            due.iter().skip(1).filter(|_| all).for_each(|d| self.left_out(&d.notice, m.up));
+            self.last_notice = Some((m.up, is_break));
             self.due_since = None;
-            step.notice = Some(first);
+            step.notice = Some(first.notice.clone());
             // What comes after it has changed.
             step.next = Some(1);
         }
         step
     }
 
-    /// Everything that is due, the most important first. The rest tells when to look again.
-    /// How long to wait for a good moment for what is due since then.
-    fn wait(&self, since: i64, idle: i64, up: i64) -> Option<i64> {
+    /// How long to wait for a good moment, which must come before `last`.
+    fn wait(&self, last: i64, idle: i64, up: i64) -> Option<i64> {
         let here = self.switched.map_or(i64::MAX, |t| up - t);
         if here < SETTLED {
             return Some(SETTLED - here);
         }
         let paused = idle >= PAUSE || here <= SETTLED + SWITCHED;
-        let patience = since + PATIENCE - up;
-        (!paused && patience > 0).then(|| (PAUSE - idle).min(patience))
+        (!paused && last > up).then(|| (PAUSE - idle).min(last - up))
     }
 
     /// When a limit is reached, in milliseconds of today's use.
@@ -306,51 +315,56 @@ impl Care {
         self.limits.get(&key(l)).copied().unwrap_or(i64::from(l.mins) * MINUTE)
     }
 
-    /// The limit in front whose pause screen belongs on the screen now.
-    fn cover(&mut self, m: &Moment, idle: i64, held: &mut impl FnMut() -> bool, next: &mut Option<i64>) -> Option<Cover> {
-        let mut reached = None;
-        if let Some((f, _)) = self.front.as_ref().filter(|(f, _)| self.settings.on && f.counted) {
-            let here = |l: &&Limit| l.pause && !l.is_free(m.wall) && self.is_front(f, l.site, &l.name);
-            for l in self.settings.limits.iter().filter(here) {
-                match self.at(l) - self.spent(l, m.up) {
-                    left if left > 0 => sooner(next, left),
-                    _ => reached = reached.or(Some(l)),
+    /// The limits whose pause screens belong on the screen, also while another app is in front.
+    fn covers(&mut self, m: &Moment, idle: i64, held: &mut impl FnMut() -> bool, next: &mut Option<i64>) -> Vec<Cover> {
+        let mut all = Vec::new();
+        let mut waiting = std::mem::take(&mut self.to_cover);
+        let limits = self.settings.limits.clone();
+        for l in limits.into_iter().filter(|l| self.settings.on && l.pause && !l.is_free(m.wall)) {
+            let spent = self.spent(&l, m.up);
+            let left = self.at(&l) - spent;
+            if left > 0 {
+                if self.is_front(&l) {
+                    sooner(next, left);
                 }
+                continue;
             }
-        }
-        let Some(l) = reached.cloned() else {
-            self.to_cover = None;
-            return None;
-        };
-        let key = key(&l);
-        if !self.covered.contains(&key) {
-            let since = self.to_cover.take().filter(|(k, _)| *k == key).map_or(m.up, |(_, t)| t);
-            self.to_cover = Some((key.clone(), since));
-            if let Some(wait) = self.wait(since, idle, m.up) {
-                sooner(next, wait);
-                return None;
+            let key = key(&l);
+            if !self.covered.contains(&key) {
+                if !self.is_front(&l) {
+                    continue;
+                }
+                let since = waiting.remove(&key).unwrap_or(m.up);
+                let wait = self.wait(since + PATIENCE, idle, m.up).or_else(|| held().then_some(HELD));
+                if let Some(wait) = wait {
+                    self.to_cover.insert(key, since);
+                    sooner(next, wait);
+                    continue;
+                }
+                self.covered.insert(key);
             }
+            // Also while it is up, because a call may begin.
+            sooner(next, HELD);
+            all.push(Cover { site: l.site, name: l.name, title: l.title, spent });
         }
-        // Also while it is up, because a call may begin.
-        sooner(next, HELD);
-        if held() {
-            return None;
-        }
-        self.covered.insert(key);
-        self.to_cover = None;
-        let spent = self.spent(&l, m.up);
-        Some(Cover { site: l.site, name: l.name, title: l.title, spent })
+        all
     }
 
-    fn due(&mut self, m: &Moment, next: &mut Option<i64>) -> Vec<Notice> {
+    fn is_front(&self, l: &Limit) -> bool {
+        self.front.as_ref().is_some_and(|(f, _)| f.counted && f.is(l.site, &l.name))
+    }
+
+    /// Everything that is due, the most important first. The rest tells when to look again.
+    fn due(&mut self, m: &Moment, next: &mut Option<i64>) -> Vec<Due> {
         let mut due = Vec::new();
+        let calm = |notice| Due { notice, patience: PATIENCE };
         let s = &self.settings;
         for l in s.limits.iter().filter(|l| s.on && !l.pause && !l.is_free(m.wall)) {
             let at = self.at(l);
             let spent = self.spent(l, m.up);
             if spent >= at {
-                due.push(Notice::Limit { site: l.site, name: l.name.clone(), title: l.title.clone(), spent });
-            } else if at < i64::MAX && self.front.as_ref().is_some_and(|(f, _)| f.counted && self.is_front(f, l.site, &l.name)) {
+                due.push(calm(Notice::Limit { site: l.site, name: l.name.clone(), title: l.title.clone(), spent }));
+            } else if at < i64::MAX && self.is_front(l) {
                 sooner(next, at - spent);
             }
         }
@@ -366,7 +380,7 @@ impl Care {
                 }
             } else if into < EARLY {
                 if s.sleep.before && !t.soon {
-                    due.push(Notice::BedtimeSoon { bed: plan.bed });
+                    due.push(calm(Notice::BedtimeSoon { bed: plan.bed }));
                 }
                 if s.sleep.notify {
                     sooner(next, EARLY - into);
@@ -374,16 +388,14 @@ impl Care {
             } else if s.sleep.notify && !t.off {
                 match t.told.map_or(0, |t| t + NIGHTLY - m.up) {
                     wait if wait > 0 => sooner(next, wait),
-                    _ => due.push(Notice::Bedtime { bed: plan.bed, wake: plan.wake, late: into - EARLY > LATE }),
+                    _ => due.push(calm(Notice::Bedtime { bed: plan.bed, wake: plan.wake, late: into - EARLY > LATE })),
                 }
             }
         }
-        if s.on && s.break_on {
-            let used = self.begun.map_or(0, |t| m.up - t);
-            match self.next_break.unwrap_or(i64::from(s.break_mins) * MINUTE) - used {
-                left if left > 0 => sooner(next, left),
-                _ => due.push(Notice::Break { used }),
-            }
+        match self.breaks.when(m.up) {
+            When::Never => {}
+            When::In(left) => sooner(next, left),
+            When::Now { used, patience } => due.push(Due { notice: Notice::Break { used }, patience }),
         }
         due
     }
@@ -393,7 +405,15 @@ impl Care {
             Notice::Limit { site, name, .. } => self.move_limit(*site, name, i64::MAX),
             Notice::Bedtime { .. } => self.tonight.told = Some(up),
             Notice::BedtimeSoon { .. } => self.tonight.soon = true,
-            Notice::Break { used } => self.next_break = Some(used + i64::from(self.settings.break_mins) * MINUTE),
+            Notice::Break { .. } => self.breaks.shown(up),
+        }
+    }
+
+    /// Something more important was said instead.
+    fn left_out(&mut self, n: &Notice, up: i64) {
+        match n {
+            Notice::Break { .. } => self.breaks.seen(up),
+            _ => self.said(n, up),
         }
     }
 
@@ -407,10 +427,19 @@ impl Care {
     pub fn reply(&mut self, r: &Reply, up: i64) {
         match r {
             Reply::More { site, name } => self.move_limit(*site, name, self.total(*site, name, up) + MORE),
-            Reply::BreakLater => self.next_break = Some(self.begun.map_or(0, |t| up - t) + LATER),
+            Reply::BreakLater => self.breaks.later(up),
+            Reply::BreakSeen => self.breaks.seen(up),
             Reply::NotTonight => self.tonight.off = true,
         }
     }
+}
+
+/// The pause screen for a window with this app and website. That of the app is the larger one, so it comes first,
+/// and among websites the one that covers most.
+pub fn cover_of<'a>(covers: &'a [Cover], exe: &str, site: Option<&str>) -> Option<&'a Cover> {
+    let app = covers.iter().find(|c| !c.site && c.name.eq_ignore_ascii_case(exe));
+    let sites = covers.iter().filter(|c| c.site && site.is_some_and(|s| is_within(s, &c.name)));
+    app.or_else(|| sites.min_by_key(|c| (c.name.len(), &c.name)))
 }
 
 /// A changed limit is a new one.

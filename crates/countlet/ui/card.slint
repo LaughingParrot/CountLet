@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Label, TextButton } from "controls.slint";
+import { CloseCross, Label, TextButton } from "controls.slint";
 
 // A small card of CountLet in full screen: the one-time question, or that time is up. It never takes the keyboard.
 export component CardWindow inherits Window {
@@ -9,6 +9,7 @@ export component CardWindow inherits Window {
     in property <string> first;
     // The main button.
     in property <string> second;
+    // 0 and 1 for the buttons, 2 if it was only closed.
     callback answered(int);
     title: "CountLet note";
     no-frame: true;
@@ -20,7 +21,8 @@ export component CardWindow inherits Window {
     Rectangle { border-width: 1px; border-color: Theme.field-edge; }
     Image { x: 19px; y: 17px; width: 17px; height: 17px; source: @image-url("../assets/tray-32.png"); image-rendering: smooth; }
     Label { x: 45px; y: 17px; text: "CountLet"; font-size: 13px; color: Theme.text2; }
-    Label { x: 19px; y: 44px; text: name; font-size: 16px; strong: true; }
+    CloseCross { x: parent.width - 40px; y: 10px; clicked => { answered(2); } }
+    Label { x: 19px; y: 44px; width: parent.width - 38px; overflow: elide; text: name; font-size: 16px; strong: true; }
     if detail != "": Label { x: 19px; y: 71px; width: parent.width - 38px; text: detail; font-size: 13px; color: Theme.text2; wrap: word-wrap; }
     HorizontalLayout {
         x: 19px;

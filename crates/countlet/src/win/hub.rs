@@ -31,6 +31,8 @@ pub enum News {
     Key(Hotkey),
     /// The name of the file the user chose, nothing if they cancelled, or why it cannot be used.
     OwnSound(Result<Option<String>, &'static str>),
+    /// The app that the user has shown, or why it is none.
+    AppChosen(Result<crate::usage::store::KnownApp, &'static str>),
     /// The user signs out or Windows shuts down. Given at once, because CountLet ends right after it.
     Ending,
     /// Something failed that the user should know about.

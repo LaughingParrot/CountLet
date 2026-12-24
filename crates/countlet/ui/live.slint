@@ -77,6 +77,10 @@ export global Live {
     in property <bool> save-private;
     in property <string> excepted-sites-text;
     in property <[AppEntry]> sites;
+    // The place in the list of apps (0) or websites (1) of what the user has just named. The turn counts up each time.
+    in property <int> found: -1;
+    in property <int> found-kind;
+    in property <int> found-turn;
     // The exclusion rules as saved, and what is known about the text being edited.
     in property <string> app-rules;
     in property <string> site-rules;
@@ -108,8 +112,8 @@ export global Live {
     in property <bool> care-on;
     in property <string> care-state;
     in property <bool> break-on;
-    in property <int> break-choice;
-    in property <[string]> break-choices;
+    in property <int> break-hours;
+    in property <int> break-minutes;
     in property <bool> regular-on;
     in property <int> regular-hours;
     in property <int> regular-minutes;
@@ -253,6 +257,10 @@ export global Live {
     callback save-rules(string, string);
     // 1 for the apps without regular reminders, 2 for the quiet ones.
     callback save-care-rules(int, string);
+    // Lets the user show an app that is not in the list.
+    callback browse-app();
+    // Puts a website into the list. Gives why it is none, or nothing.
+    callback name-site(string) -> string;
     callback look-for-browsers();
     callback open-extension-folder();
     callback copy(int);
@@ -272,7 +280,8 @@ export global Live {
     callback look-at-care();
     callback set-care(bool);
     callback set-break(bool);
-    callback choose-break(int);
+    callback type-break(int, int);
+    callback end-break();
     callback set-regular(bool);
     callback type-regular(int, int, int);
     callback end-regular();

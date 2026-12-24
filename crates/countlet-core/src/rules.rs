@@ -1,6 +1,6 @@
 //! What the user never wants recorded: one rule per line, much like the lists of an ad blocker.
 
-use crate::browser::{is_within, typed_site};
+use crate::browser::{host, is_within, typed_site};
 use regex_lite::{Regex, RegexBuilder};
 use serde::{Deserialize, Deserializer, Serializer};
 use std::sync::Arc;
@@ -91,7 +91,9 @@ impl Rules {
 
     pub fn matches(&self, name: &str) -> bool {
         let name = name.to_lowercase();
-        self.tests().any(|(_, t)| t.matches(self.kind, &name))
+        // A rule means the whole site, whatever part of it is shown.
+        let name = if self.kind == Kind::Sites { host(&name) } else { &name };
+        self.tests().any(|(_, t)| t.matches(self.kind, name))
     }
 
     /// The numbers of the lines that cannot be used, from 1, and why.

@@ -3,11 +3,11 @@
 
 use super::program;
 use countlet_core::{
-    browser::{manifest, Message, Page, Shown, State, HOST, LONGEST_MESSAGE},
+    browser::{manifest, Message, Page, State, Wishes, HOST, LONGEST_MESSAGE},
     replace_file,
 };
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     ffi::c_void,
     fs,
     io::{self, Read, Write},
@@ -32,13 +32,19 @@ pub const CLASS: PCWSTR = w!("CountLetLink");
 const PAGE: usize = 0x436F_756E;
 /// The browser has ended.
 const GONE: usize = PAGE + 1;
+/// To a relay: what the extension has to know, as JSON.
+const WISHES: usize = PAGE + 2;
+/// More than all addresses that can be named.
+const LONGEST_WISHES: usize = 1 << 18;
 const LOOK_AGAIN: u32 = WM_APP + 1;
 const FROM_BROWSER: u32 = WM_APP + 2;
 const ASK: u32 = WM_APP + 3;
-const HUSH: u32 = WM_APP + 4;
+const WISHED: u32 = WM_APP + 4;
 /// Asks the extension what is in front now. It does not hear of every change from the browser.
 const QUESTION: &str = r#"{"look":true}"#;
 const ANSWER_MS: u32 = 2000;
+/// A relay has nothing else to do.
+const RELAY_MS: u32 = 300;
 const RETRY: usize = 1;
 const RETRY_MS: u32 = 3000;
 /// Looks whether CountLet is still there, as long as tabs are muted for it.
@@ -54,19 +60,31 @@ pub struct News {
     pub said: Option<(String, Message)>,
 }
 
-/// Reads what another process sent with `WM_COPYDATA`. Any program could send it, so nothing is trusted.
-pub fn read(w: WPARAM, l: LPARAM) -> Option<News> {
+/// What a message with a copy brought, unless it is too long.
+fn copied<'a>(l: LPARAM, longest: usize) -> Option<(usize, &'a [u8])> {
     // Windows made this copy and keeps it until the message is answered.
     let data = unsafe { (l.0 as *const COPYDATASTRUCT).as_ref() }?;
+    let size = data.cbData as usize;
+    if size == 0 || data.lpData.is_null() {
+        return Some((data.dwData, &[]));
+    }
+    (size <= longest).then(|| (data.dwData, unsafe { std::slice::from_raw_parts(data.lpData as *const u8, size) }))
+}
+
+fn read_wishes(l: LPARAM) -> Option<Wishes> {
+    copied(l, LONGEST_WISHES).filter(|(kind, _)| *kind == WISHES).and_then(|(_, bytes)| Wishes::parse(bytes))
+}
+
+/// Reads what another process sent with `WM_COPYDATA`. Any program could send it, so nothing is trusted.
+pub fn read(w: WPARAM, l: LPARAM) -> Option<News> {
     let relay = w.0 as isize;
-    if data.dwData == GONE {
+    let (kind, bytes) = copied(l, LONGEST_MESSAGE + 300)?;
+    if kind == GONE {
         return Some(News { relay, said: None });
     }
-    let size = data.cbData as usize;
-    if data.dwData != PAGE || data.lpData.is_null() || size > LONGEST_MESSAGE + 300 {
+    if kind != PAGE {
         return None;
     }
-    let bytes = unsafe { std::slice::from_raw_parts(data.lpData as *const u8, size) };
     let end = bytes.iter().position(|b| *b == b'\n')?;
     let exe = std::str::from_utf8(&bytes[..end]).ok()?.to_lowercase();
     Some(News { relay, said: Some((exe, Message::parse(&bytes[end + 1..])?)) })
@@ -86,22 +104,14 @@ pub fn ask(relay: isize) {
     let _ = unsafe { PostMessageW(Some(HWND(relay as *mut c_void)), ASK, WPARAM(0), LPARAM(0)) };
 }
 
-/// Lets one browser mute the tabs of the site in front, or gives them their sound back.
-pub fn hush(relay: isize, site: &str, on: bool) {
-    let (relay, site) = (HWND(relay as *mut c_void), LPARAM(mark(site)));
-    let _ = unsafe { PostMessageW(Some(relay), HUSH, WPARAM(usize::from(on)), site) };
-}
-
-/// Gives all tabs of a browser their sound back.
-pub fn hush_none(relay: isize) {
-    let _ = unsafe { PostMessageW(Some(HWND(relay as *mut c_void)), HUSH, WPARAM(0), LPARAM(ALL)) };
-}
-
-const ALL: isize = 0;
-
-/// Stands for a site in a message. The browser may show another one by the time it arrives.
-fn mark(site: &str) -> isize {
-    site.bytes().fold(0xCBF2_9CE4_8422_2325u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3)) as isize
+/// Tells one browser what it has to know. False if it did not hear it.
+pub fn wish(relay: isize, wishes: &Wishes) -> bool {
+    let text = serde_json::to_vec(wishes).unwrap_or_default();
+    let copy = COPYDATASTRUCT { dwData: WISHES, cbData: text.len() as u32, lpData: text.as_ptr() as *mut c_void };
+    let (relay, mut heard) = (HWND(relay as *mut c_void), 0usize);
+    let copy = LPARAM(&raw const copy as isize);
+    unsafe { SendMessageTimeoutW(relay, WM_COPYDATA, WPARAM(0), copy, SMTO_ABORTIFHUNG, RELAY_MS, Some(&mut heard)) };
+    heard != 0
 }
 
 /// A site as browsers write it: `münchen.de` is `xn--mnchen-3ya.de`.
@@ -130,8 +140,7 @@ struct Relay {
     page: Option<Vec<u8>>,
     /// CountLet was too busy to answer, and is asked again. Holds whether the extension waits for the answer.
     owed: Option<bool>,
-    /// The sites that are muted.
-    hushed: Vec<isize>,
+    wishes: Wishes,
 }
 
 impl Relay {
@@ -165,7 +174,7 @@ impl Relay {
         data.extend_from_slice(said);
         let state = self.send(PAGE, &data);
         match self.news_from(state, is_question) {
-            Some(news) => write(&mut io::stdout().lock(), &news.text()).is_ok(),
+            Some(news) => write(&mut io::stdout().lock(), &news.text(&self.wishes)).is_ok(),
             None => true,
         }
     }
@@ -193,10 +202,10 @@ impl Relay {
         let message = Message::parse(&said).unwrap_or_else(|| {
             // The site before must not go on counting.
             said = NOTHING.to_vec();
-            Message::Page(Page::Nothing)
+            Message::Page(Page::Nothing, None)
         });
         let is_question = message == Message::Ask;
-        if !is_question {
+        if matches!(message, Message::Page(..)) {
             self.page = Some(said.clone());
         }
         self.pass(&said, is_question)
@@ -207,37 +216,26 @@ impl Relay {
         self.pass(&said, false)
     }
 
-    /// What the extension must hear so that the tabs of a site become quiet, or loud again.
-    fn hush_text(&self, on: bool, wanted: isize) -> Option<String> {
-        // An extension of an older version reads only the state.
-        let mut text = serde_json::to_value(self.told?).ok()?;
-        text["hush"] = on.into();
-        if !on && wanted == ALL {
-            return Some(text.to_string());
-        }
-        let page = self.page.as_ref()?;
-        let Some(Message::Page(Page::Shown(Shown::Site(site)))) = Message::parse(page) else { return None };
-        text["site"] = site.as_str().into();
-        (mark(&site) == wanted).then(|| text.to_string())
+    /// What the extension must hear now that CountLet has these wishes. Nothing before it knows the state.
+    fn wish_text(&mut self, w: Wishes) -> Option<String> {
+        self.wishes = w;
+        self.told.map(|s| s.text(&self.wishes))
     }
 
-    fn hush(&mut self, on: bool, wanted: isize) -> bool {
-        let Some(text) = self.hush_text(on, wanted) else { return true };
-        self.hushed.retain(|m| wanted != ALL && *m != wanted);
-        if on {
-            self.hushed.push(wanted);
+    fn wished(&mut self, w: Wishes) -> bool {
+        if !w.quiet.is_empty() {
             unsafe { SetTimer(Some(self.window), ALIVE, ALIVE_MS, None) };
         }
-        write(&mut io::stdout().lock(), &text).is_ok()
+        self.wish_text(w).is_none_or(|text| write(&mut io::stdout().lock(), &text).is_ok())
     }
 
     /// CountLet may have ended without a word. The extension gives the sound back when it hears that.
     fn is_alive(&mut self) -> bool {
         let gone = unsafe { FindWindowW(TRACKER, None) }.is_err();
         if gone {
-            self.hushed.clear();
+            self.wishes = Wishes::default();
         }
-        if self.hushed.is_empty() {
+        if self.wishes.quiet.is_empty() {
             let _ = unsafe { KillTimer(Some(self.window), ALIVE) };
         }
         !gone || self.look_again()
@@ -283,6 +281,8 @@ fn browser() -> String {
 
 thread_local! {
     static STOP: Cell<bool> = const { Cell::new(false) };
+    /// What CountLet has sent. The message that brings it may arrive in the middle of other work.
+    static NEW_WISHES: RefCell<Option<Wishes>> = const { RefCell::new(None) };
 }
 
 unsafe extern "system" fn on_message(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -290,6 +290,12 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, w: WPARAM, l: L
         STOP.set(true);
         let _ = unsafe { PostMessageW(Some(window), WM_NULL, WPARAM(0), LPARAM(0)) };
         return LRESULT(0);
+    }
+    if message == WM_COPYDATA {
+        let Some(wishes) = read_wishes(l) else { return LRESULT(0) };
+        NEW_WISHES.set(Some(wishes));
+        let _ = unsafe { PostMessageW(Some(window), WISHED, WPARAM(0), LPARAM(0)) };
+        return LRESULT(1);
     }
     unsafe { DefWindowProcW(window, message, w, l) }
 }
@@ -319,7 +325,7 @@ pub fn relay() -> Result<()> {
             }
         }
     });
-    let mut r = Relay { window, browser: browser(), told: None, page: None, owed: None, hushed: Vec::new() };
+    let mut r = Relay { window, browser: browser(), told: None, page: None, owed: None, wishes: Wishes::default() };
     let mut m = MSG::default();
     while unsafe { GetMessageW(&mut m, None, 0, 0) }.0 > 0 && !STOP.get() {
         let goes_on = match m.message {
@@ -331,7 +337,7 @@ pub fn relay() -> Result<()> {
                 r.owed.is_none() || r.look_again()
             }
             ASK => r.ask(),
-            HUSH => r.hush(m.wParam.0 != 0, m.lParam.0),
+            WISHED => NEW_WISHES.take().is_none_or(|w| r.wished(w)),
             _ => {
                 unsafe { DispatchMessageW(&m) };
                 true
@@ -430,9 +436,23 @@ const ICONS: [(&str, &[u8]); 3] = [
     ("icon-128.png", include_bytes!("../../../../extension/icon-128.png")),
 ];
 
+fn extension_in(folder: &Path, firefox: bool) -> PathBuf {
+    folder.join(if firefox { "Firefox extension" } else { "Extension" })
+}
+
+/// Brings the copies of the extension up to date that browsers were given. They read them again when they start.
+pub fn refresh_extension(folder: &Path) -> io::Result<()> {
+    for firefox in [false, true] {
+        if extension_in(folder, firefox).is_dir() {
+            write_extension(folder, firefox)?;
+        }
+    }
+    Ok(())
+}
+
 /// Writes the extension as a folder that a browser can load. Gives that folder.
 pub fn write_extension(folder: &Path, firefox: bool) -> io::Result<PathBuf> {
-    let to = folder.join(if firefox { "Firefox extension" } else { "Extension" });
+    let to = extension_in(folder, firefox);
     fs::create_dir_all(&to)?;
     let manifest = if firefox {
         include_str!("../../../../extension/manifest.firefox.json")
@@ -441,7 +461,10 @@ pub fn write_extension(folder: &Path, firefox: bool) -> io::Result<PathBuf> {
     };
     let texts = [("background.js", SCRIPT), ("popup.html", POPUP), ("popup.js", POPUP_SCRIPT), ("manifest.json", manifest)];
     for (name, bytes) in texts.map(|(n, t)| (n, t.as_bytes())).into_iter().chain(ICONS) {
-        replace_file(&to.join(name), bytes)?;
+        let file = to.join(name);
+        if fs::read(&file).ok().as_deref() != Some(bytes) {
+            replace_file(&file, bytes)?;
+        }
     }
     Ok(to)
 }
@@ -449,22 +472,20 @@ pub fn write_extension(folder: &Path, firefox: bool) -> io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use countlet_core::browser::{CHROMIUM_ID, FIREFOX_ID};
+    use countlet_core::browser::{Shown, CHROMIUM_ID, FIREFOX_ID};
 
     #[test]
-    fn only_the_site_in_front_is_made_quiet() {
-        let mut r = Relay { window: HWND::default(), browser: String::new(), told: None, page: None, owed: None, hushed: Vec::new() };
-        assert_eq!(r.hush_text(true, mark("a.org")), None);
+    fn the_extension_hears_the_wishes_once_it_knows_the_state() {
+        let window = HWND::default();
+        let mut r = Relay { window, browser: String::new(), told: None, page: None, owed: None, wishes: Wishes::default() };
+        let w = Wishes { parts: vec!["b.org/x".into()], quiet: vec!["a.org".into()] };
+        assert_eq!(r.wish_text(w.clone()), None);
         r.told = Some(State { running: true, sites: true, private: false });
-        r.page = Some(br#"{"is":"site","site":"www.a.org"}"#.to_vec());
-        let text: serde_json::Value = serde_json::from_str(&r.hush_text(true, mark("a.org")).unwrap()).unwrap();
-        let want = serde_json::json!({ "running": true, "sites": true, "private": false, "hush": true, "site": "a.org" });
+        let text: serde_json::Value = serde_json::from_str(&r.wish_text(w).unwrap()).unwrap();
+        let want = serde_json::json!({ "running": true, "sites": true, "private": false, "parts": ["b.org/x"], "quiet": ["a.org"] });
         assert_eq!(text, want);
-        assert_eq!(r.hush_text(true, mark("b.org")), None, "another page has come to the front");
-        r.page = Some(NOTHING.to_vec());
-        assert_eq!(r.hush_text(false, mark("a.org")), None);
-        assert_eq!(r.hush_text(true, ALL), None);
-        assert!(r.hush_text(false, ALL).is_some_and(|t| t.contains(r#""hush":false"#) && !t.contains("site\"")));
+        r.told = Some(State::default());
+        assert!(!r.wish_text(r.wishes.clone()).unwrap().contains("org"), "website tracking is off");
     }
 
     #[test]
@@ -488,7 +509,7 @@ mod tests {
         let off = State { running: true, ..Default::default() };
         let page = Some(br#"{"is":"private"}"#.to_vec());
         let window = HWND::default();
-        let mut r = Relay { window, browser: String::new(), told: Some(on), page: page.clone(), owed: None, hushed: Vec::new() };
+        let mut r = Relay { window, browser: String::new(), told: Some(on), page: page.clone(), owed: None, wishes: Wishes::default() };
         assert_eq!(r.news_from(None, false), None);
         assert_eq!((r.told, &r.page, r.owed), (Some(on), &page, Some(false)));
         assert_eq!(r.news_from(Some(on), false), None);
@@ -515,7 +536,7 @@ mod tests {
             let data = COPYDATASTRUCT { dwData: kind, cbData: bytes.len() as u32, lpData: bytes.as_ptr() as *mut c_void };
             read(WPARAM(7), LPARAM(&raw const data as isize))
         };
-        let page = Message::Page(Page::Shown(Shown::Site("a.org".into())));
+        let page = Message::Page(Page::Shown(Shown::Site("a.org".into())), None);
         let said = Some(("chrome.exe".to_owned(), page));
         assert_eq!(given(PAGE, b"Chrome.exe\n{\"is\":\"site\",\"site\":\"a.org\"}"), Some(News { relay: 7, said }));
         assert_eq!(given(GONE, b""), Some(News { relay: 7, said: None }));
@@ -523,6 +544,14 @@ mod tests {
             assert_eq!(given(PAGE, bad), None);
         }
         assert_eq!(given(1, b"chrome.exe\n{\"is\":\"ask\"}"), None);
+        let wished = |kind, bytes: &[u8]| {
+            let data = COPYDATASTRUCT { dwData: kind, cbData: bytes.len() as u32, lpData: bytes.as_ptr() as *mut c_void };
+            read_wishes(LPARAM(&raw const data as isize))
+        };
+        let text = br#"{"parts":["a.org/b"],"quiet":[]}"#;
+        assert_eq!(wished(WISHES, text).map(|w| w.parts), Some(vec!["a.org/b".to_owned()]));
+        assert_eq!([wished(PAGE, text), wished(WISHES, b""), wished(WISHES, &vec![b' '; LONGEST_WISHES + 1])], [None, None, None]);
+        assert_eq!(read_wishes(LPARAM(0)), None);
         assert_eq!(read(WPARAM(0), LPARAM(0)), None);
     }
 
@@ -551,9 +580,13 @@ mod tests {
     #[test]
     fn the_extension_is_complete() {
         let dir = std::env::temp_dir().join(format!("countlet-extension-{}", std::process::id()));
+        refresh_extension(&dir).unwrap();
+        assert!(!dir.exists(), "nobody has asked for one yet");
         for firefox in [false, true] {
             let to = write_extension(&dir, firefox).unwrap();
-            write_extension(&dir, firefox).unwrap();
+            fs::write(to.join("popup.js"), "of an older version").unwrap();
+            refresh_extension(&dir).unwrap();
+            assert_eq!(fs::read_to_string(to.join("popup.js")).unwrap(), POPUP_SCRIPT);
             let text = fs::read_to_string(to.join("manifest.json")).unwrap();
             for part in text.split('"').filter(|p| [".js", ".html", ".png"].iter().any(|e| p.ends_with(e))) {
                 assert!(to.join(part).exists(), "{part}");

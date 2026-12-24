@@ -3,7 +3,7 @@
 use super::hub::{tell, News};
 use crate::diag;
 use countlet_core::health::Problem;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use windows::Win32::{
     Foundation::{GetLastError, HWND},
     UI::{
@@ -16,8 +16,8 @@ thread_local! {
     static WATCHED: Cell<isize> = const { Cell::new(0) };
     /// Moves come in quick succession. The next one is told only after the last one was handled.
     static TOLD: Cell<bool> = const { Cell::new(false) };
-    /// The same for the window under the pause screen.
-    static COVERED: Cell<isize> = const { Cell::new(0) };
+    /// The same for the windows under pause screens.
+    static COVERED: RefCell<Vec<isize>> = const { RefCell::new(Vec::new()) };
     static COVER_TOLD: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -69,18 +69,21 @@ unsafe extern "system" fn on_event(
 unsafe extern "system" fn on_cover_event(
     _: HWINEVENTHOOK, _: u32, window: HWND, object: i32, child: i32, _: u32, _: u32,
 ) {
-    let ours = object == OBJID_WINDOW.0 && child == 0 && window.0 as isize == COVERED.get();
+    let ours = object == OBJID_WINDOW.0 && child == 0 && COVERED.with_borrow(|all| all.contains(&(window.0 as isize)));
     if ours && !COVER_TOLD.replace(true) {
         tell(News::Covered);
     }
 }
 
-/// The window under the pause screen. There is only one at a time.
-pub struct Under(#[allow(dead_code)] Vec<Hook>);
+/// A window under a pause screen.
+pub struct Under {
+    window: isize,
+    _hooks: Vec<Hook>,
+}
 
 impl Under {
     pub fn new(window: isize) -> Under {
-        COVERED.set(window);
+        COVERED.with_borrow_mut(|all| all.push(window));
         COVER_TOLD.set(false);
         let mut process = 0;
         let thread = unsafe { GetWindowThreadProcessId(HWND(window as *mut _), Some(&mut process)) };
@@ -92,7 +95,7 @@ impl Under {
             (EVENT_OBJECT_CLOAKED, EVENT_OBJECT_UNCLOAKED),
         ];
         let hook = |e| Hook::with(on_cover_event, e, (process, thread));
-        Under(events.into_iter().filter(|_| thread != 0).filter_map(hook).collect())
+        Under { window, _hooks: events.into_iter().filter(|_| thread != 0).filter_map(hook).collect() }
     }
 
     /// The last change was handled.
@@ -103,7 +106,11 @@ impl Under {
 
 impl Drop for Under {
     fn drop(&mut self) {
-        COVERED.set(0);
+        COVERED.with_borrow_mut(|all| {
+            if let Some(i) = all.iter().position(|w| *w == self.window) {
+                all.swap_remove(i);
+            }
+        });
     }
 }
 

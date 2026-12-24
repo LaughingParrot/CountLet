@@ -18,14 +18,14 @@ pub struct Card {
 }
 
 impl Card {
-    /// The texts are its name, a detail and the two buttons. `then` gets true for the last one, the main button.
+    /// The texts are its name, a detail and the two buttons. `then` gets true for the last one, the main button, and nothing if the card was closed.
     pub fn show(
         self: &Rc<Self>,
         texts: [&str; 4],
         dark: bool,
         screen: Rect,
         time: Duration,
-        then: impl Fn(bool) + 'static,
+        then: impl Fn(Option<bool>) + 'static,
     ) {
         self.close();
         let Ok(c) = window::quietly(CardWindow::new) else { return };
@@ -39,7 +39,11 @@ impl Card {
         c.on_answered(move |answer| {
             if let Some(me) = me.upgrade() {
                 me.close();
-                then(answer == 1);
+                then(match answer {
+                    0 => Some(false),
+                    1 => Some(true),
+                    _ => None,
+                });
             }
         });
         let scale = window::scale_at((screen.x + screen.w / 2, screen.y + screen.h / 2));

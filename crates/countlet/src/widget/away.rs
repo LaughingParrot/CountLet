@@ -276,8 +276,8 @@ impl Away {
             "Keep showing",
             "Notify",
         ];
-        self.announcer.show_card(texts, QUESTION_TIME, self.me.link(|a, yes| {
-            if yes {
+        self.announcer.show_card(texts, QUESTION_TIME, self.me.link(|a, answer| {
+            if answer == Some(true) {
                 a.write(|s| s.full = WhenFull::Notify);
                 a.stage.saved.changed();
                 a.stage.show_or_hide();
@@ -292,7 +292,7 @@ impl Away {
         if notify && self.stage.sight.is_full() && timing.mode() == Mode::Timer {
             let name = format!("Time is up: {} timer", short_length(timing.run_secs()));
             self.announcer.show_card([&name, "", "", "Start again"], NOTE_TIME, self.me.link(|a, again| {
-                if again {
+                if again == Some(true) {
                     a.stage.timing.act(Action::Start);
                 }
             }));

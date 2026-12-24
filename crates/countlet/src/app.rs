@@ -4,7 +4,7 @@ use crate::{
     announcer::Announcer,
     pages::{
         care::CarePage, clicks::ClicksPage, clip::Clip, dialogs::Dialogs, failures::Failures, help::HelpPage,
-        looks::LooksPage, places::PlacesPage, questions::Questions, rings::RingsPage, rules::RulesPage,
+        looks::LooksPage, picking::Picking, places::PlacesPage, questions::Questions, rings::RingsPage, rules::RulesPage,
         shortcuts::ShortcutsPage, sleep::SleepPage, sound::SoundPage, timer::TimerPage, usage::UsagePage, Page,
     },
     parts::{
@@ -51,6 +51,7 @@ pub struct App {
     timer_page: Rc<TimerPage>,
     sound_page: Rc<SoundPage>,
     shortcuts_page: Rc<ShortcutsPage>,
+    picking: Rc<Picking>,
 }
 
 impl App {
@@ -83,6 +84,7 @@ impl App {
         let rings = RingsPage::new(tracking.clone(), views.clone());
         let rules =
             RulesPage::new(saved.clone(), tracking.clone(), questions.clone(), rings.clone(), views.clone());
+        let picking = Picking::new(tracking.clone(), views.clone(), speaker.clone());
         let help =
             HelpPage::new(saved.clone(), questions.clone(), clip.clone(), views.clone(), speaker.clone());
         let failures = Failures::new(stage.clone(), announcer.clone(), help.clone(), views.clone());
@@ -115,6 +117,7 @@ impl App {
             help,
             questions,
             clip,
+            picking.clone(),
         ];
         let dialogs = Dialogs::new(views.clone(), stage.clone(), pages);
 
@@ -137,6 +140,7 @@ impl App {
             timer_page,
             sound_page,
             shortcuts_page,
+            picking,
         });
         app.connect();
         app.listen()?;
@@ -254,6 +258,7 @@ impl App {
             News::Key(k) => self.shortcuts_page.key_pressed(k),
             News::KeysLost => self.shortcuts_page.stop(),
             News::OwnSound(result) => self.sound_page.take_own(result),
+            News::AppChosen(chosen) => self.picking.take_app(chosen),
             News::Usage(r) => self.usage_told(&r),
             News::Noted(a) => self.announcer.answered(a),
             News::Failure => self.failures.look(),

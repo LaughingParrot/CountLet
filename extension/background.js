@@ -1,5 +1,6 @@
-// Tells CountLet, on this computer, which site is in front. It sends the site's name and nothing else,
-// and only while Websites or Private windows is turned on in CountLet.
+// Tells CountLet, on this computer, which site is in front. It sends the site's name, and only while Websites or
+// Private windows is turned on in CountLet. If the user has named a part of a site in CountLet, such as
+// video.example/shorts, it also says when that part is shown. Nothing else of any address leaves the browser.
 // While CountLet's pause screen covers a site, it mutes the tabs of that site and no others.
 "use strict";
 
@@ -15,8 +16,11 @@ let state = OFF;
 let last = "";
 let looking = false;
 let again = false;
-// The sites under the pause screen.
-const quiet = new Set();
+// The sites under a pause screen, and the parts of sites that the user has named.
+let quiet = [];
+let parts = [];
+// The windows for which CountLet knows a site, and what it was.
+const told = new Map();
 
 function connect(now) {
   if (port || (!now && Date.now() - tried < RETRY_MS)) return;
@@ -37,21 +41,16 @@ function connect(now) {
       setTimeout(look, AGAIN_MS);
       return;
     }
-    if (typeof m?.hush === "boolean") {
-      const site = typeof m.site === "string" ? bare(m.site) : "";
-      if (m.hush && site) quiet.add(site);
-      else if (site) quiet.delete(site);
-      else quiet.clear();
-      hushAll();
-      return;
-    }
-    const was = JSON.stringify(state);
+    const was = JSON.stringify([state, parts]);
     state = { running: m?.running === true, sites: m?.sites === true, private: m?.private === true };
-    if (JSON.stringify(state) !== was) {
-      if (!state.running || !state.sites) loud();
+    parts = addresses(m?.parts).filter((p) => p.includes("/"));
+    if (JSON.stringify([state, parts]) !== was) {
       last = "";
+      told.clear();
       look();
     }
+    quiet = addresses(m?.quiet);
+    hushAll();
     tellPopup();
   });
   mine.onDisconnect.addListener(() => {
@@ -61,19 +60,47 @@ function connect(now) {
     port = null;
     state = OFF;
     last = "";
-    loud();
+    told.clear();
+    quiet = [];
+    hushAll();
     tellPopup();
   });
   mine.postMessage({ is: "ask" });
 }
 
-function siteOf(address) {
+function addresses(list) {
+  return Array.isArray(list) ? list.filter((a) => typeof a === "string") : [];
+}
+
+// The site and the path of an address, without what follows ? or #.
+function placeOf(address) {
   try {
     const u = new URL(address);
-    return u.protocol === "https:" || u.protocol === "http:" ? u.hostname : "";
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    return { site: u.hostname, path: u.pathname.toLowerCase() };
   } catch {
-    return "";
+    return null;
   }
+}
+
+// Whether a place lies in what the user has named: site.example also means mail.site.example and
+// site.example/images, and site.example/images also means site.example/images/a, but not /images2.
+function isWithin(place, named) {
+  const wide = placeOf(`https://${named}`);
+  if (!wide) return false;
+  const [site, whole] = [bare(place.site), bare(wide.site)];
+  if (site !== whole && !site.endsWith(`.${whole}`)) return false;
+  const start = wide.path.replace(/\/+$/, "");
+  const path = place.path.replace(/\/{2,}/g, "/");
+  return !start || path === start || path.startsWith(`${start}/`);
+}
+
+// What CountLet may know of a place: its site, and the longest part of it that the user has named.
+function saidOf(place) {
+  if (!place) return null;
+  const mine = parts.filter((p) => isWithin(place, p)).map((p) => p.slice(p.indexOf("/")));
+  const path = mine.sort((a, b) => b.length - a.length)[0];
+  return path ? { site: place.site, path } : { site: place.site };
 }
 
 // CountLet says every site without its www.
@@ -83,7 +110,8 @@ function bare(site) {
 
 function hush(tab) {
   if (tab.incognito) return;
-  const covered = quiet.has(bare(siteOf(tab.url)));
+  const place = placeOf(tab.url);
+  const covered = !!place && quiet.some((q) => isWithin(place, q));
   const muted = tab.mutedInfo?.muted === true;
   // What the user has muted stays as it is.
   const mine = muted && tab.mutedInfo.extensionId === api.runtime.id;
@@ -93,11 +121,6 @@ function hush(tab) {
 
 function hushAll() {
   api.tabs.query({}).then((tabs) => tabs.forEach(hush)).catch(() => {});
-}
-
-function loud() {
-  quiet.clear();
-  hushAll();
 }
 
 async function inFront() {
@@ -112,8 +135,19 @@ async function inFront() {
   if (w.incognito) return { is: "private" };
   const [tab] = await api.tabs.query({ active: true, windowId: w.id });
   if (!tab || !state.sites) return { is: "nothing" };
-  const site = siteOf(tab.url);
-  return site ? { is: "site", site } : { is: "nothing" };
+  const said = saidOf(placeOf(tab.url));
+  if (!said) return { is: "nothing" };
+  told.set(w.id, JSON.stringify(said));
+  return { is: "site", ...said, window: w.id };
+}
+
+// A window in the background shows something else than what CountLet knows of it.
+async function lookBehind(tab) {
+  if (!port || !told.has(tab.windowId)) return;
+  const focused = await api.windows.getLastFocused().then((w) => w.focused && w.id === tab.windowId, () => true);
+  if (focused || told.get(tab.windowId) === JSON.stringify(saidOf(placeOf(tab.url)))) return;
+  told.delete(tab.windowId);
+  port?.postMessage({ is: "left", window: tab.windowId });
 }
 
 async function look() {
@@ -146,11 +180,20 @@ function tellPopup() {
 }
 
 api.windows.onFocusChanged.addListener(look);
-api.windows.onRemoved.addListener(look);
-api.tabs.onActivated.addListener(look);
+api.windows.onRemoved.addListener((id) => {
+  told.delete(id);
+  look();
+});
+api.tabs.onActivated.addListener(({ tabId }) => {
+  look();
+  api.tabs.get(tabId).then(lookBehind).catch(() => {});
+});
 api.tabs.onReplaced?.addListener(look);
 api.tabs.onUpdated.addListener((id, change, tab) => {
-  if (tab.active && (change.url || change.status)) look();
+  if (tab.active && (change.url || change.status)) {
+    look();
+    if (change.url) lookBehind(tab);
+  }
   if (change.url || change.audible) hush(tab);
 });
 api.runtime.onStartup.addListener(() => connect(true));

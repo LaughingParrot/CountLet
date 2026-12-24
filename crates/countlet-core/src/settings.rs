@@ -358,6 +358,8 @@ impl Default for HealthSettings {
 
 impl HealthSettings {
     pub const REGULAR: std::ops::RangeInclusive<u32> = 5..=12 * 3600;
+    /// Minutes.
+    pub const BREAK: std::ops::RangeInclusive<u16> = 1..=12 * 60;
     pub const MOST_LIMITS: usize = 50;
 
     /// Whether the usage thread has anything to watch for.
@@ -379,7 +381,7 @@ impl HealthSettings {
     }
 
     fn repair(&mut self) {
-        self.break_mins = self.break_mins.clamp(5, 12 * 60);
+        self.break_mins = self.break_mins.clamp(*Self::BREAK.start(), *Self::BREAK.end());
         self.regular_secs = self.regular_secs.clamp(*Self::REGULAR.start(), *Self::REGULAR.end());
         for mut l in std::mem::take(&mut self.limits) {
             l.name = l.name.trim().to_lowercase();
@@ -771,7 +773,7 @@ mod tests {
             {"site":true,"name":"","title":"","mins":5}],"sleep":{"on":true,"bed":5000,"wake":1}}}"#,
         )
         .health;
-        assert_eq!((h.on, h.regular_secs, h.break_mins, h.limits.len()), (true, 5, 5, 1));
+        assert_eq!((h.on, h.regular_secs, h.break_mins, h.limits.len()), (true, 5, 1, 1));
         assert_eq!((h.limits[0].name.as_str(), h.limits[0].mins), ("a.exe", 60));
         assert_eq!((h.sleep.bed, h.sleep.wake), (1410, 420));
         assert!(h.quiet_apps.matches("game.exe"));

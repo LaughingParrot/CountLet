@@ -119,18 +119,18 @@ impl Failures {
     fn tell_failure(&self, p: Problem) {
         let does = if p.remedy() == Remedy::Report { "Report issue" } else { "Open Settings" };
         let texts = [p.title(), p.detail(), "Dismiss", does];
-        self.announcer.tell("failure", texts, FAILURE_TIME, self.me.link(move |f, yes| {
-            if yes {
+        self.announcer.tell("failure", texts, FAILURE_TIME, self.me.link(move |f, answer| {
+            if answer == Some(true) {
                 f.remedy(p);
             }
         }));
     }
 
     fn tell_crash(&self, c: Crash) {
-        self.announcer.tell("crash", CRASH_CARD, CRASH_TIME, self.me.link(move |f, yes| {
+        self.announcer.tell("crash", CRASH_CARD, CRASH_TIME, self.me.link(move |f, answer| {
             diag::forget_crash();
             f.help.crash.take();
-            if yes {
+            if answer == Some(true) {
                 f.report(Subject::Crash(c.clone()));
             }
         }));

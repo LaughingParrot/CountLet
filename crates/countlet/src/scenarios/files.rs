@@ -80,7 +80,7 @@ scenario!(numbers_no_page_would_accept_are_put_right, closed |d| {
     let s = Settings::peek(&d.settings_file());
     assert_eq!((s.duration_secs, s.stopwatch_every_secs, s.alert_secs), (359_999, 1, 30));
     assert_eq!((s.usage.away_mins, s.usage.keep, s.usage.ai.sites), (1, Keep::For(1, Unit::Days), false));
-    assert_eq!((s.health.on, s.health.sleep.on, s.health.break_mins, s.health.sleep.bed), (false, false, 5, 1410));
+    assert_eq!((s.health.on, s.health.sleep.on, s.health.break_mins, s.health.sleep.bed), (false, false, 1, 1410));
     assert_eq!(s.shortcuts[&Command::Stop], Settings::default().shortcuts[&Command::Stop]);
     assert!(s.snap.spots.is_empty());
 });

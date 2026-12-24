@@ -407,8 +407,13 @@ impl Desk {
         self.settle();
     }
 
+    /// The pause screens that are open.
+    pub fn covers(&self) -> Vec<CoverWindow> {
+        self.win.covers.borrow().iter().filter_map(|w| w.upgrade()).collect()
+    }
+
     pub fn cover(&self) -> Option<CoverWindow> {
-        self.win.cover.borrow().upgrade()
+        self.covers().pop()
     }
 
     /// The question at the top of a page.

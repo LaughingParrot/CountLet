@@ -27,7 +27,10 @@ use windows::{
         },
         UI::{
             Shell::{IShellItem, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY},
-            WindowsAndMessaging::{EnumChildWindows, GetClassNameW, GetWindowThreadProcessId},
+            WindowsAndMessaging::{
+                EnumChildWindows, EnumWindows, GetClassNameW, GetWindowLongPtrW, GetWindowTextLengthW,
+                GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
+            },
         },
     },
 };
@@ -92,6 +95,30 @@ pub fn behind(window: HWND) -> Seen {
     Seen::App(p)
 }
 
+/// Every window of an app that the user could go to, the front one first. `hidden` also lets through what Windows
+/// keeps out of sight, for example on another virtual desktop.
+pub fn each_window(hidden: impl Fn(HWND) -> bool, mut look: impl FnMut(HWND, Program)) {
+    unsafe extern "system" fn each(window: HWND, look: LPARAM) -> BOOL {
+        let look = unsafe { &mut *(look.0 as *mut &mut dyn FnMut(HWND)) };
+        look(window);
+        true.into()
+    }
+    let mut with = |window: HWND| {
+        let known = unsafe {
+            let tool = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
+            IsWindowVisible(window).as_bool() && !tool && GetWindowTextLengthW(window) > 0
+        };
+        let own = owner(window) == Some(std::process::id());
+        if known && !own && (!super::bars::is_cloaked(window) || hidden(window)) {
+            if let Seen::App(p) = behind(window) {
+                look(window, p);
+            }
+        }
+    };
+    let mut with: &mut dyn FnMut(HWND) = &mut with;
+    let _ = unsafe { EnumWindows(Some(each), LPARAM(&raw mut with as isize)) };
+}
+
 pub fn owner(window: HWND) -> Option<u32> {
     let mut pid = 0;
     unsafe { GetWindowThreadProcessId(window, Some(&mut pid)) };
@@ -154,21 +181,39 @@ impl Program {
     /// The name people know. Reads files, so it is asked for once for each program.
     /// The calling thread must have COM running, or Store apps get their file name.
     pub fn name(&self) -> String {
-        match self.exe.to_lowercase().as_str() {
-            DESKTOP => return "Desktop".into(),
-            UNKNOWN => return "Unknown app".into(),
-            "explorer.exe" => return "File Explorer".into(),
-            _ => {}
-        }
-        let known = self
-            .handle()
-            .and_then(store_name)
-            .or_else(|| self.path.as_deref().and_then(description))
+        given_name(&self.exe).unwrap_or_else(|| {
+            let said = self.handle().and_then(store_name).or_else(|| self.path.as_deref().and_then(description));
+            tidy(said, &self.exe)
+        })
+    }
+}
+
+/// The names that CountLet gives by itself.
+fn given_name(exe: &str) -> Option<String> {
+    let name = match exe.to_lowercase().as_str() {
+        DESKTOP => "Desktop",
+        UNKNOWN => "Unknown app",
+        "explorer.exe" => "File Explorer",
+        _ => return None,
+    };
+    Some(name.into())
+}
+
+/// The name people know of an app that need not be open.
+pub fn name_of_file(exe: &str, path: &Path) -> String {
+    given_name(exe).unwrap_or_else(|| tidy(description(path), exe))
+}
+
+pub fn file_name_of(path: &Path) -> Option<String> {
+    path.file_name().map(|n| n.to_string_lossy().into_owned())
+}
+
+fn tidy(said: Option<String>, exe: &str) -> String {
+    let known = said
             .map(|n| n.replace(['\\', '/'], " ").chars().filter(|c| !c.is_control()).take(LONGEST_NAME).collect())
             .map(|n: String| n.trim().to_owned())
             .filter(|n| !n.is_empty());
-        known.unwrap_or_else(|| self.exe.rsplit_once('.').map_or(self.exe.as_str(), |(n, _)| n).to_owned())
-    }
+        known.unwrap_or_else(|| exe.rsplit_once('.').map_or(exe, |(n, _)| n).to_owned())
 }
 
 fn image_path(process: HANDLE) -> Option<PathBuf> {

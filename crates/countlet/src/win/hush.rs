@@ -27,20 +27,23 @@ use windows::{
 };
 
 const WHILE_COVERED: Duration = Duration::from_secs(2);
+/// While another app is in front.
+const IN_THE_BACK: Duration = Duration::from_secs(10);
 /// An app that has just started makes its sound a little later.
 const UNTIL_FOUND: Duration = Duration::from_secs(1);
 /// An app whose window has closed is about to end, or goes on without it.
 const LEAVING: Duration = Duration::from_secs(3);
 const LAST_WORDS: Duration = Duration::from_millis(500);
 
-/// What is in front.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Scene {
-    /// The window of an app under the pause screen. Websites are left to the browser extension.
-    Covered(isize),
-    /// An app that may be used.
-    Open(String),
-    Away,
+/// What there is to do. With nothing in it, the user is away: what played has stopped, and all stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Scene {
+    /// The windows of apps under a pause screen. Websites are left to the browser extension.
+    pub covered: Vec<isize>,
+    /// Apps that may be used, and that the user can hear now.
+    pub open: Vec<String>,
+    /// One of the covered windows is in front.
+    pub in_front: bool,
 }
 
 /// What this needs from Windows.
@@ -61,17 +64,17 @@ struct Quiet<S> {
     file: PathBuf,
     muted: Vec<String>,
     scene: Scene,
-    /// The app and window that were covered last.
-    covered: Option<(String, isize)>,
-    /// An app that has its sound back because its window has closed.
-    leaving: Option<String>,
+    /// The apps and windows that were covered.
+    covered: Vec<(String, isize)>,
+    /// Apps that have their sound back because their window has closed.
+    leaving: Vec<String>,
 }
 
 impl<S: Sound> Quiet<S> {
     fn new(sound: S, file: PathBuf) -> Self {
         let muted = fs::read_to_string(&file).unwrap_or_default();
         let muted = muted.lines().filter(|l| !l.trim().is_empty()).map(str::to_owned).collect();
-        Quiet { sound, file, muted, scene: Scene::Away, covered: None, leaving: None }
+        Quiet { sound, file, muted, scene: Scene::default(), covered: Vec::new(), leaving: Vec::new() }
     }
 
     fn is_muted(&self, exe: &str) -> bool {
@@ -87,36 +90,45 @@ impl<S: Sound> Quiet<S> {
 
     /// Does what the scene asks for. Gives the time until it must be done again.
     fn act(&mut self) -> Option<Duration> {
-        let closed = self.covered.take_if(|(_, window)| !self.sound.is_shown(*window));
-        if let Some((exe, _)) = closed.filter(|(exe, _)| self.is_muted(exe)) {
+        let sound = &self.sound;
+        let (open, closed): (Vec<_>, _) = std::mem::take(&mut self.covered).into_iter().partition(|(_, w)| sound.is_shown(*w));
+        self.covered = open;
+        for (exe, _) in closed {
+            let goes_on = self.covered.iter().any(|(e, _)| *e == exe);
             // Windows opens an app muted if it ended muted, so its sound comes back while it still runs.
-            self.leaving = self.sound.unmute(&exe).then_some(exe);
-            if self.leaving.is_some() {
+            if !goes_on && self.is_muted(&exe) && self.sound.unmute(&exe) {
+                self.leaving.push(exe);
                 return Some(LEAVING);
             }
         }
-        if let Some(exe) = self.leaving.take() {
+        for exe in std::mem::take(&mut self.leaving) {
             if self.sound.is_running(&exe) {
                 self.sound.mute(&exe);
             } else {
                 self.forget(&exe);
             }
         }
-        match self.scene.clone() {
-            Scene::Covered(window) => {
-                self.sound.pause(window);
-                if let Some(exe) = self.sound.exe_of(window) {
-                    self.quieten(&exe);
-                    self.covered = Some((exe, window));
+        let scene = self.scene.clone();
+        let mut again = None;
+        for window in scene.covered {
+            self.sound.pause(window);
+            if let Some(exe) = self.sound.exe_of(window) {
+                self.quieten(&exe);
+                if !self.covered.iter().any(|(_, w)| *w == window) {
+                    self.covered.push((exe, window));
                 }
-                Some(WHILE_COVERED)
             }
-            Scene::Open(exe) if self.is_muted(&exe) => {
-                self.give_back(&exe);
-                self.is_muted(&exe).then_some(UNTIL_FOUND)
-            }
-            _ => None,
+            again = Some(if scene.in_front { WHILE_COVERED } else { IN_THE_BACK });
         }
+        for exe in scene.open {
+            if self.is_muted(&exe) {
+                self.give_back(&exe);
+            }
+            if self.is_muted(&exe) {
+                again = Some(UNTIL_FOUND);
+            }
+        }
+        again
     }
 
     fn quieten(&mut self, exe: &str) {
@@ -240,7 +252,7 @@ impl Hush {
                 unsafe { CoUninitialize() };
             }
         });
-        thread.ok().map(|_| Hush { tell, ended, told: Scene::Away })
+        thread.ok().map(|_| Hush { tell, ended, told: Scene::default() })
     }
 
     pub fn show(&mut self, scene: Scene) {
@@ -324,12 +336,18 @@ mod tests {
         q.act()
     }
 
-    const APP: Scene = Scene::Covered(1);
+    fn covered(windows: &[isize]) -> Scene {
+        Scene { covered: windows.into(), open: Vec::new(), in_front: true }
+    }
+
+    fn open(exe: &str) -> Scene {
+        Scene { open: vec![exe.into()], ..Default::default() }
+    }
 
     #[test]
     fn an_app_that_pauses_is_not_muted() {
         let mut q = quiet("pauses", false);
-        assert_eq!(see(&mut q, APP), Some(WHILE_COVERED));
+        assert_eq!(see(&mut q, covered(&[1])), Some(WHILE_COVERED));
         assert_eq!(q.sound.paused, [1]);
         assert!(q.sound.mute.is_empty() && !q.file.exists());
     }
@@ -337,24 +355,24 @@ mod tests {
     #[test]
     fn an_app_that_goes_on_is_muted_until_it_may_be_used() {
         let mut q = quiet("on", true);
-        see(&mut q, APP);
+        see(&mut q, covered(&[1]));
         assert_eq!(q.sound.mute, ["App1.exe"]);
         assert_eq!(fs::read_to_string(&q.file).unwrap(), "App1.exe");
         // Working in another app does not bring its sound back.
-        assert_eq!(see(&mut q, Scene::Open("other.exe".into())), None);
-        assert_eq!(see(&mut q, Scene::Away), None);
+        assert_eq!(see(&mut q, open("other.exe")), None);
+        assert_eq!(see(&mut q, Scene::default()), None);
         assert!(!q.sound.mute.is_empty());
-        assert_eq!(see(&mut q, Scene::Open("app1.exe".into())), None);
+        assert_eq!(see(&mut q, open("app1.exe")), None);
         assert!(q.sound.mute.is_empty() && !q.file.exists());
     }
 
     #[test]
     fn after_a_crash_the_sound_comes_back() {
         let mut q = quiet("crash", true);
-        see(&mut q, APP);
+        see(&mut q, covered(&[1]));
         let mut q = Quiet::new(Fake::default(), q.file);
         // The app has no sound yet.
-        assert_eq!(see(&mut q, Scene::Open("App1.exe".into())), Some(UNTIL_FOUND));
+        assert_eq!(see(&mut q, open("App1.exe")), Some(UNTIL_FOUND));
         assert!(q.file.exists());
         q.sound.there = true;
         assert_eq!(q.act(), None);
@@ -364,9 +382,9 @@ mod tests {
     #[test]
     fn an_app_that_closes_gets_its_sound_back_in_time() {
         let mut q = quiet("closes", true);
-        see(&mut q, APP);
+        see(&mut q, covered(&[1]));
         q.sound.closed = true;
-        assert_eq!(see(&mut q, Scene::Away), Some(LEAVING));
+        assert_eq!(see(&mut q, Scene::default()), Some(LEAVING));
         assert!(q.sound.mute.is_empty() && q.file.exists(), "noted until it is known to have ended");
         q.sound.ended = true;
         assert_eq!(q.act(), None);
@@ -374,11 +392,23 @@ mod tests {
     }
 
     #[test]
+    fn several_apps_are_quiet_at_once_also_in_the_back() {
+        let mut q = quiet("several", true);
+        let both = Scene { open: vec!["other.exe".into()], in_front: false, ..covered(&[1, 2]) };
+        assert_eq!(see(&mut q, both.clone()), Some(IN_THE_BACK));
+        assert_eq!((q.sound.paused.as_slice(), q.sound.mute.len()), (&[1, 2][..], 2));
+        // The limit of one of them is lifted, and the user goes there.
+        see(&mut q, Scene { open: vec!["App2.exe".into()], ..covered(&[1]) });
+        assert!(!q.is_muted("App2.exe") && q.is_muted("App1.exe"));
+        q.end();
+    }
+
+    #[test]
     fn an_app_that_goes_on_without_its_window_is_muted_again() {
         let mut q = quiet("tray", true);
-        see(&mut q, APP);
+        see(&mut q, covered(&[1]));
         q.sound.closed = true;
-        see(&mut q, Scene::Open("other.exe".into()));
+        see(&mut q, open("other.exe"));
         q.act();
         assert_eq!(q.sound.mute, ["App1.exe"]);
         assert!(q.file.exists());
@@ -387,8 +417,8 @@ mod tests {
     #[test]
     fn the_end_gives_all_sound_back() {
         let mut q = quiet("end", true);
-        see(&mut q, APP);
-        see(&mut q, Scene::Covered(2));
+        see(&mut q, covered(&[1]));
+        see(&mut q, covered(&[2]));
         assert_eq!(q.sound.mute.len(), 2);
         q.end();
         assert!(q.sound.mute.is_empty() && !q.file.exists());
@@ -399,7 +429,7 @@ mod tests {
         let mut q = quiet("note", true);
         fs::write(&q.file, "").unwrap();
         q.file = q.file.join("in a file, not a folder");
-        see(&mut q, APP);
+        see(&mut q, covered(&[1]));
         assert!(q.sound.mute.is_empty() && q.muted.is_empty());
     }
 }

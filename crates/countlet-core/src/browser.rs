@@ -1,4 +1,5 @@
-//! What the browser extension and CountLet tell each other. Only the site ever passes, never an address.
+//! What the browser extension and CountLet tell each other. The site passes, and of the rest of an address only a
+//! beginning that the user has named in CountLet.
 
 use serde::{Deserialize, Serialize};
 
@@ -10,10 +11,13 @@ pub const FIREFOX_ID: &str = "countlet@countlet.app";
 /// No message of the extension is longer.
 pub const LONGEST_MESSAGE: usize = 4096;
 const LONGEST_SITE: usize = 253;
+/// Of the part after the site in an address that the user has named.
+const LONGEST_PATH: usize = 400;
 
 /// What the browser window in front shows.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Shown {
+    /// Such as `video.example`, or `video.example/shorts` if the user has named that part of it.
     Site(String),
     /// A private window, or one of which CountLet cannot tell.
     Private,
@@ -32,7 +36,29 @@ pub enum Page {
 pub enum Message {
     /// The extension wants to know what it may send.
     Ask,
-    Page(Page),
+    /// The page in front, and the number that the browser gives to its window.
+    Page(Page, Option<u32>),
+    /// This window no longer shows the site that was told for it. It need not be in front.
+    Left(u32),
+}
+
+/// What the extension needs to know to do its part. It compares addresses by itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wishes {
+    /// Parts of sites that the user has named, such as `video.example/shorts`.
+    pub parts: Vec<String>,
+    /// The sites under a pause screen. Their tabs are muted.
+    pub quiet: Vec<String>,
+}
+
+impl Wishes {
+    /// Any program could send this, so everything that is no address is left out.
+    pub fn parse(bytes: &[u8]) -> Option<Wishes> {
+        let raw: Wishes = serde_json::from_slice(bytes).ok()?;
+        let fine = |all: Vec<String>| all.into_iter().filter(|a| typed_address(a).as_ref() == Some(a)).collect();
+        Some(Wishes { parts: fine(raw.parts), quiet: fine(raw.quiet) })
+    }
 }
 
 /// What the extension may send.
@@ -54,8 +80,14 @@ impl State {
         (n & !7 == 8).then_some(State { running: n & 1 != 0, sites: n & 2 != 0, private: n & 4 != 0 })
     }
 
-    pub fn text(self) -> String {
-        serde_json::to_string(&self).unwrap_or_default()
+    /// With the wishes if there are any that the extension may hear.
+    pub fn text(self, wishes: &Wishes) -> String {
+        let mut text = serde_json::to_value(self).unwrap_or_default();
+        if self.running && self.sites {
+            text["parts"] = wishes.parts.clone().into();
+            text["quiet"] = wishes.quiet.clone().into();
+        }
+        text.to_string()
     }
 }
 
@@ -66,7 +98,12 @@ enum Raw {
     Elsewhere {},
     Nothing {},
     Private {},
-    Site { site: String },
+    Site {
+        site: String,
+        path: Option<String>,
+        window: Option<u32>,
+    },
+    Left { window: u32 },
 }
 
 impl Message {
@@ -77,10 +114,17 @@ impl Message {
         }
         Some(match serde_json::from_slice(bytes).ok()? {
             Raw::Ask {} => Message::Ask,
-            Raw::Elsewhere {} => Message::Page(Page::Elsewhere),
-            Raw::Nothing {} => Message::Page(Page::Nothing),
-            Raw::Private {} => Message::Page(Page::Shown(Shown::Private)),
-            Raw::Site { site } => Message::Page(Page::Shown(Shown::Site(self::site(&site)?))),
+            Raw::Elsewhere {} => Message::Page(Page::Elsewhere, None),
+            Raw::Nothing {} => Message::Page(Page::Nothing, None),
+            Raw::Private {} => Message::Page(Page::Shown(Shown::Private), None),
+            Raw::Site { site, path, window } => {
+                let rest = match path {
+                    Some(p) => format!("/{}", self::path(&p).filter(|rest| p == format!("/{rest}"))?),
+                    None => String::new(),
+                };
+                Message::Page(Page::Shown(Shown::Site(self::site(&site)? + &rest)), window)
+            }
+            Raw::Left { window } => Message::Left(window),
         })
     }
 }
@@ -110,9 +154,39 @@ pub fn typed_site(text: &str) -> Option<String> {
     site(host).filter(|s| s.contains('.') || s.contains(':') || s == "localhost")
 }
 
-/// Whether `name` is `site` itself or lies below it.
-pub fn is_within(name: &str, site: &str) -> bool {
-    name.strip_suffix(site).is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+/// The rest of an address in the form in which it is compared, without the slashes at its ends.
+fn path(text: &str) -> Option<String> {
+    let text = text.split(['?', '#']).next()?.to_lowercase();
+    let parts: Vec<_> = text.split('/').filter(|p| !p.is_empty()).collect();
+    let whole = parts.join("/");
+    (whole.len() <= LONGEST_PATH && !whole.chars().any(|c| c.is_whitespace() || c.is_control())).then_some(whole)
+}
+
+/// An address as the user types it: its site, and the part of it that is meant, if any. What follows ? or # does
+/// not count.
+pub fn typed_address(text: &str) -> Option<String> {
+    let site = typed_site(text)?;
+    let text = text.trim();
+    let rest = text.split_once("://").map_or(text, |(_, rest)| rest);
+    let path = path(rest.split(['?', '#']).next()?.split_once('/').map_or("", |(_, p)| p))?;
+    Some(if path.is_empty() { site } else { format!("{site}/{path}") })
+}
+
+/// The site of an address that may hold more than that.
+pub fn host(address: &str) -> &str {
+    address.split('/').next().unwrap_or(address)
+}
+
+/// Whether `name` is `address` itself or lies below it: `mail.site.example` and `site.example/images` lie below
+/// `site.example`, and `site.example/images/a` lies below `site.example/images`.
+pub fn is_within(name: &str, address: &str) -> bool {
+    let ((site, path), (wide, start)) = (split(name), split(address));
+    site.strip_suffix(wide).is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+        && path.strip_prefix(start).is_some_and(|rest| start.is_empty() || rest.is_empty() || rest.starts_with('/'))
+}
+
+fn split(address: &str) -> (&str, &str) {
+    address.split_once('/').unwrap_or((address, ""))
 }
 
 /// Whether a browser started this program to talk to its extension.
@@ -176,14 +250,72 @@ mod tests {
     }
 
     #[test]
+    fn typed_addresses() {
+        for (text, want) in [
+            ("https://www.Video.example/Shorts/", Some("video.example/shorts")),
+            ("video.example//a//b?v=1#c", Some("video.example/a/b")),
+            ("video.example/?q=secret", Some("video.example")),
+            ("video.example?q=/secret", Some("video.example")),
+            ("me:pw@example.org:8080/a", Some("example.org/a")),
+            ("video.example/a b", None),
+            ("video", None),
+            ("", None),
+        ] {
+            assert_eq!(typed_address(text).as_deref(), want, "{text}");
+        }
+        assert_eq!(typed_address(&format!("a.b/{}", "x".repeat(401))), None);
+        assert_eq!((host("a.b/c/d"), host("a.b")), ("a.b", "a.b"));
+    }
+
+    #[test]
+    fn what_lies_below_an_address() {
+        for (name, address) in [
+            ("a.example", "a.example"),
+            ("mail.a.example", "a.example"),
+            ("a.example/images", "a.example"),
+            ("a.example/images", "a.example/images"),
+            ("m.a.example/images/a", "a.example/images"),
+        ] {
+            assert!(is_within(name, address), "{name} {address}");
+        }
+        for (name, address) in [
+            ("nota.example", "a.example"),
+            ("a.example", "mail.a.example"),
+            ("a.example", "a.example/images"),
+            ("a.example/images2", "a.example/images"),
+            ("a.example/x/images", "a.example/images"),
+        ] {
+            assert!(!is_within(name, address), "{name} {address}");
+        }
+    }
+
+    #[test]
+    fn wishes_reach_only_an_extension_that_may_send_sites() {
+        let w = Wishes { parts: vec!["a.org/b".into()], quiet: vec!["c.org".into()] };
+        let on = State { running: true, sites: true, private: false };
+        let text: serde_json::Value = serde_json::from_str(&on.text(&w)).unwrap();
+        assert_eq!((&text["parts"][0], &text["quiet"][0]), (&"a.org/b".into(), &"c.org".into()));
+        assert!(!State { sites: false, ..on }.text(&w).contains("a.org"));
+        let there = Wishes::parse(&serde_json::to_vec(&w).unwrap());
+        assert_eq!(there, Some(w));
+        let odd = Wishes::parse(br#"{"parts":["a.org/b","https://a.org/c","x","a.org/D"],"quiet":[""]}"#).unwrap();
+        assert_eq!(odd, Wishes { parts: vec!["a.org/b".into()], quiet: vec![] });
+        for bad in [&b"1"[..], b"", br#"{"parts":[]}"#, br#"{"parts":[],"quiet":[],"x":1}"#] {
+            assert_eq!(Wishes::parse(bad), None);
+        }
+    }
+
+    #[test]
     fn messages() {
         let parse = |t: &str| Message::parse(t.as_bytes());
         assert_eq!(parse(r#"{"is":"ask"}"#), Some(Message::Ask));
-        assert_eq!(parse(r#"{"is":"nothing"}"#), Some(Message::Page(Page::Nothing)));
-        assert_eq!(parse(r#"{"is":"elsewhere"}"#), Some(Message::Page(Page::Elsewhere)));
-        assert_eq!(parse(r#"{"is":"private"}"#), Some(Message::Page(Page::Shown(Shown::Private))));
-        let site = Message::Page(Page::Shown(Shown::Site("a.org".into())));
-        assert_eq!(parse(r#"{"is":"site","site":"www.a.org"}"#), Some(site));
+        assert_eq!(parse(r#"{"is":"nothing"}"#), Some(Message::Page(Page::Nothing, None)));
+        assert_eq!(parse(r#"{"is":"elsewhere"}"#), Some(Message::Page(Page::Elsewhere, None)));
+        assert_eq!(parse(r#"{"is":"private"}"#), Some(Message::Page(Page::Shown(Shown::Private), None)));
+        let site = |name: &str, window| Some(Message::Page(Page::Shown(Shown::Site(name.into())), window));
+        assert_eq!(parse(r#"{"is":"site","site":"www.a.org"}"#), site("a.org", None));
+        assert_eq!(parse(r#"{"is":"site","site":"m.a.org","path":"/b/c","window":7}"#), site("m.a.org/b/c", Some(7)));
+        assert_eq!(parse(r#"{"is":"left","window":7}"#), Some(Message::Left(7)));
         let long = format!(r#"{{"is":"site","site":"{}"}}"#, "a".repeat(5000));
         for bad in [
             "", "1", "{}", r#"{"is":"site"}"#, r#"{"is":"else"}"#, &long,
@@ -191,6 +323,10 @@ mod tests {
             r#"{"is":"site","site":"https://a.org/secret"}"#,
             r#"{"is":"site","site":"a.org","url":"https://a.org/secret"}"#,
             r#"{"is":"private","site":"a.org"}"#,
+            r#"{"is":"site","site":"a.org","path":"/b?q=secret"}"#,
+            r#"{"is":"site","site":"a.org","path":"b"}"#,
+            r#"{"is":"site","site":"a.org","window":-1}"#,
+            r#"{"is":"left"}"#,
         ] {
             assert_eq!(parse(bad), None, "{bad}");
         }
@@ -203,7 +339,7 @@ mod tests {
             assert_eq!(State::from_number(s.number()), Some(s));
         }
         assert_eq!([0, 1, 7, 16, u32::MAX].map(State::from_number), [None; 5]);
-        assert_eq!(State::default().text(), r#"{"running":false,"sites":false,"private":false}"#);
+        assert_eq!(State::default().text(&Wishes::default()), r#"{"private":false,"running":false,"sites":false}"#);
     }
 
     #[test]

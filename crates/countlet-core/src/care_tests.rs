@@ -18,6 +18,12 @@ fn app(name: &str) -> Front {
     Front { exe: name.into(), counted: true, site: None }
 }
 
+impl Step {
+    fn is_covered(&self) -> bool {
+        !self.covers.is_empty() && !self.lifted
+    }
+}
+
 /// Noon at the start, and the user has not touched anything for a while.
 struct Bench {
     care: Care,
@@ -149,7 +155,9 @@ fn a_break_starts_the_count_over() {
     b.front(app("b.exe"), 14 * MIN);
     assert_eq!(b.look(14 * MIN).next, Some(36 * MIN), "four minutes are no break");
     assert_eq!(b.notice(50 * MIN), Some(Notice::Break { used: 50 * MIN }));
-    assert_eq!(b.look(51 * MIN).next, Some(49 * MIN), "ignored, it comes again after as much time");
+    assert_eq!(b.look(51 * MIN).next, Some(MIN / 2));
+    assert!(b.notice(51 * MIN + MIN / 2).is_some(), "ignored, it comes once more soon");
+    assert_eq!(b.look(51 * MIN + MIN / 2).next, Some(50 * MIN), "ignored again, it comes after as much time");
     b.care.reply(&Reply::BreakLater, 52 * MIN);
     assert_eq!(b.notice(62 * MIN), Some(Notice::Break { used: 62 * MIN }));
     b.care.stop(63 * MIN);
@@ -342,7 +350,7 @@ fn pausing(change: impl FnOnce(&mut HealthSettings)) -> Bench {
 }
 
 fn is_covered(b: &mut Bench, up: i64) -> bool {
-    b.look(up).cover.is_some()
+    b.look(up).is_covered()
 }
 
 #[test]
@@ -350,7 +358,7 @@ fn the_pause_screen_comes_at_the_limit_instead_of_a_notice() {
     let mut b = pausing(|_| {});
     assert_eq!(b.look(0).next, Some(60 * MIN));
     let step = b.look(60 * MIN);
-    assert_eq!(step.cover, Some(Cover { site: false, name: "a.exe".into(), title: "a".into(), spent: 60 * MIN }));
+    assert_eq!(step.covers, [Cover { site: false, name: "a.exe".into(), title: "a".into(), spent: 60 * MIN }]);
     assert_eq!((step.notice, step.next), (None, Some(HELD)));
     assert!(is_covered(&mut b, 61 * MIN));
 }
@@ -360,15 +368,125 @@ fn the_pause_screen_waits_for_a_pause_the_first_time() {
     let mut b = pausing(|_| {});
     b.idle = 1000;
     let step = b.look(60 * MIN);
-    assert_eq!((step.cover, step.next), (None, Some(4000)));
+    assert_eq!((step.covers.len(), step.next), (0, Some(4000)));
     assert!(!is_covered(&mut b, 62 * MIN));
     assert!(is_covered(&mut b, 63 * MIN), "three minutes at most");
     assert!(is_covered(&mut b, 64 * MIN), "it does not go because the mouse moves");
-    // Another app is free, and coming back does not give more time.
+    // It stays while another app is used, and coming back does not give more time.
     b.front(app("b.exe"), 65 * MIN);
-    assert!(!is_covered(&mut b, 65 * MIN));
+    assert!(is_covered(&mut b, 65 * MIN));
     b.front(app("a.exe"), 66 * MIN);
     assert!(is_covered(&mut b, 66 * MIN));
+}
+
+#[test]
+fn a_limit_that_is_reached_in_the_background_waits_for_its_app() {
+    let mut b = pausing(|_| {});
+    b.care.seed([("a.exe".to_owned(), 70 * MIN)].into(), Default::default(), None, 0);
+    b.front(app("b.exe"), 0);
+    assert_eq!(b.look(MIN), Step::default());
+    b.front(app("a.exe"), 2 * MIN);
+    assert!(!is_covered(&mut b, 2 * MIN));
+    assert!(is_covered(&mut b, 2 * MIN + SETTLED));
+}
+
+#[test]
+fn two_apps_are_covered_at_once_and_lifted_one_by_one() {
+    let mut b = pausing(|s| {
+        s.limits.push(Limit { pause: true, ..limit("b.exe", 10) });
+    });
+    assert!(is_covered(&mut b, 60 * MIN));
+    b.front(app("b.exe"), 61 * MIN);
+    assert_eq!(b.look(71 * MIN).covers.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["a.exe", "b.exe"]);
+    b.care.reply(&Reply::More { site: false, name: "b.exe".into() }, 72 * MIN);
+    assert_eq!(b.look(72 * MIN).covers.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["a.exe"]);
+    assert_eq!(b.look(87 * MIN).covers.len(), 2, "fifteen minutes later");
+    // Nobody is there, and both stay.
+    b.care.stop(88 * MIN);
+    assert_eq!(b.look(200 * MIN).covers.len(), 2);
+    let mut s = b.care.settings().clone();
+    s.limits.remove(0);
+    b.care.set(s.clone());
+    assert_eq!(b.look(200 * MIN).covers.len(), 1);
+    s.on = false;
+    b.care.set(s);
+    assert_eq!(b.look(200 * MIN), Step::default());
+}
+
+fn site_limit(name: &str, mins: u16) -> Limit {
+    Limit { site: true, pause: true, title: name.into(), ..limit(name, mins) }
+}
+
+fn page(browser: &str, site: &str) -> Front {
+    Front { site: Some(site.into()), ..app(browser) }
+}
+
+/// The browser has a limit as an app, and a website in it has its own.
+#[test]
+fn a_website_obeys_its_limit_and_that_of_the_browser() {
+    for turned in [false, true] {
+        let mut limits = vec![Limit { pause: true, ..limit("web.exe", 60) }, site_limit("v.example", 30)];
+        if turned {
+            limits.reverse();
+        }
+        let mut b = Bench::new(on(|s| s.limits = limits));
+        let shown = |b: &mut Bench, up: i64, exe: &str, site: Option<&str>| {
+            let step = b.look(up);
+            cover_of(&step.covers, exe, site).map(|c| c.name.clone())
+        };
+        b.front(page("web.exe", "v.example"), 0);
+        // The limit of the website comes first and leaves the other pages alone.
+        assert_eq!(shown(&mut b, 30 * MIN, "web.exe", Some("v.example")).as_deref(), Some("v.example"));
+        assert_eq!(shown(&mut b, 30 * MIN, "web.exe", Some("other.example")), None);
+        b.front(page("web.exe", "other.example"), 30 * MIN);
+        // Then the browser's covers all of them.
+        for site in [Some("other.example"), Some("v.example"), None] {
+            assert_eq!(shown(&mut b, 60 * MIN, "web.exe", site).as_deref(), Some("web.exe"), "{site:?}");
+        }
+        // The same website in another browser has only its own.
+        assert_eq!(shown(&mut b, 60 * MIN, "fox.exe", Some("v.example")).as_deref(), Some("v.example"));
+        assert_eq!(shown(&mut b, 60 * MIN, "fox.exe", Some("other.example")), None);
+        // Lifting one leaves the other.
+        b.care.reply(&Reply::More { site: false, name: "web.exe".into() }, 61 * MIN);
+        assert_eq!(shown(&mut b, 61 * MIN, "web.exe", Some("v.example")).as_deref(), Some("v.example"));
+        assert_eq!(shown(&mut b, 61 * MIN, "web.exe", Some("other.example")), None);
+        b.care.reply(&Reply::More { site: true, name: "v.example".into() }, 61 * MIN);
+        assert_eq!(shown(&mut b, 61 * MIN, "web.exe", Some("v.example")), None);
+    }
+}
+
+#[test]
+fn one_notifies_and_the_other_covers() {
+    let mut site = site_limit("v.example", 30);
+    site.pause = false;
+    let mut b = Bench::new(on(|s| s.limits = vec![Limit { pause: true, ..limit("web.exe", 30) }, site]));
+    b.front(page("web.exe", "v.example"), 0);
+    let step = b.look(30 * MIN);
+    assert_eq!((step.covers.len(), step.notice.is_some()), (1, true));
+}
+
+#[test]
+fn a_private_window_counts_only_for_the_browser() {
+    let mut b = Bench::new(on(|s| s.limits = vec![limit("web.exe", 30), site_limit("v.example", 1)]));
+    b.front(app("web.exe"), 0);
+    let step = b.look(30 * MIN);
+    assert_eq!((step.covers.len(), step.notice.is_some()), (0, true));
+}
+
+#[test]
+fn a_limit_for_an_address_holds_for_everything_below_it() {
+    let mut b = Bench::new(on(|s| s.limits = vec![site_limit("g.example", 30), site_limit("g.example/images", 10)]));
+    let time = |b: &Bench, name: &str, up: i64| b.care.spent(&site_limit(name, 1), up) / MIN;
+    b.front(page("web.exe", "mail.g.example"), 0);
+    b.front(page("fox.exe", "g.example/images/a"), 10 * MIN);
+    b.front(page("web.exe", "notg.example"), 15 * MIN);
+    assert_eq!((time(&b, "g.example", 20 * MIN), time(&b, "g.example/images", 20 * MIN)), (15, 5));
+    b.front(page("web.exe", "g.example/images"), 20 * MIN);
+    let step = b.look(25 * MIN);
+    assert_eq!(cover_of(&step.covers, "web.exe", Some("g.example/images")).unwrap().name, "g.example/images");
+    assert!(cover_of(&step.covers, "web.exe", Some("g.example")).is_none());
+    let step = b.look(35 * MIN);
+    assert_eq!(cover_of(&step.covers, "web.exe", Some("g.example/images")).unwrap().name, "g.example", "the wider one");
 }
 
 #[test]
@@ -389,16 +507,16 @@ fn no_limit_until_midnight() {
         let mut b = pausing(|s| s.limits[0].pause = pause);
         let mut s = b.care.settings().clone();
         let step = b.look(60 * MIN);
-        assert_eq!((step.cover.is_some(), step.notice.is_some()), (pause, !pause));
+        assert_eq!((!step.covers.is_empty(), step.notice.is_some()), (pause, !pause));
         s.limits[0].free_until = Some(12 * 60 * MIN);
         b.care.set(s.clone());
         let step = b.look(70 * MIN);
-        assert_eq!((step.cover, step.notice), (None, None));
+        assert_eq!((step.covers.len(), step.notice), (0, None));
         // The user wants the limit back.
         s.limits[0].free_until = None;
         b.care.set(s);
         let step = b.look(80 * MIN);
-        assert_eq!((step.cover.is_some(), step.notice.is_some()), (pause, !pause));
+        assert_eq!((!step.covers.is_empty(), step.notice.is_some()), (pause, !pause));
     }
     let mut l = limit("a.exe", 60);
     l.free_until = Some(100 * 60 * MIN);
@@ -411,12 +529,17 @@ fn no_pause_screen_while_the_user_must_not_be_disturbed() {
     let mut b = pausing(|_| {});
     b.disturbed = true;
     let step = b.look(60 * MIN);
-    assert_eq!((step.cover, step.next), (None, Some(HELD)));
+    assert_eq!((step.covers.len(), step.next), (0, Some(HELD)));
     b.disturbed = false;
     assert!(is_covered(&mut b, 61 * MIN));
     // A call begins.
     b.disturbed = true;
-    assert!(!is_covered(&mut b, 62 * MIN));
+    let step = b.look(62 * MIN);
+    assert!(step.lifted && step.covers.len() == 1);
+    // It ends while another app is in front.
+    b.front(app("b.exe"), 63 * MIN);
+    b.disturbed = false;
+    assert!(is_covered(&mut b, 64 * MIN));
 }
 
 #[test]
@@ -427,7 +550,9 @@ fn the_pause_screen_for_a_website_leaves_the_others_alone() {
     b.front(site("x.y"), 5 * MIN);
     assert!(is_covered(&mut b, 6 * MIN));
     b.front(site("other.z"), 7 * MIN);
-    assert!(!is_covered(&mut b, 7 * MIN));
+    let step = b.look(7 * MIN);
+    assert!(cover_of(&step.covers, "a.exe", Some("other.z")).is_none());
+    assert!(cover_of(&step.covers, "a.exe", Some("x.y")).is_some(), "another window may still show it");
 }
 
 #[test]
@@ -457,5 +582,54 @@ fn nothing_else_is_said_over_the_pause_screen() {
     let mut b = pausing(|s| (s.regular_on, s.regular_secs) = (true, 60));
     b.look(59 * MIN);
     let step = b.look(60 * MIN);
-    assert!(step.cover.is_some() && step.spent.is_none());
+    assert!(!step.covers.is_empty() && step.spent.is_none());
+}
+
+#[test]
+fn a_covered_app_in_the_background_does_not_silence_the_others() {
+    let mut b = pausing(|s| (s.regular_on, s.regular_secs) = (true, 60));
+    b.look(60 * MIN);
+    b.front(app("b.exe"), 60 * MIN);
+    b.look(60 * MIN);
+    assert_eq!(b.pill(61 * MIN), Some(60));
+}
+
+#[test]
+fn a_break_that_is_overdue_is_said_as_soon_as_the_reminder_is_on() {
+    let mut b = Bench::new(on(|s| s.limits = vec![limit("a.exe", 60)]));
+    b.idle = 0;
+    b.front(app("a.exe"), 0);
+    assert!(b.notice(63 * MIN).is_none(), "a limit waits for a pause");
+    assert!(b.notice(66 * MIN).is_some());
+    let mut s = b.care.settings().clone();
+    (s.break_on, s.break_mins) = (true, 50);
+    b.care.set(s.clone());
+    assert_eq!(b.notice(66 * MIN), Some(Notice::Break { used: 66 * MIN }), "neither a pause nor the distance matters");
+    // The second one comes within two minutes, although the user goes on typing.
+    let mut up = 66 * MIN;
+    while b.notice(up).is_none() {
+        up += 1000;
+    }
+    assert!((MIN..2 * MIN).contains(&(up - 66 * MIN)), "{up}");
+    // Do not disturb holds it back all the same.
+    s.break_mins = 40;
+    b.disturbed = true;
+    b.care.set(s);
+    assert_eq!(b.look(70 * MIN), Step { next: Some(MIN), ..Step::default() });
+}
+
+#[test]
+fn break_reminders_closer_than_the_usual_distance() {
+    let mut b = Bench::new(on(|s| (s.break_on, s.break_mins) = (true, 2)));
+    b.front(app("a.exe"), 0);
+    let mut said = Vec::new();
+    for up in (0..12 * MIN).step_by(1000) {
+        if b.notice(up).is_some() {
+            said.push(up / 1000);
+        }
+    }
+    assert_eq!(said, [120, 210, 330, 420, 540, 630]);
+    // Seen: no second one.
+    b.care.reply(&Reply::BreakSeen, 12 * MIN);
+    assert_eq!(b.look(12 * MIN).next, Some(2 * MIN));
 }

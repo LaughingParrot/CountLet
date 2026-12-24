@@ -1,6 +1,9 @@
 //! The user's own alert sound: choosing a file, and keeping a copy that Windows can always play.
 
-use super::hub::{tell, News};
+use super::{
+    choose::{self, Com, Wanted},
+    hub::{tell, News},
+};
 use countlet_core::replace_file;
 use std::path::{Path, PathBuf};
 use windows::{
@@ -9,7 +12,6 @@ use windows::{
         Foundation::HWND,
         Media::MediaFoundation::*,
         System::Com::*,
-        UI::Shell::{Common::COMDLG_FILTERSPEC, FileOpenDialog, IFileOpenDialog, FOS_FILEMUSTEXIST, SIGDN_FILESYSPATH},
     },
 };
 
@@ -28,8 +30,8 @@ pub fn choose(owner: HWND, to: PathBuf) -> bool {
     });
     let owner = owner.0 as usize;
     let work = move || {
-        let _com = Com::start(COINIT_APARTMENTTHREADED);
-        let result = match ask(HWND(owner as *mut _)) {
+        let wanted = Wanted { title: w!("Choose an alert sound"), kind: w!("Sounds"), files: FILTER, others: true };
+        let result = match choose::file(HWND(owner as *mut _), &wanted) {
             None => Ok(None),
             Some(file) => copy(&file, &to).map(|()| Some(name_of(&file))),
         };
@@ -40,41 +42,6 @@ pub fn choose(owner: HWND, to: PathBuf) -> bool {
 
 fn name_of(file: &Path) -> String {
     file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-}
-
-struct Com(bool);
-
-impl Com {
-    fn start(kind: COINIT) -> Self {
-        Com(unsafe { CoInitializeEx(None, kind) }.is_ok())
-    }
-}
-
-impl Drop for Com {
-    fn drop(&mut self) {
-        if self.0 {
-            unsafe { CoUninitialize() };
-        }
-    }
-}
-
-fn ask(owner: HWND) -> Option<PathBuf> {
-    unsafe {
-        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        let types = [
-            COMDLG_FILTERSPEC { pszName: w!("Sounds"), pszSpec: FILTER },
-            COMDLG_FILTERSPEC { pszName: w!("All files"), pszSpec: w!("*.*") },
-        ];
-        let _ = dialog.SetFileTypes(&types);
-        let _ = dialog.SetTitle(w!("Choose an alert sound"));
-        let _ = dialog.SetOptions(dialog.GetOptions().unwrap_or_default() | FOS_FILEMUSTEXIST);
-        // Also fails when the user cancels.
-        dialog.Show(Some(owner)).ok()?;
-        let path = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        let text = path.to_string();
-        CoTaskMemFree(Some(path.0 as *const _));
-        text.ok().map(PathBuf::from)
-    }
 }
 
 /// Writes the start of any sound or video file as a plain wave file. The old copy stays if this fails.

@@ -38,9 +38,12 @@ fn with_a_limit(d: &Desk) {
     d.open();
 }
 
+fn game(site: bool) -> Cover {
+    Cover { site, name: "game.exe".into(), title: "Game".into(), spent: 60 * MIN }
+}
+
 fn cover(d: &Desk, site: bool) {
-    let c = Cover { site, name: "game.exe".into(), title: "Game".into(), spent: 60 * MIN };
-    tell(d, Report::Cover(Some((c, d.win.others().0 as isize))));
+    tell(d, Report::Covers(vec![(game(site), d.win.others().0 as isize)]));
 }
 
 fn is_free(d: &Desk) -> bool {
@@ -85,9 +88,15 @@ scenario!(the_times_of_the_reminders_stay_within_bounds, closed |d| {
     d.close_settings();
     assert_eq!(d.kept().health.regular_secs, 420);
     d.open_settings();
-    d.live(|l| l.invoke_choose_break(1));
-    d.live(|l| l.invoke_choose_break(99));
-    d.live(|l| l.invoke_choose_break(-1));
+    for (typed, mins) in [((0, 0), 1), ((99, 99), 720), ((-1, 5), 5), ((1, 25), 85)] {
+        d.live(|l| l.invoke_type_break(typed.0, typed.1));
+        assert_eq!(d.live(|l| (l.get_break_hours(), l.get_break_minutes())), typed, "as it is typed");
+        d.live(|l| l.invoke_end_break());
+        assert_eq!(d.kept().health.break_mins, mins, "{typed:?}");
+    }
+    d.live(|l| l.invoke_type_break(0, 30));
+    d.close_settings();
+    d.open_settings();
     d.live(|l| l.invoke_set_break(true));
     d.live(|l| l.invoke_set_care_calls(false));
     d.live(|l| l.invoke_set_care_full(false));
@@ -172,6 +181,38 @@ scenario!(a_limit_is_said_and_can_be_lifted_for_today, closed |d| {
     tell(d, Report::Notice(at_limit("game.exe")));
     d.answer_card(false);
     assert!(d.kept().health.limits.is_empty());
+});
+
+scenario!(limits_for_what_is_not_in_the_lists, closed |d| {
+    d.prepare(|s| (s.usage.on, s.health.on) = (true, true));
+    d.open();
+    d.open_settings();
+    // As the window for a new limit does when it opens.
+    d.live(|l| l.invoke_check_rules(0, "".into(), "".into()));
+    let limits = || d.kept().health.limits.iter().map(|l| (l.name.clone(), l.title.clone())).collect::<Vec<_>>();
+    let found = || d.live(|l| (l.get_found_kind(), l.get_found()));
+    d.live(|l| l.invoke_browse_app());
+    assert_eq!(d.win.chooses.get(), 1);
+    d.news(News::AppChosen(Err("Choose an app file that ends in .exe")));
+    assert_eq!(d.said(), "Choose an app file that ends in .exe");
+    d.news(News::AppChosen(Ok(KnownApp { exe: "New.exe".into(), name: "New".into() })));
+    assert_eq!(found(), (0, 0));
+    d.live(|l| l.invoke_add_limit(0, l.get_found(), 0, true));
+    let name = |text: &str| d.live(|l| l.invoke_name_site(text.into()));
+    assert!(name("not a site").starts_with("Enter a website"));
+    assert_eq!(name("https://www.Google.com/Images/?q=1"), "");
+    assert_eq!((found(), d.live(|l| l.get_sites()).row_data(0).unwrap().name), ((1, 0), "google.com/images".into()));
+    d.live(|l| l.invoke_add_limit(1, 0, 0, false));
+    assert_eq!(limits(), [("new.exe".into(), "New".into()), ("google.com/images".to_owned(), "google.com/images".to_owned())]);
+    d.draw();
+});
+
+scenario!(a_break_reminder_that_was_closed_does_not_come_again, |d| {
+    tell(d, Report::Notice(Notice::Break { used: 50 * MIN }));
+    d.card().unwrap().invoke_answered(2);
+    d.settle();
+    assert!(d.card().is_none());
+    assert_eq!(d.state(), State::Ready, "no break has begun");
 });
 
 scenario!(notices_wait_for_each_other, |d| {
@@ -277,8 +318,45 @@ scenario!(the_pause_screen_and_its_three_ways_out, closed |d| {
     d.cover().unwrap().invoke_close_app();
     d.run(SECOND);
     assert!(d.win.other.borrow().is_none(), "the app was asked to close");
-    tell(d, Report::Cover(None));
+    tell(d, Report::Covers(Vec::new()));
     assert!(d.cover().is_none());
+});
+
+scenario!(several_pause_screens_stay_on_their_windows, closed |d| {
+    with_a_limit(d);
+    let place = Rect::new(200, 100, 800, 600);
+    let next = || {
+        d.win.show_above(place, None);
+        d.win.others().0 as isize
+    };
+    let (first, second, web) = (next(), next(), next());
+    let film = Cover { site: true, name: "film.example".into(), title: "film.example".into(), spent: 30 * MIN };
+    // Two windows of one app, and a website in a third one.
+    let all = vec![(game(false), first), (game(false), second), (film.clone(), web)];
+    tell(d, Report::Covers(all.clone()));
+    let open = d.covers();
+    assert_eq!(open.iter().map(|c| c.get_site()).collect::<Vec<_>>(), [false, false, true]);
+    // Another app comes to the front: the same screens stay open.
+    d.win.show_above(place, None);
+    tell(d, Report::Covers(all.clone()));
+    d.news(News::Covered);
+    assert_eq!(d.covers().len(), 3);
+    drop(open);
+    // One window closes in the background.
+    d.win.close_app(windows::Win32::Foundation::HWND(second as _));
+    d.news(News::Covered);
+    tell(d, Report::Covers(vec![all[0].clone(), all[2].clone()]));
+    assert_eq!(d.covers().len(), 2);
+    // More time for the app lifts its screen and leaves that of the website.
+    d.covers()[0].invoke_more();
+    d.settle();
+    assert_eq!(d.covers().iter().map(|c| c.get_site()).collect::<Vec<_>>(), [true]);
+    // Then the limit of the browser itself is reached, whose screen takes the place of the smaller one.
+    tell(d, Report::Covers(vec![(Cover { name: "web.exe".into(), ..game(false) }, web)]));
+    assert_eq!(d.covers().iter().map(|c| c.get_site()).collect::<Vec<_>>(), [false]);
+    d.covers()[0].invoke_close_app();
+    d.run(SECOND);
+    assert!(!d.win.is_other(windows::Win32::Foundation::HWND(web as _)), "exactly this window was asked to close");
 });
 
 scenario!(the_covered_app_is_moved_minimised_or_gone, |d| {

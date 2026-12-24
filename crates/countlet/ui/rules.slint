@@ -31,6 +31,12 @@ export component Exclusions inherits Rectangle {
     property <length> line: two.preferred-height - one.preferred-height;
     property <int> saved: Live.rules-saved;
     changed saved => { done(); }
+    property <int> turn: Live.found-turn;
+    changed turn => { if (kind == 0 && Live.found-kind == 0) { add-found(Live.found); } }
+    function add-found(i: int) {
+        take(Live.add-rule(kind, i, kind == 0 ? app-text : site-text));
+        input.text = kind == 0 ? app-text : site-text;
+    }
 
     function check() { Live.check-rules(kind, app-text, site-text); }
     function show(which: int) {
@@ -85,7 +91,8 @@ export component Exclusions inherits Rectangle {
                     TouchArea { clicked => { if (kind != i) { show(i); } } }
                 }
             }
-            TextButton { x: parent.width - self.width - 24px; y: 81px; text: adding ? "Back to rules" : "Add from list"; clicked => { adding = !adding; } }
+            from-list := TextButton { x: parent.width - self.width - 24px; y: 81px; text: adding ? "Back to rules" : "Add from list"; clicked => { adding = !adding; } }
+            if kind == 0: TextButton { x: from-list.x - self.width - 8px; y: 81px; text: "Browse…"; clicked => { Live.browse-app(); } }
 
             sheet := Rectangle {
                 x: 24px;
@@ -188,7 +195,7 @@ export component Exclusions inherits Rectangle {
                             Label { x: 0px; width: parent.width * 0.5; text: e.name; overflow: elide; }
                             Label { x: parent.width * 0.5 + 8px; width: parent.width * 0.5 - 90px; text: e.file; font-size: 12px; color: Theme.text3; overflow: elide; }
                             if e.excepted: Label { x: parent.width - self.width - 6px; text: about == 0 ? "Excluded" : "Added"; font-size: 12.5px; color: Theme.accent-text; }
-                            if !e.excepted: TextButton { x: parent.width - self.width; y: 5px; height: 28px; text: "Add"; clicked => { take(Live.add-rule(kind, i, kind == 0 ? app-text : site-text)); input.text = kind == 0 ? app-text : site-text; } }
+                            if !e.excepted: TextButton { x: parent.width - self.width; y: 5px; height: 28px; text: "Add"; clicked => { add-found(i); } }
                             Rectangle { y: 37px; height: 1px; background: Theme.line; }
                         }
                     }

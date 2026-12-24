@@ -4,7 +4,7 @@ use crate::{
     diag,
     parts::{message::Speaker, saved::Saved, tray_icon::TrayIcon},
     signal::Me,
-    usage::{figures::Reach, AppRow, Ask, Report, Usage},
+    usage::{figures::Reach, store::KnownApp, AppRow, Ask, Report, Usage},
     win::{clock, hub::{self, News}, link},
 };
 use countlet_core::{
@@ -30,17 +30,49 @@ pub struct Known {
     /// The file names of the browsers whose extension is connected.
     pub browsers: RefCell<Vec<String>>,
     pub trouble: Cell<&'static str>,
+    /// What the user has named, as long as nothing was recorded for it.
+    named_apps: RefCell<Vec<KnownApp>>,
+    named_sites: RefCell<Vec<String>>,
 }
 
 impl Known {
     pub fn take(&self, r: &Report) {
         match r {
-            Report::Apps(rows) => drop(self.apps.replace(rows.clone())),
-            Report::Sites(names) => drop(self.sites.replace(names.clone())),
+            Report::Apps(rows) => {
+                let named = &mut *self.named_apps.borrow_mut();
+                named.retain(|a| !rows.iter().any(|r| r.app.exe.eq_ignore_ascii_case(&a.exe)));
+                let named = named.iter().map(|app| AppRow { app: app.clone(), recorded: false });
+                self.apps.replace(named.chain(rows.iter().cloned()).collect());
+            }
+            Report::Sites(names) => {
+                let named = &mut *self.named_sites.borrow_mut();
+                named.retain(|s| !names.contains(s));
+                self.sites.replace(named.iter().chain(names).cloned().collect());
+            }
             Report::Browsers(exes) => drop(self.browsers.replace(exes.clone())),
             Report::Trouble(why) => self.trouble.set(why.unwrap_or_default()),
             _ => {}
         }
+    }
+
+    /// Puts an app into the list, unless it is there already. Gives its place.
+    pub fn add_app(&self, app: KnownApp) -> usize {
+        let mut apps = self.apps.borrow_mut();
+        apps.iter().position(|r| r.app.exe.eq_ignore_ascii_case(&app.exe)).unwrap_or_else(|| {
+            self.named_apps.borrow_mut().insert(0, app.clone());
+            apps.insert(0, AppRow { app, recorded: false });
+            0
+        })
+    }
+
+    /// The same for a website.
+    pub fn add_site(&self, site: String) -> usize {
+        let mut sites = self.sites.borrow_mut();
+        sites.iter().position(|s| *s == site).unwrap_or_else(|| {
+            self.named_sites.borrow_mut().insert(0, site.clone());
+            sites.insert(0, site);
+            0
+        })
     }
 }
 
@@ -169,9 +201,9 @@ impl Tracking {
         self.usage.borrow().reply(a);
     }
 
-    /// The app under the pause screen is about to be asked to close.
-    pub fn closes_covered(&self) {
-        self.usage.borrow().closes_covered();
+    /// The app of this window under a pause screen is about to be asked to close.
+    pub fn closes_covered(&self, window: isize) {
+        self.usage.borrow().closes_covered(window);
     }
 
     /// Writes what is left, before CountLet ends.
@@ -203,6 +235,9 @@ impl Tracking {
                 self.linked.set(None);
                 self.speaker.say("Couldn't connect CountLet to your browsers");
             }
+            if on {
+                diag::check(Problem::LinkExtension, link::refresh_extension(&folder));
+            }
         }
     }
 
@@ -211,5 +246,30 @@ impl Tracking {
         let folder = self.browser_folder()?;
         let done = link::write_extension(&folder, true).and_then(|_| link::write_extension(&folder, false));
         diag::check(Problem::LinkExtension, done)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn app(exe: &str) -> KnownApp {
+        KnownApp { exe: exe.into(), name: exe.into() }
+    }
+
+    #[test]
+    fn what_the_user_names_stays_in_the_lists() {
+        let k = Known::default();
+        k.take(&Report::Apps(vec![AppRow { app: app("a.exe"), recorded: true }]));
+        k.take(&Report::Sites(vec!["a.org".into()]));
+        assert_eq!([k.add_app(app("A.EXE")), k.add_app(app("new.exe")), k.add_app(app("new.exe"))], [0, 0, 0]);
+        assert_eq!([k.add_site("b.org/x".into()), k.add_site("a.org".into())], [0, 1]);
+        // The lists are read again, and later something is recorded for the new app.
+        k.take(&Report::Apps(vec![AppRow { app: app("a.exe"), recorded: true }]));
+        k.take(&Report::Sites(vec!["a.org".into()]));
+        assert_eq!((k.apps.borrow().len(), k.sites.borrow().clone()), (2, vec!["b.org/x".to_owned(), "a.org".into()]));
+        let rows = ["a.exe", "New.exe"].map(|e| AppRow { app: app(e), recorded: true }).to_vec();
+        k.take(&Report::Apps(rows.clone()));
+        assert_eq!(*k.apps.borrow(), rows);
     }
 }

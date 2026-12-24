@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Live, AppEntry, NightRow } from "live.slint";
-import { DropDown, DurationBoxes, Icon, IconButton, Label, TextButton, Toggle } from "controls.slint";
+import { DropDown, DurationBoxes, Icon, IconButton, Label, TextButton, TextField, TimeBoxes, Toggle } from "controls.slint";
 import { Page, Row } from "page.slint";
 import { Overlay, ScrollMark, Sheet } from "overlay.slint";
 
@@ -33,9 +33,19 @@ export component Reminders inherits Page {
     Row {
         y: 147px;
         name: "Break reminder";
-        detail: "After continuous use without a break";
+        detail: "After continuous use without a break. Repeats until you take one";
         enabled: on;
-        DropDown { x: parent.width - self.width - 48px; width: 112px; choices: Live.break-choices; current: Live.break-choice; enabled: on && Live.break-on; chosen(i) => { Live.choose-break(i); } }
+        TimeBoxes {
+            x: parent.width - 48px - self.width;
+            y: 15px;
+            width: self.preferred-width;
+            height: 30px;
+            hours: Live.break-hours;
+            minutes: Live.break-minutes;
+            enabled: on && Live.break-on;
+            typed(h, m) => { Live.type-break(h, m); }
+            done => { Live.end-break(); }
+        }
         Toggle { x: parent.width - self.width; on: Live.break-on; enabled: on; switched(on) => { Live.set-break(on); } }
     }
     Row {
@@ -251,6 +261,13 @@ export component AddLimit inherits Rectangle {
     property <int> choice: 3;
     property <int> how;
     property <[AppEntry]> entries: kind == 0 ? Live.apps : Live.sites;
+    property <string> wrong;
+    property <int> turn: Live.found-turn;
+    changed turn => {
+        kind = Live.found-kind;
+        picked = Live.found;
+        list.content-y = min(0px, max(list.height - list.content-height, -Live.found * 38px));
+    }
     init => {
         Live.list-apps();
         Live.list-sites();
@@ -281,14 +298,28 @@ export component AddLimit inherits Rectangle {
                     accessible-role: tab;
                     accessible-label: name;
                     Label { text: name; font-size: 13px; strong: kind == i; color: kind == i ? Theme.text : Theme.text2; }
-                    TouchArea { clicked => { kind = i; picked = -1; list.content-y = 0px; } }
+                    TouchArea { clicked => { kind = i; picked = -1; wrong = ""; list.content-y = 0px; } }
                 }
+            }
+            if kind == 0: TextButton { x: parent.width - self.width - 24px; y: 79px; text: "Browse…"; clicked => { Live.browse-app(); } }
+            if kind == 1: site := TextField {
+                function add() {
+                    wrong = Live.name-site(self.text);
+                    if (wrong == "") { self.text = ""; }
+                }
+                x: 206px;
+                y: 79px;
+                width: parent.width - 206px - 24px - 62px;
+                hint: "Or enter a website address";
+                edited => { wrong = ""; }
+                accepted => { add(); }
+                TextButton { x: parent.width + 8px; width: 54px; text: "Add"; enabled: site.text != ""; clicked => { site.add(); } }
             }
             Rectangle {
                 x: 24px;
                 y: 120px;
                 width: parent.width - 48px;
-                height: parent.height - 120px - 114px;
+                height: parent.height - 120px - 114px - (note.text == "" ? 0px : 40px);
                 border-radius: 6px;
                 background: Theme.box;
                 clip: true;
@@ -315,6 +346,16 @@ export component AddLimit inherits Rectangle {
                     }
                 }
                 ScrollMark { x: parent.width - 7px; y: 3px; height: parent.height - 6px; content: list.content-height; at: list.content-y; }
+            }
+            note := Label {
+                x: 24px;
+                y: parent.height - 146px;
+                width: parent.width - 48px;
+                height: 34px;
+                wrap: word-wrap;
+                font-size: 12.5px;
+                color: wrong != "" ? Theme.danger : Theme.text2;
+                text: wrong != "" ? wrong : kind == 0 ? "" : !Live.save-sites ? "Limits for websites need website tracking. You can turn it on under Usage tracking." : Live.browsers == "" ? "No browser is connected. The limit works as soon as the CountLet extension is." : "A limit also covers everything below its address.";
             }
             Label { x: 24px; y: parent.height - 97px; height: 30px; text: "Limit for each day"; }
             DropDown { x: parent.width - self.width - 146px; y: parent.height - 97px; width: 128px; choices: Live.limit-choices; current: choice; chosen(i) => { choice = i; } }

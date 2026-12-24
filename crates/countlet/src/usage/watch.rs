@@ -14,12 +14,12 @@ use crate::win::{
     bars, clock,
     hush::{self, Hush, Scene},
     link, mic,
-    program::{behind, owner, Program, Seen},
+    program::{behind, each_window, owner, Program, Seen},
     window,
 };
 use countlet_core::{
-    browser::{Message, Shown, State},
-    care::{Care, Cover, Moment, REST},
+    browser::{is_within, Message, Shown, State, Wishes},
+    care::{cover_of, Care, Cover, Moment, REST},
     health::Problem,
     report,
     settings::{HealthSettings, Keep, UsageSettings},
@@ -36,10 +36,9 @@ use std::{
     },
 };
 use windows::{
-    core::{BOOL, PCWSTR},
+    core::PCWSTR,
     Win32::{
         Foundation::{HANDLE, HWND, INVALID_HANDLE_VALUE, LPARAM, LRESULT, WPARAM},
-        Graphics::Dwm::{DwmGetWindowAttribute, DWMWA_CLOAKED},
         System::{
             Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED},
             LibraryLoader::GetModuleHandleW,
@@ -279,14 +278,16 @@ struct Thread<T> {
     stops: u64,
     /// The app for which the pill was shown, and when.
     pill: Option<(String, i64)>,
-    /// The website or app, its name and the window under the pause screen.
-    cover: Option<(bool, String, isize)>,
+    /// What was told to be covered: website or app, its name, and the window.
+    covers: Vec<(bool, String, isize)>,
     /// Works once there was something to make quiet.
     hush: Option<Hush>,
-    /// The browser connections and sites whose tabs were muted.
-    quiet_sites: Vec<(isize, String)>,
-    /// The app under the pause screen was asked to close, and has its sound back until then.
-    closing: Option<i64>,
+    /// The sites whose tabs are to be quiet.
+    quiet: Vec<String>,
+    /// What each browser connection was told.
+    wished: HashMap<isize, Wishes>,
+    /// The window under a pause screen that was asked to close, and until when its app has its sound back.
+    closing: Option<(isize, i64)>,
 }
 
 impl<T: Fn(Report)> Thread<T> {
@@ -314,9 +315,10 @@ impl<T: Fn(Report)> Thread<T> {
             stale: true,
             stops: 0,
             pill: None,
-            cover: None,
+            covers: Vec::new(),
             hush: None,
-            quiet_sites: Vec::new(),
+            quiet: Vec::new(),
+            wished: HashMap::new(),
             closing: None,
         }
     }
@@ -372,6 +374,7 @@ impl<T: Fn(Report)> Thread<T> {
                 self.look();
             }
             self.attend();
+            self.wish();
         }
     }
 
@@ -504,21 +507,20 @@ impl<T: Fn(Report)> Thread<T> {
     }
 
     fn browser(&mut self, news: link::News) {
-        let relay = news.relay;
-        let gone = news.said.is_none();
         let changed = match news.said {
             None => self.browsers.gone(news.relay),
             Some((_, Message::Ask)) if !self.ready => false,
             Some((exe, Message::Ask)) => self.browsers.heard(news.relay, &exe, None),
-            Some((exe, Message::Page(page))) => self.browsers.heard(news.relay, &exe, Some(page)),
+            Some((exe, Message::Page(page, number))) => self.browsers.heard(news.relay, &exe, Some((page, number))),
+            Some((_, Message::Left(number))) => {
+                self.browsers.left(news.relay, number);
+                false
+            }
         };
         if changed {
             (self.tell)(Report::Browsers(self.browsers.names()));
-            self.quiet_sites.retain(|(r, _)| *r != relay);
-            if !gone {
-                // An earlier CountLet may have left tabs muted.
-                link::hush_none(relay);
-            }
+            let there = self.browsers.relays();
+            self.wished.retain(|r, _| there.contains(r));
         }
         self.browse(false);
     }
@@ -528,6 +530,10 @@ impl<T: Fn(Report)> Thread<T> {
         let exe = self.watcher.exe().map(str::to_owned);
         // The taskbar or a menu of Windows may cover the browser for a moment.
         let settled = asked && matches!(behind(unsafe { GetForegroundWindow() }), Seen::App(p) if Some(&p.exe) == exe.as_ref());
+        let front = window::whole_app(self.front);
+        if let Some(exe) = exe.as_deref().filter(|_| window::whole_app(unsafe { GetForegroundWindow() }) == front) {
+            self.browsers.is_shown_in(front.0 as isize, exe);
+        }
         match self.browsers.now(exe.as_deref(), settled, now().at) {
             Showing::Known(shown, since) => self.watcher.shows(shown, since),
             // Once is enough: a change of window starts it again.
@@ -573,70 +579,96 @@ impl<T: Fn(Report)> Thread<T> {
             self.pill = self.watcher.exe().map(|exe| (exe.to_owned(), t.at.up));
             (self.tell)(Report::Pill { secs, window: self.front.0 as isize });
         }
-        self.cover(step.cover);
-        self.closing = self.closing.filter(|until| t.at.up < *until);
+        self.quiet = quiet_sites(&step.covers, step.lifted, self.watcher.in_front().and_then(|f| f.site));
+        self.cover(if step.lifted { Vec::new() } else { step.covers });
+        self.closing = self.closing.filter(|(_, until)| t.at.up < *until);
         self.hush();
         if let Some(n) = step.notice {
             (self.tell)(Report::Notice(n));
         }
-        let next = step.next.into_iter().chain(self.closing.map(|until| until - t.at.up)).min();
+        let next = step.next.into_iter().chain(self.closing.map(|(_, until)| until - t.at.up)).min();
         self.set_timer(CARE, next.map(|ms| ms.clamp(10, 3_600_000) as u32));
     }
 
-    /// Only what is under the pause screen becomes quiet. It stays so until that may be used again.
+    /// Only what is under a pause screen becomes quiet. It stays so until that may be used again.
     fn hush(&mut self) {
-        let front = self.watcher.in_front();
-        if let Some((app, site)) = front.as_ref().and_then(|f| Some((&f.exe, f.site.as_ref()?))) {
-            let covered = self.cover.as_ref().is_some_and(|c| c.0);
-            let known = self.browsers.telling(app).map(|relay| (relay, site.clone()));
-            if let Some(k) = known.filter(|k| self.quiet_sites.contains(k) != covered) {
-                link::hush(k.0, site, covered);
-                if covered {
-                    self.quiet_sites.push(k);
-                } else {
-                    self.quiet_sites.retain(|q| *q != k);
-                }
-            }
-        }
+        let apps: Vec<isize> = self.covers.iter().filter(|c| !c.0).map(|c| c.2).collect();
         if self.hush.is_none() {
             let Some(file) = self.path.parent().map(hush::file_in) else { return };
-            if self.cover.as_ref().is_none_or(|c| c.0) && !file.exists() {
+            if apps.is_empty() && !file.exists() {
                 return;
             }
             self.hush = Hush::start(file);
         }
-        let scene = match (&self.cover, front) {
-            // The user is away. What played has stopped, so there is nothing to look after.
-            (_, None) => Scene::Away,
-            // Windows would open an app muted if it closes muted.
-            (Some(_), Some(f)) if self.closing.is_some() => Scene::Open(f.exe),
-            // The extension does what is needed for a website. The browser stays as it is.
-            (Some((true, ..)), Some(f)) => Scene::Open(f.exe),
-            (Some(c), _) => Scene::Covered(c.2),
-            (None, Some(f)) => Scene::Open(f.exe),
+        let scene = match self.watcher.in_front() {
+            None => Scene::default(),
+            Some(f) => {
+                let in_front = self.covers.iter().any(|c| !c.0 && c.1.eq_ignore_ascii_case(&f.exe));
+                // Windows would open an app muted if it closes muted.
+                let closing = self.closing.map(|(w, _)| w);
+                let leaves = closing.and_then(|w| match behind(HWND(w as *mut c_void)) {
+                    Seen::App(p) => Some(p.exe),
+                    _ => None,
+                });
+                let open = leaves.into_iter().chain((!in_front).then_some(f.exe)).collect();
+                Scene { covered: apps.into_iter().filter(|w| Some(*w) != closing).collect(), open, in_front }
+            }
         };
         if let Some(h) = &mut self.hush {
             h.show(scene);
         }
     }
 
+    /// Tells every browser what it has to know, when that has changed. One that did not hear it is told again.
+    fn wish(&mut self) {
+        let wishes = Wishes { parts: self.parts(), quiet: self.quiet.clone() };
+        for relay in self.browsers.relays() {
+            let old = self.wished.get(&relay);
+            // It may have muted tabs for an earlier CountLet, so it hears even that there is nothing.
+            if old != Some(&wishes) && link::wish(relay, &wishes) {
+                self.wished.insert(relay, wishes.clone());
+            }
+        }
+    }
+
+    /// The parts of websites that the user has named.
+    fn parts(&self) -> Vec<String> {
+        let limits = self.health.limits.iter().filter(|l| self.health.on && l.site && l.name.contains('/'));
+        limits.map(|l| l.name.clone()).collect()
+    }
+
     /// Nothing is covered any more, whatever is in front.
     fn give_sound_back(&mut self) {
-        for (relay, _) in self.quiet_sites.drain(..) {
-            link::hush_none(relay);
-        }
+        self.quiet.clear();
+        self.wish();
         if let Some(h) = self.hush.take() {
             h.end();
         }
     }
 
-    /// Tells it only when something changes.
-    fn cover(&mut self, c: Option<Cover>) {
-        let window = window::whole_app(self.front).0 as isize;
-        let new = c.as_ref().map(|c| (c.site, c.name.clone(), window));
-        if self.cover != new {
-            self.cover = new;
-            (self.tell)(Report::Cover(c.map(|c| (c, window))));
+    /// Finds the windows that belong under a pause screen. Tells it only when something changes.
+    fn cover(&mut self, covers: Vec<Cover>) {
+        let mut all = Vec::new();
+        if !covers.is_empty() {
+            let was = std::mem::take(&mut self.covers);
+            // One on another virtual desktop keeps its pause screen.
+            let hidden = |w: HWND| was.iter().any(|c| c.2 == w.0 as isize);
+            self.browsers.keep_windows(link::exists);
+            each_window(hidden, |window, p| {
+                let id = window.0 as isize;
+                let excepted = self.watcher.settings().is_excepted(&p.exe);
+                if let Some(c) = cover_of(&covers, &p.exe, self.browsers.site_in(id)).filter(|_| !excepted) {
+                    all.push((c.clone(), id));
+                }
+            });
+            self.covers = was;
+        }
+        // Another order of the windows is no change.
+        all.sort_by_key(|(_, window)| *window);
+        let new: Vec<_> = all.iter().map(|(c, window)| (c.site, c.name.clone(), *window)).collect();
+        if self.covers != new {
+            self.covers = new;
+            (self.tell)(Report::Covers(all));
         }
     }
 
@@ -680,7 +712,7 @@ impl<T: Fn(Report)> Thread<T> {
         self.health = s;
         if !self.health.is_active() {
             self.set_timer(CARE, None);
-            self.cover(None);
+            self.cover(Vec::new());
             self.give_sound_back();
         }
     }
@@ -731,10 +763,10 @@ impl<T: Fn(Report)> Thread<T> {
                 Ok(Order::Set(s)) => self.change(s),
                 Ok(Order::Care(s)) => self.mind(s),
                 Ok(Order::Reply(a)) => self.care.reply(&a, now().at.up),
-                Ok(Order::Closing) => self.closing = Some(now().at.up + CLOSING_MS),
+                Ok(Order::Closing(window)) => self.closing = Some((window, now().at.up + CLOSING_MS)),
                 Ok(Order::Ask(a)) => self.answer(a),
                 Ok(Order::End(why)) => {
-                    self.cover(None);
+                    self.cover(Vec::new());
                     self.give_sound_back();
                     self.watcher.finish(why, now().at);
                     self.save_last();
@@ -869,6 +901,13 @@ impl<T: Fn(Report)> Thread<T> {
     }
 }
 
+/// The sites whose tabs must be quiet. While the pause screens are only lifted for a moment, the site in front may be
+/// heard, but nothing in the background begins to play.
+fn quiet_sites(covers: &[Cover], lifted: bool, front: Option<String>) -> Vec<String> {
+    let heard = |name: &str| lifted && front.as_deref().is_some_and(|f| is_within(f, name));
+    covers.iter().filter(|c| c.site && !heard(&c.name)).map(|c| c.name.clone()).collect()
+}
+
 /// The user does not want to be disturbed now.
 fn is_busy(s: &HealthSettings, exe: Option<&str>, front: HWND) -> bool {
     let middle = || window::frame(front).map(|r| (r.x + r.w / 2, r.y + r.h / 2));
@@ -963,30 +1002,23 @@ pub fn answer_alone(path: &Path, a: Ask) -> Report {
 
 /// The apps in the database, and those that are open now.
 fn app_rows(known: Vec<KnownApp>) -> Vec<AppRow> {
-    unsafe extern "system" fn each(window: HWND, found: LPARAM) -> BOOL {
-        let found = &mut *(found.0 as *mut BTreeMap<String, AppRow>);
-        let mut cloaked = 0u32;
-        let _ = DwmGetWindowAttribute(window, DWMWA_CLOAKED, (&raw mut cloaked).cast(), size_of::<u32>() as u32);
-        let tool = GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0;
-        let own = owner(window) == Some(std::process::id());
-        if cloaked != 0 || tool || own || !IsWindowVisible(window).as_bool() || GetWindowTextLengthW(window) == 0 {
-            return true.into();
-        }
-        if let Seen::App(p) = behind(window) {
-            found
-                .entry(p.exe.to_lowercase())
-                .or_insert_with(|| AppRow { app: KnownApp { exe: p.exe.clone(), name: p.name() }, recorded: false });
-        }
-        true.into()
-    }
     let mut found: BTreeMap<String, AppRow> =
         known.into_iter().map(|app| (app.exe.to_lowercase(), AppRow { app, recorded: true })).collect();
-    unsafe {
-        let _ = EnumWindows(Some(each), LPARAM(&raw mut found as isize));
-    }
-    let mut rows: Vec<_> = found.into_values().collect();
+    each_window(|_| false, |_, p| {
+        found
+            .entry(p.exe.to_lowercase())
+            .or_insert_with(|| AppRow { app: KnownApp { exe: p.exe.clone(), name: p.name() }, recorded: false });
+    });
+    let mut rows: Vec<_> = found.into_values().filter(|r| !is_part_of_windows(&r.app.exe)).collect();
     rows.sort_by_key(|r| r.app.name.to_lowercase());
     rows
+}
+
+/// Windows that Windows itself opens for a question. They are no apps that anybody would choose.
+fn is_part_of_windows(exe: &str) -> bool {
+    const PARTS: [&str; 6] =
+        ["openwith.exe", "pickerhost.exe", "consent.exe", "credentialuibroker.exe", "lockapp.exe", "applicationframehost.exe"];
+    PARTS.iter().any(|p| p.eq_ignore_ascii_case(exe))
 }
 
 #[cfg(test)]
@@ -994,6 +1026,24 @@ mod tests {
     use super::*;
     use crate::usage::store::RunInfo;
     use countlet_core::{settings::Limit, usage::Period};
+
+    #[test]
+    fn a_covered_website_stays_quiet_in_the_background() {
+        let cover = |site, name: &str| Cover { site, name: name.into(), title: String::new(), spent: 0 };
+        let all = [cover(true, "a.org"), cover(false, "game.exe"), cover(true, "b.org/x")];
+        assert_eq!(quiet_sites(&all, false, Some("m.a.org".into())), ["a.org", "b.org/x"]);
+        assert_eq!(quiet_sites(&all, true, Some("m.a.org".into())), ["b.org/x"], "a call: only what is in front may be heard");
+        assert_eq!(quiet_sites(&all, true, None).len(), 2);
+        assert!(quiet_sites(&[], false, None).is_empty());
+    }
+
+    #[test]
+    fn questions_of_windows_are_no_apps() {
+        let app = |exe: &str| KnownApp { exe: exe.into(), name: exe.into() };
+        let rows = app_rows(vec![app("OpenWith.exe"), app("a-test-app.exe")]);
+        assert!(rows.iter().any(|r| r.app.exe == "a-test-app.exe"));
+        assert!(rows.iter().all(|r| r.app.exe != "OpenWith.exe"));
+    }
 
     /// Such as when CountLet opens with Windows: only the desktop is there, so there is nothing to write.
     #[test]

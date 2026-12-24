@@ -315,7 +315,7 @@ fn pictures_of_health() {
     sleep::set_choices(&l);
     l.set_care_state("On. Uses your usage data on this computer".into());
     l.set_break_on(true);
-    l.set_break_choice(3);
+    l.set_break_minutes(50);
     l.set_regular_on(true);
     l.set_regular_minutes(20);
     l.set_regular_text("2 rules".into());

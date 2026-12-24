@@ -1,7 +1,7 @@
 //! The page for reminders and limits.
 
 use super::{
-    boxes, pause_until,
+    boxes, pause_until, typed_secs,
     questions::{Question, Questions},
     rules::{rules_text, RulesPage},
     strings, Page, Place,
@@ -28,7 +28,6 @@ use std::{
 };
 
 /// Minutes that can be chosen.
-const BREAKS: [u16; 7] = [20, 30, 40, 50, 60, 90, 120];
 const LIMITS: [u16; 11] = [15, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480];
 
 pub struct CarePage {
@@ -41,6 +40,8 @@ pub struct CarePage {
     speaker: Rc<dyn Speaker>,
     /// The interval of the regular reminder as it is being typed.
     typed: Cell<Option<(i32, i32, i32)>>,
+    /// The hours and minutes of the break reminder, the same way.
+    typed_break: Cell<Option<(i32, i32)>>,
     /// Today's milliseconds for each limit.
     spent: RefCell<Vec<i64>>,
     rows: Rc<VecModel<LimitRow>>,
@@ -76,7 +77,6 @@ pub(super) fn needs_tracking(what: &str) -> Question {
 
 /// What the lists on this page offer.
 pub fn set_choices(l: &Live<'_>) {
-    l.set_break_choices(strings(BREAKS.map(minutes_text)));
     l.set_limit_choices(strings(LIMITS.map(|m| format!("{} a day", minutes_text(m)))));
 }
 
@@ -98,6 +98,7 @@ impl CarePage {
             views,
             speaker,
             typed: Cell::new(None),
+            typed_break: Cell::new(None),
             spent: RefCell::default(),
             rows: Rc::default(),
             blocked: Cell::new(false),
@@ -131,11 +132,17 @@ impl CarePage {
 
     /// The boxes were left, or their window closes.
     fn end_regular(&self) {
-        let Some((h, m, s)) = self.typed.take() else { return };
-        let part = |n: i32, unit: u32| n.max(0) as u32 * unit;
+        let Some(typed) = self.typed.take() else { return };
         let range = HealthSettings::REGULAR;
-        let secs = (part(h, 3600) + part(m, 60) + part(s, 1)).clamp(*range.start(), *range.end());
+        let secs = typed_secs(typed).clamp(*range.start(), *range.end());
         self.tracking.change_care(|h| h.regular_secs = secs);
+    }
+
+    fn end_break(&self) {
+        let Some((h, m)) = self.typed_break.take() else { return };
+        let range = HealthSettings::BREAK;
+        let mins = (typed_secs((h, m, 0)) / 60).clamp((*range.start()).into(), (*range.end()).into());
+        self.tracking.change_care(|h| h.break_mins = mins as u16);
     }
 
     fn save_rules(&self, which: i32, text: &str) {
@@ -223,11 +230,12 @@ impl Page for CarePage {
         l.on_look_at_care(self.me.call(CarePage::look));
         l.on_set_care(self.me.link(CarePage::turn));
         l.on_set_break(self.me.link(|p, on| p.tracking.change_care(|h| h.break_on = on)));
-        l.on_choose_break(self.me.link(|p, i| {
-            if let Some(mins) = at(&BREAKS, i) {
-                p.tracking.change_care(|h| h.break_mins = mins);
-            }
-        }));
+        let f = self.me.link(|p, typed| {
+            p.typed_break.set(Some(typed));
+            p.views.fill();
+        });
+        l.on_type_break(move |h, m| f((h, m)));
+        l.on_end_break(self.me.call(CarePage::end_break));
         l.on_set_regular(self.me.link(|p, on| p.tracking.change_care(|h| h.regular_on = on)));
         let f = self.me.link(|p, typed| {
             p.typed.set(Some(typed));
@@ -250,6 +258,8 @@ impl Page for CarePage {
         let left = h.paused_until.map_or(0, |until| (until - now).max(0)) as u64;
         let paused = if left > 0 { paused_text(left / 1000, clock::secs_of_day()) } else { String::new() };
         let (hr, min, sec) = self.typed.get().unwrap_or(boxes(h.regular_secs));
+        let (long, _, _) = boxes(u32::from(h.break_mins) * 60);
+        let (break_hr, break_min) = self.typed_break.get().unwrap_or((long, i32::from(h.break_mins % 60)));
         let spent = self.spent.borrow();
         let of = |i: usize| spent.get(i).copied().unwrap_or(0);
         put_all(&self.rows, h.limits.iter().enumerate().map(|(i, l)| limit_row(l, of(i), now)).collect());
@@ -258,7 +268,8 @@ impl Page for CarePage {
             l.set_care_on(h.on);
             l.set_care_state(state.into());
             l.set_break_on(h.break_on);
-            l.set_break_choice(closest(&BREAKS, h.break_mins));
+            l.set_break_hours(break_hr);
+            l.set_break_minutes(break_min);
             l.set_regular_on(h.regular_on);
             l.set_regular_hours(hr);
             l.set_regular_minutes(min);
@@ -281,6 +292,7 @@ impl Page for CarePage {
 
     fn leave(&self, _: Place) {
         self.end_regular();
+        self.end_break();
     }
 }
 

@@ -2,11 +2,14 @@
 //! Without it, for example when CountLet is only copied to a folder, CountLet shows its own card.
 
 use super::hub::{tell, News};
-use std::cell::Cell;
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+};
 use windows::{
     core::{implement, w, Interface, Result, BOOL, GUID, HSTRING, PCWSTR},
     Data::Xml::Dom::XmlDocument,
-    Foundation::{DateTime, IReference, PropertyValue},
+    Foundation::{DateTime, IReference, PropertyValue, TypedEventHandler},
     Win32::{
         Foundation::{CLASS_E_NOAGGREGATION, E_POINTER},
         System::{
@@ -15,7 +18,7 @@ use windows::{
         },
         UI::Notifications::{INotificationActivationCallback, INotificationActivationCallback_Impl, NOTIFICATION_USER_INPUT_DATA},
     },
-    UI::Notifications::{NotificationSetting, ToastNotification, ToastNotificationManager},
+    UI::Notifications::{NotificationSetting, ToastDismissalReason, ToastNotification, ToastNotificationManager},
 };
 
 /// Also in installer/countlet.iss.
@@ -26,14 +29,17 @@ const CLICKS: GUID = GUID::from_u128(0x6d2f1a54_93c7_4e0a_b1d8_5c7e2f90a3b6);
 /// So long a note stays in the notification centre. The tick of its clock is 100 nanoseconds.
 const HOURS: i64 = 12;
 const HOUR_TICKS: i64 = 36_000_000_000;
+pub const CLOSED: u8 = 3;
 /// From 1601 to 1970, in milliseconds.
 const EPOCH: i64 = 11_644_473_600_000;
 
 thread_local! {
     static LISTENING: Cell<Option<u32>> = const { Cell::new(None) };
+    /// The note that was shown last with each tag. It tells about its end only as long as it is kept.
+    static SHOWN: RefCell<HashMap<String, ToastNotification>> = RefCell::default();
 }
 
-/// The answer to a note: 0 for the first button, 1 for the main one, 2 for the note itself.
+/// The answer to a note: 0 for the first button, 1 for the main one, 2 for the note itself, 3 if it was closed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
     pub tag: String,
@@ -107,7 +113,17 @@ pub fn show(n: &Note) -> Result<()> {
     toast.SetSuppressPopup(n.silent)?;
     let end = DateTime { universal_time: (super::clock::utc() + EPOCH) * 10_000 + HOURS * HOUR_TICKS };
     toast.SetExpirationTime(&PropertyValue::CreateDateTime(end)?.cast::<IReference<DateTime>>()?)?;
-    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP))?.Show(&toast)
+    let tag = n.tag.to_owned();
+    // It leaves the screen by itself, or the user closes it. Only the second is an answer.
+    toast.Dismissed(&TypedEventHandler::new(move |_, why: windows::core::Ref<windows::UI::Notifications::ToastDismissedEventArgs>| {
+        if why.as_ref().is_some_and(|w| w.Reason() == Ok(ToastDismissalReason::UserCanceled)) {
+            tell(News::Noted(Answer { tag: tag.clone(), chosen: CLOSED }));
+        }
+        Ok(())
+    }))?;
+    ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP))?.Show(&toast)?;
+    SHOWN.with_borrow_mut(|all| drop(all.insert(n.tag.into(), toast)));
+    Ok(())
 }
 
 /// Takes back every note. Their buttons would do nothing once CountLet is closed.

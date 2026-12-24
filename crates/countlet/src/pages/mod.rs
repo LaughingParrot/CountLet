@@ -7,6 +7,7 @@ pub mod dialogs;
 pub mod failures;
 pub mod help;
 pub mod looks;
+pub mod picking;
 pub mod places;
 pub mod questions;
 pub mod rings;
@@ -53,6 +54,12 @@ fn pause_until(choice: i32) -> Option<i64> {
         2 => Some(clock::next_day()),
         _ => None,
     }
+}
+
+/// What was typed in the boxes as seconds.
+fn typed_secs((h, m, s): (i32, i32, i32)) -> u32 {
+    let part = |n: i32, unit: u32| n.max(0) as u32 * unit;
+    part(h, 3600) + part(m, 60) + part(s, 1)
 }
 
 /// Hours, minutes and seconds for the boxes.

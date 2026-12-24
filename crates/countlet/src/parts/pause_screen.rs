@@ -1,5 +1,5 @@
-//! The pause screen: a cover over an app or website at its limit. It lies directly above that window, so other apps,
-//! the dialogs of the app and CountLet's own windows stay free.
+//! The pause screens: covers over apps and websites at their limit. Each lies directly above its window and stays
+//! there while other apps are used, so other apps, the dialogs of the app and CountLet's own windows stay free.
 
 use super::popup;
 use crate::{
@@ -12,7 +12,7 @@ use countlet_core::{
 };
 use slint::{ComponentHandle, PhysicalSize};
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     ffi::c_void,
     rc::Rc,
 };
@@ -34,12 +34,19 @@ pub enum Choice {
     CloseApp,
 }
 
+/// What was chosen for which limit, on the window with this number.
+pub type Chosen = Rc<dyn Fn(Choice, Cover, isize)>;
+
+/// All that are open.
 #[derive(Default)]
-pub struct PauseScreen {
-    window: RefCell<Option<CoverWindow>>,
-    /// The window of the app, and whether only its page is covered.
-    under: Cell<(isize, bool)>,
-    watch: RefCell<Option<Under>>,
+pub struct PauseScreens(RefCell<Vec<PauseScreen>>);
+
+struct PauseScreen {
+    screen: CoverWindow,
+    /// The window of the app below.
+    under: isize,
+    limit: Cover,
+    _watch: Under,
 }
 
 /// What to cover of a window with this frame. `page` is where a browser shows the website.
@@ -55,82 +62,101 @@ fn title_height(found: i32, usual: i32) -> i32 {
     if (usual / 2..=usual * 2).contains(&found) { found } else { usual }
 }
 
+impl PauseScreens {
+    /// Opens and closes them so that exactly these windows are covered.
+    pub fn show(&self, wanted: &[(Cover, isize)], dark: bool, chosen: Chosen) {
+        let same = |p: &PauseScreen, c: &Cover, window: isize| p.under == window && is_same(&p.limit, c);
+        self.keep(|p| wanted.iter().any(|(c, window)| same(p, c, *window)));
+        for (c, window) in wanted {
+            if !self.0.borrow().iter().any(|p| same(p, c, *window)) {
+                let new = PauseScreen::open(c, *window, dark, chosen.clone());
+                self.0.borrow_mut().extend(new);
+            }
+        }
+    }
+
+    /// Closes the others.
+    fn keep(&self, stays: impl Fn(&PauseScreen) -> bool) {
+        let (stay, go): (Vec<_>, Vec<_>) = self.0.take().into_iter().partition(stays);
+        self.0.replace(stay);
+        go.into_iter().for_each(|p| popup::close(p.screen));
+    }
+
+    /// This limit does not hold any more.
+    pub fn lift(&self, c: &Cover) {
+        self.keep(|p| !is_same(&p.limit, c));
+    }
+
+    /// Whether this window is covered.
+    pub fn is_over(&self, window: isize) -> bool {
+        self.0.borrow().iter().any(|p| p.under == window)
+    }
+
+    /// Keeps each on its window.
+    pub fn place(&self) {
+        Under::handled();
+        self.0.borrow().iter().filter_map(|p| Some((p, window::handle(p.screen.window())?))).for_each(|(p, h)| {
+            place(h, p.under, p.limit.site);
+        });
+    }
+
+    pub fn set_dark(&self, dark: bool) {
+        self.0.borrow().iter().for_each(|p| p.screen.set_dark(dark));
+    }
+}
+
+fn is_same(a: &Cover, b: &Cover) -> bool {
+    (a.site, &a.name) == (b.site, &b.name)
+}
+
 impl PauseScreen {
-    pub fn show(self: &Rc<Self>, c: &Cover, under: isize, dark: bool, chosen: impl Fn(Choice) + Clone + 'static) {
-        self.close();
-        self.under.set((under, c.site));
-        let Some(r) = self.area() else { return };
-        let Ok(w) = window::quietly(CoverWindow::new) else { return };
+    fn open(c: &Cover, under: isize, dark: bool, chosen: Chosen) -> Option<PauseScreen> {
+        let site = c.site;
+        let r = area_over(under, site)?;
+        let w = window::quietly(CoverWindow::new).ok()?;
         w.set_dark(dark);
-        w.set_site(c.site);
+        w.set_site(site);
         w.set_spent(format!("{}: {} today", c.title, about(c.spent)).into());
         let tell = |choice| {
-            let chosen = chosen.clone();
-            move || chosen(choice)
+            let (chosen, c) = (chosen.clone(), c.clone());
+            move || chosen(choice, c.clone(), under)
         };
         w.on_more(tell(Choice::More));
         w.on_free(tell(Choice::Unlimited));
         w.on_close_app(tell(Choice::CloseApp));
         w.window().set_size(PhysicalSize::new(r.w as u32, r.h as u32));
-        let me = Rc::downgrade(self);
         let shown = popup::show(&w, (r.x, r.y), move |_, h| {
             window::make_cover(h);
-            if let Some(me) = me.upgrade() {
-                me.place();
-            }
+            place(h, under, site);
         });
-        if shown {
-            pretend!(also |d| d.cover.replace(w.as_weak()));
-            self.window.replace(Some(w));
-            self.watch.replace(Some(Under::new(under)));
+        if !shown {
+            return None;
         }
+        pretend!(also |d| d.covers.borrow_mut().push(w.as_weak()));
+        Some(PauseScreen { screen: w, under, limit: c.clone(), _watch: Under::new(under) })
     }
+}
 
-    pub fn close(&self) {
-        self.watch.take();
-        if let Some(w) = self.window.take() {
-            popup::close(w);
-        }
-    }
+/// Where it belongs, or nothing while the window cannot be seen. `site`: only the page is covered.
+fn area_over(under: isize, site: bool) -> Option<Rect> {
+    let app = HWND(under as *mut c_void);
+    let frame = window::frame(app).filter(|_| window::is_open(app) && !bars::is_cloaked(app))?;
+    let scale = window::scale_at((frame.x + frame.w / 2, frame.y + frame.h / 2));
+    let px = |v: f32| (v * scale).round() as i32;
+    let page = if site { window::page_of(app) } else { None };
+    let top = if site { px(TABS) } else { title_height(window::above_contents(app, frame), px(TITLE)) };
+    Some(area(frame, page, top, (px(LEAST.0), px(LEAST.1))))
+}
 
-    /// The window of the app below, while it is covered.
-    pub fn app(&self) -> Option<HWND> {
-        self.window.borrow().is_some().then(|| self.under())
-    }
-
-    fn under(&self) -> HWND {
-        HWND(self.under.get().0 as *mut c_void)
-    }
-
-    /// Nothing while the window cannot be seen.
-    fn area(&self) -> Option<Rect> {
-        let (app, site) = (self.under(), self.under.get().1);
-        let frame = window::frame(app).filter(|_| window::is_open(app) && !bars::is_cloaked(app))?;
-        let scale = window::scale_at((frame.x + frame.w / 2, frame.y + frame.h / 2));
-        let px = |v: f32| (v * scale).round() as i32;
-        let page = if site { window::page_of(app) } else { None };
-        let top = if site { px(TABS) } else { title_height(window::above_contents(app, frame), px(TITLE)) };
-        Some(area(frame, page, top, (px(LEAST.0), px(LEAST.1))))
-    }
-
-    /// Keeps it on its window. Hidden while that is minimised, or on another desktop.
-    pub fn place(&self) {
-        Under::handled();
-        let Some(h) = self.window.borrow().as_ref().and_then(|w| window::handle(w.window())) else { return };
-        let Some(r) = self.area() else { return window::conceal(h, true) };
-        let app = self.under();
-        window::lay_over(h, app, r);
-        // Windows rounds the lower corners of the app.
-        let round = if window::is_maximised(app) { 0 } else { (CORNER * window::scale_at((r.x, r.y))).round() as i32 };
-        window::set_outline(h, &[(Rect::new(0, -2 * round, r.w, r.h + 2 * round), round)]);
-        window::conceal(h, false);
-    }
-
-    pub fn set_dark(&self, dark: bool) {
-        if let Some(w) = self.window.borrow().as_ref() {
-            w.set_dark(dark);
-        }
-    }
+/// Puts the cover `h` directly above its window. Hidden while that is minimised, or on another desktop.
+fn place(h: HWND, under: isize, site: bool) {
+    let app = HWND(under as *mut c_void);
+    let Some(r) = area_over(under, site) else { return window::conceal(h, true) };
+    window::lay_over(h, app, r);
+    // Windows rounds the lower corners of the app.
+    let round = if window::is_maximised(app) { 0 } else { (CORNER * window::scale_at((r.x, r.y))).round() as i32 };
+    window::set_outline(h, &[(Rect::new(0, -2 * round, r.w, r.h + 2 * round), round)]);
+    window::conceal(h, false);
 }
 
 #[cfg(test)]

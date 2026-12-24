@@ -19,6 +19,7 @@ macro_rules! pretend {
 
 pub mod audible;
 pub mod bars;
+pub mod choose;
 pub mod clipboard;
 pub mod clock;
 pub mod crash;

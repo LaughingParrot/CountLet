@@ -301,7 +301,7 @@ pub fn page_of(browser: HWND) -> Option<Rect> {
 
 /// Asks a window to close, as its own button does. False if it cannot be asked now.
 pub fn ask_to_close(h: HWND) -> bool {
-    pretend!(|d| d.is_other(h) && d.other.take().is_some());
+    pretend!(|d| d.close_app(h));
     // It is disabled while one of its dialogs waits for an answer.
     unsafe { IsWindowEnabled(h).as_bool() && PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() }
 }

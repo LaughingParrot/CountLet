@@ -45,6 +45,8 @@ pub struct Desktop {
     /// Whether the widget was cloaked last.
     pub concealed: Cell<bool>,
     pub other: RefCell<Option<Other>>,
+    /// Windows of other apps that are not in front.
+    pub behind: RefCell<Vec<(HWND, Other)>>,
     pub clipboard: RefCell<Option<String>>,
     pub clipboard_busy: Cell<bool>,
     /// What was opened in another program, and whether Windows can do that.
@@ -57,7 +59,8 @@ pub struct Desktop {
     pub keys_taken: Cell<bool>,
     /// The latest of the small windows. They are gone once they have closed.
     pub card: RefCell<slint::Weak<CardWindow>>,
-    pub cover: RefCell<slint::Weak<CoverWindow>>,
+    /// The oldest first.
+    pub covers: RefCell<Vec<slint::Weak<CoverWindow>>>,
     pub message: RefCell<slint::Weak<MessageWindow>>,
     /// How often the window for choosing a sound was opened.
     pub chooses: Cell<u32>,
@@ -101,6 +104,7 @@ impl Desktop {
             settings_minimised: Cell::default(),
             concealed: Cell::default(),
             other: RefCell::default(),
+            behind: RefCell::default(),
             clipboard: RefCell::default(),
             clipboard_busy: Cell::default(),
             opened: RefCell::default(),
@@ -109,7 +113,7 @@ impl Desktop {
             rung: Cell::default(),
             keys_taken: Cell::default(),
             card: RefCell::default(),
-            cover: RefCell::default(),
+            covers: RefCell::default(),
             message: RefCell::default(),
             chooses: Cell::default(),
             taskbar: RefCell::default(),
@@ -153,8 +157,31 @@ impl Desktop {
         self.show_other(frame, bar);
     }
 
+    /// Another app comes to the front, and the one before stays open behind it.
+    pub fn show_above(&self, frame: Rect, bar: Option<Bar>) {
+        self.behind.borrow_mut().extend(self.other.take().map(|o| (self.others.get(), o)));
+        self.show_next(frame, bar);
+    }
+
+    /// The other app with this window.
+    fn app(&self, h: HWND) -> Option<Other> {
+        let front = self.other.borrow().clone().filter(|_| h == self.others.get());
+        front.or_else(|| self.behind.borrow().iter().find(|(w, _)| *w == h).map(|(_, o)| o.clone()))
+    }
+
+    /// Windows closes one of them, if it is there.
+    pub fn close_app(&self, h: HWND) -> bool {
+        if h == self.others.get() {
+            return self.other.take().is_some();
+        }
+        let mut behind = self.behind.borrow_mut();
+        let before = behind.len();
+        behind.retain(|(w, _)| *w != h);
+        behind.len() < before
+    }
+
     pub fn is_other(&self, h: HWND) -> bool {
-        h == self.others.get() && self.other.borrow().is_some()
+        self.app(h).is_some()
     }
 
     pub fn is_open(&self, h: HWND) -> bool {
@@ -166,7 +193,7 @@ impl Desktop {
     }
 
     pub fn is_minimised(&self, h: HWND) -> bool {
-        h == self.others.get() && self.other.borrow().as_ref().is_some_and(|o| o.minimised)
+        self.app(h).is_some_and(|o| o.minimised)
     }
 
     /// The other app, if it can be seen.
@@ -178,7 +205,7 @@ impl Desktop {
         match h == self.own {
             true => Some(Rect::new(530, 171, 860, 690)),
             false if h == self.bar => self.taskbar.borrow().as_ref().map(|_| TASKBAR),
-            false => self.other.borrow().as_ref().filter(|_| h == self.others.get()).map(|o| o.frame),
+            false => self.app(h).map(|o| o.frame),
         }
     }
 

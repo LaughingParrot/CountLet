@@ -4,7 +4,7 @@ use crate::{
     announcer::Announcer,
     parts::{
         message::Speaker,
-        pause_screen::{Choice, PauseScreen},
+        pause_screen::{Choice, PauseScreens},
         pill::Pill,
     },
     signal::Me,
@@ -29,7 +29,7 @@ pub struct Reminders {
     announcer: Rc<Announcer>,
     tracking: Rc<Tracking>,
     pill: Rc<Pill>,
-    pause_screen: Rc<PauseScreen>,
+    pause_screens: Rc<PauseScreens>,
     later: Timer,
 }
 
@@ -41,7 +41,7 @@ impl Reminders {
             announcer,
             tracking,
             pill: Rc::default(),
-            pause_screen: Rc::default(),
+            pause_screens: Rc::default(),
             later: Timer::default(),
         })
     }
@@ -52,19 +52,19 @@ impl Reminders {
             Report::Pill { secs, window } => self.pill.show(*secs, HWND(*window as *mut c_void), self.stage.is_dark()),
             Report::PillOver => self.pill.close(),
             Report::Notice(n) => self.notice(n.clone()),
-            Report::Cover(c) => self.cover(c.clone()),
+            Report::Covers(all) => self.cover(all),
             _ => return false,
         }
         true
     }
 
-    /// The covered window has moved.
+    /// A covered window has moved.
     pub fn follow_window(&self) {
-        self.pause_screen.place();
+        self.pause_screens.place();
     }
 
     pub fn follow_theme(&self) {
-        self.pause_screen.set_dark(self.stage.is_dark());
+        self.pause_screens.set_dark(self.stage.is_dark());
     }
 
     fn notice(&self, n: Notice) {
@@ -79,16 +79,23 @@ impl Reminders {
             Notice::BedtimeSoon { .. } => ("bedtime", "", "OK"),
         };
         let [title, text] = n.texts(clock::secs_of_day());
-        let then = self.me.link(move |r, main| r.answered(&n, main));
+        let then = self.me.link(move |r, answer| r.answered(&n, answer));
         self.announcer.tell(tag, [&title, &text, first, main], NOTICE_TIME, then);
     }
 
-    /// `main` is whether the main button was chosen.
-    fn answered(&self, n: &Notice, main: bool) {
+    /// `answer` is whether the main button was chosen, or nothing if the notice was only closed.
+    fn answered(&self, n: &Notice, answer: Option<bool>) {
+        let Some(main) = answer else {
+            if matches!(n, Notice::Break { .. }) {
+                self.tracking.reply(Reply::BreakSeen);
+            }
+            return;
+        };
         match (n, main) {
             (Notice::Limit { site, name, .. }, true) => self.tracking.reply(Reply::More { site: *site, name: name.clone() }),
             (Notice::Limit { site, name, .. }, false) => self.tracking.set_free(*site, name, true),
             (Notice::Break { .. }, true) => {
+                self.tracking.reply(Reply::BreakSeen);
                 if !self.stage.timing.start_break() {
                     self.stage.say("Your current timer keeps running");
                 }
@@ -99,35 +106,34 @@ impl Reminders {
         }
     }
 
-    // ---- The pause screen ----
+    // ---- The pause screens ----
 
-    fn cover(&self, wanted: Option<(Cover, isize)>) {
-        let Some((c, under)) = wanted else { return self.pause_screen.close() };
-        let (chosen, limit) = (Rc::new(self.me.link(|r, (choice, c): (Choice, Cover)| r.chosen(choice, c))), c.clone());
-        self.pause_screen.show(&c, under, self.stage.is_dark(), move |choice| chosen((choice, limit.clone())));
+    fn cover(&self, wanted: &[(Cover, isize)]) {
+        let chosen = self.me.link(|r, (choice, c, window)| r.chosen(choice, c, window));
+        self.pause_screens.show(wanted, self.stage.is_dark(), Rc::new(move |choice, c, window| chosen((choice, c, window))));
     }
 
-    fn chosen(&self, choice: Choice, c: Cover) {
+    fn chosen(&self, choice: Choice, c: Cover, window: isize) {
         match choice {
             Choice::More => {
-                self.pause_screen.close();
+                self.pause_screens.lift(&c);
                 self.tracking.reply(Reply::More { site: c.site, name: c.name });
             }
             Choice::Unlimited => {
-                self.pause_screen.close();
+                self.pause_screens.lift(&c);
                 self.tracking.set_free(c.site, &c.name, true);
             }
             Choice::CloseApp => {
-                self.tracking.closes_covered();
+                self.tracking.closes_covered(window);
                 // Its sound comes back first.
-                Timer::single_shot(SOUND_BACK, self.me.call(Reminders::ask_covered_to_close));
+                Timer::single_shot(SOUND_BACK, self.me.call(move |r| r.ask_covered_to_close(window)));
             }
         }
     }
 
-    fn ask_covered_to_close(&self) {
+    fn ask_covered_to_close(&self, app: isize) {
         // The cover goes as soon as the app is gone. Until then the app may ask whether to save.
-        if self.pause_screen.app().is_some_and(|app| !window::ask_to_close(app)) {
+        if self.pause_screens.is_over(app) && !window::ask_to_close(HWND(app as *mut c_void)) {
             self.stage.say("Couldn't close this app. It may be waiting for an answer");
         }
     }
