@@ -18,9 +18,21 @@ pub fn time_text(secs: u64) -> TimeText {
     TimeText { digits, unit }
 }
 
+/// Always with minutes, such as "0:07", for a time that counts down in one place.
+pub fn plain(secs: u64) -> String {
+    if secs >= 60 { time_text(secs).digits } else { format!("0:{secs:02}") }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_countdown_keeps_its_minutes() {
+        for (secs, text) in [(0, "0:00"), (7, "0:07"), (59, "0:59"), (60, "1:00"), (121, "2:01"), (3600, "1:00:00")] {
+            assert_eq!(plain(secs), text);
+        }
+    }
 
     #[test]
     fn shows_only_what_is_needed() {

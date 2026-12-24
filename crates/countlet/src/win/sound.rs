@@ -1,18 +1,22 @@
-//! Alert sounds from the Windows sound folder.
+//! Plays the sounds of the alerts: CountLet's own, those of Windows, and the user's files.
 
 use crate::diag;
-use countlet_core::{health::Problem, settings::{Settings, OWN_SOUND}};
+use countlet_core::{health::Problem, settings::OWN_SOUND, tones::Tone, wave::Wave};
 use std::{
     cell::RefCell,
     path::{Path, PathBuf},
     time::Duration,
 };
 use windows::{
-    core::{w, HSTRING, PCWSTR},
+    core::PCWSTR,
     Win32::{Foundation::GetLastError, Media::Audio::*},
 };
 
-thread_local!(static STOP: RefCell<slint::Timer> = RefCell::new(slint::Timer::default()));
+thread_local! {
+    static STOP: slint::Timer = slint::Timer::default();
+    /// Windows reads from it as long as it plays.
+    static PLAYING: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
 
 fn folder() -> PathBuf {
     PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("Media")
@@ -49,38 +53,67 @@ pub fn label(file: &str) -> String {
     }
 }
 
-/// The chosen sound, or the default one when the chosen one is gone.
-fn find(folder: &Path, file: &str) -> Option<PathBuf> {
+/// The sound with this name. One that is gone is replaced by the first of CountLet's own.
+/// `own` is the copy of the user's own sound.
+fn wave_of(sound: &str, own: &Path) -> Wave {
+    if let Some(t) = Tone::find(sound) {
+        return t.wave();
+    }
     // Only a plain file name is accepted, so the settings file cannot point outside the folder.
-    let plain = Path::new(file).file_name().is_some_and(|n| n == file);
-    let chosen = plain.then(|| file.to_string());
-    let sounds = chosen.into_iter().chain(Settings::default().alert_sound);
-    sounds.map(|f| folder.join(f)).find(|p| p.is_file())
+    let plain = || Path::new(sound).file_name().filter(|n| *n == sound).map(|n| folder().join(n));
+    let file = if sound == OWN_SOUND { Some(own.to_path_buf()) } else { plain() };
+    let read = file.and_then(|f| std::fs::read(f).ok()).and_then(|bytes| Wave::read(&bytes));
+    read.unwrap_or_else(|| Tone::ALL[0].wave())
 }
 
-/// Repeats a short sound and cuts a long one. Without any sound file, Windows plays its own.
-/// `own` is the copy of the user's own sound.
-pub fn play_for(file: &str, own: &Path, length: Duration) {
-    pretend!(|d| d.play(file, length));
-    let own = Some(own.to_path_buf()).filter(|p| file == OWN_SOUND && p.is_file());
-    let started = own.or_else(|| find(&folder(), file)).is_some_and(|path| {
-        let path = HSTRING::from(path.as_os_str());
-        unsafe { PlaySoundW(&path, None, SND_ASYNC | SND_LOOP | SND_FILENAME | SND_NODEFAULT) }.as_bool()
+/// How long a sound goes on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Long {
+    /// Once, but no longer than this.
+    Once(Duration),
+    /// Again and again for as long as this.
+    Repeated(Duration),
+}
+
+/// Plays it in place of one that still sounds, and tells how long it will take.
+pub fn play(sound: &str, own: &Path, long: Long, volume: u8) -> Duration {
+    pretend!(|d| {
+        let (Long::Once(time) | Long::Repeated(time)) = long;
+        d.play(sound, time);
+        time
+    });
+    if volume == 0 {
+        stop();
+        return Duration::ZERO;
+    }
+    let wave = wave_of(sound, own).at_volume(volume);
+    let wave = match long {
+        Long::Once(most) => wave.up_to(most),
+        Long::Repeated(time) => wave.repeated(time),
+    };
+    let time = wave.length();
+    stop();
+    let started = PLAYING.with_borrow_mut(|p| {
+        *p = wave.to_file();
+        unsafe { PlaySoundW(PCWSTR(p.as_ptr().cast()), None, SND_ASYNC | SND_MEMORY | SND_NODEFAULT) }.as_bool()
     });
     if started {
         diag::works(Problem::SoundPlay);
     } else {
         diag::failed(Problem::SoundPlay, unsafe { GetLastError() }.0);
-        let _ = unsafe { PlaySoundW(w!("SystemAsterisk"), None, SND_ASYNC | SND_ALIAS) };
     }
-    STOP.with_borrow(|t| t.start(slint::TimerMode::SingleShot, length, stop));
+    // Also gives the memory back.
+    STOP.with(|t| t.start(slint::TimerMode::SingleShot, time + Duration::from_millis(300), stop));
+    time
 }
 
 pub fn stop() {
     pretend!(|d| drop(d.sound.take()));
+    // Returns only once nothing reads the memory any more.
     unsafe {
         let _ = PlaySoundW(PCWSTR::null(), None, SND_FLAGS(0));
     }
+    PLAYING.take();
 }
 
 #[cfg(test)]
@@ -95,27 +128,24 @@ mod tests {
     }
 
     #[test]
-    fn the_default_sound_is_on_this_computer_and_fits_the_alert() {
-        let s = countlet_core::settings::Settings::default();
-        let file = s.alert_sound.unwrap();
-        assert!(list().iter().any(|(name, _)| *name == file), "{file}");
-        // Played once: a wave file says its bytes per second at offset 28.
-        let wave = std::fs::read(folder().join(&file)).unwrap();
-        let rate = u32::from_le_bytes(wave[28..32].try_into().unwrap());
-        let length = wave.len() as f32 / rate as f32;
-        assert!(length > 1.0 && length < f32::from(s.alert_secs) + 0.1, "{length}");
+    fn every_sound_of_windows_can_be_read() {
+        let all = list();
+        assert!(!all.is_empty());
+        for (file, _) in all {
+            let bytes = std::fs::read(folder().join(&file)).unwrap();
+            assert!(Wave::read(&bytes).is_some_and(|w| w.length() > Duration::from_millis(20)), "{file}");
+        }
     }
 
     #[test]
     fn a_missing_sound_is_replaced() {
-        let name = |file: &str| find(&folder(), file).map(|p| p.file_name().unwrap().to_str().unwrap().to_string());
-        let default = countlet_core::settings::Settings::default().alert_sound;
-        assert_eq!(name("Alarm01.wav").as_deref(), Some("Alarm01.wav"));
+        let (first, nowhere) = (Tone::ALL[0].wave(), Path::new("no such folder\\own.wav"));
+        assert_ne!(wave_of("Alarm01.wav", nowhere), first);
+        assert_ne!(wave_of(Tone::ALL[1].id(), nowhere), first);
         // Gone, empty, a folder, or outside the Windows sound folder.
-        for bad in ["gone.wav", "", ".", "..", "..\\win.ini", "C:\\Windows\\win.ini", "a\0b.wav"] {
-            assert_eq!(name(bad), default, "{bad:?}");
+        for bad in ["gone.wav", "", ".", "..", "..\\win.ini", "C:\\Windows\\win.ini", "a\0b.wav", OWN_SOUND] {
+            assert_eq!(wave_of(bad, nowhere), first, "{bad:?}");
         }
-        assert_eq!(find(&folder().join("no such folder"), "Alarm01.wav"), None);
     }
 
     #[test]

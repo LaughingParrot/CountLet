@@ -6,13 +6,16 @@ mod win;
 mod ai;
 mod announcer;
 mod app;
+mod browsers;
 mod diag;
+mod gray;
 mod lists;
 mod pages;
 mod parts;
 #[cfg(test)]
 mod pictures;
 mod reminders;
+mod rest;
 mod signal;
 mod timing;
 mod tracking;

@@ -1,6 +1,7 @@
 //! When a health reminder is due. Everything comes in as numbers, so nothing here needs Windows.
 
 use crate::{
+    alerts::Alert,
     breaks::{Breaks, When},
     browser::is_within,
     nights::Schedule,
@@ -55,7 +56,7 @@ pub struct Front {
 
 impl Front {
     /// Whether a limit for this app or website counts now.
-    fn is(&self, site: bool, name: &str) -> bool {
+    pub(crate) fn is(&self, site: bool, name: &str) -> bool {
         if site { self.site.as_deref().is_some_and(|s| is_within(s, name)) } else { self.exe == name }
     }
 }
@@ -82,9 +83,12 @@ pub struct Cover {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {
     More { site: bool, name: String },
-    BreakLater,
+    /// Ask again in so many minutes.
+    BreakLater(u8),
     /// The user has seen the break reminder, whatever they do now.
     BreakSeen,
+    /// A whole break is over.
+    BreakTaken,
     NotTonight,
 }
 
@@ -252,9 +256,11 @@ impl Care {
         let mut step = Step::default();
         let mut asked = None;
         let mut disturb = Some(disturbed);
-        let mut held = || *asked.get_or_insert_with(|| disturb.take().is_some_and(|f| f()));
-        step.covers = self.covers(&m, idle, &mut held, &mut step.next);
-        step.lifted = !step.covers.is_empty() && held();
+        let passes = self.settings.passes.clone();
+        let mut held =
+            |a: Alert| !passes.contains(&a) && *asked.get_or_insert_with(|| disturb.take().is_some_and(|f| f()));
+        step.covers = self.covers(&m, idle, &mut || held(Alert::Limit), &mut step.next);
+        step.lifted = !step.covers.is_empty() && held(Alert::Limit);
         let Some((front, _)) = &self.front else { return step };
         let is_covered = cover_of(&step.covers, &front.exe, front.site.as_deref()).is_some();
         if let Some((exe, total, told)) = self.step(m.up) {
@@ -263,7 +269,7 @@ impl Care {
             if reached > told {
                 self.steps.insert(exe, reached);
                 // It only matters now, so it is not kept for later.
-                step.spent = (!is_covered && !held()).then_some(reached * each / SECOND);
+                step.spent = (!is_covered && !held(Alert::Spent)).then_some(reached * each / SECOND);
             }
             sooner(&mut step.next, (reached.max(told) + 1) * each - total);
         }
@@ -284,7 +290,7 @@ impl Care {
         }
         if let Some(wait) = self.wait(since + first.patience, idle, m.up).filter(|_| first.patience > 0) {
             sooner(&mut step.next, wait);
-        } else if held() {
+        } else if held(first.notice.alert()) {
             self.held = true;
             sooner(&mut step.next, HELD);
         } else {
@@ -359,7 +365,7 @@ impl Care {
         let mut due = Vec::new();
         let calm = |notice| Due { notice, patience: PATIENCE };
         let s = &self.settings;
-        for l in s.limits.iter().filter(|l| s.on && !l.pause && !l.is_free(m.wall)) {
+        for l in s.limits.iter().filter(|l| s.on && !s.no_limit_notices && !l.pause && !l.is_free(m.wall)) {
             let at = self.at(l);
             let spent = self.spent(l, m.up);
             if spent >= at {
@@ -427,8 +433,9 @@ impl Care {
     pub fn reply(&mut self, r: &Reply, up: i64) {
         match r {
             Reply::More { site, name } => self.move_limit(*site, name, self.total(*site, name, up) + MORE),
-            Reply::BreakLater => self.breaks.later(up),
+            Reply::BreakLater(mins) => self.breaks.later(*mins, up),
             Reply::BreakSeen => self.breaks.seen(up),
+            Reply::BreakTaken => self.breaks.taken(up),
             Reply::NotTonight => self.tonight.off = true,
         }
     }
@@ -454,6 +461,13 @@ pub fn in_words(secs: i64) -> String {
     all.into_iter().flatten().collect::<Vec<_>>().join(" ")
 }
 
+/// "1 h 8 min 30 s", for a small pill.
+pub fn spent_text(secs: i64) -> String {
+    let part = |n: i64, unit: &str| (n > 0).then(|| format!("{n} {unit}"));
+    let all = [part(secs / 3600, "h"), part(secs / 60 % 60, "min"), part(secs % 60, "s")];
+    all.into_iter().flatten().collect::<Vec<_>>().join(" ")
+}
+
 /// Without the seconds.
 pub fn about(ms: i64) -> String {
     in_words((ms / MINUTE).max(1) * 60)
@@ -465,6 +479,23 @@ pub fn minute_text(minute: u16) -> String {
 }
 
 impl Notice {
+    pub fn alert(&self) -> Alert {
+        match self {
+            Notice::Limit { .. } => Alert::Limit,
+            Notice::Bedtime { .. } | Notice::BedtimeSoon { .. } => Alert::Bedtime,
+            Notice::Break { .. } => Alert::Break,
+        }
+    }
+
+    /// For a small pill.
+    pub fn short(&self, secs_of_day: u32) -> String {
+        match self {
+            Notice::Limit { title, .. } => format!("Time limit: {title}"),
+            Notice::Break { .. } => "Time for a break?".into(),
+            _ => self.texts(secs_of_day)[0].clone(),
+        }
+    }
+
     /// The title and the text below it.
     pub fn texts(&self, secs_of_day: u32) -> [String; 2] {
         match self {

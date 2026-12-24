@@ -1,0 +1,116 @@
+import { Theme } from "theme.slint";
+import { Icon } from "controls.slint";
+
+// A short message as a small pill, near the top of the app in front. It can be dragged, stays as long as the mouse is
+// on it, and leaves by itself.
+export component PillWindow inherits Window {
+    // Such as "Spent" and "20 min". The first may be missing.
+    in property <string> word;
+    in property <string> text;
+    in property <bool> dark <=> Theme.dark;
+    in property <bool> shown;
+    // The user wants no movement.
+    in property <bool> still;
+    callback pressed();
+    callback dragged();
+    callback released();
+    callback hovered(bool);
+
+    title: "CountLet reminder";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    out property <length> full-width: row.preferred-width;
+    width: full-width;
+    height: 32px;
+
+    Rectangle {
+        property <length> wide: shown || still ? root.full-width : 32px;
+        animate wide { duration: still ? 0ms : 260ms; easing: ease-in-out; }
+        width: wide;
+        height: 32px;
+        opacity: shown ? 1 : 0;
+        animate opacity { duration: shown ? 160ms : 260ms; easing: ease-in-out; }
+        border-radius: 16px;
+        background: Theme.body;
+        border-width: 1px;
+        border-color: Theme.edge;
+        clip: true;
+        row := HorizontalLayout {
+            x: 0px;
+            width: self.preferred-width;
+            height: 32px;
+            padding-left: 11px;
+            padding-right: 14px;
+            spacing: 6px;
+            Icon { width: 14px; text: "\u{E916}"; font-size: 13px; color: Theme.green; }
+            if word != "": Text { text: word; font-size: 12.5px; color: Theme.mute; vertical-alignment: center; }
+            Text { text: root.text; font-size: 12.5px; font-weight: 600; color: Theme.ink; vertical-alignment: center; }
+        }
+    }
+    TouchArea {
+        changed has-hover => { hovered(self.has-hover); }
+        moved => { dragged(); }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left) {
+                if (e.kind == PointerEventKind.down) { pressed(); }
+                if (e.kind == PointerEventKind.up) { released(); }
+            }
+        }
+    }
+}
+
+// TickLet grows to one side for a moment to say something. This lies below it, so TickLet itself changes in nothing.
+export component TailWindow inherits Window {
+    in property <string> long;
+    in property <string> short;
+    // Which of the two is shown.
+    in property <bool> brief;
+    in property <bool> dark <=> Theme.dark;
+    in property <bool> shown;
+    in property <bool> still;
+    in property <bool> left;
+    // The size of TickLet, 1 when it floats, and its width.
+    in property <float> size: 1;
+    in property <length> body;
+    callback clicked();
+
+    // How far it grows with each of the texts.
+    out property <length> long-width: long-measure.preferred-width + 24px * size;
+    out property <length> short-width: short-measure.preferred-width + 24px * size;
+    property <length> grown: brief ? short-width : long-width;
+
+    title: "CountLet reminder";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    width: body + grown;
+    height: 44px * size;
+
+    long-measure := Text { visible: false; text: long; font-size: 13.5px * size; font-weight: 600; }
+    short-measure := Text { visible: false; text: short; font-size: 13.5px * size; font-weight: 600; }
+
+    Rectangle {
+        property <length> wide: body + (shown ? grown : 0px);
+        animate wide { duration: still ? 0ms : 280ms; easing: ease-in-out; }
+        x: root.left ? parent.width - wide : 0px;
+        width: wide;
+        border-radius: self.height / 2;
+        background: Theme.body;
+        border-width: 1px;
+        border-color: Theme.edge;
+        clip: true;
+        Text {
+            x: root.left ? 14px * size : body + 9px * size;
+            text: brief ? short : long;
+            font-size: 13.5px * size;
+            font-weight: 600;
+            color: Theme.mute;
+            opacity: shown ? 1 : 0;
+            animate opacity { duration: 200ms; }
+        }
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}

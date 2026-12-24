@@ -112,6 +112,12 @@ pub fn panel_spot(size: (i32, i32), area: Rect, margin: i32) -> Rect {
     Rect::new(area.x + area.w - size.0 - margin, area.y + area.h - size.1 - margin, size.0, size.1).inside(area)
 }
 
+/// A menu with its lower right corner at the mouse, or as close to it as the screen allows.
+pub fn menu_spot((w, h): (i32, i32), (x, y): (i32, i32), area: Rect) -> (i32, i32) {
+    let r = Rect::new(x - w, y - h, w, h).inside(area);
+    (r.x, r.y)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -195,5 +201,9 @@ mod tests {
     #[test]
     fn panel() {
         assert_eq!(panel_spot((384, 476), A, 12), Rect::new(1524, 544, 384, 476));
+        let menu = |at| menu_spot((432, 440), at, A);
+        assert_eq!(menu((1700, 1000)), (1268, 560));
+        assert_eq!(menu((1700, 1060)), (1268, 592), "above the taskbar");
+        assert_eq!((menu((100, 50)), menu((5000, 5000))), ((0, 0), (1488, 592)));
     }
 }

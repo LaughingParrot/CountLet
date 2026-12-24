@@ -206,6 +206,15 @@ export component WidgetFace inherits Rectangle {
     animate k { duration: 200ms; easing: ease-in-out; }
     animate q { duration: 160ms; easing: ease-in-out; }
 
+    // Where the mouse is on it, where it was pressed, and whether it is there at all.
+    out property <length> mouse-x: touch.mouse-x;
+    out property <length> mouse-y: touch.mouse-y;
+    out property <length> pressed-x: touch.pressed-x;
+    out property <length> pressed-y: touch.pressed-y;
+    out property <bool> over: touch.has-hover;
+    // The mouse is where a click does something.
+    out property <bool> on-button: over && (disc ? pow((mouse-x - shape-w / 2) / 1px, 2) + pow((mouse-y - shape-h / 2) / 1px, 2) < pow(12.5 * k, 2) : mouse-x > shape-w - shape-h);
+
     // Without the size factor.
     out property <length> unit-w: unit == "" ? 0px : 27px;
     property <length> plain-w: disc ? 44px : (quiet ? 30px : 63px) + time-width + unit-w;
@@ -392,7 +401,7 @@ export component WidgetFace inherits Rectangle {
         }
     }
 
-    TouchArea {
+    touch := TouchArea {
         width: shape-w;
         height: shape-h;
         changed has-hover => { hovered(self.has-hover); }

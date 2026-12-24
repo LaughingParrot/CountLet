@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Label } from "controls.slint";
+import { Icon, Label, Toggle } from "controls.slint";
 
 export component Row inherits Rectangle {
     in property <string> name;
@@ -23,4 +23,40 @@ export component Page inherits Rectangle {
     Label { x: 0px; y: 38px - self.height / 2; text: title; font-size: 21px; strong: true; }
     Label { x: 0px; y: 64px - self.height / 2; text: detail; font-size: 13px; color: Theme.text2; }
     @children
+}
+
+// The name of a part of a page.
+export component Heading inherits Label {
+    x: 0px;
+    height: 16px;
+    font-size: 11px;
+    strong: true;
+    color: Theme.text3;
+}
+
+// Turns all of a page on and off, so it looks unlike its rows.
+export component PageSwitch inherits Rectangle {
+    in property <string> glyph;
+    in property <string> name;
+    in property <string> detail;
+    in property <bool> on;
+    in property <bool> faulty;
+    callback switched(bool);
+    height: 74px;
+    border-radius: 8px;
+    background: on ? Theme.tint : Theme.box;
+    border-width: 1px;
+    border-color: on ? Theme.tint-edge : Theme.field-edge;
+    animate background, border-color { duration: 150ms; }
+    Rectangle {
+        x: 16px;
+        width: 40px;
+        height: 40px;
+        border-radius: 8px;
+        background: on ? Theme.green : Theme.picked;
+        Icon { text: glyph; font-size: 20px; color: on ? white : Theme.text2; }
+    }
+    Label { x: 72px; y: 14px; height: 24px; text: name; font-size: 17px; strong: true; }
+    Label { x: 72px; y: 39px; width: parent.width - 150px; height: 18px; text: detail; font-size: 13px; color: faulty ? Theme.danger : on ? Theme.text : Theme.text2; overflow: elide; }
+    Toggle { x: parent.width - self.width - 18px; scale: 1.25; name: root.name; on: root.on; switched(on) => { root.switched(on); } }
 }

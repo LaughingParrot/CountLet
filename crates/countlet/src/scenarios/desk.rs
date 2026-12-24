@@ -5,7 +5,7 @@ use super::super::App;
 use crate::{
     diag,
     win::{clock, hub::News, pretend::Desktop},
-    CardWindow, CoverWindow, Live,
+    CardWindow, CoverWindow, Live, MenuWindow, PageName, RestWindow,
 };
 use countlet_core::{engine::State, settings::Settings};
 use slint::{
@@ -71,7 +71,7 @@ pub fn alone(path: &str, scenario: impl FnOnce(&Desk)) {
     fs::create_dir_all(&folder).unwrap();
     let said = fs::File::create(folder.join("said.txt")).unwrap();
     let mut child = Command::new(std::env::current_exe().unwrap())
-        .args([name, "--exact", "--nocapture", "--test-threads=1"])
+        .args([name, "--exact", "--include-ignored", "--nocapture", "--test-threads=1"])
         .env(INSIDE, name)
         .env("APPDATA", folder.join("Roaming"))
         .env("LOCALAPPDATA", folder.join("Local"))
@@ -163,6 +163,23 @@ pub struct Desk {
     app: RefCell<Option<Rc<App>>>,
     crashes: Cell<bool>,
 }
+
+/// Every page of the settings window.
+pub const PAGES: [PageName; 13] = [
+    PageName::General,
+    PageName::Alerts,
+    PageName::Shortcuts,
+    PageName::Ticklet,
+    PageName::Position,
+    PageName::Clicks,
+    PageName::Tracking,
+    PageName::Report,
+    PageName::Ai,
+    PageName::Reminders,
+    PageName::Focus,
+    PageName::Sleep,
+    PageName::Help,
+];
 
 pub const SECOND: Duration = Duration::from_secs(1);
 pub const MINUTE: Duration = Duration::from_secs(60);
@@ -344,8 +361,13 @@ impl Desk {
         self.settle();
     }
 
-    pub fn page(&self) -> i32 {
-        self.app().views.settings.borrow().as_ref().map_or(-1, |s| s.get_page())
+    pub fn page(&self) -> PageName {
+        self.app().views.settings.borrow().as_ref().expect("the settings window is open").get_page()
+    }
+
+    /// The menu of the tray icon.
+    pub fn menu(&self) -> Option<MenuWindow> {
+        self.app().views.menu.borrow().as_ref().map(|m| m.clone_strong())
     }
 
     /// What the settings window, or else the quick panel, shows and can do.
@@ -363,6 +385,14 @@ impl Desk {
         answer
     }
 
+    /// The same in the quick panel, which is opened for it.
+    pub fn live_in_panel(&self, f: impl FnOnce(&Live)) {
+        self.app().dialogs.open_panel();
+        self.live(f);
+        self.app().dialogs.open_panel();
+        self.settle();
+    }
+
     /// Draws every open window, which also works out its whole layout.
     pub fn draw(&self) {
         let papers: Vec<_> = self.papers.0.borrow().iter().filter_map(Weak::upgrade).collect();
@@ -375,6 +405,25 @@ impl Desk {
             });
         }
         self.settle();
+    }
+
+    /// Keeps what the window that was opened last looks like, twice as large.
+    pub fn picture(&self, name: &str, (w, h): (u32, u32)) {
+        let p = self.papers.0.borrow().iter().rev().find_map(Weak::upgrade).expect("a window is open");
+        p.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: 2.0 });
+        let (w, h) = (w * 2, h * 2);
+        p.set_size(PhysicalSize::new(w, h));
+        self.run(Duration::from_millis(400));
+        p.request_redraw();
+        let mut pixels = vec![slint::Rgb8Pixel::default(); (w * h) as usize];
+        p.draw_if_needed(|r| {
+            r.render(&mut pixels, w as usize);
+        });
+        let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+        fs::create_dir_all(&folder).unwrap();
+        let mut file = format!("P6 {w} {h} 255\n").into_bytes();
+        file.extend(pixels.iter().flat_map(|p| [p.r, p.g, p.b]));
+        fs::write(folder.join(format!("{name}.ppm")), file).unwrap();
     }
 
     // ---- What can be seen ----
@@ -410,6 +459,11 @@ impl Desk {
     /// The pause screens that are open.
     pub fn covers(&self) -> Vec<CoverWindow> {
         self.win.covers.borrow().iter().filter_map(|w| w.upgrade()).collect()
+    }
+
+    /// The screens of a break that are open.
+    pub fn rests(&self) -> Vec<RestWindow> {
+        self.win.rests.borrow().iter().filter_map(|w| w.upgrade()).collect()
     }
 
     pub fn cover(&self) -> Option<CoverWindow> {

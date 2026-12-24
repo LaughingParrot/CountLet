@@ -1,31 +1,34 @@
-//! The quick panel and the settings window. Each page takes care of itself; `App` lists them for `Dialogs`.
+//! The quick panel, the menu of the tray icon and the settings window. Each page takes care of itself; `App` lists them for `Dialogs`.
 
 pub mod addresses;
+pub mod alerts;
 pub mod care;
 pub mod clicks;
 pub mod clip;
 pub mod data;
 pub mod dialogs;
 pub mod failures;
+pub mod focus;
+pub mod freeze;
 pub mod help;
 pub mod lines;
 pub mod looks;
 pub mod picking;
 pub mod places;
 pub mod questions;
+pub mod quiet;
 pub mod rings;
 pub mod rules;
 pub mod shortcuts;
 pub mod sleep;
-pub mod sound;
 pub mod timer;
 pub mod usage;
 
 use crate::{parts::views::Views, usage::Report, win::clock, Live};
-use countlet_core::status::until_text;
+use countlet_core::status::{paused_text, until_text};
 use slint::{ModelRc, SharedString, VecModel};
 
-/// The two windows that show pages.
+/// The two windows that show pages. The menu of the tray icon only shows how things are.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Place {
     Panel,
@@ -49,23 +52,25 @@ pub trait Page {
     fn leave(&self, _: Place) {}
 }
 
-const HOUR: i64 = 3_600_000;
+const MINUTE: i64 = 60_000;
+const HOUR: i64 = 60 * MINUTE;
 
-/// The choices of a pause: an hour, until midnight, or no pause.
+/// The choices of a pause: an hour, until midnight, a quarter of an hour, or no pause.
 fn pause_until(choice: i32) -> Option<i64> {
     match choice {
         1 => Some(clock::utc() + HOUR),
         2 => Some(clock::next_day()),
+        3 => Some(clock::utc() + 15 * MINUTE),
         _ => None,
     }
 }
 
 /// The longest pause of one's own, a minute short of a day, so that its end is one time of the clock.
-const LONGEST_PAUSE: i64 = 24 * HOUR - 60_000;
+const LONGEST_PAUSE: i64 = 24 * HOUR - MINUTE;
 
 /// How long a pause of so many hours and minutes lasts. Nothing for none.
 fn pause_length((h, m): (i32, i32)) -> Option<i64> {
-    let ms = (i64::from(h.max(0)) * 60 + i64::from(m.max(0))) * 60_000;
+    let ms = (i64::from(h.max(0)) * 60 + i64::from(m.max(0))) * MINUTE;
     (ms > 0).then_some(ms.min(LONGEST_PAUSE))
 }
 
@@ -78,6 +83,12 @@ fn pause_end(h: i32, m: i32) -> SharedString {
 /// Connects what pages with a pause of any length share.
 fn connect_pauses(l: &Live<'_>) {
     l.on_pause_end(pause_end);
+}
+
+/// Until when a pause lasts, as the user reads it. Nothing if there is none.
+fn paused_until(until: Option<i64>) -> SharedString {
+    let left = until.map_or(0, |until| (until - clock::utc()).max(0)) as u64;
+    if left > 0 { paused_text(left / 1000, clock::secs_of_day()).into() } else { SharedString::default() }
 }
 
 /// What was typed in the boxes as seconds.

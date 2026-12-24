@@ -3,6 +3,7 @@
 use super::desk::{scenario, Desk, HOUR, MINUTE, SECOND};
 use crate::{win::hub::News, IconKind};
 use countlet_core::{
+    alerts::Alert,
     engine::{Mode, State},
     settings::{Command, Settings},
 };
@@ -31,7 +32,7 @@ scenario!(a_timer_runs_to_its_end_and_rings_once, |d| {
     assert_eq!((d.state(), d.secs(), d.win.rung.get()), (State::Running, 1, 0));
     assert!(d.app().stage.body.ui.get_low());
     d.run(SECOND + MOMENT);
-    assert_eq!((d.state(), d.win.heard()), (State::TimeUp, Settings::default().alert_sound));
+    assert_eq!((d.state(), d.win.heard()), (State::TimeUp, Settings::default().alerts.of(Alert::TimeUp).sound.clone()));
     d.run(2 * SECOND);
     assert_eq!((d.state(), digits(d), d.win.heard()), (State::Ready, "25:00".into(), None));
     d.run(HOUR);
@@ -106,7 +107,10 @@ scenario!(any_click_ends_the_alert, closed |d| {
 });
 
 scenario!(silence_still_shows_that_time_is_up, closed |d| {
-    d.prepare(|s| (s.duration_secs, s.alert_sound) = (2, None));
+    d.prepare(|s| {
+        s.duration_secs = 2;
+        s.alerts.of_mut(Alert::TimeUp).sound = None;
+    });
     d.open();
     d.click(PLAIN);
     d.run(2 * SECOND + MOMENT);
@@ -299,10 +303,10 @@ scenario!(only_the_button_of_the_widget_reacts_to_a_click, |d| {
 scenario!(the_status_names_the_length_that_was_set, |d| {
     d.open_settings();
     d.live(|l| l.invoke_toggle_run());
-    assert_eq!(d.live(|l| l.get_detail()), "Timer running, set to 25 minutes. Ends at 10:25 AM");
+    assert_eq!(d.live(|l| l.get_detail()), "Timer, set to 25 minutes. Ends at 10:25 AM");
     d.live(|l| l.invoke_stop());
     enter(d, (0, 1, 0));
-    assert_eq!(d.live(|l| (l.get_title(), l.get_detail())), ("Ready to start".into(), "Timer set to 1 minute".into()));
+    assert_eq!(d.live(|l| (l.get_title(), l.get_detail())), ("Ready to start".into(), "Timer, set to 1 minute".into()));
 });
 
 scenario!(shortcuts_do_what_they_say, closed |d| {
@@ -372,7 +376,8 @@ scenario!(ctrl_and_shift_open_the_quick_panel_and_close_it, |d| {
     assert!(d.app().views.panel.borrow().is_some());
     d.live(|l| l.invoke_toggle_run());
     d.run(MINUTE);
-    assert_eq!(d.live(|l| (l.get_title(), l.get_short_detail())), ("24:00 left".into(), "Ends at 10:25 AM".into()));
+    assert_eq!(d.live(|l| (l.get_title(), l.get_detail(), l.get_left())),
+        ("Running".into(), "Timer, set to 25 minutes. Ends at 10:25 AM".into(), "24:00 left".into()));
     d.draw();
     d.live(|l| l.invoke_open_settings());
     let app = d.app();
@@ -385,7 +390,7 @@ scenario!(the_widget_in_the_settings_window_works_like_the_real_one, |d| {
     assert_eq!(d.live(|l| l.get_action()), IconKind::Play);
     d.live(|l| l.invoke_face_clicked());
     d.run(MINUTE);
-    assert_eq!((d.state(), d.live(|l| l.get_title())), (State::Running, "24:00 left".into()));
+    assert_eq!((d.state(), d.live(|l| l.get_title())), (State::Running, "Running".into()));
     assert_eq!(d.live(|l| l.get_action()), IconKind::Dot, "the mouse is not on that window any more");
     let nudges = d.live(|l| l.get_nudges());
     d.live(|l| l.invoke_stop());

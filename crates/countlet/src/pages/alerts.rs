@@ -1,0 +1,307 @@
+//! How each alert appears and sounds.
+
+use super::{strings, Page, Place};
+use crate::{
+    announcer::{Announcer, Telling},
+    lists::{at, put_all},
+    parts::{message::Speaker, saved::Saved, sounds::Sounds, views::Views},
+    signal::Me,
+    tracking::Tracking,
+    AlertRow, Live,
+};
+use countlet_core::{
+    alerts::{Alert, Look, Way, STAYS},
+    settings::{Settings, OWN_SOUND},
+    spots::Place as PillPlace,
+    tones::Tone,
+};
+use slint::VecModel;
+use std::{cell::Cell, rc::Rc};
+
+pub struct AlertsPage {
+    me: Me<AlertsPage>,
+    saved: Rc<Saved>,
+    sounds: Rc<Sounds>,
+    announcer: Rc<Announcer>,
+    tracking: Rc<Tracking>,
+    views: Rc<Views>,
+    speaker: Rc<dyn Speaker>,
+    rows: Rc<VecModel<AlertRow>>,
+    /// The one that is being changed.
+    open: Cell<Option<Alert>>,
+    /// The one whose sound can be heard.
+    tried: Cell<Option<Alert>>,
+}
+
+/// When it comes.
+fn note(a: Alert, s: &Settings) -> String {
+    let every = |secs: u32| countlet_core::status::short_length(secs);
+    match a {
+        Alert::TimeUp => "The timer has ended".into(),
+        Alert::Interval => format!("Stopwatch, every {}", every(s.stopwatch_every_secs)),
+        Alert::Break => format!("Every {} of use", every(u32::from(s.health.break_mins) * 60)),
+        Alert::Spent => format!("Every {}", every(s.health.regular_secs)),
+        Alert::Limit => "Apps and websites".into(),
+        Alert::Focus => "While a focus runs".into(),
+        Alert::Bedtime if s.health.sleep.before => "And 30 minutes before".into(),
+        Alert::Bedtime => "During your sleep time".into(),
+        Alert::Failure => "A crash or a problem".into(),
+        Alert::Browser => "The extension has stopped".into(),
+    }
+}
+
+/// What must be turned on before this alert can come at all.
+fn missing(a: Alert, s: &Settings) -> Option<&'static str> {
+    match a {
+        Alert::Break | Alert::Spent | Alert::Limit if !s.health.on => Some("Turn on Health reminders first"),
+        Alert::Bedtime if !s.health.sleep.on => Some("Turn on the sleep schedule first"),
+        Alert::Browser if !s.usage.needs_browsers() => Some("Turn on website tracking first"),
+        _ => None,
+    }
+}
+
+/// Something of this kind, as it would really look.
+fn example(a: Alert, s: &Settings) -> Telling {
+    use countlet_core::{
+        care::{spent_text, Notice},
+        focus::FocusNotice,
+    };
+    const MINUTE: i64 = 60_000;
+    let now = crate::win::clock::secs_of_day();
+    let of = |n: Notice, buttons| Telling::new(a, n.texts(now), buttons).with_short("", n.short(now));
+    let plain = |title: &str, text: &str, main| Telling::new(a, [title.into(), text.into()], ["", main]);
+    match a {
+        Alert::TimeUp => plain("Time is up: 25 min timer", "", "OK").with_short("Time is up:", "25 min".into()),
+        Alert::Interval => plain("Another 5 min on the stopwatch", "", ""),
+        Alert::Break => of(Notice::Break { used: i64::from(s.health.break_mins) * MINUTE }, ["In 10 minutes", "Start break"]),
+        Alert::Spent => {
+            let secs = s.health.regular_secs.into();
+            let title = format!("{} spent here today", countlet_core::care::in_words(secs));
+            plain(&title, "Regular reminder", "").with_short("Spent", spent_text(secs))
+        }
+        Alert::Limit => {
+            let (name, title) = ("example.exe".into(), "an app".into());
+            of(Notice::Limit { site: false, name, title, spent: 60 * MINUTE }, ["Unlimited for today", "15 more minutes"])
+        }
+        Alert::Focus => {
+            let n = FocusNotice::Away { ms: i64::from(s.focus.list().away_secs) * 1000 };
+            Telling::new(a, n.texts(), ["End focus", "Back to focus"]).with_short("", n.short())
+        }
+        Alert::Bedtime => {
+            let (bed, wake) = (s.health.sleep.bed, s.health.sleep.wake);
+            of(Notice::Bedtime { bed, wake, late: false }, ["Not tonight", "OK"])
+        }
+        Alert::Failure => plain("This is only a test", "CountLet tells you here when something doesn't work.", "OK"),
+        Alert::Browser => plain("The extension in your browser has stopped", "This is only a test.", "OK"),
+    }
+}
+
+impl AlertsPage {
+    pub fn new(
+        saved: Rc<Saved>,
+        sounds: Rc<Sounds>,
+        announcer: Rc<Announcer>,
+        tracking: Rc<Tracking>,
+        views: Rc<Views>,
+        speaker: Rc<dyn Speaker>,
+    ) -> Rc<Self> {
+        let page = Rc::new_cyclic(|me| AlertsPage {
+            me: Me::new(me),
+            saved,
+            sounds,
+            announcer,
+            tracking,
+            views,
+            speaker,
+            rows: Rc::default(),
+            open: Cell::default(),
+            tried: Cell::default(),
+        });
+        page.sounds.trying_changed.connect(page.me.link(|p, ()| p.show_trying()));
+        page
+    }
+
+    fn show_trying(&self) {
+        let trying = self.sounds.is_trying();
+        let ticklet = |a: Alert| {
+            let by_itself = matches!(a, Alert::TimeUp | Alert::Interval);
+            by_itself && self.saved.settings().borrow().alerts.of(a).way == Way::TickLet
+        };
+        let face = trying && self.tried.get().is_some_and(ticklet);
+        self.views.each(|l| {
+            l.set_trying(trying);
+            l.set_trying_face(face);
+        });
+    }
+
+    fn turn(&self, i: i32, on: bool) {
+        let Some(a) = at(&Alert::ALL, i) else { return };
+        if let Some(why) = missing(a, &self.saved.settings().borrow()) {
+            return self.speaker.say(why);
+        }
+        self.saved.settings().borrow_mut().turn_alert(a, on);
+        // The thread that watches the time tells only what is wanted.
+        self.tracking.sync();
+        self.saved.changed();
+    }
+
+    fn open(&self, i: i32) {
+        self.open.set(at(&Alert::ALL, i));
+        let names = strings(self.sounds.of_windows().into_iter().map(|(_, name)| name));
+        self.views.each(|l| l.set_windows_sounds(names.clone()));
+        self.views.fill();
+    }
+
+    fn close(&self) {
+        self.open.set(None);
+        self.sounds.end_trying();
+        self.views.fill();
+    }
+
+    /// Changes the one that is open.
+    fn change(&self, f: impl FnOnce(&mut Look)) {
+        if let Some(a) = self.open.get() {
+            self.saved.set(|s| f(s.alerts.of_mut(a)));
+        }
+    }
+
+    /// Chooses a sound, and lets the user hear it.
+    fn choose_sound(&self, sound: Option<String>) {
+        if sound.is_none() {
+            self.sounds.silence();
+        }
+        self.change(|l| l.sound = sound);
+        if let Some(a) = self.open.get() {
+            self.hear(a);
+        }
+    }
+
+    fn hear(&self, a: Alert) {
+        self.tried.set(Some(a));
+        self.sounds.try_out(a);
+    }
+
+    /// The name of the file the user chose, nothing if they cancelled, or why it cannot be used.
+    pub fn take_own(&self, result: Result<Option<String>, &'static str>) {
+        let Some(a) = self.sounds.chosen() else { return };
+        match result {
+            Ok(None) => {}
+            Ok(Some(name)) => {
+                self.saved.set(|s| {
+                    let l = s.alerts.of_mut(a);
+                    (l.own, l.sound) = (Some(name), Some(OWN_SOUND.into()));
+                });
+            }
+            Err(why) => self.speaker.say(why),
+        }
+    }
+
+    /// Shows and sounds as the real one, wherever that would be.
+    fn try_it(&self) {
+        let Some(a) = self.open.get() else { return };
+        self.hear(a);
+        let (t, by_itself) = {
+            let s = self.saved.settings().borrow();
+            let by_itself = matches!(a, Alert::TimeUp | Alert::Interval) && s.alerts.of(a).way == Way::TickLet;
+            (example(a, &s), by_itself)
+        };
+        // The TickLet above the page shows that itself.
+        if !by_itself {
+            self.announcer.show(t, None, None, Rc::new(|_| {}));
+        }
+    }
+}
+
+impl Page for AlertsPage {
+    fn connect(&self, l: &Live<'_>) {
+        l.set_alerts(self.rows.clone().into());
+        l.set_tones(strings(Tone::ALL.map(|t| t.name().into())));
+        l.set_stays_choices(strings(STAYS.map(|s| format!("{s} seconds"))));
+        l.set_pill_places(strings(PillPlace::ALL.map(|p| p.name().into())));
+        let f = self.me.link(|p, (i, on)| p.turn(i, on));
+        l.on_turn_alert(move |i, on| f((i, on)));
+        l.on_open_alert(self.me.link(AlertsPage::open));
+        l.on_close_alert(self.me.call(AlertsPage::close));
+        l.on_choose_way(self.me.link(|p, i| {
+            if let Some(way) = at(&Way::ALL, i) {
+                p.change(|l| l.way = way);
+            }
+        }));
+        l.on_choose_tone(self.me.link(|p, i| {
+            if let Some(t) = at(&Tone::ALL, i) {
+                p.choose_sound(Some(t.id().into()));
+            }
+        }));
+        l.on_choose_windows_sound(self.me.link(|p, i: i32| {
+            let file = usize::try_from(i).ok().and_then(|i| p.sounds.of_windows().into_iter().nth(i));
+            if let Some((file, _)) = file {
+                p.choose_sound(Some(file));
+            }
+        }));
+        l.on_no_sound(self.me.call(|p| p.choose_sound(None)));
+        l.on_own_sound(self.me.call(|p| {
+            if let (Some(owner), Some(a)) = (p.views.settings_in_view(), p.open.get()) {
+                p.sounds.choose_own(owner, a);
+            }
+        }));
+        l.on_set_pop_up(self.me.link(|p, on| p.change(|l| l.pop_up = on)));
+        l.on_choose_stays(self.me.link(|p, i| {
+            if let Some(secs) = at(&STAYS, i) {
+                p.change(|l| l.stays_secs = secs);
+            }
+        }));
+        l.on_set_in_quiet(self.me.link(|p, on| {
+            p.change(|l| l.in_quiet = on);
+            p.tracking.sync();
+        }));
+        l.on_try_alert(self.me.call(AlertsPage::try_it));
+        l.on_set_volume(self.me.link(|p, n: i32| {
+            p.saved.set(|s| s.alerts.volume = n.clamp(0, 100) as u8);
+            p.hear(Alert::TimeUp);
+        }));
+        l.on_choose_pill_place(self.me.link(|p, i| {
+            if let Some(place) = at(&PillPlace::ALL, i) {
+                p.saved.set(|s| s.alerts.place = place);
+            }
+        }));
+    }
+
+    fn fill(&self, views: &Views) {
+        let s = self.saved.settings().borrow();
+        let row = |a: Alert| AlertRow {
+            name: a.name().into(),
+            note: note(a, &s).into(),
+            way: s.alerts.of(a).way as i32,
+            way_name: s.alerts.of(a).way.name().into(),
+            sound: self.sounds.name(a).into(),
+            on: s.has_alert(a),
+            ready: missing(a, &s).is_none(),
+        };
+        put_all(&self.rows, Alert::ALL.map(row).into());
+        let open = self.open.get();
+        views.each(|l| {
+            l.set_volume(s.alerts.volume.into());
+            l.set_pill_place(PillPlace::ALL.iter().position(|p| *p == s.alerts.place).unwrap_or(0) as i32);
+            let Some(a) = open else { return l.set_alert(-1) };
+            let look = s.alerts.of(a);
+            let tone = look.sound.as_deref().and_then(Tone::find);
+            let place = |found: Option<usize>| found.map_or(-1, |i| i as i32);
+            l.set_alert_way(look.way as i32);
+            l.set_alert_tone(place(tone.and_then(|t| Tone::ALL.iter().position(|o| *o == t))));
+            l.set_alert_sound(self.sounds.name(a).into());
+            let of_windows = self.sounds.of_windows();
+            l.set_alert_windows(place(of_windows.iter().position(|(file, _)| Some(file) == look.sound.as_ref())));
+            l.set_alert_pop_up(look.pop_up);
+            l.set_alert_stays(place(STAYS.iter().position(|s| *s == look.stays_secs)));
+            l.set_alert_in_quiet(look.in_quiet);
+            l.set_alert(Alert::ALL.iter().position(|o| *o == a).unwrap_or(0) as i32);
+        });
+    }
+
+    fn leave(&self, at: Place) {
+        if at == Place::Settings {
+            self.open.set(None);
+            self.sounds.end_trying();
+        }
+    }
+}

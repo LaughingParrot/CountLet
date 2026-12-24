@@ -1,33 +1,37 @@
-import { Theme } from "theme.slint";
-import { Live } from "live.slint";
-import { DropDown, DurationBoxes, Icon, IconButton, Label, Question, Toggle } from "controls.slint";
+import { Glyph, Theme } from "theme.slint";
+import { Live, PageName } from "live.slint";
+import { DropDown, DurationBoxes, Icon, Label, Question, Tile } from "controls.slint";
 import { StatusBanner } from "status.slint";
 import { PanelUsage } from "ring.slint";
 
 component FooterButton inherits Rectangle {
+    in property <string> glyph;
+    in property <string> text;
     callback clicked();
     height: 38px;
     y: 7px;
     border-radius: 6px;
-    background: touch.has-hover ? Theme.picked : transparent;
+    background: touch.has-hover || keys.has-focus ? Theme.picked : transparent;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    keys := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: true;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { clicked(); return accept; }
+            return reject;
+        }
+    }
+    Rectangle {
+        width: 24px + label.preferred-width;
+        Icon { x: 0px; width: 16px; text: glyph; font-size: 14px; }
+        label := Label { x: 24px; text: root.text; font-size: 13.5px; }
+    }
     touch := TouchArea { clicked => { root.clicked(); } }
-    @children
 }
 
-component Row inherits Rectangle {
-    in property <string> text;
-    in property <bool> enabled: true;
-    x: 20px;
-    width: 344px;
-    height: 42px;
-    // Belongs to the row above.
-    in property <bool> sub;
-    if sub: Rectangle { x: 0px; y: 6px; width: 2px; height: 30px; background: Theme.line; }
-    Label { x: sub ? 14px : 0px; text: root.text; color: enabled ? Theme.text : Theme.disabled; }
-    @children
-}
-
-// Opens beside the tray.
+// Opens beside the tray, with what is switched most often.
 export component PanelWindow inherits Window {
     in property <bool> dark <=> Theme.dark;
     callback dismiss();
@@ -38,13 +42,14 @@ export component PanelWindow inherits Window {
     width: 384px;
     // Usage tracking is on, and the screen is high enough.
     in-out property <bool> ring;
-    property <length> foot: ring ? 604px : 414px;
+    property <length> foot: ring ? 412px : 308px;
     height: foot + 52px;
     default-font-family: Theme.font;
     init => { Theme.window-height = self.height; keys.focus(); }
     property <bool> asking: Live.question-title != "";
     changed asking => { if (!asking) { keys.focus(); } }
     changed height => { Theme.window-height = self.height; }
+    property <length> tile: (self.width - 2 * 18px - 2 * 8px) / 3;
 
     keys := FocusScope {
         key-pressed(e) => {
@@ -52,82 +57,39 @@ export component PanelWindow inherits Window {
             return reject;
         }
         TouchArea { clicked => { keys.focus(); } }
-        StatusBanner { compact: true; y: 0px; height: 104px; }
+        StatusBanner { compact: true; y: 0px; height: 84px; }
 
-        Row {
-            y: 112px;
-            text: "Mode";
-            DropDown { x: parent.width - self.width; choices: ["Timer", "Stopwatch"]; current: Live.stopwatch ? 1 : 0; chosen(i) => { Live.choose-mode(i); } }
-        }
-        Row {
-            y: 154px;
-            text: Live.stopwatch ? "Alert every" : "Duration";
-            DurationBoxes {
-                x: parent.width - self.preferred-width;
-                y: 6px;
-                width: self.preferred-width;
-                height: 30px;
-                box-width: 60px;
-                hours: Live.hours;
-                minutes: Live.minutes;
-                seconds: Live.seconds;
-                typed(h, m, s) => { Live.type-duration(h, m, s); }
-                done => { Live.end-duration(); }
-            }
-        }
-        Row {
-            y: 196px;
-            text: "Shape";
-            DropDown { x: parent.width - self.width; choices: ["Pill", "Disc"]; current: Live.shape; chosen(i) => { Live.choose-shape(i); } }
-        }
-        Row {
-            y: 238px;
-            text: "Alert sound";
-            DropDown { x: parent.width - self.width - 36px; width: 150px; choices: Live.sounds; current: Live.sound; chosen(i) => { Live.choose-sound(i); } }
-            IconButton { x: parent.width - 30px; glyph: Live.previewing ? "\u{E71A}" : "\u{E768}"; enabled: Live.sound > 0; clicked => { Live.preview-sound(); } }
+        DropDown { x: 18px; y: 98px; width: 116px; choices: ["Timer", "Stopwatch"]; current: Live.stopwatch ? 1 : 0; chosen(i) => { Live.choose-mode(i); } }
+        DurationBoxes {
+            x: parent.width - self.preferred-width - 18px;
+            y: 98px;
+            width: self.preferred-width;
+            height: 30px;
+            box-width: 70px;
+            hours: Live.hours;
+            minutes: Live.minutes;
+            seconds: Live.seconds;
+            typed(h, m, s) => { Live.type-duration(h, m, s); }
+            done => { Live.end-duration(); }
         }
 
-        Row {
-            y: 280px;
-            text: "Snap to title bar";
-            Toggle { x: parent.width - self.width; on: Live.snap-title; switched(on) => { Live.set-snap-title(on); } }
-        }
-        Row {
-            y: 322px;
-            text: "Follow active window";
-            sub: true;
-            enabled: Live.snap-title;
-            Toggle { x: parent.width - self.width; on: Live.follow; enabled: Live.snap-title; switched(on) => { Live.set-follow(on); } }
-        }
-        Row {
-            y: 364px;
-            text: "Usage tracking";
-            Label { x: usage.x - self.width - 10px; text: Live.usage-paused != "" ? "Paused" : ""; font-size: 12.5px; color: Theme.text2; }
-            usage := Toggle { x: parent.width - self.width; on: Live.usage-on; switched(on) => { Live.set-usage(on); } }
-        }
+        Tile { x: 18px; y: 140px; width: tile; glyph: Glyph.ticklet; name: "TickLet"; on: Live.ticklet; text: Live.ticklet ? "On" : "Off"; clicked => { Live.turn-ticklet(!Live.ticklet); } }
+        Tile { x: 18px + tile + 8px; y: 140px; width: tile; glyph: Glyph.quiet; name: "Do not disturb"; on: Live.care-paused != ""; text: Live.care-paused != "" ? Live.care-paused : "Off"; clicked => { Live.pause-care(Live.care-paused != "" ? 0 : 1); } }
+        Tile { x: 18px + 2 * (tile + 8px); y: 140px; width: tile; glyph: Glyph.focus; name: "Focus"; on: Live.focus-on; text: Live.focus-short; clicked => { Live.turn-focus(!Live.focus-on); } }
+        Tile { x: 18px; y: 224px; width: tile; glyph: Glyph.reminders; name: "Reminders"; on: Live.care-on; text: Live.care-on ? "On" : "Off"; clicked => { Live.set-care(!Live.care-on); } }
+        Tile { x: 18px + tile + 8px; y: 224px; width: tile; glyph: Glyph.tracking; name: "Tracking"; on: Live.usage-on; text: !Live.usage-on ? "Off" : Live.usage-paused != "" ? "Paused" : "On"; clicked => { Live.set-usage(!Live.usage-on); } }
+        Tile { x: 18px + 2 * (tile + 8px); y: 224px; width: tile; glyph: Glyph.gray; name: "Grayscale"; on: Live.gray-now; text: Live.gray-now ? "On" : "Off"; clicked => { Live.turn-gray(!Live.gray-now); } }
 
-        if ring: PanelUsage { x: 8px; y: 412px; width: 368px; }
+        if ring: PanelUsage { x: 18px; y: 308px; width: parent.width - 36px; }
 
         Rectangle {
             y: foot;
             height: 52px;
             background: Theme.side;
             Rectangle { y: 0; height: 1px; background: Theme.line; }
-            FooterButton {
-                x: 8px;
-                width: 198px;
-                Icon { x: 14px; width: 16px; text: "\u{E713}"; font-size: 15px; }
-                Label { x: 42px; text: "Advanced settings"; strong: true; }
-                Icon { x: 178px; width: 12px; text: "\u{E76C}"; font-size: 8px; color: Theme.text2; }
-                clicked => { Live.open-settings(); }
-            }
-            FooterButton {
-                x: parent.width - 84px;
-                width: 76px;
-                Icon { x: 10px; width: 16px; text: "\u{E7E8}"; font-size: 14px; color: Theme.danger; }
-                Label { x: 34px; text: "Quit"; color: Theme.danger; }
-                clicked => { Live.quit(); }
-            }
+            FooterButton { x: 10px; width: 118px; glyph: Glyph.general; text: "Settings"; clicked => { Live.open-settings(); } }
+            FooterButton { x: 133px; width: 118px; glyph: Glyph.shortcuts; text: "Shortcuts"; clicked => { Live.open-page(PageName.shortcuts); } }
+            FooterButton { x: 256px; width: 118px; glyph: Live.frozen != "" ? Glyph.play : Glyph.pause; text: Live.frozen != "" ? "Resume" : "Freeze"; clicked => { Live.freeze(Live.frozen != "" ? 0 : 1); } }
         }
     }
     if Live.question-title != "": Question {
@@ -140,21 +102,3 @@ export component PanelWindow inherits Window {
     }
 }
 
-// A right click opens the settings window. This plain menu is only for the case that it cannot.
-export component Tray inherits SystemTrayIcon {
-    callback open();
-    callback quit();
-    // The size Windows shows, in pixels. Each picture is drawn for its size, so its lines stay sharp.
-    in property <int> size: 16;
-    icon: size <= 16 ? @image-url("../assets/tray-16.png")
-        : size <= 20 ? @image-url("../assets/tray-20.png")
-        : size <= 24 ? @image-url("../assets/tray-24.png")
-        : size <= 28 ? @image-url("../assets/tray-28.png") : @image-url("../assets/tray-32.png");
-    in property <string> tip: "CountLet";
-    tooltip: tip;
-    clicked => { open(); }
-    Menu {
-        MenuItem { title: "Open"; activated => { open(); } }
-        MenuItem { title: "Quit"; activated => { quit(); } }
-    }
-}

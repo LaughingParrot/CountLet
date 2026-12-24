@@ -12,16 +12,19 @@ use super::{
 use crate::diag;
 use crate::win::{
     audible::is_audible,
-    bars, clock,
+    clock,
     group::{self, Sign},
     hush::{self, Hush, Scene},
-    link, mic,
+    link,
     program::{behind, each_window, owner, Program, Seen},
+    quiet,
     window,
 };
 use countlet_core::{
     browser::{host, is_within, Message, Shown, State, Wishes},
+    alerts::Alert,
     care::{cover_of, Care, Cover, Moment, REST},
+    focus::{Focus, FocusList, FocusNotice},
     health::Problem,
     report,
     rules::Kind,
@@ -287,6 +290,9 @@ struct Thread<T> {
     hush: Option<Hush>,
     /// The sites whose tabs are to be quiet.
     quiet: Vec<String>,
+    /// The focus that is running, and the window that belonged to it and was in front last.
+    focus: Option<(Focus, FocusList)>,
+    focus_window: isize,
     /// What each browser connection was told.
     wished: HashMap<isize, Wishes>,
     /// The window under a pause screen that was asked to close, and until when its app has its sound back.
@@ -321,6 +327,8 @@ impl<T: Fn(Report)> Thread<T> {
             covers: Vec::new(),
             hush: None,
             quiet: Vec::new(),
+            focus: None,
+            focus_window: 0,
             wished: HashMap::new(),
             closing: None,
         }
@@ -552,11 +560,56 @@ impl<T: Fn(Report)> Thread<T> {
 
     // ---- Health reminders ----
 
-    /// Tells the reminders what is in front, and the user what is due.
+    /// Tells the reminders and the focus what is in front, and the user what is due.
     fn attend(&mut self) {
-        if !self.ready || !self.health.is_active() {
+        if !self.ready || !self.health.is_active() && self.focus.is_none() {
             return;
         }
+        let care = if self.health.is_active() { self.attend_to_care() } else { None };
+        let next = care.into_iter().chain(self.attend_to_focus()).min();
+        self.set_timer(CARE, next.map(|ms| ms.clamp(10, 3_600_000) as u32));
+    }
+
+    /// Gives after how many milliseconds to look again.
+    fn attend_to_focus(&mut self) -> Option<i64> {
+        let (health, exe, window) = (&self.health, self.watcher.exe(), self.front);
+        let (focus, _) = self.focus.as_mut()?;
+        let (front, up) = (self.watcher.in_front(), now().at.up);
+        if front.as_ref().is_some_and(|f| focus.is_target(f)) {
+            self.focus_window = window.0 as isize;
+        }
+        focus.front(front.as_ref(), up);
+        let held = || !health.passes.contains(&Alert::Focus) && quiet::is_on(health, exe, window);
+        let (notice, next) = focus.look(up, held);
+        let over = matches!(notice, Some(FocusNotice::Over { .. }));
+        if let Some(n) = notice {
+            (self.tell)(Report::FocusNotice(n, self.focus_window));
+        }
+        if over {
+            self.begin_focus(None);
+        }
+        (!over).then_some(next)
+    }
+
+    fn begin_focus(&mut self, list: Option<FocusList>) {
+        let was = self.focus.is_some();
+        self.focus = list.map(|l| (Focus::start(l.clone(), now().at.up), l));
+        self.focus_window = 0;
+        if was || self.focus.is_some() {
+            self.tell_focus();
+        }
+        if self.focus.is_none() && !self.health.is_active() {
+            self.set_timer(CARE, None);
+        }
+    }
+
+    fn tell_focus(&mut self) {
+        let up = now().at.up;
+        (self.tell)(Report::Focus(self.focus.as_mut().map(|(f, _)| f.going(up))));
+    }
+
+    /// Gives after how many milliseconds to look again.
+    fn attend_to_care(&mut self) -> Option<i64> {
         let t = now();
         let today = clock::day_start();
         let before = std::mem::replace(&mut self.day, today);
@@ -582,7 +635,7 @@ impl<T: Fn(Report)> Thread<T> {
         }
         let m = Moment { up: t.at.up, wall: t.at.wall, of_day: i64::from(clock::secs_of_day()) * 1000 };
         let (health, exe, front) = (&self.health, self.watcher.exe(), self.front);
-        let step = self.care.look(m, clock::since_input().as_millis() as i64, || is_busy(health, exe, front));
+        let step = self.care.look(m, clock::since_input().as_millis() as i64, || quiet::is_on(health, exe, front));
         if let Some(secs) = step.spent {
             self.pill = self.watcher.exe().map(|exe| (exe.to_owned(), t.at.up));
             (self.tell)(Report::Pill { secs, window: self.front.0 as isize });
@@ -594,8 +647,7 @@ impl<T: Fn(Report)> Thread<T> {
         if let Some(n) = step.notice {
             (self.tell)(Report::Notice(n));
         }
-        let next = step.next.into_iter().chain(self.closing.map(|(_, until)| until - t.at.up)).min();
-        self.set_timer(CARE, next.map(|ms| ms.clamp(10, 3_600_000) as u32));
+        step.next.into_iter().chain(self.closing.map(|(_, until)| until - t.at.up)).min()
     }
 
     /// Only what is under a pause screen becomes quiet. It stays so until that may be used again.
@@ -643,7 +695,9 @@ impl<T: Fn(Report)> Thread<T> {
     fn parts(&self) -> Vec<String> {
         let limits = self.health.limits.iter().filter(|l| self.health.on && l.site && l.name.contains('/'));
         let tracked = self.watcher.settings().addresses.iter();
-        let all: BTreeSet<_> = limits.map(|l| l.name.clone()).chain(tracked.cloned()).collect();
+        let focus = self.focus.iter().flat_map(|(_, l)| &l.targets).filter(|t| t.site && t.name.contains('/'));
+        let all: BTreeSet<_> =
+            limits.map(|l| l.name.clone()).chain(tracked.cloned()).chain(focus.map(|t| t.name.clone())).collect();
         all.into_iter().collect()
     }
 
@@ -773,10 +827,12 @@ impl<T: Fn(Report)> Thread<T> {
                 Ok(Order::Set(s)) => self.change(s),
                 Ok(Order::Care(s)) => self.mind(s),
                 Ok(Order::Reply(a)) => self.care.reply(&a, now().at.up),
+                Ok(Order::Focus(list)) => self.begin_focus(list),
                 Ok(Order::Closing(window)) => self.closing = Some((window, now().at.up + CLOSING_MS)),
                 Ok(Order::Ask(a)) => self.answer(a),
                 Ok(Order::End(why)) => {
                     self.cover(Vec::new());
+                    self.begin_focus(None);
                     self.give_sound_back();
                     self.watcher.finish(why, now().at);
                     self.save_last();
@@ -897,6 +953,10 @@ impl<T: Fn(Report)> Thread<T> {
             let up = now().at.up;
             return (self.tell)(Report::Spent(limits.iter().map(|l| self.care.spent(l, up)).collect()));
         }
+        if a == Ask::Focus {
+            self.attend();
+            return self.tell_focus();
+        }
         if let Ask::Figures(reach, settings) = &a {
             // Asked every second while the page is open, so nothing is written for it.
             if let Some(rows) = self.recent(*reach) {
@@ -945,15 +1005,6 @@ fn quiet_sites(covers: &[Cover], lifted: bool, front: Option<String>) -> Vec<Str
     covers.iter().filter(|c| c.site && !heard(&c.name)).map(|c| c.name.clone()).collect()
 }
 
-/// The user does not want to be disturbed now.
-fn is_busy(s: &HealthSettings, exe: Option<&str>, front: HWND) -> bool {
-    let middle = || window::frame(front).map(|r| (r.x + r.w / 2, r.y + r.h / 2));
-    s.is_paused(clock::utc())
-        || exe.is_some_and(|e| s.quiet_apps.matches(e))
-        || s.quiet_in_full && middle().and_then(window::screen_at).is_some_and(|s| bars::fills(s.all).is_some())
-        || s.quiet_in_calls && mic::is_in_use()
-}
-
 /// How long the user has been at the computer without a break, if they still are.
 fn stretch(rows: &Rows, now: i64) -> Option<i64> {
     let mut found: Option<(i64, i64)> = None;
@@ -983,6 +1034,7 @@ fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
             return Ok(Report::Has(d, has));
         }
         Ask::Spent(limits) => return Ok(Report::Spent(vec![0; limits.len()])),
+        Ask::Focus => return Ok(Report::Focus(None)),
         Ask::Nights(plan) => return Ok(Report::Nights(last_nights(store, &plan)?)),
         Ask::CorrectNight(day, times, plan) => {
             store.correct_night(day, times)?;
@@ -1035,6 +1087,7 @@ pub fn answer_alone(path: &Path, a: Ask) -> Report {
         Ask::Sites => Report::Sites(Vec::new()),
         Ask::Has(d) => Report::Has(d.clone(), false),
         Ask::Spent(limits) => Report::Spent(vec![0; limits.len()]),
+        Ask::Focus => Report::Focus(None),
         Ask::Nights(_) | Ask::CorrectNight(..) => Report::Nights(Vec::new()),
         Ask::HasNights => Report::HasNights(false),
         Ask::HasAddress(a) => Report::HasAddress(a.clone(), false),

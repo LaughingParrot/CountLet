@@ -2,7 +2,7 @@
 //! sounds. It answers only on the thread that made it, and only in tests, so nothing there touches the real desktop.
 
 use super::window::Screen;
-use crate::{CardWindow, CoverWindow, MessageWindow};
+use crate::{CardWindow, CoverWindow, MessageWindow, PillWindow, RestWindow, TailWindow};
 use countlet_core::{gaps::Bar, geometry::Rect};
 use std::{
     cell::{Cell, RefCell},
@@ -62,6 +62,20 @@ pub struct Desktop {
     /// The oldest first.
     pub covers: RefCell<Vec<slint::Weak<CoverWindow>>>,
     pub message: RefCell<slint::Weak<MessageWindow>>,
+    pub pill: RefCell<slint::Weak<PillWindow>>,
+    /// What TickLet says by growing.
+    pub tail: RefCell<slint::Weak<TailWindow>>,
+    /// The app in front is a game.
+    pub in_game: Cell<bool>,
+    /// Another app uses the microphone.
+    pub in_call: Cell<bool>,
+    /// The screens of a break, and whether everything is quiet for it.
+    pub rests: RefCell<Vec<slint::Weak<RestWindow>>>,
+    pub calm: Cell<bool>,
+    /// The screens have no colours.
+    pub gray: Cell<bool>,
+    /// The file names of apps with a window.
+    pub open_apps: RefCell<Vec<String>>,
     /// How often the window for choosing a sound was opened.
     pub chooses: Cell<u32>,
     /// What can be read of the taskbar. Nothing while Explorer does not run.
@@ -115,6 +129,14 @@ impl Desktop {
             card: RefCell::default(),
             covers: RefCell::default(),
             message: RefCell::default(),
+            pill: RefCell::default(),
+            tail: RefCell::default(),
+            in_game: Cell::default(),
+            in_call: Cell::default(),
+            rests: RefCell::default(),
+            calm: Cell::default(),
+            gray: Cell::default(),
+            open_apps: RefCell::default(),
             chooses: Cell::default(),
             taskbar: RefCell::default(),
             notes: RefCell::default(),

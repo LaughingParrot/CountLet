@@ -252,6 +252,21 @@ pub fn manifest(exe: &str, firefox: bool) -> String {
         .to_string()
 }
 
+/// Browsers go by their file names here.
+pub fn title(exe: &str) -> String {
+    let known = [
+        ("chrome.exe", "Google Chrome"),
+        ("msedge.exe", "Microsoft Edge"),
+        ("brave.exe", "Brave"),
+        ("vivaldi.exe", "Vivaldi"),
+        ("opera.exe", "Opera"),
+        ("chromium.exe", "Chromium"),
+        ("firefox.exe", "Firefox"),
+    ];
+    let name = known.iter().find(|(e, _)| e.eq_ignore_ascii_case(exe)).map(|(_, name)| *name);
+    name.unwrap_or(exe.trim_end_matches(".exe")).to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

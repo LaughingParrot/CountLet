@@ -11,4 +11,5 @@ mod seat;
 mod sight;
 pub mod snap;
 pub mod stage;
+pub mod tail;
 pub mod travel;

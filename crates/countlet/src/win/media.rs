@@ -51,6 +51,31 @@ fn playing() -> Result<Vec<Session>> {
     Ok(all.into_iter().filter(|s| s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|s| s == Status::Playing)).collect())
 }
 
+/// What was paused, so that exactly that can go on later.
+#[derive(Default)]
+pub struct Paused(Vec<Session>);
+
+impl Paused {
+    /// Pauses everything that plays now. Waits for the apps.
+    pub fn pause_all(&mut self) {
+        for s in playing().unwrap_or_default() {
+            if s.TryPauseAsync().and_then(|o| o.join()) == Ok(true) {
+                self.0.push(s);
+            }
+        }
+    }
+
+    /// Lets it go on, unless the user has done something else with it meanwhile.
+    pub fn resume(&mut self) {
+        for s in self.0.drain(..) {
+            let waits = s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()) == Ok(Status::Paused);
+            if waits {
+                let _ = s.TryPlayAsync().and_then(|o| o.join());
+            }
+        }
+    }
+}
+
 /// Pauses what the app of this window plays.
 /// Waits for the app, so call it on a thread of its own.
 pub fn pause(window: HWND) -> Result<bool> {

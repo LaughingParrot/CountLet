@@ -23,6 +23,9 @@ export global Theme {
     out property <color> field: dark ? #00000050 : #ffffffeb;
     out property <color> field-edge: dark ? #ffffff16 : #141e322e;
     out property <color> line: dark ? #ffffff12 : #141e3218;
+    // A card or tile that is on.
+    out property <color> tint: dark ? #10b98130 : #10b98126;
+    out property <color> tint-edge: dark ? #10b98180 : #10b9818c;
     out property <color> popup: dark ? #2f323b : #fafbfd;
     out property <color> off: dark ? #5a5f6a : #b0b6c2;
     out property <color> disabled: dark ? #626772 : #acb2be;
@@ -52,4 +55,29 @@ export global Theme {
 
     out property <string> font: "Segoe UI";
     out property <string> icons: "Segoe Fluent Icons";
+}
+
+// The signs of the parts of CountLet, the same ones everywhere.
+export global Glyph {
+    out property <string> general: "\u{E713}";
+    out property <string> alerts: "\u{EA8F}";
+    out property <string> shortcuts: "\u{E765}";
+    out property <string> ticklet: "\u{E916}";
+    out property <string> position: "\u{E7C4}";
+    out property <string> clicks: "\u{E962}";
+    out property <string> tracking: "\u{E9D9}";
+    out property <string> report: "\u{E9D2}";
+    out property <string> ai: "\u{E99A}";
+    out property <string> reminders: "\u{E95E}";
+    out property <string> focus: "\u{E7B3}";
+    out property <string> sleep: "\u{E708}";
+    out property <string> help: "\u{ED15}";
+    out property <string> quit: "\u{E7E8}";
+    out property <string> quiet: "\u{E7ED}";
+    out property <string> gray: "\u{E790}";
+    out property <string> play: "\u{E768}";
+    out property <string> pause: "\u{E769}";
+    out property <string> restart: "\u{E72C}";
+    out property <string> stop: "\u{E71A}";
+    out property <string> on: "\u{E76C}";
 }

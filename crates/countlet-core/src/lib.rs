@@ -1,15 +1,18 @@
 //! The rules of CountLet, without any Windows code.
 
+pub mod alerts;
 pub mod away;
 mod breaks;
 pub mod browser;
 pub mod care;
 pub mod clicks;
 pub mod engine;
+pub mod focus;
 pub mod feedback;
 pub mod format;
 pub mod gaps;
 pub mod geometry;
+pub mod gray;
 pub mod health;
 pub mod hotkey;
 pub mod log;
@@ -19,9 +22,12 @@ pub mod private;
 pub mod report;
 pub mod rules;
 pub mod settings;
+pub mod spots;
 pub mod status;
+pub mod tones;
 pub mod upgrade;
 pub mod usage;
+pub mod wave;
 
 use std::{fs, io, io::Write, path::Path};
 

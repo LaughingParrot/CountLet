@@ -14,6 +14,7 @@ use crate::{
     ComponentRow, Live,
 };
 use countlet_core::{
+    alerts::Alert,
     feedback::{address, whole, Crash, Here, Subject, SITE},
     health::Component,
     private::Removed,
@@ -70,7 +71,7 @@ fn kind_of(s: Option<&Subject>) -> i32 {
 fn is_off(c: Component, s: &Settings, startup: bool) -> bool {
     match c {
         Component::Widget | Component::Timer | Component::Tray | Component::Settings => false,
-        Component::Sound => s.alert_sound.is_none(),
+        Component::Sound => Alert::ALL.iter().all(|a| s.alerts.of(*a).sound.is_none()),
         Component::Shortcuts => s.shortcuts.values().all(Option::is_none),
         Component::Snapping => !(s.snap.title_bar || s.snap.taskbar),
         Component::Away => !s.away.on,
@@ -271,7 +272,7 @@ mod tests {
         let mut s = Settings::default();
         let off = |s: &Settings| Component::ALL.into_iter().filter(|c| is_off(*c, s, false)).count();
         let before = off(&s);
-        s.alert_sound = None;
+        Alert::ALL.iter().for_each(|a| s.alerts.of_mut(*a).sound = None);
         assert_eq!(off(&s), before + 1);
         assert!(!is_off(Component::Startup, &s, true));
     }

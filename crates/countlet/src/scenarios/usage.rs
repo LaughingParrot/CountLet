@@ -298,7 +298,7 @@ scenario!(a_slice_of_the_ring_opens_the_report_there, closed |d| {
     d.live(|l| l.invoke_choose_report_sites(true));
     let turn = d.live(|l| l.get_marked_turn());
     d.live(|l| l.invoke_open_report(1));
-    assert_eq!((d.page(), lines(d)), (6, vec!["A 1 h 0 min".into(), "WEB 30 min".into(), "- shop.example 30 min".into()]));
+    assert_eq!((d.page(), lines(d)), (crate::PageName::Report, vec!["A 1 h 0 min".into(), "WEB 30 min".into(), "- shop.example 30 min".into()]));
     assert_eq!(d.live(|l| (l.get_report_marked(), l.get_marked_turn() - turn)), (1, 1));
     assert!(!d.live(|l| l.get_report_week() || l.get_report_sites()));
     d.draw();

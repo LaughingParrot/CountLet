@@ -5,8 +5,10 @@ use super::desk::{scenario, Desk, HOUR, MINUTE, SECOND};
 use crate::{
     usage::{store::KnownApp, AppRow, Report},
     win::{clock, hub::News, toast::Answer},
+    PageName,
 };
 use countlet_core::{
+    alerts::{Alert, Way},
     care::{Cover, Notice},
     engine::{Mode, State},
     geometry::Rect,
@@ -30,11 +32,26 @@ fn at_limit(name: &str) -> Notice {
 
 /// Health is on, with a limit for one app.
 fn with_a_limit(d: &Desk) {
+    with_a_limit_said_by(d, Way::Banner);
+}
+
+/// The same, with limits and failures said in this way.
+fn with_a_limit_said_by(d: &Desk, way: Way) {
     d.prepare(|s| {
         (s.usage.on, s.health.on) = (true, true);
         s.health.limits = vec![Limit { pause: true, ..limit("game.exe", 60) }];
+        [Alert::Limit, Alert::Failure].into_iter().for_each(|a| s.alerts.of_mut(a).way = way);
     });
     d.use_real_clock();
+    d.open();
+}
+
+/// Every reminder is on, and a break uses the timer.
+fn with_reminders(d: &Desk) {
+    d.prepare(|s| {
+        (s.usage.on, s.health.on, s.health.break_on, s.health.rest_covers) = (true, true, true, false);
+        (s.health.sleep.on, s.health.sleep.notify, s.health.sleep.before) = (true, true, true);
+    });
     d.open();
 }
 
@@ -107,7 +124,8 @@ scenario!(the_times_of_the_reminders_stay_within_bounds, closed |d| {
     d.live(|l| l.invoke_save_care_rules(2, "/(/".into()));
     let h = d.kept().health;
     assert_eq!((h.regular_except.text(), h.quiet_apps.text()), ("a.exe", "b.exe\nc*"));
-    assert_eq!(d.live(|l| l.get_quiet_text()), "2 rules");
+    let names = |d: &Desk| d.live(|l| l.get_quiet().iter().map(|r| r.name.to_string()).collect::<Vec<_>>());
+    assert_eq!(names(d), ["b", "c*"]);
 });
 
 scenario!(reminders_pause_until_the_time_is_over, closed |d| {
@@ -207,7 +225,8 @@ scenario!(limits_for_what_is_not_in_the_lists, closed |d| {
     d.draw();
 });
 
-scenario!(a_break_reminder_that_was_closed_does_not_come_again, |d| {
+scenario!(a_break_reminder_that_was_closed_does_not_come_again, closed |d| {
+    with_reminders(d);
     tell(d, Report::Notice(Notice::Break { used: 50 * MIN }));
     d.card().unwrap().invoke_answered(2);
     d.settle();
@@ -215,7 +234,8 @@ scenario!(a_break_reminder_that_was_closed_does_not_come_again, |d| {
     assert_eq!(d.state(), State::Ready, "no break has begun");
 });
 
-scenario!(notices_wait_for_each_other, |d| {
+scenario!(notices_wait_for_each_other, closed |d| {
+    with_reminders(d);
     tell(d, Report::Notice(at_limit("a.exe")));
     tell(d, Report::Notice(Notice::BedtimeSoon { bed: 1410 }));
     assert_eq!(d.card_name(), "Time limit reached");
@@ -226,7 +246,8 @@ scenario!(notices_wait_for_each_other, |d| {
     assert!(d.card().is_none(), "nobody answered");
 });
 
-scenario!(a_break_uses_the_timer_only_if_it_is_free, |d| {
+scenario!(a_break_uses_the_timer_only_if_it_is_free, closed |d| {
+    with_reminders(d);
     let due = || Report::Notice(Notice::Break { used: 50 * MIN });
     tell(d, due());
     d.answer_card(true);
@@ -247,7 +268,8 @@ scenario!(a_break_uses_the_timer_only_if_it_is_free, |d| {
     assert_eq!((d.app().timing.mode(), d.state()), (Mode::Timer, State::Running));
 });
 
-scenario!(bedtime_in_its_three_forms, |d| {
+scenario!(bedtime_in_its_three_forms, closed |d| {
+    with_reminders(d);
     for (n, title) in [
         (Notice::BedtimeSoon { bed: 0 }, "Your bedtime is 12:00 AM"),
         (Notice::Bedtime { bed: 1410, wake: 420, late: false }, "It is 11:30 PM, your bedtime"),
@@ -274,7 +296,7 @@ scenario!(the_pill_of_the_regular_reminder_comes_and_goes, |d| {
 });
 
 scenario!(an_installed_countlet_uses_the_notification_centre, closed |d| {
-    with_a_limit(d);
+    with_a_limit_said_by(d, Way::Windows);
     d.win.notes.replace(Some(Vec::new()));
     let chosen = |tag: &str, chosen: u8| d.news(News::Noted(Answer { tag: tag.into(), chosen }));
     chosen("limit", 0);
@@ -292,7 +314,7 @@ scenario!(an_installed_countlet_uses_the_notification_centre, closed |d| {
     crate::diag::failed(countlet_core::health::Problem::SoundPlay, 1);
     d.run(5 * SECOND);
     chosen("failure", 2);
-    assert_eq!(d.page(), 8);
+    assert_eq!(d.page(), PageName::Help);
 });
 
 // ---- The pause screen ----

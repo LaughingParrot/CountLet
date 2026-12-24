@@ -1,0 +1,217 @@
+import { Glyph, Theme } from "theme.slint";
+import { Live, PageName } from "live.slint";
+import { DropDown, DurationBoxes, Icon, Label, Stepper, TextButton, Toggle } from "controls.slint";
+import { Heading, Page, PageSwitch, Row } from "page.slint";
+import { WidgetFace } from "widget.slint";
+
+export component TickLet inherits Page {
+    title: "TickLet";
+    detail: "Your floating timer and stopwatch.";
+    PageSwitch {
+        y: 84px;
+        glyph: Glyph.ticklet;
+        name: "TickLet";
+        detail: Live.ticklet ? "On. Shown on your desktop" : "Off. The timer still works here, in the quick panel and with shortcuts";
+        on: Live.ticklet;
+        switched(on) => { Live.turn-ticklet(on); }
+    }
+    Heading { y: 176px; text: "TIME"; }
+    Row {
+        y: 193px;
+        name: "Mode";
+        detail: "Count down from a set time, or count up from zero";
+        DropDown { x: parent.width - self.width; choices: ["Timer", "Stopwatch"]; current: Live.stopwatch ? 1 : 0; chosen(i) => { Live.choose-mode(i); } }
+    }
+    Row {
+        y: 256px;
+        name: Live.stopwatch ? "Alert every" : "Duration";
+        detail: Live.stopwatch ? "You are told each time the ring fills" : "How long the timer runs";
+        last: true;
+        DurationBoxes {
+            x: parent.width - self.preferred-width;
+            y: 15px;
+            width: self.preferred-width;
+            height: 30px;
+            hours: Live.hours;
+            minutes: Live.minutes;
+            seconds: Live.seconds;
+            typed(h, m, s) => { Live.type-duration(h, m, s); }
+            done => { Live.end-duration(); }
+        }
+    }
+    Heading { y: 330px; text: "LOOK"; }
+    Row {
+        y: 347px;
+        name: "Shape";
+        detail: "The pill shows the time. The disc shows a ring";
+        last: true;
+        DropDown { x: parent.width - self.width; choices: ["Pill", "Disc"]; current: Live.shape; chosen(i) => { Live.choose-shape(i); } }
+    }
+    Heading { y: 421px; text: Live.stopwatch ? "AT EACH INTERVAL" : "WHEN TIME IS UP"; }
+    Row {
+        y: 438px;
+        name: "TickLet pulses for";
+        detail: "It glows, and its sound repeats, until this is over";
+        Stepper { x: parent.width - self.width; value: Live.alert-secs; minimum: 1; maximum: 30; unit: "sec"; changed-to(n) => { Live.set-alert(n); } }
+    }
+    Row {
+        y: 501px;
+        name: "Sound and notification";
+        detail: "Set for all of CountLet on the Alerts page";
+        last: true;
+        TextButton { x: parent.width - self.width; y: 15px; text: "Open Alerts"; clicked => { Live.open-page(PageName.alerts); } }
+    }
+}
+
+export component Position inherits Page {
+    title: "Position";
+    detail: "Choose where TickLet stays and how it keeps out of your way.";
+    Rectangle {
+        y: 84px;
+        height: 86px;
+        border-radius: 8px;
+        background: Theme.box;
+        clip: true;
+        Rectangle {
+            x: 24px;
+            y: 18px;
+            width: parent.width - 48px;
+            height: 80px;
+            border-radius: 7px;
+            background: Theme.popup;
+            Rectangle { y: 0px; height: 32px; border-radius: 7px; background: Theme.picked; }
+            Label { x: 14px; y: 16px - self.height / 2; text: "Your window"; font-size: 12.5px; color: Theme.text2; }
+            for glyph[i] in ["\u{E921}", "\u{E922}", "\u{E8BB}"]: Icon { x: parent.width - 100px + i * 34px; y: 11px; width: 12px; height: 10px; text: glyph; font-size: 9px; color: Theme.text2; }
+        }
+        WidgetFace {
+            property <length> middle: Live.snap-title ? 34px : 66px;
+            animate middle { duration: 250ms; easing: ease-in-out; }
+            x: parent.width - 150px - self.width;
+            y: middle - self.height / 2;
+            size: Live.snap-title ? 27 / 44 : 0.75;
+            quiet: Live.snap-title;
+            digits: Live.digits;
+            time-width: Live.time-width;
+            unit: Live.unit;
+            fraction: Live.fraction;
+            state: Live.state;
+            low: Live.low;
+            stopwatch: Live.stopwatch;
+            disc: Live.shape == 1;
+        }
+    }
+    Row {
+        y: 180px;
+        name: "Snap to title bar";
+        detail: "Use the free space in a window's title bar";
+        Toggle { x: parent.width - self.width; on: Live.snap-title; switched(on) => { Live.set-snap-title(on); } }
+    }
+    Row {
+        y: 243px;
+        name: "Follow active window";
+        detail: "Move to the window you switch to";
+        sub: true;
+        enabled: Live.snap-title;
+        Toggle { x: parent.width - self.width; on: Live.follow; enabled: Live.snap-title; switched(on) => { Live.set-follow(on); } }
+    }
+    Row {
+        y: 306px;
+        name: "Snap to taskbar";
+        detail: "Use the free space in the taskbar when you drag TickLet there";
+        Toggle { x: parent.width - self.width; on: Live.snap-taskbar; switched(on) => { Live.set-snap-taskbar(on); } }
+    }
+    Row {
+        y: 369px;
+        name: "Avoid covering your work";
+        detail: "Make room when TickLet is over what you're doing";
+        Toggle { x: parent.width - self.width; on: Live.move-away; switched(on) => { Live.set-move-away(on); } }
+    }
+    Row {
+        y: 432px;
+        name: "When floating";
+        detail: "What to do when TickLet covers your work";
+        sub: true;
+        enabled: Live.move-away;
+        DropDown { x: parent.width - self.width; choices: ["Fade only", "Fade and move"]; current: Live.when-floating; enabled: Live.move-away; chosen(i) => { Live.set-when-floating(i); } }
+    }
+    Row {
+        y: 495px;
+        name: "In full screen";
+        detail: "During games, videos and presentations";
+        last: true;
+        DropDown { x: parent.width - self.width; choices: ["Show faintly", "Notify only", "Show normally"]; current: Live.when-full; chosen(i) => { Live.set-when-full(i); } }
+    }
+}
+
+export component Clicks inherits Page {
+    title: "Click actions";
+    detail: "Choose what each click does on TickLet.";
+    property <length> table: Live.per-mode ? 193px : 151px;
+    property <length> foot: table + 26px + 200px;
+    Row {
+        y: 80px;
+        name: "Click profile";
+        detail: "Use the same actions in both modes, or set them separately";
+        DropDown { x: parent.width - self.width; choices: ["Shared", "Separate"]; current: Live.per-mode ? 1 : 0; chosen(i) => { Live.choose-per-mode(i == 1); } }
+    }
+    if Live.per-mode: Rectangle {
+        y: 151px;
+        height: 36px;
+        for name[i] in ["Timer", "Stopwatch"]: Rectangle {
+            x: i * 96px;
+            width: tab.preferred-width;
+            tab := Label { x: 0px; y: 3px; text: name; strong: Live.click-tab == i; color: Live.click-tab == i ? Theme.text : Theme.text2; }
+            if Live.click-tab == i: Rectangle { y: 27px; height: 2.5px; border-radius: 1px; background: Theme.green; }
+            TouchArea { clicked => { Live.choose-tab(i); } }
+        }
+    }
+    for name[i] in ["RUNNING", "PAUSED", "READY"]: Label {
+        x: root.width - 402px + i * 136px + 2px;
+        y: table + 10px - self.height / 2;
+        text: name;
+        font-size: 11px;
+        strong: true;
+        color: Theme.text3;
+    }
+    for r[i] in Live.clicks: Rectangle {
+        y: table + 26px + i * 50px;
+        height: 50px;
+        Label { x: 0px; y: 22px - self.height / 2; text: r.name; font-size: 13.5px; strong: true; }
+        if r.is-changed: Rectangle {
+            x: parent.width - 436px;
+            y: 8px;
+            width: 28px;
+            height: 28px;
+            border-radius: 5px;
+            background: undo.has-hover ? Theme.picked : transparent;
+            Icon { text: "\u{E7A7}"; font-size: 13px; color: Theme.accent-text; }
+            undo := TouchArea { clicked => { Live.reset-row(i); } }
+        }
+        for c[j] in r.cells: DropDown {
+            x: root.width - 402px + j * 136px;
+            y: 7px;
+            width: 130px;
+            marked: c.is-changed;
+            choices: Live.click-choices[j];
+            current: c.action;
+            chosen(a) => { Live.choose-click(i, j, a); }
+        }
+        if i < 3: Rectangle { y: 47px; height: 1px; background: Theme.line; }
+    }
+    HorizontalLayout {
+        y: foot + 12px;
+        height: 30px;
+        spacing: 8px;
+        alignment: end;
+        if !Live.per-mode: TextButton { text: "Restore defaults"; clicked => { Live.reset-clicks(0); } }
+        if Live.per-mode: TextButton { text: Live.click-tab == 0 ? "Reset timer" : "Reset stopwatch"; clicked => { Live.reset-clicks(0); } }
+        if Live.per-mode: TextButton { text: "Reset both"; clicked => { Live.reset-clicks(1); } }
+    }
+    Label {
+        x: 0px;
+        y: foot + (Live.per-mode ? 62px : 27px) - self.height / 2;
+        text: Live.per-mode ? "Changed actions have a green outline. Select the arrow to reset a row." : "With \"No action\", TickLet pulses and shows a short message.";
+        font-size: 12.5px;
+        color: Theme.text2;
+    }
+}

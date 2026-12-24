@@ -1,7 +1,7 @@
-import { Theme } from "theme.slint";
+import { Glyph, Theme } from "theme.slint";
 import { Live } from "live.slint";
 import { Label, TextButton, Toggle } from "controls.slint";
-import { Page, Row } from "page.slint";
+import { Heading, Page, PageSwitch, Row } from "page.slint";
 
 export component AiAccess inherits Page {
     title: "AI access";
@@ -9,37 +9,39 @@ export component AiAccess inherits Page {
     init => { Live.look-at-ai(); }
     Timer { interval: 5s; running: Live.ai-on; triggered => { Live.look-at-ai(); } }
 
-    Row {
+    PageSwitch {
         y: 84px;
+        glyph: Glyph.ai;
         name: "AI access";
         detail: Live.ai-on ? Live.ai-read : "Off. AI apps can't read your usage";
-        Toggle { x: parent.width - self.width; on: Live.ai-on; switched(on) => { Live.set-ai(on); } }
+        on: Live.ai-on;
+        switched(on) => { Live.set-ai(on); }
     }
     Row {
-        y: 147px;
+        y: 170px;
         name: "Connect an AI app";
         detail: "For AI apps that support MCP. They can read data but never change it";
         enabled: Live.ai-on;
         last: true;
         TextButton { x: parent.width - self.width; y: 15px; width: 104px; text: Live.copied == 2 ? "Copied" : "Copy setup"; enabled: Live.ai-on; clicked => { Live.copy(2); } }
     }
-    Label { x: 0px; y: 222px; height: 16px; text: "SHARED WITH AI APPS"; font-size: 11px; strong: true; color: Theme.text3; }
+    Heading { y: 245px; text: "SHARED WITH AI APPS"; }
     Row {
-        y: 239px;
+        y: 262px;
         name: "App activity";
         detail: "When apps were opened, used and closed";
         enabled: Live.ai-on;
         Label { x: parent.width - self.width; text: "Included with AI access"; font-size: 13px; color: Live.ai-on ? Theme.text2 : Theme.disabled; }
     }
     Row {
-        y: 302px;
+        y: 325px;
         name: "Websites";
         detail: Live.save-sites ? "Shared only if you turn this on" : "Not recorded, so there is nothing to share";
         enabled: Live.ai-on && Live.save-sites;
         Toggle { x: parent.width - self.width; on: Live.ai-sites; enabled: Live.ai-on && Live.save-sites; switched(on) => { Live.set-ai-sites(on); } }
     }
     Row {
-        y: 365px;
+        y: 388px;
         name: "Private windows";
         detail: Live.save-private ? "Shared only if you turn this on" : "Not recorded, so there is nothing to share";
         enabled: Live.ai-on && Live.save-private;

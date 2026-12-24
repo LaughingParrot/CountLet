@@ -6,6 +6,7 @@ use crate::{
     win::{hub::News, window::Screen},
 };
 use countlet_core::{
+    alerts::Alert,
     engine::{Action, State},
     gaps::Bar,
     geometry::{Anchor, Rect},
@@ -255,7 +256,7 @@ fn settings_come_and_go(d: &Desk) {
     d.open_settings();
     d.run(5 * SECOND);
     assert_eq!(look(d), before, "open");
-    d.app().views.open_page(3);
+    d.app().views.open_page(crate::PageName::Clicks);
     d.click((false, false));
     assert_eq!(d.state(), State::Running, "it still works");
     d.click((false, true));
@@ -424,7 +425,10 @@ scenario!(time_is_up_during_a_film, closed |d| {
 });
 
 scenario!(without_a_sound_the_widget_itself_shows_that_time_is_up, closed |d| {
-    d.prepare(|s| (s.away.full, s.away.asked, s.duration_secs, s.alert_sound, s.alert_secs) = (WhenFull::Notify, true, 60, None, 10));
+    d.prepare(|s| {
+        (s.away.full, s.away.asked, s.duration_secs, s.alert_secs) = (WhenFull::Notify, true, 60, 10);
+        s.alerts.of_mut(Alert::TimeUp).sound = None;
+    });
     d.open();
     d.click((false, false));
     front(d, FILM, None);

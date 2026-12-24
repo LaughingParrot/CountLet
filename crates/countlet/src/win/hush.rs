@@ -3,13 +3,13 @@
 //! until their sound is back.
 
 use super::{
-    audible::{is_audible, sessions_of},
+    audible::{is_audible, runs, sessions, sessions_of},
     media,
     program::{all, behind, Seen},
 };
 use countlet_core::replace_file;
 use std::{
-    collections::HashMap,
+    collections::{BTreeSet, HashMap},
     ffi::c_void,
     fs,
     path::{Path, PathBuf},
@@ -21,7 +21,7 @@ use windows::{
     Win32::{
         Foundation::HWND,
         UI::WindowsAndMessaging::IsWindowVisible,
-        Media::Audio::{IAudioSessionControl2, ISimpleAudioVolume},
+        Media::Audio::{eRender, IAudioSessionControl2, ISimpleAudioVolume},
         System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED},
     },
 };
@@ -132,10 +132,14 @@ impl<S: Sound> Quiet<S> {
     }
 
     fn quieten(&mut self, exe: &str) {
+        if self.is_muted(exe) || self.sound.is_audible(exe) {
+            self.hold(exe);
+        }
+    }
+
+    /// Mutes it, whether it can be heard just now or not.
+    fn hold(&mut self, exe: &str) {
         if !self.is_muted(exe) {
-            if !self.sound.is_audible(exe) {
-                return;
-            }
             self.muted.push(exe.to_owned());
             // Without the note, a crash would leave the app without sound.
             if !self.save() {
@@ -226,6 +230,30 @@ impl Sound for Windows {
             there = sessions_of(exe).unwrap_or_default();
         }
         there.iter().filter(|s| set_mute(s, false)).count() > 0
+    }
+}
+
+/// Everything but CountLet is quiet, until `end`. Needs a thread with COM.
+pub struct AllQuiet(Quiet<Windows>);
+
+impl AllQuiet {
+    /// Also knows what was still muted when an earlier time ended without a word.
+    pub fn new(file: PathBuf) -> AllQuiet {
+        AllQuiet(Quiet::new(Windows::default(), file))
+    }
+
+    /// Mutes what plays now. Leaves alone what is muted already.
+    pub fn quieten(&mut self) {
+        let programs = all();
+        let loud = sessions(eRender).unwrap_or_default().into_iter().filter(|s| runs(s) && !is_mute(s));
+        let loud = loud.filter_map(|s| unsafe { s.GetProcessId() }.ok()).filter(|pid| *pid != std::process::id());
+        for exe in loud.filter_map(|pid| programs.get(&pid)).map(|p| p.exe.clone()).collect::<BTreeSet<_>>() {
+            self.0.hold(&exe);
+        }
+    }
+
+    pub fn end(&mut self) {
+        self.0.end();
     }
 }
 
@@ -377,6 +405,18 @@ mod tests {
         q.sound.there = true;
         assert_eq!(q.act(), None);
         assert!(!q.file.exists());
+    }
+
+    /// As in a break, which mutes whatever has a sound open.
+    #[test]
+    fn what_is_held_comes_back_at_the_end() {
+        let mut q = quiet("held", false);
+        q.hold("a.exe");
+        q.hold("a.exe");
+        q.hold("b.exe");
+        assert_eq!(fs::read_to_string(&q.file).unwrap(), "a.exe\nb.exe");
+        q.end();
+        assert!(q.sound.mute.is_empty() && !q.file.exists());
     }
 
     #[test]

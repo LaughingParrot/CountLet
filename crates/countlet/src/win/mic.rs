@@ -6,6 +6,7 @@ use windows::Win32::Media::Audio::eCapture;
 /// Asks the sound system of Windows, on a thread with COM. Which app it is stays unknown to the rest of CountLet.
 /// Windows also notes this in the registry for its privacy page, but not in every version.
 pub fn is_in_use() -> bool {
+    pretend!(|d| d.in_call.get());
     sessions(eCapture).is_ok_and(|all| all.iter().any(runs))
 }
 

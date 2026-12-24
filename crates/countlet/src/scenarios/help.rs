@@ -1,8 +1,9 @@
 //! What is said when a component fails, and the reports to the developer.
 
 use super::desk::{scenario, Desk, SECOND};
-use crate::diag;
+use crate::{diag, PageName};
 use countlet_core::{
+    alerts::Alert,
     geometry::Rect,
     health::{Component, Problem, Remedy},
 };
@@ -33,9 +34,9 @@ scenario!(every_failure_has_its_words_and_its_remedy, |d| {
         drop(card);
         d.answer_card(true);
         let page = match p.remedy() {
-            Remedy::Report => 8,
-            Remedy::Shortcuts => 2,
-            Remedy::Usage => 4,
+            Remedy::Report => PageName::Help,
+            Remedy::Shortcuts => PageName::Shortcuts,
+            Remedy::Usage => PageName::Tracking,
         };
         assert_eq!(d.page(), page, "{p:?}");
         if p.remedy() == Remedy::Report {
@@ -79,7 +80,11 @@ scenario!(whoever_wants_no_cards_gets_none, |d| {
 scenario!(the_list_tells_what_is_off, |d| {
     d.open_settings();
     assert_eq!((component(d, Component::Usage), component(d, Component::Widget)), ((1, "Off".into()), (0, "Working".into())));
-    d.live(|l| l.invoke_choose_sound(0));
+    assert_eq!(component(d, Component::Sound).0, 0);
+    for (i, _) in Alert::ALL.iter().enumerate() {
+        d.live(|l| l.invoke_open_alert(i as i32));
+        d.live(|l| l.invoke_no_sound());
+    }
     d.live(|l| l.invoke_set_move_away(false));
     assert_eq!((component(d, Component::Sound).0, component(d, Component::Away).0), (1, 1));
 });

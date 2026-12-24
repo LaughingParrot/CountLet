@@ -1,19 +1,20 @@
 import { AboutSlint } from "std-widgets.slint";
-import { Theme } from "theme.slint";
-import { Live } from "live.slint";
-import { DropDown, DurationBoxes, Icon, IconButton, Label, Question, TextButton, Toggle, Stepper } from "controls.slint";
-import { ShortcutKeys } from "shortcut.slint";
-import { Page, Row } from "page.slint";
+import { Glyph, Theme } from "theme.slint";
+import { Live, PageName } from "live.slint";
+import { Icon, Label, Question, TextButton } from "controls.slint";
 import { StatusBanner } from "status.slint";
-import { TwoRings, AppDetail } from "ring.slint";
+import { General } from "general.slint";
+import { AddQuiet, Alerts, EditAlert } from "alerts.slint";
+import { Shortcuts } from "shortcut.slint";
+import { Clicks, Position, TickLet } from "ticklet.slint";
 import { UsageReport } from "report.slint";
 import { AiAccess } from "ai.slint";
 import { ConnectBrowser, UsageTracking } from "usage.slint";
 import { Exclusions } from "rules.slint";
 import { Addresses, SavedData } from "data.slint";
 import { AddLimit, CorrectNight, Reminders, Sleep } from "health.slint";
+import { AddTarget, Focus } from "focus.slint";
 import { Components, Document, Help, Report } from "help.slint";
-import { IconKind, WidgetFace, WidgetState } from "widget.slint";
 
 component NavItem inherits Rectangle {
     in property <string> glyph;
@@ -40,297 +41,6 @@ component Group inherits Label {
     color: Theme.text3;
 }
 
-// The widget itself. It works here as it does on the desktop, where it is hidden meanwhile.
-component WorkingWidget inherits Rectangle {
-    y: 84px;
-    height: 86px;
-    border-radius: 8px;
-    background: Theme.box;
-    face := WidgetFace {
-        property <int> nudges: Live.nudges;
-        x: (parent.width - self.width) / 2;
-        y: (self.label ? 9px : 21px) + (parent.height - 86px) / 2;
-        digits: Live.digits;
-        time-width: Live.time-width;
-        unit: Live.unit;
-        fraction: Live.fraction;
-        // Trying the sound also shows how the alert looks.
-        state: Live.previewing && !Live.stopwatch ? WidgetState.time-up : Live.state;
-        alerting: Live.alerting || (Live.previewing && Live.stopwatch);
-        low: Live.low;
-        stopwatch: Live.stopwatch;
-        disc: Live.shape == 1;
-        final-text: Live.final-text;
-        action: Live.action;
-        clicked => { Live.face-clicked(); }
-        hovered(on) => { Live.face-hovered(on); }
-        changed nudges => { self.nudge(); }
-    }
-}
-
-component General inherits Page {
-    title: "General";
-    detail: Live.stopwatch ? "Set up the stopwatch and choose how CountLet looks." : "Set up the timer and choose how CountLet looks.";
-    property <bool> rings: Live.usage-on;
-    property <length> top: rings ? 240px : 180px;
-    property <length> step: rings ? 60px : 63px;
-    WorkingWidget { x: 0px; y: rings ? 80px : 84px; width: rings ? 178px : parent.width; height: rings ? 150px : 86px; }
-    if rings: usage := TwoRings {
-        x: parent.width - 376px;
-        y: 80px;
-        changed pointed => { root.pointed = self.pointed; }
-    }
-    property <int> pointed: -1;
-    changed rings => { pointed = -1; }
-    Row {
-        y: top;
-        height: step;
-        name: "Mode";
-        detail: "Count down from a set time, or count up from zero";
-        DropDown { x: parent.width - self.width; choices: ["Timer", "Stopwatch"]; current: Live.stopwatch ? 1 : 0; chosen(i) => { Live.choose-mode(i); } }
-    }
-    Row {
-        y: top + step;
-        height: step;
-        name: Live.stopwatch ? "Alert every" : "Duration";
-        detail: Live.stopwatch ? "The alert sounds each time the ring fills" : "How long the timer runs";
-        DurationBoxes {
-            x: parent.width - self.preferred-width;
-            y: 15px;
-            width: self.preferred-width;
-            height: 30px;
-            hours: Live.hours;
-            minutes: Live.minutes;
-            seconds: Live.seconds;
-            typed(h, m, s) => { Live.type-duration(h, m, s); }
-            done => { Live.end-duration(); }
-        }
-    }
-    Row {
-        y: top + 2 * step;
-        height: step;
-        name: "Shape";
-        detail: "The pill shows the time. The disc shows a ring";
-        DropDown { x: parent.width - self.width; choices: ["Pill", "Disc"]; current: Live.shape; chosen(i) => { Live.choose-shape(i); } }
-    }
-    Row {
-        y: top + 3 * step;
-        height: step;
-        name: "Theme";
-        detail: "Match Windows, or always use one theme";
-        DropDown { x: parent.width - self.width; choices: ["System", "Light", "Dark"]; current: Live.theme; chosen(i) => { Live.choose-theme(i); } }
-    }
-    Row {
-        y: top + 4 * step;
-        height: step;
-        name: "Launch at startup";
-        detail: "Open CountLet when you sign in to Windows";
-        last: true;
-        Toggle { x: parent.width - self.width; on: Live.startup; switched(on) => { Live.set-startup(on); } }
-    }
-    if pointed >= 0 && pointed < Live.usage-slices.length: Rectangle {
-        x: parent.width - 376px + 38px;
-        y: 234px;
-        width: 232px;
-        height: card.needed + 24px;
-        border-radius: 8px;
-        background: Theme.popup;
-        border-width: 1px;
-        border-color: Theme.field-edge;
-        drop-shadow-blur: 14px;
-        drop-shadow-offset-y: 5px;
-        drop-shadow-color: #00000066;
-        card := AppDetail { x: 14px; y: 11px; width: parent.width - 28px; height: self.needed; index: pointed; }
-    }
-}
-
-component Alerts inherits Page {
-    title: "Alerts";
-    detail: Live.stopwatch ? "Choose what happens at each stopwatch interval." : "Choose what happens when the timer ends.";
-    WorkingWidget { }
-    Row {
-        y: 180px;
-        name: "Alert sound";
-        detail: Live.stopwatch ? "Played at every interval" : "Played when the timer ends";
-        DropDown { x: play.x - self.width - 6px; width: 150px; choices: Live.sounds; current: Live.sound; chosen(i) => { Live.choose-sound(i); } }
-        play := IconButton { x: file.x - self.width - 6px; width: 32px; glyph: Live.previewing ? "\u{E71A}" : "\u{E768}"; enabled: Live.sound > 0; clicked => { Live.preview-sound(); } }
-        file := TextButton { x: parent.width - self.width; height: 30px; text: "Choose file"; clicked => { Live.own-sound(); } }
-    }
-    Row {
-        y: 243px;
-        name: "Alert duration";
-        detail: Live.stopwatch ? "How long the sound and glow last" : "How long the sound and red alert last";
-        last: true;
-        Stepper { x: parent.width - self.width; value: Live.alert-secs; minimum: 1; maximum: 30; unit: "sec"; changed-to(n) => { Live.set-alert(n); } }
-    }
-}
-
-component Position inherits Page {
-    title: "Position";
-    detail: "Choose where CountLet stays and how it keeps out of your way.";
-    Rectangle {
-        y: 84px;
-        height: 86px;
-        border-radius: 8px;
-        background: Theme.box;
-        clip: true;
-        Rectangle {
-            x: 24px;
-            y: 18px;
-            width: parent.width - 48px;
-            height: 80px;
-            border-radius: 7px;
-            background: Theme.popup;
-            Rectangle { y: 0px; height: 32px; border-radius: 7px; background: Theme.picked; }
-            Label { x: 14px; y: 16px - self.height / 2; text: "Your window"; font-size: 12.5px; color: Theme.text2; }
-            for glyph[i] in ["\u{E921}", "\u{E922}", "\u{E8BB}"]: Icon { x: parent.width - 100px + i * 34px; y: 11px; width: 12px; height: 10px; text: glyph; font-size: 9px; color: Theme.text2; }
-        }
-        WidgetFace {
-            property <length> middle: Live.snap-title ? 34px : 66px;
-            animate middle { duration: 250ms; easing: ease-in-out; }
-            x: parent.width - 150px - self.width;
-            y: middle - self.height / 2;
-            size: Live.snap-title ? 27 / 44 : 0.75;
-            quiet: Live.snap-title;
-            digits: Live.digits;
-            time-width: Live.time-width;
-            unit: Live.unit;
-            fraction: Live.fraction;
-            state: Live.state;
-            low: Live.low;
-            stopwatch: Live.stopwatch;
-            disc: Live.shape == 1;
-        }
-    }
-    Row {
-        y: 180px;
-        name: "Snap to title bar";
-        detail: "Use the free space in a window's title bar";
-        Toggle { x: parent.width - self.width; on: Live.snap-title; switched(on) => { Live.set-snap-title(on); } }
-    }
-    Row {
-        y: 243px;
-        name: "Follow active window";
-        detail: "Move to the window you switch to";
-        sub: true;
-        enabled: Live.snap-title;
-        Toggle { x: parent.width - self.width; on: Live.follow; enabled: Live.snap-title; switched(on) => { Live.set-follow(on); } }
-    }
-    Row {
-        y: 306px;
-        name: "Snap to taskbar";
-        detail: "Use the free space in the taskbar when you drag CountLet there";
-        Toggle { x: parent.width - self.width; on: Live.snap-taskbar; switched(on) => { Live.set-snap-taskbar(on); } }
-    }
-    Row {
-        y: 369px;
-        name: "Avoid covering your work";
-        detail: "Make room when CountLet is over what you're doing";
-        Toggle { x: parent.width - self.width; on: Live.move-away; switched(on) => { Live.set-move-away(on); } }
-    }
-    Row {
-        y: 432px;
-        name: "When floating";
-        detail: "What to do when CountLet covers your work";
-        sub: true;
-        enabled: Live.move-away;
-        DropDown { x: parent.width - self.width; choices: ["Fade only", "Fade and move"]; current: Live.when-floating; enabled: Live.move-away; chosen(i) => { Live.set-when-floating(i); } }
-    }
-    Row {
-        y: 495px;
-        name: "In full screen";
-        detail: "During games, videos and presentations";
-        last: true;
-        DropDown { x: parent.width - self.width; choices: ["Show faintly", "Notify only", "Show normally"]; current: Live.when-full; chosen(i) => { Live.set-when-full(i); } }
-    }
-}
-
-component Shortcuts inherits Page {
-    title: "Shortcuts";
-    detail: "Use these in any app. Select a shortcut to change it.";
-    for s[i] in Live.shortcuts: Row {
-        y: 84px + i * 63px;
-        name: s.name;
-        detail: s.warning != "" ? s.warning : Live.recording == i ? "Press Esc to cancel or Backspace to clear" : s.detail;
-        detail-ink: s.warning != "" ? Theme.danger : Theme.text2;
-        last: i == Live.shortcuts.length - 1;
-        ShortcutKeys { x: parent.width - self.width; shortcut: s; index: i; }
-    }
-}
-
-component Clicks inherits Page {
-    title: "Click actions";
-    detail: "Choose what each click does on the pill or disc.";
-    property <length> table: Live.per-mode ? 193px : 151px;
-    property <length> foot: table + 26px + 200px;
-    Row {
-        y: 80px;
-        name: "Click profile";
-        detail: "Use the same actions in both modes, or set them separately";
-        DropDown { x: parent.width - self.width; choices: ["Shared", "Separate"]; current: Live.per-mode ? 1 : 0; chosen(i) => { Live.choose-per-mode(i == 1); } }
-    }
-    if Live.per-mode: Rectangle {
-        y: 151px;
-        height: 36px;
-        for name[i] in ["Timer", "Stopwatch"]: Rectangle {
-            x: i * 96px;
-            width: tab.preferred-width;
-            tab := Label { x: 0px; y: 3px; text: name; strong: Live.click-tab == i; color: Live.click-tab == i ? Theme.text : Theme.text2; }
-            if Live.click-tab == i: Rectangle { y: 27px; height: 2.5px; border-radius: 1px; background: Theme.green; }
-            TouchArea { clicked => { Live.choose-tab(i); } }
-        }
-    }
-    for name[i] in ["RUNNING", "PAUSED", "READY"]: Label {
-        x: root.width - 402px + i * 136px + 2px;
-        y: table + 10px - self.height / 2;
-        text: name;
-        font-size: 11px;
-        strong: true;
-        color: Theme.text3;
-    }
-    for r[i] in Live.clicks: Rectangle {
-        y: table + 26px + i * 50px;
-        height: 50px;
-        Label { x: 0px; y: 22px - self.height / 2; text: r.name; font-size: 13.5px; strong: true; }
-        if r.is-changed: Rectangle {
-            x: parent.width - 436px;
-            y: 8px;
-            width: 28px;
-            height: 28px;
-            border-radius: 5px;
-            background: undo.has-hover ? Theme.picked : transparent;
-            Icon { text: "\u{E7A7}"; font-size: 13px; color: Theme.accent-text; }
-            undo := TouchArea { clicked => { Live.reset-row(i); } }
-        }
-        for c[j] in r.cells: DropDown {
-            x: root.width - 402px + j * 136px;
-            y: 7px;
-            width: 130px;
-            marked: c.is-changed;
-            choices: Live.click-choices[j];
-            current: c.action;
-            chosen(a) => { Live.choose-click(i, j, a); }
-        }
-        if i < 3: Rectangle { y: 47px; height: 1px; background: Theme.line; }
-    }
-    HorizontalLayout {
-        y: foot + 12px;
-        height: 30px;
-        spacing: 8px;
-        alignment: end;
-        if !Live.per-mode: TextButton { text: "Restore defaults"; clicked => { Live.reset-clicks(0); } }
-        if Live.per-mode: TextButton { text: Live.click-tab == 0 ? "Reset timer" : "Reset stopwatch"; clicked => { Live.reset-clicks(0); } }
-        if Live.per-mode: TextButton { text: "Reset both"; clicked => { Live.reset-clicks(1); } }
-    }
-    Label {
-        x: 0px;
-        y: foot + (Live.per-mode ? 62px : 27px) - self.height / 2;
-        text: Live.per-mode ? "Changed actions have a green outline. Select the arrow to reset a row." : "With \"No action\", CountLet pulses and shows a short message.";
-        font-size: 12.5px;
-        color: Theme.text2;
-    }
-}
-
 component WindowButton inherits Rectangle {
     in property <string> glyph;
     in property <bool> closing;
@@ -344,7 +54,7 @@ component WindowButton inherits Rectangle {
 }
 
 export component SettingsWindow inherits Window {
-    in-out property <int> page;
+    in-out property <PageName> page: PageName.general;
     in property <bool> dark <=> Theme.dark;
     callback dismiss();
     callback minimise();
@@ -363,6 +73,8 @@ export component SettingsWindow inherits Window {
     property <int> excluding: -1;
     property <int> rules-about;
     property <bool> limiting;
+    property <bool> quieting;
+    property <bool> targeting;
     // The night that is being corrected, or -1.
     property <int> correcting: -1;
     property <bool> showing-status;
@@ -374,7 +86,7 @@ export component SettingsWindow inherits Window {
     init => { Theme.window-height = root.height; }
     changed height => { Theme.window-height = root.height; }
     changed about => { if (about) { back.focus(); } }
-    changed page => { Live.hold-usage(false); Live.record(-1); Live.face-hovered(false); view.content-y = 0px; }
+    changed page => { Live.hold-usage(false); Live.record(-1); view.content-y = 0px; }
 
     // Clicking an empty place ends typing.
     back := FocusScope {
@@ -393,32 +105,33 @@ export component SettingsWindow inherits Window {
         Label { x: 43px; y: 28px - self.height / 2; text: "CountLet"; font-size: 15px; strong: true; }
         menu := Flickable {
             // On a low window the entries move together, and scroll if that is not enough.
-            property <length> step: root.height < 680px ? 33px : 35px;
-            property <length> gap: root.height < 680px ? 27px : 30px;
-            y: 54px;
-            height: parent.height - 54px - 68px;
-            content-height: 6 * self.gap + 11 * self.step;
+            property <length> step: root.height < 680px ? 32px : 33.5px;
+            property <length> gap: root.height < 680px ? 25px : 27px;
+            y: 52px;
+            height: parent.height - 52px - 66px;
+            content-height: 5 * self.gap + 13 * self.step;
             interactive: self.content-height > self.height;
-            Group { y: 4px + 0 * menu.gap + 0 * menu.step; text: Live.stopwatch ? "STOPWATCH" : "TIMER"; }
-            NavItem { y: 1 * menu.gap + 0 * menu.step - 8px; glyph: "\u{E713}"; text: "General"; current: page == 0; clicked => { page = 0; } }
-            NavItem { y: 1 * menu.gap + 1 * menu.step - 8px; glyph: "\u{EA8F}"; text: "Alerts"; current: page == 1; clicked => { page = 1; } }
-            Group { y: 4px + 1 * menu.gap + 2 * menu.step; text: "WIDGET"; }
-            NavItem { y: 2 * menu.gap + 2 * menu.step - 8px; glyph: "\u{E7C4}"; text: "Position"; current: page == 5; clicked => { page = 5; } }
-            Group { y: 4px + 2 * menu.gap + 3 * menu.step; text: "CONTROLS"; }
-            NavItem { y: 3 * menu.gap + 3 * menu.step - 8px; glyph: "\u{E765}"; text: "Shortcuts"; current: page == 2; clicked => { page = 2; } }
-            NavItem { y: 3 * menu.gap + 4 * menu.step - 8px; glyph: "\u{E962}"; text: "Click actions"; current: page == 3; clicked => { page = 3; } }
-            Group { y: 4px + 3 * menu.gap + 5 * menu.step; text: "USAGE"; }
-            NavItem { y: 4 * menu.gap + 5 * menu.step - 8px; glyph: "\u{E9D9}"; text: "Usage tracking"; current: page == 4; clicked => { page = 4; } }
-            NavItem { y: 4 * menu.gap + 6 * menu.step - 8px; glyph: "\u{E9D2}"; text: "Usage report"; current: page == 6; clicked => { page = 6; } }
-            NavItem { y: 4 * menu.gap + 7 * menu.step - 8px; glyph: "\u{E99A}"; text: "AI access"; current: page == 7; clicked => { page = 7; } }
-            Group { y: 4px + 4 * menu.gap + 8 * menu.step; text: "HEALTH"; }
-            NavItem { y: 5 * menu.gap + 8 * menu.step - 8px; glyph: "\u{E916}"; text: "Reminders"; current: page == 9; clicked => { page = 9; } }
-            NavItem { y: 5 * menu.gap + 9 * menu.step - 8px; glyph: "\u{E708}"; text: "Sleep"; current: page == 10; clicked => { page = 10; } }
-            Group { y: 4px + 5 * menu.gap + 10 * menu.step; text: "SUPPORT"; }
-            NavItem { y: 6 * menu.gap + 10 * menu.step - 8px; glyph: "\u{ED15}"; text: "Help and feedback"; current: page == 8; clicked => { page = 8; } }
+            Group { y: 3px + 0 * menu.gap + 0 * menu.step; text: "APP"; }
+            NavItem { y: 1 * menu.gap + 0 * menu.step - 6px; glyph: Glyph.general; text: "General"; current: page == PageName.general; clicked => { page = PageName.general; } }
+            NavItem { y: 1 * menu.gap + 1 * menu.step - 6px; glyph: Glyph.alerts; text: "Alerts"; current: page == PageName.alerts; clicked => { page = PageName.alerts; } }
+            NavItem { y: 1 * menu.gap + 2 * menu.step - 6px; glyph: Glyph.shortcuts; text: "Shortcuts"; current: page == PageName.shortcuts; clicked => { page = PageName.shortcuts; } }
+            Group { y: 3px + 1 * menu.gap + 3 * menu.step; text: "TICKLET"; }
+            NavItem { y: 2 * menu.gap + 3 * menu.step - 6px; glyph: Glyph.ticklet; text: "TickLet"; current: page == PageName.ticklet; clicked => { page = PageName.ticklet; } }
+            NavItem { y: 2 * menu.gap + 4 * menu.step - 6px; glyph: Glyph.position; text: "Position"; current: page == PageName.position; clicked => { page = PageName.position; } }
+            NavItem { y: 2 * menu.gap + 5 * menu.step - 6px; glyph: Glyph.clicks; text: "Click actions"; current: page == PageName.clicks; clicked => { page = PageName.clicks; } }
+            Group { y: 3px + 2 * menu.gap + 6 * menu.step; text: "USAGE"; }
+            NavItem { y: 3 * menu.gap + 6 * menu.step - 6px; glyph: Glyph.tracking; text: "Usage tracking"; current: page == PageName.tracking; clicked => { page = PageName.tracking; } }
+            NavItem { y: 3 * menu.gap + 7 * menu.step - 6px; glyph: Glyph.report; text: "Usage report"; current: page == PageName.report; clicked => { page = PageName.report; } }
+            NavItem { y: 3 * menu.gap + 8 * menu.step - 6px; glyph: Glyph.ai; text: "AI access"; current: page == PageName.ai; clicked => { page = PageName.ai; } }
+            Group { y: 3px + 3 * menu.gap + 9 * menu.step; text: "HEALTH"; }
+            NavItem { y: 4 * menu.gap + 9 * menu.step - 6px; glyph: Glyph.reminders; text: "Reminders"; current: page == PageName.reminders; clicked => { page = PageName.reminders; } }
+            NavItem { y: 4 * menu.gap + 10 * menu.step - 6px; glyph: Glyph.focus; text: "Focus"; current: page == PageName.focus; clicked => { page = PageName.focus; } }
+            NavItem { y: 4 * menu.gap + 11 * menu.step - 6px; glyph: Glyph.sleep; text: "Sleep"; current: page == PageName.sleep; clicked => { page = PageName.sleep; } }
+            Group { y: 3px + 4 * menu.gap + 12 * menu.step; text: "SUPPORT"; }
+            NavItem { y: 5 * menu.gap + 12 * menu.step - 6px; glyph: Glyph.help; text: "Help and feedback"; current: page == PageName.help; clicked => { page = PageName.help; } }
         }
         Rectangle { x: 16px; y: parent.height - 64px; width: 200px; height: 1px; background: Theme.line; }
-        NavItem { y: parent.height - 50px; glyph: "\u{E7E8}"; text: "Quit CountLet"; ink: Theme.danger; clicked => { Live.quit(); } }
+        NavItem { y: parent.height - 50px; glyph: Glyph.quit; text: "Quit CountLet"; ink: Theme.danger; clicked => { Live.quit(); } }
     }
 
     StatusBanner { x: 232px; y: 0px; width: parent.width - 232px; height: 100px; }
@@ -433,21 +146,36 @@ export component SettingsWindow inherits Window {
         interactive: self.content-height > self.height;
         content-width: self.width;
         property <length> page-height: 588px;
-        content-height: page == 4 || page == 6 || page >= 9 ? max(588px, page-height) : 588px;
-        if page == 0: General { x: 32px; width: view.width - 64px; }
-        if page == 8: Help {
+        content-height: page == PageName.alerts || page == PageName.tracking || page == PageName.report || page == PageName.reminders || page == PageName.focus || page == PageName.sleep ? max(588px, page-height) : 588px;
+        if page == PageName.general: General { x: 32px; width: view.width - 64px; }
+        if page == PageName.help: Help {
             x: 32px;
             width: view.width - 64px;
             view-status => { showing-status = true; }
             read(which) => { reading = which; }
             about => { root.about = true; }
         }
-        if page == 1: Alerts { x: 32px; width: view.width - 64px; }
-        if page == 2: Shortcuts { x: 32px; width: view.width - 64px; }
-        if page == 3: Clicks { x: 32px; width: view.width - 64px; }
-        if page == 5: Position { x: 32px; width: view.width - 64px; }
-        if page == 7: AiAccess { x: 32px; width: view.width - 64px; }
-        if page == 6: UsageReport {
+        if page == PageName.ticklet: TickLet { x: 32px; width: view.width - 64px; }
+        if page == PageName.alerts: Alerts {
+            x: 32px;
+            width: view.width - 64px;
+            init => { view.page-height = self.needed; }
+            changed needed => { view.page-height = self.needed; }
+            add-quiet => { quieting = true; }
+            edit-rules => { rules-about = 2; excluding = 0; }
+        }
+        if page == PageName.focus: Focus {
+            x: 32px;
+            width: view.width - 64px;
+            init => { view.page-height = self.needed; }
+            changed needed => { view.page-height = self.needed; }
+            add-target => { targeting = true; }
+        }
+        if page == PageName.shortcuts: Shortcuts { x: 32px; width: view.width - 64px; }
+        if page == PageName.clicks: Clicks { x: 32px; width: view.width - 64px; }
+        if page == PageName.position: Position { x: 32px; width: view.width - 64px; }
+        if page == PageName.ai: AiAccess { x: 32px; width: view.width - 64px; }
+        if page == PageName.report: UsageReport {
             x: 32px;
             width: view.width - 64px;
             init => { view.page-height = self.needed; }
@@ -456,21 +184,21 @@ export component SettingsWindow inherits Window {
             // Two lines above it stay in sight.
             show(y) => { view.content-y = max(min(0px, view.height - view.content-height), min(0px, 84px - y)); }
         }
-        if page == 9: Reminders {
+        if page == PageName.reminders: Reminders {
             x: 32px;
             width: view.width - 64px;
             init => { view.page-height = self.needed; }
             changed needed => { view.page-height = self.needed; }
-            edit-rules(which) => { rules-about = which; excluding = 0; }
+            edit-rules => { rules-about = 1; excluding = 0; }
             add-limit => { limiting = true; }
         }
-        if page == 10: Sleep {
+        if page == PageName.sleep: Sleep {
             x: 32px;
             width: view.width - 64px;
             init => { view.page-height = self.needed; }
             correct(i) => { correcting = i; }
         }
-        if page == 4: UsageTracking {
+        if page == PageName.tracking: UsageTracking {
             x: 32px;
             width: view.width - 64px;
             init => { view.page-height = self.needed; }
@@ -502,6 +230,9 @@ export component SettingsWindow inherits Window {
         answered(i) => { Live.answer-keep(i); }
     }
     if excluding >= 0: Exclusions { about: rules-about; kind: excluding; done => { excluding = -1; } }
+    if Live.alert >= 0: EditAlert { }
+    if quieting: AddQuiet { done => { quieting = false; } }
+    if targeting: AddTarget { done => { targeting = false; } }
     if limiting: AddLimit { done => { limiting = false; } }
     if correcting >= 0: CorrectNight { which: correcting; done => { correcting = -1; } }
     if showing-status: Components { done => { showing-status = false; } }

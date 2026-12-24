@@ -1,6 +1,6 @@
 //! The user's choices, and the file that keeps them.
 
-use crate::{browser::{self, Shown}, clicks::ClickSetup, engine::Mode, geometry::Anchor, hotkey::Hotkey, nights::Schedule, rules::{self, Kind, Rules}, upgrade};
+use crate::{alerts::{Alert, Alerts}, browser::{self, Shown}, clicks::ClickSetup, engine::Mode, focus::FocusSettings, geometry::Anchor, hotkey::Hotkey, nights::Schedule, rules::{self, Kind, Rules}, upgrade};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, BTreeSet}, fs, io, path::Path, thread, time::Duration};
 
@@ -310,17 +310,35 @@ pub struct SleepSettings {
     pub notify: bool,
     /// Say it half an hour earlier.
     pub before: bool,
+    /// Take the colours off the screen during sleep time.
+    pub gray: bool,
+    /// Already half an hour earlier.
+    pub gray_early: bool,
 }
 
 impl Default for SleepSettings {
     fn default() -> Self {
-        SleepSettings { on: false, bed: 23 * 60 + 30, wake: 7 * 60, notify: false, before: false }
+        SleepSettings { on: false, bed: 23 * 60 + 30, wake: 7 * 60, notify: false, before: false, gray: false, gray_early: false }
     }
 }
 
 impl SleepSettings {
     pub fn schedule(&self) -> Schedule {
         Schedule { bed: self.bed, wake: self.wake }
+    }
+
+    /// Whether the colours are off at this second of the day, and in how many seconds that changes. Nothing if
+    /// the user does not want it at all.
+    pub fn gray_at(&self, secs_of_day: u32) -> Option<(bool, u32)> {
+        const DAY: u32 = 24 * 3600;
+        if !self.on || !self.gray {
+            return None;
+        }
+        let early = if self.gray_early { 30 } else { 0 };
+        // A night that would begin before the last one has ended has no day in between.
+        let length = (u32::from(self.schedule().length()) + early).min(24 * 60 - 1) * 60;
+        let into = (secs_of_day + 2 * DAY - (u32::from(self.wake) * 60 + DAY - length)) % DAY;
+        Some(if into < length { (true, length - into) } else { (false, DAY - into) })
     }
 }
 
@@ -344,7 +362,21 @@ pub struct HealthSettings {
     /// Nothing is said while one of these is in front.
     #[serde(deserialize_with = "rules::read_apps", serialize_with = "rules::write")]
     pub quiet_apps: Rules,
+    pub quiet_in_games: bool,
+    /// What looks like a game to CountLet, but is none to the user. File names in lower case.
+    pub not_games: BTreeSet<String>,
     pub sleep: SleepSettings,
+    /// How long a break lasts.
+    pub rest_mins: u8,
+    /// A break covers all screens and pauses what plays.
+    pub rest_covers: bool,
+    /// A break begins by itself, after a short countdown.
+    pub rest_alone: bool,
+    /// Alerts that are told also during do not disturb. Only for the thread that watches, see `Settings::to_watch`.
+    #[serde(skip)]
+    pub passes: BTreeSet<Alert>,
+    #[serde(skip)]
+    pub no_limit_notices: bool,
 }
 
 impl Default for HealthSettings {
@@ -361,7 +393,14 @@ impl Default for HealthSettings {
             quiet_in_full: true,
             quiet_in_calls: true,
             quiet_apps: Rules::new(Kind::Apps, ""),
+            quiet_in_games: true,
+            not_games: BTreeSet::new(),
             sleep: SleepSettings::default(),
+            rest_mins: 5,
+            rest_covers: true,
+            rest_alone: false,
+            passes: BTreeSet::new(),
+            no_limit_notices: false,
         }
     }
 }
@@ -371,6 +410,7 @@ impl HealthSettings {
     /// Minutes.
     pub const BREAK: std::ops::RangeInclusive<u16> = 1..=12 * 60;
     pub const MOST_LIMITS: usize = 50;
+    pub const REST: std::ops::RangeInclusive<u8> = 1..=60;
 
     /// Whether the usage thread has anything to watch for.
     pub fn is_active(&self) -> bool {
@@ -393,6 +433,7 @@ impl HealthSettings {
     fn repair(&mut self) {
         self.break_mins = self.break_mins.clamp(*Self::BREAK.start(), *Self::BREAK.end());
         self.regular_secs = self.regular_secs.clamp(*Self::REGULAR.start(), *Self::REGULAR.end());
+        self.rest_mins = self.rest_mins.clamp(*Self::REST.start(), *Self::REST.end());
         for mut l in std::mem::take(&mut self.limits) {
             l.name = l.name.trim().to_lowercase();
             l.mins = l.mins.clamp(1, 24 * 60);
@@ -554,11 +595,14 @@ pub struct Settings {
     pub stopwatch_every_secs: u32,
     pub shape: Shape,
     pub theme: Theme,
-    /// A file name in the Windows sound folder, or `OWN_SOUND`. `None` is silent.
-    pub alert_sound: Option<String>,
-    /// The name of the file the user chose. Its sound is kept beside the settings file.
-    pub own_sound: Option<String>,
+    pub alerts: Alerts,
+    /// How long TickLet glows, and its sound lasts, when time is up.
     pub alert_secs: u8,
+    /// The one sound that earlier versions had, if their file tells it.
+    #[serde(skip_serializing, deserialize_with = "told")]
+    pub alert_sound: Option<Option<String>>,
+    #[serde(skip_serializing)]
+    pub own_sound: Option<String>,
     /// `None` means the user cleared that shortcut.
     pub shortcuts: BTreeMap<Command, Option<Hotkey>>,
     pub clicks: ClickSetup,
@@ -569,6 +613,13 @@ pub struct Settings {
     pub away: AwaySettings,
     pub usage: UsageSettings,
     pub health: HealthSettings,
+    pub focus: FocusSettings,
+    /// TickLet is on the screen.
+    pub ticklet: bool,
+    /// Where TickLet sits in the title bar of the settings window, from the left in hundredths. Nothing if it is below.
+    pub seat_in_settings: Option<u8>,
+    /// Everything but the timer rests until then. UTC in milliseconds.
+    pub frozen_until: Option<i64>,
     pub diagnostics: Diagnostics,
 }
 
@@ -581,9 +632,10 @@ impl Default for Settings {
             stopwatch_every_secs: 60,
             shape: Shape::Pill,
             theme: Theme::System,
-            alert_sound: Some("Windows Notify Calendar.wav".into()),
-            own_sound: None,
+            alerts: Alerts::default(),
             alert_secs: 2,
+            alert_sound: None,
+            own_sound: None,
             shortcuts: Command::ALL.iter().map(|c| (*c, c.default_key())).collect(),
             clicks: ClickSetup::default(),
             position: None,
@@ -592,6 +644,10 @@ impl Default for Settings {
             away: AwaySettings::default(),
             usage: UsageSettings::default(),
             health: HealthSettings::default(),
+            focus: FocusSettings::default(),
+            ticklet: true,
+            seat_in_settings: None,
+            frozen_until: None,
             diagnostics: Diagnostics::default(),
         }
     }
@@ -614,14 +670,14 @@ impl Settings {
         s.stopwatch_every_secs = s.stopwatch_every_secs.clamp(1, MAX_DURATION_SECS);
         s.alert_secs = s.alert_secs.clamp(1, MAX_ALERT_SECS);
         s.position = s.position.map(|(x, y)| (x.clamp(-MAX_PLACE, MAX_PLACE), y.clamp(-MAX_PLACE, MAX_PLACE)));
-        if s.alert_sound.as_deref() == Some(OWN_SOUND) && s.own_sound.is_none() {
-            s.own_sound = Some("Your sound".into());
-        }
+        s.alerts.repair();
         s.repair_shortcuts();
         s.snap.repair();
         s.away.repair();
         s.usage.repair();
         s.health.repair();
+        s.focus.repair();
+        s.seat_in_settings = s.seat_in_settings.map(|n| n.min(100));
         // Without tracking, nothing knows how long an app was used.
         s.health.on &= s.usage.on;
         s.health.sleep.on &= s.usage.on;
@@ -637,6 +693,46 @@ impl Settings {
         s.usage.repair();
         s.health.repair();
         s
+    }
+
+    pub fn is_frozen(&self, wall: i64) -> bool {
+        self.frozen_until.is_some_and(|until| wall < until)
+    }
+
+    /// What the thread that watches the user's time has to follow now. While CountLet is frozen, nothing is watched.
+    pub fn to_watch(&self, wall: i64) -> (UsageSettings, HealthSettings) {
+        let (mut usage, mut health) = (self.usage.clone(), self.health.clone());
+        if self.is_frozen(wall) {
+            usage.paused_until = usage.paused_until.max(self.frozen_until);
+        }
+        health.passes = self.alerts.in_quiet();
+        health.no_limit_notices = !self.has_alert(Alert::Limit);
+        (usage, health)
+    }
+
+    /// Whether this alert is wanted. Each has one switch, wherever it is shown.
+    pub fn has_alert(&self, a: Alert) -> bool {
+        match a {
+            Alert::Break => self.health.break_on,
+            Alert::Spent => self.health.regular_on,
+            Alert::Bedtime => self.health.sleep.notify || self.health.sleep.before,
+            Alert::Failure => self.diagnostics.notify,
+            _ => self.alerts.of(a).on,
+        }
+    }
+
+    pub fn turn_alert(&mut self, a: Alert, on: bool) {
+        match a {
+            Alert::Break => self.health.break_on = on,
+            Alert::Spent => self.health.regular_on = on,
+            // On again, it is the notice at bedtime itself. The one before stays as it was chosen on its page.
+            Alert::Bedtime => {
+                let s = &mut self.health.sleep;
+                (s.notify, s.before) = (on, on && s.before);
+            }
+            Alert::Failure => self.diagnostics.notify = on,
+            _ => self.alerts.of_mut(a).on = on,
+        }
     }
 
     /// Fills in missing shortcuts and replaces ones the settings page would never accept.
@@ -684,6 +780,11 @@ impl Settings {
     pub fn same_shortcut(&self, h: Hotkey, except: Command) -> Option<Command> {
         self.shortcuts.iter().find(|(c, k)| **c != except && **k == Some(h)).map(|(c, _)| *c)
     }
+}
+
+/// Tells a missing value from one that says "nothing".
+fn told<'a, T: Deserialize<'a>, D: serde::Deserializer<'a>>(d: D) -> Result<Option<T>, D::Error> {
+    T::deserialize(d).map(Some)
 }
 
 /// Another program, such as a virus scanner, may hold the file for a moment.
@@ -735,8 +836,8 @@ mod tests {
         let s = Settings::default();
         assert_eq!((s.mode, s.duration_secs, s.shape, s.theme), (Mode::Timer, 1500, Shape::Pill, Theme::System));
         assert_eq!(
-            (s.alert_sound.as_deref(), s.alert_secs, s.position),
-            (Some("Windows Notify Calendar.wav"), 2, None)
+            (s.alerts.of(Alert::TimeUp).sound.as_deref(), s.alert_secs, s.position),
+            (Some("<soft chime>"), 2, None)
         );
         let keys = Command::ALL.map(|c| s.shortcuts[&c].map(|k| k.labels().join("+")).unwrap_or_default());
         assert_eq!(keys, ["Alt+Shift+Space", "Alt+Shift+Backspace", "", "", ""]);
@@ -760,10 +861,10 @@ mod tests {
         let mut s = Settings {
             mode: Mode::Stopwatch,
             duration_secs: 90,
-            alert_sound: None,
             position: Some((-5, 7)),
             ..Default::default()
         };
+        s.alerts.of_mut(Alert::TimeUp).sound = None;
         s.shortcuts.insert(Command::Stop, None);
         s.clicks.all.set(Click::Ctrl, Column::Ready, ClickAction::SwitchShape);
         s.save(&path).unwrap();
@@ -787,6 +888,58 @@ mod tests {
         assert_eq!((h.limits[0].name.as_str(), h.limits[0].mins), ("a.exe", 60));
         assert_eq!((h.sleep.bed, h.sleep.wake), (1410, 420));
         assert!(h.quiet_apps.matches("game.exe"));
+    }
+
+    #[test]
+    fn each_alert_has_one_switch() {
+        for a in Alert::ALL {
+            let mut s = Settings::default();
+            for on in [true, false, true] {
+                s.turn_alert(a, on);
+                assert_eq!(s.has_alert(a), on, "{a:?}");
+            }
+        }
+        let mut s = Settings::default();
+        s.turn_alert(Alert::Break, true);
+        s.turn_alert(Alert::Failure, false);
+        assert!(s.health.break_on && !s.diagnostics.notify, "the same as on their pages");
+        s.health.sleep.before = true;
+        assert!(s.has_alert(Alert::Bedtime));
+        s.turn_alert(Alert::Bedtime, false);
+        assert!(!s.health.sleep.before && !s.health.sleep.notify);
+    }
+
+    #[test]
+    fn frozen_means_that_nothing_is_watched_for_the_longer_time() {
+        let mut s = Settings { frozen_until: Some(100), ..Default::default() };
+        s.usage.on = true;
+        let runs = |s: &Settings, at| s.to_watch(at).0.runs_at(at);
+        assert!(!runs(&s, 99) && runs(&s, 100) && s.usage.runs_at(99), "the settings themselves stay as they are");
+        s.usage.paused_until = Some(500);
+        assert!(!runs(&s, 99) && !runs(&s, 499) && runs(&s, 500));
+        let h = s.to_watch(0).1;
+        assert_eq!((h.passes, h.no_limit_notices), ([Alert::TimeUp, Alert::Interval].into(), false));
+        s.turn_alert(Alert::Limit, false);
+        assert!(s.to_watch(0).1.no_limit_notices);
+    }
+
+    #[test]
+    fn gray_from_bedtime_to_wake_time() {
+        let at = |h: u32, m: u32| (h * 60 + m) * 60;
+        let mut s = SleepSettings { on: true, gray: true, bed: 23 * 60 + 30, wake: 7 * 60, ..Default::default() };
+        assert_eq!(s.gray_at(at(23, 29)), Some((false, 60)));
+        assert_eq!(s.gray_at(at(23, 30)), Some((true, at(7, 30))));
+        assert_eq!(s.gray_at(at(6, 59)), Some((true, 60)));
+        assert_eq!(s.gray_at(at(7, 0)), Some((false, at(16, 30))));
+        s.gray_early = true;
+        assert_eq!((s.gray_at(at(22, 59)), s.gray_at(at(23, 0))), (Some((false, 60)), Some((true, at(8, 0)))));
+        // A schedule after midnight, and one that leaves almost no day.
+        let late = SleepSettings { bed: 60, wake: 9 * 60, gray_early: false, ..s };
+        assert_eq!((late.gray_at(at(0, 59)), late.gray_at(at(1, 0))), (Some((false, 60)), Some((true, at(8, 0)))));
+        let all = SleepSettings { bed: 7 * 60 + 1, ..s };
+        assert!(all.gray_at(at(7, 0)).is_some_and(|(_, next)| next > 0));
+        assert_eq!(SleepSettings { gray: false, ..s }.gray_at(0), None);
+        assert_eq!(SleepSettings { on: false, ..s }.gray_at(0), None);
     }
 
     #[test]
@@ -991,13 +1144,13 @@ mod tests {
 
     #[test]
     fn the_users_own_sound_always_has_a_name() {
-        let own = |json: &str| Settings::load(&file("own", Some(json))).0;
-        let s = own(r#"{"alert_sound":"<own>","own_sound":"Bell.mp3"}"#);
-        assert_eq!((s.alert_sound.as_deref(), s.own_sound.as_deref()), (Some(OWN_SOUND), Some("Bell.mp3")));
-        assert_eq!(own(r#"{"alert_sound":"<own>"}"#).own_sound.as_deref(), Some("Your sound"));
-        assert_eq!(own(r#"{"alert_sound":"tada.wav"}"#).own_sound, None);
+        let own = |json: &str| Settings::load(&file("own", Some(json))).0.alerts.of(Alert::TimeUp).clone();
+        let l = own(r#"{"alert_sound":"<own>","own_sound":"Bell.mp3"}"#);
+        assert_eq!((l.sound.as_deref(), l.own.as_deref()), (Some(OWN_SOUND), Some("Bell.mp3")));
+        assert_eq!(own(r#"{"alert_sound":"<own>"}"#).own.as_deref(), Some("Your sound"));
+        assert_eq!(own(r#"{"alert_sound":"tada.wav"}"#).own, None);
         // Older files know nothing about it.
-        assert_eq!(own("{}").own_sound, None);
+        assert_eq!(own("{}").own, None);
     }
 
     /// No file, however broken, may stop CountLet from starting or give values it cannot use.

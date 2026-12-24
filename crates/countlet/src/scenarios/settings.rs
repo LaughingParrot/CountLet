@@ -1,12 +1,12 @@
 //! The settings window: every control changes what it says, and nothing else.
 
-use super::desk::{scenario, Desk, SECOND};
+use super::desk::{scenario, Desk, PAGES, SECOND};
 use crate::{win::hub::News, Live};
 use countlet_core::{
     clicks::{Click, ClickAction, ClickSetup, Column},
     engine::Mode,
     hotkey::Hotkey,
-    settings::{Command, Settings, Shape, Theme, WhenFloating, WhenFull, OWN_SOUND},
+    settings::{Command, Settings, Shape, Theme, WhenFloating, WhenFull},
 };
 use slint::Model;
 use std::time::Duration;
@@ -90,7 +90,7 @@ scenario!(every_page_can_be_drawn_in_both_themes, |d| {
     d.open_settings();
     for theme in [1, 2] {
         d.live(|l| l.invoke_choose_theme(theme));
-        for page in 0..11 {
+        for page in PAGES {
             d.app().views.open_page(page);
             assert_eq!(d.page(), page);
             d.draw();
@@ -120,47 +120,6 @@ scenario!(launch_at_startup_goes_on_and_off, |d| {
         d.live(|l| l.invoke_set_startup(on));
         assert_eq!((d.live(|l| l.get_startup()), crate::win::startup::is_on()), (on, on));
     }
-});
-
-// ---- Sounds ----
-
-scenario!(a_sound_can_be_heard_before_it_is_chosen, |d| {
-    d.open_settings();
-    let names: Vec<_> = d.live(|l| l.get_sounds().iter().collect());
-    assert!(names.len() > 1 && names[0] == "None", "Windows has sounds");
-    let s = after(d, |l| l.invoke_choose_sound(1));
-    let file = s.alert_sound.unwrap();
-    d.live(|l| l.invoke_preview_sound());
-    assert_eq!((d.win.heard(), d.live(|l| l.get_previewing())), (Some(file), true));
-    d.live(|l| l.invoke_preview_sound());
-    assert_eq!((d.win.heard(), d.live(|l| l.get_previewing())), (None, false));
-    d.live(|l| l.invoke_preview_sound());
-    d.run(3 * SECOND);
-    assert!(!d.live(|l| l.get_previewing()), "it ends by itself");
-    d.live(|l| l.invoke_preview_sound());
-    d.close_settings();
-    assert_eq!(d.win.heard(), None, "and with its window");
-    d.open_settings();
-    assert_eq!(after(d, |l| l.invoke_choose_sound(0)).alert_sound, None);
-    d.live(|l| l.invoke_preview_sound());
-    assert_eq!(d.win.rung.get(), 3, "there is nothing to hear");
-});
-
-scenario!(the_users_own_sound, |d| {
-    d.open_settings();
-    d.live(|l| l.invoke_own_sound());
-    d.live(|l| l.invoke_own_sound());
-    assert_eq!(d.win.chooses.get(), 1, "one window for choosing is enough");
-    d.news(News::OwnSound(Ok(None)));
-    assert_eq!(d.kept().own_sound, None);
-    d.live(|l| l.invoke_own_sound());
-    assert_eq!(d.win.chooses.get(), 2);
-    d.news(News::OwnSound(Err("This file can't be played")));
-    assert_eq!(d.said(), "This file can't be played");
-    d.news(News::OwnSound(Ok(Some("Rooster.mp3".into()))));
-    let s = d.kept();
-    assert_eq!((s.alert_sound.as_deref(), s.own_sound.as_deref()), (Some(OWN_SOUND), Some("Rooster.mp3")));
-    assert_eq!(d.live(|l| (l.get_sound(), l.get_sounds().row_data(1))), (1, Some("Rooster.mp3".into())));
 });
 
 // ---- Shortcuts ----

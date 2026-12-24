@@ -2,14 +2,16 @@
 
 use super::help::HelpPage;
 use crate::{
-    announcer::Announcer,
+    announcer::{Announcer, Telling},
     diag,
     parts::{saved::Saved, views::Views},
     signal::Me,
     widget::stage::Stage,
     win::{bars, clock, window},
+    PageName,
 };
 use countlet_core::{
+    alerts::Alert,
     feedback::{asks_about, Crash, Subject},
     health::{Problem, Remedy},
 };
@@ -20,12 +22,8 @@ use std::{cell::RefCell, collections::VecDeque, rc::Rc, time::Duration};
 const FIRST_LOOK: Duration = Duration::from_secs(4);
 /// While something fills the screen, or another card is open.
 const LATER: Duration = Duration::from_secs(30);
-const FAILURE_TIME: Duration = Duration::from_secs(20);
 /// CountLet may open while nobody is at the computer.
 const CRASH_TIME: Duration = Duration::from_secs(600);
-const HELP_PAGE: i32 = 8;
-const SHORTCUTS_PAGE: i32 = 2;
-const USAGE_PAGE: i32 = 4;
 
 pub const CRASH_CARD: [&str; 4] = [
     "CountLet closed unexpectedly",
@@ -105,7 +103,7 @@ impl Failures {
     }
 
     fn tell_next(&self) {
-        if self.announcer.has_card() || self.screen_is_full() {
+        if self.announcer.has_card() || self.screen_is_full() || self.announcer.is_held(Alert::Failure) {
             return self.tell_later(LATER);
         }
         let Some(note) = self.notes.borrow_mut().pop_front() else { return };
@@ -118,8 +116,8 @@ impl Failures {
 
     fn tell_failure(&self, p: Problem) {
         let does = if p.remedy() == Remedy::Report { "Report issue" } else { "Open Settings" };
-        let texts = [p.title(), p.detail(), "Dismiss", does];
-        self.announcer.tell("failure", texts, FAILURE_TIME, self.me.link(move |f, answer| {
+        let t = Telling::new(Alert::Failure, [p.title().into(), p.detail().into()], ["Dismiss", does]);
+        self.announcer.tell(t, None, self.me.link(move |f, answer| {
             if answer == Some(true) {
                 f.remedy(p);
             }
@@ -127,25 +125,28 @@ impl Failures {
     }
 
     fn tell_crash(&self, c: Crash) {
-        self.announcer.tell("crash", CRASH_CARD, CRASH_TIME, self.me.link(move |f, answer| {
+        let [title, text, first, main] = CRASH_CARD;
+        let t = Telling::new(Alert::Failure, [title.into(), text.into()], [first, main]);
+        // It is asked even if failures are not to be told, because nothing is sent without an answer.
+        self.announcer.show(t, None, Some(CRASH_TIME), Rc::new(self.me.link(move |f: &Failures, answer| {
             diag::forget_crash();
             f.help.crash.take();
             if answer == Some(true) {
                 f.report(Subject::Crash(c.clone()));
             }
-        }));
+        })));
     }
 
     fn report(&self, s: Subject) {
-        self.views.open_page(HELP_PAGE);
+        self.views.open_page(PageName::Help);
         self.help.start_report(Some(s));
     }
 
     fn remedy(&self, p: Problem) {
         match p.remedy() {
             Remedy::Report => self.report(Subject::Problem(Some(p))),
-            Remedy::Shortcuts => self.views.open_page(SHORTCUTS_PAGE),
-            Remedy::Usage => self.views.open_page(USAGE_PAGE),
+            Remedy::Shortcuts => self.views.open_page(PageName::Shortcuts),
+            Remedy::Usage => self.views.open_page(PageName::Tracking),
         }
     }
 }

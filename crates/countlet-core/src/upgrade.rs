@@ -1,12 +1,15 @@
 //! Settings of earlier versions: what changes for whoever updates, so that nothing they chose is lost.
 
-use crate::settings::{Settings, WhenFull};
+use crate::{
+    alerts::Alert,
+    settings::{Settings, WhenFull},
+};
 
 /// The version of the settings file that this CountLet writes.
-pub const NOW: u32 = 1;
+pub const NOW: u32 = 2;
 
 /// One step for each version, in order. A file of a later CountLet stays as it is.
-const STEPS: [fn(&mut Settings); NOW as usize] = [to_1];
+const STEPS: [fn(&mut Settings); NOW as usize] = [to_1, to_2];
 
 pub fn bring_up_to_date(s: &mut Settings) {
     for step in STEPS.iter().skip(s.version as usize) {
@@ -21,6 +24,18 @@ fn to_1(s: &mut Settings) {
     // One switch was for both. Whoever had it off saw the widget in full screen as everywhere else.
     if !s.away.on {
         s.away.full = WhenFull::Normal;
+    }
+}
+
+/// Up to 1.0.1 there was one sound, for the timer and the stopwatch.
+fn to_2(s: &mut Settings) {
+    let (sound, own) = (s.alert_sound.take(), s.own_sound.take());
+    for a in [Alert::TimeUp, Alert::Interval] {
+        let look = s.alerts.of_mut(a);
+        look.own = own.clone();
+        if let Some(sound) = &sound {
+            look.sound = sound.clone();
+        }
     }
 }
 
@@ -63,6 +78,23 @@ mod tests {
         let s = old(&format!(r#"{{"clicks":{{"per_mode":true,"timer":{changed}}}}}"#));
         assert_eq!(s.clicks.timer.cell(Click::Plain, Column::Running), ClickAction::Stop);
         assert_eq!(s.clicks.timer.cell(Click::Shift, Column::Running), ClickAction::Pause, "the rest is the user's too");
+    }
+
+    #[test]
+    fn the_sound_that_was_chosen_stays() {
+        let of = |json: &str| {
+            let s = old(json);
+            assert_eq!((&s.alert_sound, &s.own_sound), (&None, &None), "it is in one place only");
+            let [a, b] = [Alert::TimeUp, Alert::Interval].map(|a| s.alerts.of(a).clone());
+            assert_eq!((&a.sound, &a.own), (&b.sound, &b.own));
+            (a.sound, a.own)
+        };
+        assert_eq!(of(r#"{"alert_sound":"Alarm03.wav","own_sound":null}"#), (Some("Alarm03.wav".into()), None));
+        assert_eq!(of(r#"{"alert_sound":null}"#), (None, None), "silence was a choice too");
+        assert_eq!(of(r#"{"alert_sound":"<own>","own_sound":"a.mp3"}"#), (Some("<own>".into()), Some("a.mp3".into())));
+        // A later file is never asked again.
+        let s = Settings { version: 1, ..Default::default() };
+        assert!(!serde_json::to_string(&s).unwrap().contains("alert_sound"));
     }
 
     #[test]

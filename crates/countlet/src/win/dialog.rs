@@ -32,6 +32,8 @@ thread_local! {
     static RECORDING: Cell<bool> = const { Cell::new(false) };
     /// The recorded key until it is released, so holding it does not also run the new shortcut.
     static HELD: Cell<Held> = const { Cell::new(None) };
+    /// The working TickLet in the header: left, top, width and height, before display scaling.
+    static FACE: Cell<[f32; 4]> = const { Cell::new([0.0; 4]) };
 }
 
 /// Receives key presses only between `record(true)` and `record(false)`.
@@ -118,8 +120,17 @@ pub fn attach(h: HWND) {
     let _ = unsafe { SetWindowSubclass(h, Some(on_message), 2, 0) };
 }
 
+/// This part of the header takes the mouse for itself.
+pub fn keep_free(face: [f32; 4]) {
+    FACE.set(face);
+}
+
 /// The empty parts of the header: beside the name, and the banner without its buttons.
-fn in_header((x, y): (i32, i32), width: i32) -> bool {
+fn in_header((x, y): (i32, i32), width: i32, face: [f32; 4]) -> bool {
+    let [left, top, w, h] = face.map(|v| v.round() as i32);
+    if (left..left + w).contains(&x) && (top..top + h).contains(&y) {
+        return false;
+    }
     if x < SIDEBAR {
         (0..NAME).contains(&y) && x >= 0
     } else {
@@ -134,7 +145,7 @@ fn drags_window(h: HWND, l: LPARAM) -> bool {
         let _ = ScreenToClient(h, &mut p);
         let _ = GetClientRect(h, &mut r);
     }
-    in_header((scaled(p.x), scaled(p.y)), scaled(r.right))
+    in_header((scaled(p.x), scaled(p.y)), scaled(r.right), FACE.get())
 }
 
 fn pressed(key: u16) -> Hotkey {
@@ -189,7 +200,12 @@ mod tests {
 
     #[test]
     fn header_drags_but_its_controls_do_not() {
+        let face = [264.0, 35.0, 130.0, 44.0];
         for (at, want) in [
+            ((270, 57), false),  // TickLet
+            ((393, 78), false),
+            ((394, 57), true),   // beside it
+            ((270, 20), true),   // the strip above it
             ((60, 28), true),   // the name
             ((90, 92), false),  // General
             ((400, 60), true),  // the status text
@@ -197,7 +213,7 @@ mod tests {
             ((840, 17), false), // close
             ((400, 120), false),
         ] {
-            assert_eq!(in_header(at, 860), want, "{at:?}");
+            assert_eq!(in_header(at, 860, face), want, "{at:?}");
         }
     }
 }

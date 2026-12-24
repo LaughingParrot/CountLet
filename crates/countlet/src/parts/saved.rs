@@ -2,6 +2,7 @@
 
 use crate::{diag, signal::Signal};
 use countlet_core::{
+    alerts::Alert,
     health::Problem,
     settings::{set_aside, Settings},
 };
@@ -53,9 +54,13 @@ impl Saved {
         &self.settings
     }
 
-    /// Where the copy of the user's own sound is kept.
-    pub fn own_sound(&self) -> PathBuf {
-        self.path.with_file_name("own-sound.wav")
+    /// Where the copy of the user's own sound for this alert is kept.
+    pub fn own_sound(&self, a: Alert) -> PathBuf {
+        self.path.with_file_name(match a {
+            // As earlier versions called it.
+            Alert::TimeUp => "own-sound.wav".into(),
+            a => format!("own-sound-{}.wav", a.tag()),
+        })
     }
 
     /// Changes the settings, tells about it and saves them.

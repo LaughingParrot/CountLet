@@ -158,7 +158,7 @@ fn a_break_starts_the_count_over() {
     assert_eq!(b.look(51 * MIN).next, Some(MIN / 2));
     assert!(b.notice(51 * MIN + MIN / 2).is_some(), "ignored, it comes once more soon");
     assert_eq!(b.look(51 * MIN + MIN / 2).next, Some(50 * MIN), "ignored again, it comes after as much time");
-    b.care.reply(&Reply::BreakLater, 52 * MIN);
+    b.care.reply(&Reply::BreakLater(10), 52 * MIN);
     assert_eq!(b.notice(62 * MIN), Some(Notice::Break { used: 62 * MIN }));
     b.care.stop(63 * MIN);
     b.front(app("a.exe"), 68 * MIN);
@@ -632,4 +632,51 @@ fn break_reminders_closer_than_the_usual_distance() {
     // Seen: no second one.
     b.care.reply(&Reply::BreakSeen, 12 * MIN);
     assert_eq!(b.look(12 * MIN).next, Some(2 * MIN));
+}
+
+#[test]
+fn what_may_be_told_during_do_not_disturb_is_told() {
+    let mut b = Bench::new(on(|s| {
+        (s.break_on, s.break_mins, s.regular_on, s.regular_secs) = (true, 50, true, 600);
+        s.passes = [Alert::Break].into();
+    }));
+    b.disturbed = true;
+    b.front(app("a.exe"), 0);
+    assert_eq!(b.pill(10 * MIN), None);
+    let step = b.look(50 * MIN);
+    assert_eq!((step.spent, step.notice), (None, Some(Notice::Break { used: 50 * MIN })));
+}
+
+#[test]
+fn a_limit_in_do_not_disturb_covers_if_it_may() {
+    let mut b = pausing(|s| s.passes = [Alert::Limit].into());
+    b.disturbed = true;
+    b.front(app("a.exe"), 0);
+    assert!(is_covered(&mut b, 60 * MIN));
+}
+
+#[test]
+fn notices_of_limits_can_be_turned_off_but_not_the_pause_screen() {
+    let mut b = Bench::new(on(|s| {
+        s.no_limit_notices = true;
+        s.limits = vec![limit("a.exe", 1), Limit { pause: true, ..limit("b.exe", 1) }];
+    }));
+    b.front(app("a.exe"), 0);
+    assert_eq!(b.notice(9 * MIN), None);
+    b.front(app("b.exe"), 9 * MIN);
+    assert!(b.look(11 * MIN).is_covered());
+}
+
+#[test]
+fn every_notice_has_a_short_text() {
+    let short = |n: Notice| n.short(0);
+    assert_eq!(short(Notice::Break { used: 1 }), "Time for a break?");
+    assert_eq!(short(Notice::Limit { site: false, name: "a".into(), title: "A".into(), spent: 1 }), "Time limit: A");
+    assert_eq!(short(Notice::BedtimeSoon { bed: 1410 }), "Your bedtime is 11:30 PM");
+}
+
+#[test]
+fn the_time_on_a_pill_is_short() {
+    assert_eq!(spent_text(4110), "1 h 8 min 30 s");
+    assert_eq!([spent_text(3600), spent_text(1200), spent_text(5)], ["1 h", "20 min", "5 s"]);
 }

@@ -1,4 +1,4 @@
-//! The running timer or stopwatch: follows the clock, sounds the alert and tells when something has changed.
+//! The running timer or stopwatch: follows the clock and tells when something has changed.
 
 use crate::{
     diag,
@@ -18,14 +18,14 @@ use std::{
     time::Duration,
 };
 
-const BREAK_TIMER: Duration = Duration::from_secs(5 * 60);
 /// The display was not updated in time, although the computer was awake.
 const MUCH_TOO_LATE: Duration = Duration::from_secs(5);
 
 pub enum Told {
     /// What the display shows from now on.
     Shows(View),
-    TimeUp,
+    /// The timer has ended, or the stopwatch has reached an interval.
+    Reached(Event),
     /// This cannot be done now, and why.
     Refused(&'static str),
 }
@@ -120,14 +120,9 @@ impl Timing {
 
     fn on_event(&self, event: Option<Event>) {
         match event {
-            Some(Event::TimeUp | Event::Interval) => {
+            Some(e @ (Event::TimeUp | Event::Interval)) => {
                 self.sounds.silence();
-                if let Some(file) = &self.saved.settings().borrow().alert_sound {
-                    self.sounds.ring(file, self.alert_length());
-                }
-                if event == Some(Event::TimeUp) {
-                    self.told.send(Told::TimeUp);
-                }
+                self.told.send(Told::Reached(e));
             }
             Some(Event::AlertOver) => self.sounds.silence(),
             None => {}
@@ -161,8 +156,8 @@ impl Timing {
         }
     }
 
-    /// Five minutes, without changing the length that the user has set. False if something is running, which goes on.
-    pub fn start_break(&self) -> bool {
+    /// Counts the break, without changing the length that the user has set. False if something is running, which goes on.
+    pub fn start_break(&self, long: Duration) -> bool {
         if self.is_under_way() {
             return false;
         }
@@ -170,7 +165,7 @@ impl Timing {
             self.set_mode(Mode::Timer);
         }
         let usual = self.saved.settings().borrow().duration_secs;
-        self.engine.borrow_mut().set_duration(BREAK_TIMER);
+        self.engine.borrow_mut().set_duration(long);
         self.act(Action::Start);
         self.engine.borrow_mut().set_duration(secs(usual));
         self.refresh();

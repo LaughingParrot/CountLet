@@ -1,0 +1,72 @@
+//! Tells the user when the extension in an open browser has stopped, because websites are not counted then.
+
+use crate::{
+    announcer::{Announcer, Telling},
+    parts::{saved::Saved, views::Views},
+    signal::Me,
+    tracking::Tracking,
+    usage::Report,
+    win::program,
+    PageName,
+};
+use countlet_core::{alerts::Alert, browser};
+use slint::{Timer, TimerMode};
+use std::{cell::RefCell, rc::Rc, time::Duration};
+
+/// An extension that is being updated, and a browser that starts again, are back sooner.
+const PATIENCE: Duration = Duration::from_secs(20);
+
+pub struct BrowserWatch {
+    me: Me<BrowserWatch>,
+    saved: Rc<Saved>,
+    tracking: Rc<Tracking>,
+    announcer: Rc<Announcer>,
+    views: Rc<Views>,
+    /// The browsers that were connected at the last word, and those that are not any more.
+    known: RefCell<Vec<String>>,
+    missing: RefCell<Vec<String>>,
+    wait: Timer,
+}
+
+impl BrowserWatch {
+    pub fn new(saved: Rc<Saved>, tracking: Rc<Tracking>, announcer: Rc<Announcer>, views: Rc<Views>) -> Rc<Self> {
+        Rc::new_cyclic(|me| BrowserWatch {
+            me: Me::new(me),
+            saved,
+            tracking,
+            announcer,
+            views,
+            known: RefCell::default(),
+            missing: RefCell::default(),
+            wait: Timer::default(),
+        })
+    }
+
+    pub fn take(&self, r: &Report) {
+        let Report::Browsers(now) = r else { return };
+        let before = self.known.replace(now.clone());
+        let mut missing = self.missing.borrow_mut();
+        missing.retain(|exe| !now.contains(exe));
+        let gone: Vec<_> = before.into_iter().filter(|exe| !now.contains(exe) && !missing.contains(exe)).collect();
+        if !gone.is_empty() {
+            missing.extend(gone);
+            self.wait.start(TimerMode::SingleShot, PATIENCE, self.me.call(BrowserWatch::look));
+        }
+    }
+
+    fn look(&self) {
+        let missing = self.missing.take();
+        if !self.saved.settings().borrow().usage.needs_browsers() || !self.tracking.is_running() {
+            return;
+        }
+        let Some(exe) = missing.into_iter().find(|exe| program::has_window(exe)) else { return };
+        let title = format!("The extension in {} has stopped", browser::title(&exe));
+        let text = "Your time on websites there isn't counted. Look in Usage tracking to connect it again.".into();
+        let t = Telling::new(Alert::Browser, [title, text], ["", "Open"]);
+        self.announcer.tell(t, None, self.me.link(|b, answer| {
+            if answer == Some(true) {
+                b.views.open_page(PageName::Tracking);
+            }
+        }));
+    }
+}

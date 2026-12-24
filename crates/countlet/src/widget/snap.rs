@@ -109,6 +109,19 @@ impl Snap {
         self.seek(0);
     }
 
+    /// It is on the screen again, and its bar may have changed meanwhile.
+    pub fn wake(&self) {
+        self.sync();
+        if self.stage.is_off() {
+            return;
+        }
+        if self.stage.seat.is_taken() {
+            self.check_bar();
+        } else {
+            self.seek(0);
+        }
+    }
+
     fn can_sit_in(&self, h: HWND) -> bool {
         bars::is_suitable(h) || self.full_bars.is_shown(h.0 as isize) && bars::is_open_app(h)
     }
@@ -160,7 +173,8 @@ impl Snap {
     pub fn sync(&self) {
         let away = self.stage.saved.settings().borrow().away.is_active();
         let (place, follow) = self.read(|s| (s.place, s.follow));
-        let front = away || place == Place::Taskbar || follow && place == Place::TitleBar;
+        let off = self.stage.is_off();
+        let front = !off && (away || place == Place::Taskbar || follow && place == Place::TitleBar);
         {
             let mut f = self.front.borrow_mut();
             if front && f.is_none() {
@@ -169,7 +183,7 @@ impl Snap {
                 *f = None;
             }
         }
-        if place == Place::Free {
+        if off || place == Place::Free {
             self.check.stop();
             self.settle.stop();
             self.reader.borrow_mut().stop();

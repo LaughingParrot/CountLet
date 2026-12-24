@@ -9,11 +9,10 @@ use crate::{
 };
 use countlet_core::{
     away::{full_screen_spot, is_beside, quiet_spot, spot_in, Beside},
-    engine::{Action, Mode, State},
+    engine::{Mode, State},
     geometry::{keep_visible, nearest, Anchor, Rect},
     health::Problem,
     settings::{AwaySettings, WhenFloating, WhenFull},
-    status::short_length,
 };
 use slint::{Timer, TimerMode};
 use std::{
@@ -24,7 +23,6 @@ use std::{
 
 const LOOK: Duration = Duration::from_millis(400);
 const QUESTION_TIME: Duration = Duration::from_secs(8);
-const NOTE_TIME: Duration = Duration::from_secs(12);
 /// Work counts as over after this long without mouse or keyboard.
 const WORKING: Duration = Duration::from_secs(2);
 /// A pause shorter than this belongs to the work.
@@ -72,7 +70,8 @@ impl Away {
 
     /// Runs only while there is something to stay out of.
     pub fn sync(&self) {
-        let (beside, full) = self.read(|s| (s.on, s.minds_full_screen()));
+        let on = !self.stage.is_off();
+        let (beside, full) = self.read(|s| (on && s.on, on && s.minds_full_screen()));
         if beside || full {
             if !self.look.running() {
                 self.look.start(TimerMode::Repeated, LOOK, self.me.call(Away::look_around));
@@ -283,21 +282,6 @@ impl Away {
                 a.stage.show_or_hide();
             }
         }));
-    }
-
-    /// Time is up while the widget is out of sight.
-    pub fn note_time_up(&self) {
-        let timing = &self.stage.timing;
-        let notify = self.read(|s| s.full == WhenFull::Notify);
-        if notify && self.stage.sight.is_full() && timing.mode() == Mode::Timer {
-            let name = format!("Time is up: {} timer", short_length(timing.run_secs()));
-            self.announcer.show_card([&name, "", "", "Start again"], NOTE_TIME, self.me.link(|a, again| {
-                if again == Some(true) {
-                    a.stage.timing.act(Action::Start);
-                }
-            }));
-            self.announcer.keep_if_missed(name, format!("It ended at {}.", clock::text_at(clock::utc())));
-        }
     }
 
     // ---- What the user chooses ----

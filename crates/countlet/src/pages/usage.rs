@@ -17,7 +17,7 @@ use crate::{
     Live,
 };
 use countlet_core::{
-    mcp,
+    browser, mcp,
     settings::{Keep, Unit, MAX_AWAY_MINS, MAX_KEEP},
     status::{paused_text, recorded_text},
 };
@@ -56,21 +56,6 @@ fn when(ms: i64, today: i64) -> String {
         }
     };
     format!("{day} at {}", clock::text_at(ms))
-}
-
-/// Browsers go by their file names here.
-fn browser_name(exe: &str) -> String {
-    let known = [
-        ("chrome.exe", "Google Chrome"),
-        ("msedge.exe", "Microsoft Edge"),
-        ("brave.exe", "Brave"),
-        ("vivaldi.exe", "Vivaldi"),
-        ("opera.exe", "Opera"),
-        ("chromium.exe", "Chromium"),
-        ("firefox.exe", "Firefox"),
-    ];
-    let name = known.iter().find(|(e, _)| e.eq_ignore_ascii_case(exe)).map(|(_, name)| *name);
-    name.unwrap_or(exe.trim_end_matches(".exe")).to_owned()
 }
 
 fn allow(which: &Details) -> Question {
@@ -286,7 +271,7 @@ impl Page for UsagePage {
         let (u, known) = (&s.usage, &self.tracking.known);
         let left = u.paused_until.map_or(0, |until| (until - clock::utc()).max(0)) as u64;
         let paused = if u.on && left > 0 { paused_text(left / 1000, clock::secs_of_day()) } else { String::new() };
-        let browsers = known.browsers.borrow().iter().map(|exe| browser_name(exe)).collect::<Vec<_>>().join(", ");
+        let browsers = known.browsers.borrow().iter().map(|exe| browser::title(exe)).collect::<Vec<_>>().join(", ");
         let (count, unit) = match u.keep {
             Keep::For(n, unit) => (n.into(), UNITS.iter().position(|x| *x == unit).unwrap_or(0) as i32),
             Keep::Forever => (1, UNITS.len() as i32),

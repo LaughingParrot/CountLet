@@ -6,6 +6,8 @@ import { Row } from "page.slint";
 // A pause for an hour, until tomorrow, or for as long as the user says.
 export component PauseRow inherits Row {
     in property <string> about;
+    // What the button after a time of one's own does.
+    in property <string> verb: "Pause";
     // Until when it is paused, or nothing.
     in property <string> paused;
     // 0 for no pause, 1 for an hour, 2 until tomorrow.
@@ -40,7 +42,7 @@ export component PauseRow inherits Row {
             minutes: root.minutes;
             typed(h, m) => { root.hours = h; root.minutes = m; }
         }
-        start := TextButton { x: boxes.preferred-width + 6px; text: "Pause"; main: true; enabled: root.hours + root.minutes > 0; clicked => { root.pause-for(root.hours, root.minutes); } }
+        start := TextButton { x: boxes.preferred-width + 6px; text: verb; main: true; enabled: root.hours + root.minutes > 0; clicked => { root.pause-for(root.hours, root.minutes); } }
         back := TextButton { x: parent.width - self.width; text: "Cancel"; clicked => { custom = false; } }
     }
     if paused != "": TextButton { x: parent.width - self.width; y: 15px; text: "Resume"; enabled: root.enabled; clicked => { root.pause(0); } }

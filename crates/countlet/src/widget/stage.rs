@@ -11,9 +11,11 @@ use crate::{
     },
     signal::Signal,
     timing::Timing,
-    win::{theme, window},
+    win::{clock, theme, window},
+    IconKind,
 };
 use countlet_core::{
+    alerts::Alert,
     engine::{Mode, State},
     geometry::{self, Anchor, Rect},
     settings::{Shape, WhenFull},
@@ -30,10 +32,13 @@ pub struct Stage {
     pub hovered: Cell<bool>,
     views: Rc<Views>,
     hidden: Cell<bool>,
-    nudges: Cell<i32>,
+    /// It is turned off, see `is_off`.
+    off: Cell<bool>,
     message: Rc<Message>,
     /// The widget has just been hidden, so the mouse is not on it any more.
     pub concealed: Signal,
+    /// It was turned off, or on again.
+    pub turned: Signal,
 }
 
 /// The right edge and the middle, which stay in place while the size changes.
@@ -53,9 +58,10 @@ impl Stage {
             hovered: Cell::new(false),
             views,
             hidden: Cell::new(false),
-            nudges: Cell::new(0),
+            off: Cell::default(),
             message: Rc::default(),
             concealed: Signal::default(),
+            turned: Signal::default(),
         })
     }
 
@@ -105,16 +111,23 @@ impl Stage {
             l.set_low(ui.get_low());
             l.set_alerting(ui.get_alerting());
             l.set_final_text(ui.get_final_text());
-            l.set_nudges(self.nudges.get());
         });
     }
 
     /// Shakes it and says why something cannot be done.
     pub fn refuse(&self, text: &str) {
         self.body.ui.invoke_nudge();
-        self.nudges.set(self.nudges.get().wrapping_add(1));
-        self.show_face();
-        self.show_message(text, self.body.shape());
+        self.views.each(|l| l.set_nudges(l.get_nudges().wrapping_add(1)));
+        self.show_message(text, if self.is_hidden() { self.where_to_speak() } else { self.body.shape() });
+    }
+
+    /// Shows for a moment what was just done.
+    pub fn act(&self, icon: IconKind) {
+        self.body.ui.invoke_act(icon);
+        self.views.each(|l| {
+            l.set_acted(icon);
+            l.set_acts(l.get_acts().wrapping_add(1));
+        });
     }
 
     // ---- In sight or not ----
@@ -123,9 +136,17 @@ impl Stage {
         self.hidden.get()
     }
 
+    /// The user does not want it on the screen at all, or it has nothing to do while CountLet is frozen.
+    pub fn is_off(&self) -> bool {
+        let s = self.saved.settings().borrow();
+        let works = || matches!(self.timing.state(), State::Running | State::Paused | State::TimeUp);
+        !s.ticklet || s.is_frozen(clock::utc()) && !works()
+    }
+
     /// CountLet's own windows are no reason to hide: the widget stays as it is beside and above them.
     pub fn show_or_hide(&self) {
-        let hide = self.seat.is_tucked() || self.is_hidden_by_full_screen();
+        let off = self.is_off();
+        let hide = off || self.seat.is_tucked() || self.is_hidden_by_full_screen();
         let Some(h) = self.body.handle() else { return };
         if self.hidden.replace(hide) != hide {
             window::conceal(h, hide);
@@ -133,13 +154,16 @@ impl Stage {
                 self.concealed.send(());
             }
         }
+        if self.off.replace(off) != off {
+            self.turned.send(());
+        }
     }
 
     /// With Notify only, a timer is out of sight until it ends.
     fn is_hidden_by_full_screen(&self) -> bool {
         let (notifies, silent) = {
             let s = self.saved.settings().borrow();
-            (s.away.full == WhenFull::Notify, s.alert_sound.is_none())
+            (s.away.full == WhenFull::Notify, s.alerts.of(Alert::TimeUp).sound.is_none())
         };
         self.sight.is_full()
             && notifies

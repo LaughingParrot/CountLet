@@ -27,23 +27,27 @@ component Field inherits Rectangle {
 export component Toggle inherits Rectangle {
     in property <bool> on;
     in property <bool> enabled: true;
+    in property <float> scale: 1;
+    in property <string> name;
     callback switched(bool);
-    width: 38px;
-    height: 21px;
+    width: 38px * scale;
+    height: 21px * scale;
     border-radius: self.height / 2;
     background: on ? Theme.green : Theme.off;
     opacity: enabled ? 1 : 0.4;
     animate background { duration: 150ms; }
     forward-focus: keys;
     accessible-role: switch;
+    accessible-label: name;
     accessible-checked: on;
+    accessible-action-default => { switched(!on); }
 
     Rectangle {
-        x: on ? 20px : 3px;
+        x: (on ? 20px : 3px) * scale;
         animate x { duration: 150ms; easing: ease-out; }
-        width: 15px;
-        height: 15px;
-        border-radius: 7.5px;
+        width: 15px * scale;
+        height: 15px * scale;
+        border-radius: 7.5px * scale;
         background: white;
     }
     keys := FocusScope {
@@ -53,7 +57,7 @@ export component Toggle inherits Rectangle {
             return reject;
         }
     }
-    if keys.has-focus: Rectangle { x: -3px; y: -3px; width: 44px; height: 27px; border-radius: 13.5px; border-width: 1.5px; border-color: Theme.text2; }
+    if keys.has-focus: Rectangle { x: -3px; y: -3px; width: root.width + 6px; height: root.height + 6px; border-radius: self.height / 2; border-width: 1.5px; border-color: Theme.text2; }
     TouchArea { enabled: root.enabled; clicked => { switched(!on); } }
 }
 
@@ -374,4 +378,111 @@ export component Question inherits FocusScope {
             TextButton { text: first; main: true; clicked => { answered(1); } }
         }
     }
+}
+
+// Words that can be clicked.
+export component Link inherits Label {
+    in property <color> ink: Theme.accent-text;
+    callback clicked();
+    font-size: 13px;
+    color: touch.has-hover ? Theme.text : ink;
+    accessible-role: button;
+    accessible-label: self.text;
+    accessible-action-default => { clicked(); }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// A part of a hundred.
+export component Slider inherits Rectangle {
+    in property <int> value;
+    in property <string> name;
+    // When the user has let go.
+    callback chosen(int);
+    property <bool> moving;
+    property <int> at;
+    property <int> shown: moving ? at : value;
+    property <length> room: root.width - 16px;
+    function under() { at = clamp(round((touch.mouse-x - 8px) / room * 100), 0, 100); }
+    width: 150px;
+    height: 30px;
+    forward-focus: keys;
+    accessible-role: slider;
+    accessible-label: name;
+    accessible-value: shown;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    keys := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: true;
+        key-pressed(e) => {
+            if (e.text == Key.RightArrow || e.text == Key.UpArrow) { chosen(min(100, value + 5)); return accept; }
+            if (e.text == Key.LeftArrow || e.text == Key.DownArrow) { chosen(max(0, value - 5)); return accept; }
+            return reject;
+        }
+    }
+    Rectangle { x: 8px; width: room; height: 4px; border-radius: 2px; background: Theme.off; }
+    Rectangle { x: 8px; width: max(4px, room * shown / 100); height: 4px; border-radius: 2px; background: Theme.green; }
+    Rectangle {
+        x: room * shown / 100;
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: white;
+        border-width: Theme.dark ? 0px : 1px;
+        border-color: Theme.off;
+        if keys.has-focus: Rectangle { width: 22px; height: 22px; x: -3px; y: -3px; border-radius: 11px; border-width: 1.5px; border-color: Theme.text2; }
+    }
+    touch := TouchArea {
+        moved => { if (moving) { under(); } }
+        pointer-event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { moving = true; under(); }
+            if (e.kind == PointerEventKind.cancel) { moving = false; }
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up && moving) { moving = false; if (at != value) { chosen(at); } }
+        }
+    }
+}
+
+// A large button that shows whether something is on.
+export component Tile inherits Rectangle {
+    in property <string> glyph;
+    in property <string> name;
+    in property <string> text;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 76px;
+    border-radius: 7px;
+    background: touch.has-hover && enabled ? (on ? Theme.tint.with-alpha(0.27) : Theme.picked) : on ? Theme.tint : Theme.box;
+    border-width: 1px;
+    border-color: keys.has-focus ? Theme.text2 : on ? Theme.tint-edge : Theme.field-edge;
+    opacity: enabled ? 1 : 0.5;
+    accessible-role: switch;
+    accessible-label: name + ", " + text;
+    accessible-checked: on;
+    accessible-action-default => { clicked(); }
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        focus-on-tab-navigation: true;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { clicked(); return accept; }
+            return reject;
+        }
+    }
+    Icon { x: 11px; y: 10px; width: 18px; height: 18px; text: glyph; font-size: 17px; color: on ? Theme.accent-text : Theme.text2; }
+    Label { x: 12px; y: 34px; width: parent.width - 18px; height: 18px; text: name; font-size: 13.5px; strong: true; overflow: elide; }
+    Label { x: 12px; y: 52px; width: parent.width - 18px; height: 16px; text: root.text; font-size: 12px; color: Theme.text2; overflow: elide; }
+    touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+}
+
+// An entry with a cross that removes it.
+export component EntryRow inherits Rectangle {
+    in property <string> name;
+    in property <string> note;
+    in property <bool> enabled: true;
+    callback remove();
+    height: 33px;
+    label := Label { x: 14px; width: min(self.preferred-width, parent.width * 0.55); text: name; font-size: 13.5px; strong: true; overflow: elide; color: enabled ? Theme.text : Theme.disabled; }
+    Label { x: 14px + label.width + 10px; width: parent.width - self.x - 44px; text: note; font-size: 12px; color: enabled ? Theme.text2 : Theme.disabled; overflow: elide; }
+    if enabled: CloseCross { x: parent.width - 38px; accessible-label: "Remove " + name; clicked => { root.remove(); } }
 }

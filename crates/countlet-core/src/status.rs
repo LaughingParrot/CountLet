@@ -10,47 +10,35 @@ use crate::{
 pub struct Status {
     pub title: String,
     pub detail: String,
-    /// For the narrow quick panel.
-    pub short_detail: String,
+    /// "16:42 left" or the time of the stopwatch, for whoever shows no digits. Empty when nothing is under way.
+    pub time: String,
 }
 
+/// What stands beside TickLet. The pill shows the time itself, so the title says it only beside the disc.
 /// `run_secs` is the length of the current run, or of the next one when ready, or the stopwatch's interval.
 /// `local_secs_of_day` is the clock on the wall, used only to say when the timer ends.
-pub fn status(v: &View, mode: Mode, run_secs: u32, local_secs_of_day: u32) -> Status {
+pub fn status(v: &View, mode: Mode, run_secs: u32, local_secs_of_day: u32, disc: bool) -> Status {
     let time = time_text(v.secs);
     let time = if time.unit.is_empty() { time.digits } else { format!("{} {}", time.digits, time.unit) };
-    let make = |title: String, detail: String, short: String| Status { title, detail, short_detail: short };
-    let same = |title: String, text: String| make(title, text.clone(), text);
-    let length = length_text(run_secs);
-    match (mode, v.state) {
-        (Mode::Timer, State::Ready) => {
-            make("Ready to start".into(), format!("Timer set to {length}"), format!("Set to {length}"))
+    let time = if mode == Mode::Timer { format!("{time} left") } else { time };
+    let setup = match mode {
+        Mode::Timer => format!("Timer, set to {}", length_text(run_secs)),
+        Mode::Stopwatch => format!("Stopwatch, alert {}", every_text(run_secs)),
+    };
+    let going = |word: &str| if disc { time.clone() } else { word.to_owned() };
+    let (title, detail) = match v.state {
+        State::Ready if v.final_time.is_some() => (going("Stopped"), "Stopwatch stopped".into()),
+        State::Ready => ("Ready to start".into(), setup),
+        State::Running if mode == Mode::Timer => {
+            let end = clock_text(u64::from(local_secs_of_day) + v.secs);
+            (going("Running"), format!("{setup}. Ends at {end}"))
         }
-        (Mode::Timer, State::Running) => {
-            let end = format!("Ends at {}", clock_text(u64::from(local_secs_of_day) + v.secs));
-            make(format!("{time} left"), format!("Timer running, set to {length}. {end}"), end)
-        }
-        (Mode::Timer, State::Paused) => {
-            make(format!("{time} left"), format!("Timer paused, set to {length}"), "Paused".into())
-        }
-        (_, State::TimeUp) => same("Time is up".into(), format!("{length} finished")),
-        (Mode::Stopwatch, State::Running) => {
-            let every = every_text(run_secs);
-            make(time, format!("Stopwatch running, alert {every}"), format!("Alert {every}"))
-        }
-        (Mode::Stopwatch, State::Paused) => {
-            make(time, format!("Stopwatch paused, alert {}", every_text(run_secs)), "Paused".into())
-        }
-        (Mode::Stopwatch, State::Ready) if v.final_time.is_some() => same(time, "Stopwatch stopped".into()),
-        (Mode::Stopwatch, State::Ready) => {
-            let every = every_text(run_secs);
-            make(
-                "Ready to start".into(),
-                format!("Stopwatch starts from zero, alert {every}"),
-                format!("Alert {every}"),
-            )
-        }
-    }
+        State::Running => (going("Running"), setup),
+        State::Paused => (going("Paused"), if disc { format!("{setup}, paused") } else { setup }),
+        State::TimeUp => ("Time is up".into(), format!("{} finished", length_text(run_secs))),
+    };
+    let under_way = matches!(v.state, State::Running | State::Paused);
+    Status { title, detail, time: if under_way { time } else { String::new() } }
 }
 
 /// "40 minutes", or "1:30:45" when it is not a round number.
@@ -145,24 +133,29 @@ mod tests {
         View { secs, fraction: 0.5, state, low: false, final_time: None, alerting: false }
     }
 
-    fn check(s: Status, title: &str, detail: &str, short: &str) {
-        assert_eq!((s.title.as_str(), s.detail.as_str(), s.short_detail.as_str()), (title, detail, short));
+    /// The title beside the pill, the one beside the disc, and the detail beside the pill.
+    fn check(v: View, mode: Mode, run_secs: u32, clock: u32, want: [&str; 3]) {
+        let [pill, disc] = [false, true].map(|disc| status(&v, mode, run_secs, clock, disc));
+        assert_eq!([pill.title.as_str(), disc.title.as_str(), pill.detail.as_str()], want);
+        let under_way = matches!(v.state, State::Running | State::Paused);
+        assert_eq!(pill.time, if under_way { want[1] } else { "" }, "the menu shows only what is under way");
     }
 
     #[test]
     fn running_timer_says_when_it_ends() {
-        let s = status(&view(State::Running, 1458), Mode::Timer, 2400, 17 * 3600 + 5 * 60 + 2);
-        check(s, "24:18 left", "Timer running, set to 40 minutes. Ends at 5:29 PM", "Ends at 5:29 PM");
-        let s = status(&view(State::Running, 45), Mode::Timer, 60, NOON);
-        check(s, "45 sec left", "Timer running, set to 1 minute. Ends at 12:00 PM", "Ends at 12:00 PM");
-        let s = status(&view(State::Running, 3600), Mode::Timer, 3600, 23 * 3600 + 30 * 60);
-        check(s, "1:00:00 left", "Timer running, set to 1 hour. Ends at 12:30 AM", "Ends at 12:30 AM");
+        use {Mode::Timer, State::Running};
+        let five = 17 * 3600 + 5 * 60 + 2;
+        check(view(Running, 1458), Timer, 2400, five, ["Running", "24:18 left", "Timer, set to 40 minutes. Ends at 5:29 PM"]);
+        check(view(Running, 45), Timer, 60, NOON, ["Running", "45 sec left", "Timer, set to 1 minute. Ends at 12:00 PM"]);
+        let late = 23 * 3600 + 30 * 60;
+        check(view(Running, 3600), Timer, 3600, late, ["Running", "1:00:00 left", "Timer, set to 1 hour. Ends at 12:30 AM"]);
     }
 
     #[test]
     fn paused_timer() {
-        let s = status(&view(State::Paused, 1458), Mode::Timer, 2400, NOON);
-        check(s, "24:18 left", "Timer paused, set to 40 minutes", "Paused");
+        let v = view(State::Paused, 1458);
+        check(v, Mode::Timer, 2400, NOON, ["Paused", "24:18 left", "Timer, set to 40 minutes"]);
+        assert_eq!(status(&v, Mode::Timer, 2400, NOON, true).detail, "Timer, set to 40 minutes, paused");
     }
 
     #[test]
@@ -175,8 +168,8 @@ mod tests {
             (5445, "1:30:45"),
             (90, "1:30"),
         ] {
-            let s = status(&view(State::Ready, secs.into()), Mode::Timer, secs, NOON);
-            check(s, "Ready to start", &format!("Timer set to {text}"), &format!("Set to {text}"));
+            let ready = ["Ready to start", "Ready to start", &format!("Timer, set to {text}")];
+            check(view(State::Ready, secs.into()), Mode::Timer, secs, NOON, ready);
         }
     }
 
@@ -188,19 +181,16 @@ mod tests {
 
     #[test]
     fn time_up() {
-        let s = status(&view(State::TimeUp, 0), Mode::Timer, 1500, NOON);
-        check(s, "Time is up", "25 minutes finished", "25 minutes finished");
+        check(view(State::TimeUp, 0), Mode::Timer, 1500, NOON, ["Time is up", "Time is up", "25 minutes finished"]);
     }
 
     #[test]
     fn stopwatch() {
-        let s = status(&view(State::Running, 75), Mode::Stopwatch, 300, NOON);
-        check(s, "1:15", "Stopwatch running, alert every 5 minutes", "Alert every 5 minutes");
-        let s = status(&view(State::Paused, 75), Mode::Stopwatch, 60, NOON);
-        check(s, "1:15", "Stopwatch paused, alert every minute", "Paused");
+        use Mode::Stopwatch;
+        check(view(State::Running, 75), Stopwatch, 300, NOON, ["Running", "1:15", "Stopwatch, alert every 5 minutes"]);
+        check(view(State::Paused, 75), Stopwatch, 60, NOON, ["Paused", "1:15", "Stopwatch, alert every minute"]);
         let stopped = View { final_time: Some(75), ..view(State::Ready, 75) };
-        check(status(&stopped, Mode::Stopwatch, 60, NOON), "1:15", "Stopwatch stopped", "Stopwatch stopped");
-        let s = status(&view(State::Ready, 0), Mode::Stopwatch, 90, NOON);
-        check(s, "Ready to start", "Stopwatch starts from zero, alert every 1:30", "Alert every 1:30");
+        check(stopped, Stopwatch, 60, NOON, ["Stopped", "1:15", "Stopwatch stopped"]);
+        check(view(State::Ready, 0), Stopwatch, 90, NOON, ["Ready to start", "Ready to start", "Stopwatch, alert every 1:30"]);
     }
 }

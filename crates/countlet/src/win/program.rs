@@ -95,6 +95,14 @@ pub fn behind(window: HWND) -> Seen {
     Seen::App(p)
 }
 
+/// Whether an app with this file has a window open.
+pub fn has_window(exe: &str) -> bool {
+    pretend!(|d| d.open_apps.borrow().iter().any(|e| e == exe));
+    let mut found = false;
+    each_window(|_| false, |_, p| found |= p.exe.eq_ignore_ascii_case(exe));
+    found
+}
+
 /// Every window of an app that the user could go to, the front one first. `hidden` also lets through what Windows
 /// keeps out of sight, for example on another virtual desktop.
 pub fn each_window(hidden: impl Fn(HWND) -> bool, mut look: impl FnMut(HWND, Program)) {
@@ -166,6 +174,10 @@ impl Program {
 
     pub fn handle(&self) -> Option<HANDLE> {
         self.handle.as_ref().map(|h| HANDLE(h.as_raw_handle()))
+    }
+
+    pub fn is_game(&self) -> bool {
+        self.path.as_deref().is_some_and(|p| super::games::is_game(p, || self.name()))
     }
 
     /// Ends it without asking, and waits a moment until it is gone.

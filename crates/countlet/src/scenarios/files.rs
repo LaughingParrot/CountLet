@@ -170,7 +170,7 @@ scenario!(the_crash_report_holds_no_private_details, closed |d| {
     d.open();
     d.run(5 * SECOND);
     d.answer_card(true);
-    assert_eq!((d.page(), d.live(|l| l.get_report_kind())), (8, 1));
+    assert_eq!((d.page(), d.live(|l| l.get_report_kind())), (crate::PageName::Help, 1));
     let (text, removed) = d.live(|l| (l.get_report_text().to_string(), l.get_report_removed().to_string()));
     for secret in [user.as_str(), "taxes", "someone@example.com"] {
         assert!(!text.to_lowercase().contains(&secret.to_lowercase()), "{text}");

@@ -38,7 +38,7 @@ pub struct Hand {
     views: Rc<Views>,
     drag_check: Timer,
     key_check: Timer,
-    /// The mouse is over the working widget in the settings window.
+    /// The mouse is over the button of the working widget in the settings window or the panel.
     face_hovered: Cell<bool>,
     /// A click that opens the quick panel.
     pub wants_panel: Signal,
@@ -136,7 +136,7 @@ impl Hand {
         }
     }
 
-    /// The working widget in the settings window.
+    /// The working widget in the settings window or the panel.
     pub fn hover_face(&self, on: bool) {
         if self.face_hovered.replace(on) != on {
             self.watch_keys();
@@ -162,8 +162,7 @@ impl Hand {
             stage.body.ui.window().dispatch_event(slint::platform::WindowEvent::PointerExited);
             self.fit();
         }
-        let settings = self.views.settings_in_view().and_then(window::bounds);
-        if !settings.is_some_and(|s| s.contains(mouse, 0)) {
+        if !self.views.are_under(mouse) {
             self.face_hovered.set(false);
         }
         self.show_icon(&stage.timing.view());
@@ -185,7 +184,7 @@ impl Hand {
     fn run(&self, a: ClickAction, click: Click) {
         let timing = &self.stage.timing;
         if a != ClickAction::NoAction && window::animations() {
-            self.stage.body.ui.invoke_act(hover_icon(a, click, timing.state()).into());
+            self.stage.act(hover_icon(a, click, timing.state()).into());
         }
         match a {
             ClickAction::Start => timing.act(Action::Start),

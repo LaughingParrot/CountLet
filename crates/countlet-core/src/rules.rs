@@ -84,6 +84,17 @@ impl Rules {
         self.lines.iter().enumerate().filter_map(|(i, l)| Some((i + 1, l.test.as_ref()?.as_ref().ok()?)))
     }
 
+    /// The rules in use, each with its place among all lines.
+    pub fn entries(&self) -> Vec<(usize, &str)> {
+        self.tests().filter_map(|(line, _)| Some((line - 1, self.text.lines().nth(line - 1)?.trim()))).collect()
+    }
+
+    /// The list without the line at this place. The notes and all other lines stay as they are.
+    pub fn without(&self, line: usize) -> Rules {
+        let rest = self.text.split_inclusive('\n').enumerate().filter(|(i, _)| *i != line).map(|(_, l)| l);
+        Rules::new(self.kind, &rest.collect::<String>())
+    }
+
     /// Without notes, empty and faulty lines.
     pub fn count(&self) -> usize {
         self.tests().count()
@@ -287,6 +298,16 @@ mod tests {
             assert!(!r.matches("myshop.example") && !r.matches("shop.example.org") && !r.matches("example"), "{rule}");
         }
         assert!(sites("localhost").matches("localhost") && sites("[::1]").matches("[::1]"));
+    }
+
+    #[test]
+    fn single_rules_are_listed_and_taken_out() {
+        let r = apps("! mine\r\n a.exe \n\nbad/name\nb*\n");
+        assert_eq!(r.entries(), [(1, "a.exe"), (4, "b*")], "no notes and nothing faulty");
+        assert_eq!(r.without(1).text(), "! mine\n\nbad/name\nb*\n");
+        assert_eq!((r.without(4).without(1).count(), r.without(99) == r), (0, true));
+        assert_eq!(apps("a.exe\nb.exe").without(1).text(), "a.exe\n");
+        assert_eq!(apps("a.exe").without(0).text(), "");
     }
 
     #[test]

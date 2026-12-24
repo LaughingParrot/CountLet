@@ -1,0 +1,177 @@
+import { Glyph, Theme } from "theme.slint";
+import { Live, PageName } from "live.slint";
+import { Icon, Label } from "controls.slint";
+import { WidgetState } from "widget.slint";
+
+// A right click opens the menu below. This plain one is only for the case that it cannot.
+export component Tray inherits SystemTrayIcon {
+    callback open();
+    callback quit();
+    // The size Windows shows, in pixels. Each picture is drawn for its size, so its lines stay sharp.
+    in property <int> size: 16;
+    icon: size <= 16 ? @image-url("../assets/tray-16.png")
+        : size <= 20 ? @image-url("../assets/tray-20.png")
+        : size <= 24 ? @image-url("../assets/tray-24.png")
+        : size <= 28 ? @image-url("../assets/tray-28.png") : @image-url("../assets/tray-32.png");
+    in property <string> tip: "CountLet";
+    tooltip: tip;
+    clicked => { open(); }
+    Menu {
+        MenuItem { title: "Open"; activated => { open(); } }
+        MenuItem { title: "Quit"; activated => { quit(); } }
+    }
+}
+
+component Line inherits Rectangle {
+    in property <string> glyph;
+    in property <string> text;
+    in property <string> note;
+    in property <bool> more;
+    in property <bool> enabled: true;
+    in property <bool> pointed;
+    in property <color> ink: Theme.text;
+    callback clicked();
+    callback entered();
+    height: 32px;
+    border-radius: 5px;
+    background: pointed && enabled ? Theme.picked : transparent;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    if glyph != "": Icon { x: 11px; width: 16px; text: glyph; font-size: 14px; color: enabled ? ink : Theme.disabled; }
+    label := Label { x: glyph != "" ? 40px : 14px; text: root.text; font-size: 13.5px; color: enabled ? ink : Theme.disabled; }
+    if note != "": Label { x: parent.width - self.width - 12px; text: note; font-size: 12px; color: Theme.text2; }
+    if more: Icon { x: parent.width - 24px; width: 12px; text: "\u{E76C}"; font-size: 9px; color: Theme.text2; }
+    touch := TouchArea {
+        enabled: root.enabled;
+        changed has-hover => { if (self.has-hover) { entered(); } }
+        clicked => { root.clicked(); }
+    }
+}
+
+component Gap inherits Rectangle {
+    height: 11px;
+    Rectangle { x: 8px; width: parent.width - 16px; height: 1px; background: Theme.line; }
+}
+
+// The menu of the icon. A second list opens at its left, because the icon is in the right corner.
+export component MenuWindow inherits Window {
+    in property <bool> dark <=> Theme.dark;
+    callback dismiss();
+    out property <length> wide: self.width;
+    out property <length> high: self.height;
+    // The line that is chosen with the keyboard or the mouse, and the one whose list is open.
+    property <int> at: -1;
+    property <int> open: -1;
+    property <int> sub: -1;
+    property <length> open-y;
+    property <bool> frozen: Live.frozen != "";
+    property <[string]> times: ["15 minutes", "1 hour", "Until tomorrow", "Custom …"];
+    property <[string]> list: open == 6 ? Live.focus-lists : open == 7 ? times : open == 9 ? times : [];
+    title: "CountLet menu";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    width: 432px;
+    height: lines.preferred-height + 12px;
+    default-font-family: Theme.font;
+    init => { keys.focus(); }
+
+    pure function opens(i: int) -> bool { return (i == 6 && !Live.focus-on) || (i == 7 && Live.care-paused == "") || (i == 9 && !frozen); }
+    pure function possible(i: int) -> bool { return i != 1 || Live.busy || Live.state == WidgetState.time-up; }
+    function enter(i: int, y: length) { at = i; sub = -1; open = opens(i) ? i : -1; open-y = y; }
+    function run(i: int) {
+        if (opens(i)) { open = i; sub = 0; return; }
+        // It closes first, because some of these open another window.
+        dismiss();
+        if (i == 0) { Live.toggle-run(); }
+        if (i == 1) { Live.stop(); }
+        if (i == 2) { Live.open-report(-1); }
+        if (i == 3) { Live.open-page(PageName.reminders); }
+        if (i == 4) { Live.open-page(PageName.alerts); }
+        if (i == 5) { Live.open-page(PageName.shortcuts); }
+        if (i == 6) { Live.turn-focus(false); }
+        if (i == 7) { Live.pause-care(0); }
+        if (i == 8) { Live.turn-ticklet(!Live.ticklet); }
+        if (i == 9) { Live.freeze(0); }
+        if (i == 10) { Live.open-settings(); }
+        if (i == 11) { Live.quit(); }
+    }
+    function choose(i: int) {
+        dismiss();
+        if (open == 6) { Live.choose-focus(i); Live.turn-focus(true); }
+        // 1 for an hour, 2 until tomorrow and 3 for a quarter of an hour.
+        if (open == 7) { if (i == 3) { Live.open-page(PageName.alerts); } else { Live.pause-care(i == 0 ? 3 : i); } }
+        if (open == 9) { if (i == 3) { Live.open-page(PageName.general); } else { Live.freeze(i == 0 ? 3 : i); } }
+    }
+    function move(by: int) {
+        if (sub >= 0) { sub = mod(sub + by + list.length, list.length); return; }
+        at = mod(at + by + 12, 12);
+        if (!possible(at)) { at = mod(at + by + 12, 12); }
+        open = -1;
+        open-y = lines.y + at * 32px + (at < 2 ? 0px : at < 7 ? 11px : at < 10 ? 22px : 33px);
+    }
+
+    TouchArea { clicked => { dismiss(); } }
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { if (sub >= 0) { sub = -1; } else { dismiss(); } return accept; }
+            if (e.text == Key.DownArrow) { move(1); return accept; }
+            if (e.text == Key.UpArrow) { if (at < 0) { at = 0; } move(-1); return accept; }
+            if (e.text == Key.LeftArrow || e.text == Key.RightArrow) {
+                if (sub >= 0) { sub = -1; } else if (at >= 0 && opens(at)) { run(at); }
+                return accept;
+            }
+            if (e.text == Key.Return || e.text == " ") {
+                if (sub >= 0) { choose(sub); } else if (at >= 0) { run(at); }
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    if list.length > 0: Rectangle {
+        x: 0px;
+        width: 182px;
+        height: list.length * 32px + 12px;
+        y: max(0px, min(open-y - 6px, root.height - self.height));
+        border-radius: 8px;
+        background: Theme.popup;
+        border-width: 1px;
+        border-color: Theme.field-edge;
+        TouchArea { }
+        for name[i] in list: Line { x: 6px; width: parent.width - 12px; y: 6px + i * 32px; text: name; pointed: sub == i; entered => { sub = i; } clicked => { choose(i); } }
+    }
+    Rectangle {
+        x: root.width - self.width;
+        width: 244px;
+        border-radius: 8px;
+        background: Theme.popup;
+        border-width: 1px;
+        border-color: Theme.field-edge;
+        TouchArea { }
+        lines := VerticalLayout {
+            x: 6px;
+            y: 6px;
+            width: parent.width - 12px;
+            height: self.preferred-height;
+            Line { glyph: Live.state == WidgetState.running ? Glyph.pause : Glyph.play; text: Live.state == WidgetState.running ? "Pause TickLet" : Live.state == WidgetState.paused ? "Resume TickLet" : "Start TickLet"; note: Live.left; pointed: at == 0; entered => { enter(0, 0px); } clicked => { run(0); } }
+            Line { glyph: Glyph.stop; text: "Stop"; enabled: possible(1); pointed: at == 1; entered => { enter(1, 0px); } clicked => { run(1); } }
+            Gap { }
+            Line { glyph: Glyph.report; text: "Usage report"; pointed: at == 2; entered => { enter(2, 0px); } clicked => { run(2); } }
+            Line { glyph: Glyph.reminders; text: "Reminders"; pointed: at == 3; entered => { enter(3, 0px); } clicked => { run(3); } }
+            Line { glyph: Glyph.alerts; text: "Alerts"; pointed: at == 4; entered => { enter(4, 0px); } clicked => { run(4); } }
+            Line { glyph: Glyph.shortcuts; text: "Shortcuts"; pointed: at == 5; entered => { enter(5, 0px); } clicked => { run(5); } }
+            Line { glyph: Glyph.focus; text: Live.focus-on ? "End focus" : "Start focus"; more: opens(6); pointed: at == 6; entered => { enter(6, 209px); } clicked => { run(6); } }
+            Gap { }
+            Line { glyph: Glyph.quiet; text: Live.care-paused != "" ? "End do not disturb" : "Do not disturb"; more: opens(7); pointed: at == 7; entered => { enter(7, 252px); } clicked => { run(7); } }
+            Line { glyph: Glyph.ticklet; text: Live.ticklet ? "Hide TickLet" : "Show TickLet"; pointed: at == 8; entered => { enter(8, 0px); } clicked => { run(8); } }
+            Line { glyph: frozen ? Glyph.play : Glyph.pause; text: frozen ? "Resume CountLet" : "Freeze CountLet"; more: opens(9); pointed: at == 9; entered => { enter(9, 316px); } clicked => { run(9); } }
+            Gap { }
+            Line { glyph: Glyph.general; text: "Settings"; pointed: at == 10; entered => { enter(10, 0px); } clicked => { run(10); } }
+            Line { glyph: Glyph.quit; text: "Quit CountLet"; ink: Theme.danger; pointed: at == 11; entered => { enter(11, 0px); } clicked => { run(11); } }
+        }
+    }
+}

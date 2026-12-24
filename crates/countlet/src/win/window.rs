@@ -151,6 +151,13 @@ pub fn move_to(h: HWND, x: i32, y: i32) {
     }
 }
 
+/// Puts one floating window right below another one.
+pub fn put_below(h: HWND, above: HWND) {
+    unsafe {
+        let _ = SetWindowPos(h, Some(above), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
 /// Limits the window to these rounded shapes. Clicks anywhere else reach the app below.
 pub fn set_outline(h: HWND, shapes: &[(Rect, i32)]) {
     unsafe {
@@ -245,6 +252,13 @@ pub fn make_cover(h: HWND) {
         let _ = SetWindowSubclass(h, Some(no_frame), 1, 0);
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED;
         let _ = SetWindowPos(h, None, 0, 0, 0, 0, flags);
+    }
+}
+
+/// Covers a whole screen, also the taskbar.
+pub fn cover_screen(h: HWND, screen: Rect) {
+    for _ in 0..2 {
+        let _ = unsafe { SetWindowPos(h, Some(HWND_TOPMOST), screen.x, screen.y, screen.w, screen.h, SWP_NOACTIVATE) };
     }
 }
 

@@ -1,0 +1,69 @@
+import { Glyph, Theme } from "theme.slint";
+import { Live } from "live.slint";
+import { DropDown, Label, TextButton, Tile, Toggle } from "controls.slint";
+import { Heading, Page, Row } from "page.slint";
+import { PauseRow } from "pause.slint";
+import { AppDetail, TwoRings } from "ring.slint";
+
+export component General inherits Page {
+    title: "General";
+    detail: "Your day at a glance, and what CountLet does for you.";
+    property <int> pointed: -1;
+    property <length> tile: (self.width - 3 * 10px) / 4;
+    if Live.usage-on: TwoRings {
+        y: 84px;
+        width: parent.width;
+        changed pointed => { root.pointed = self.pointed; }
+    }
+    if !Live.usage-on: Rectangle {
+        y: 84px;
+        height: 154px;
+        border-radius: 8px;
+        background: Theme.box;
+        init => { root.pointed = -1; }
+        Label { y: 44px; text: "See how long you use each app and website"; font-size: 14px; strong: true; }
+        Label { y: 68px; text: "Your data stays on this computer."; font-size: 13px; color: Theme.text2; }
+        TextButton { y: 100px; text: "Turn on usage tracking"; clicked => { Live.set-usage(true); } }
+    }
+    Heading { y: 252px; text: "WHAT COUNTLET DOES"; }
+    Tile { x: 0px; y: 274px; width: tile; glyph: Glyph.ticklet; name: "TickLet"; on: Live.ticklet; text: Live.ticklet ? "On" : "Off"; clicked => { Live.turn-ticklet(!Live.ticklet); } }
+    Tile { x: tile + 10px; y: 274px; width: tile; glyph: Glyph.tracking; name: "Usage tracking"; on: Live.usage-on; text: !Live.usage-on ? "Off" : Live.usage-paused != "" ? "Paused" : "On"; clicked => { Live.set-usage(!Live.usage-on); } }
+    Tile { x: 2 * (tile + 10px); y: 274px; width: tile; glyph: Glyph.reminders; name: "Reminders"; on: Live.care-on; text: Live.care-on ? "On" : "Off"; clicked => { Live.set-care(!Live.care-on); } }
+    Tile { x: 3 * (tile + 10px); y: 274px; width: tile; glyph: Glyph.sleep; name: "Sleep"; on: Live.sleep-on; text: Live.sleep-on ? "On" : "Off"; clicked => { Live.set-sleep(!Live.sleep-on); } }
+    Heading { y: 366px; text: "APP"; }
+    Row {
+        y: 383px;
+        name: "Theme";
+        detail: "Match Windows, or always use one theme";
+        DropDown { x: parent.width - self.width; choices: ["System", "Light", "Dark"]; current: Live.theme; chosen(i) => { Live.choose-theme(i); } }
+    }
+    Row {
+        y: 446px;
+        name: "Launch at startup";
+        detail: "Open CountLet when you sign in to Windows";
+        Toggle { x: parent.width - self.width; name: "Launch at startup"; on: Live.startup; switched(on) => { Live.set-startup(on); } }
+    }
+    PauseRow {
+        y: 509px;
+        name: "Freeze CountLet";
+        about: "Stop all but a running timer";
+        verb: "Freeze";
+        last: true;
+        paused: Live.frozen;
+        pause(how) => { Live.freeze(how); }
+        pause-for(h, m) => { Live.freeze-for(h, m); }
+    }
+    if pointed >= 0 && pointed < Live.usage-slices.length: Rectangle {
+        y: 226px;
+        width: 232px;
+        height: card.needed + 24px;
+        border-radius: 8px;
+        background: Theme.popup;
+        border-width: 1px;
+        border-color: Theme.field-edge;
+        drop-shadow-blur: 14px;
+        drop-shadow-offset-y: 5px;
+        drop-shadow-color: #00000066;
+        card := AppDetail { x: 14px; y: 11px; width: parent.width - 28px; height: self.needed; index: pointed; }
+    }
+}

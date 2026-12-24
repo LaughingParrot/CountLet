@@ -19,12 +19,15 @@ macro_rules! pretend {
 
 pub mod audible;
 pub mod bars;
+pub mod calm;
 pub mod choose;
 pub mod clipboard;
 pub mod clock;
 pub mod crash;
 pub mod dialog;
 pub mod follow;
+pub mod games;
+pub mod gray;
 pub mod group;
 pub mod hotkeys;
 pub mod hub;
@@ -37,6 +40,7 @@ pub mod own_sound;
 #[cfg(test)]
 pub mod pretend;
 pub mod program;
+pub mod quiet;
 pub mod single;
 pub mod sound;
 pub mod sqlite;

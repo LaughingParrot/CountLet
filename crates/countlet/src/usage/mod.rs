@@ -10,6 +10,7 @@ mod watcher;
 
 use countlet_core::{
     care::{Cover, Notice, Reply},
+    focus::{FocusList, FocusNotice, Going},
     nights::{NightReport, Schedule},
     rules::Kind,
     settings::{HealthSettings, Keep, Limit, UsageSettings},
@@ -58,6 +59,10 @@ pub enum Report {
     /// Another app is in front now, so the pill no longer fits.
     PillOver,
     Notice(Notice),
+    /// The focus that is running, or nothing.
+    Focus(Option<Going>),
+    /// With the window of the focus where the user was last, or 0.
+    FocusNotice(FocusNotice, isize),
     /// The pause screens belong over these windows, and nowhere else.
     Covers(Vec<(Cover, isize)>),
     /// Today's time for each limit that was asked for, in milliseconds.
@@ -84,6 +89,7 @@ pub enum Ask {
     Sites,
     Has(Details),
     Spent(Vec<Limit>),
+    Focus,
     Nights(Schedule),
     /// The date of a night such as 20261223, and when the user slept, or nothing for the estimate.
     CorrectNight(i64, Option<(i64, i64)>, Schedule),
@@ -122,6 +128,8 @@ enum Order {
     Set(UsageSettings),
     Care(HealthSettings),
     Reply(Reply),
+    /// Begins a focus, or ends the one that runs.
+    Focus(Option<FocusList>),
     /// The app of this window under a pause screen is about to be asked to close.
     Closing(isize),
     Ask(Ask),
@@ -193,6 +201,13 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
     pub fn reply(&self, a: Reply) {
         if let Some(r) = &self.running {
             r.order(Order::Reply(a));
+        }
+    }
+
+    /// Only a running thread can watch over a focus.
+    pub fn focus(&self, list: Option<FocusList>) {
+        if let Some(r) = &self.running {
+            r.order(Order::Focus(list));
         }
     }
 

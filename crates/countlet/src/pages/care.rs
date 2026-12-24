@@ -1,7 +1,7 @@
 //! The page for reminders and limits.
 
 use super::{
-    boxes, pause_length, pause_until, typed_secs,
+    boxes, typed_secs,
     questions::{Question, Questions},
     rules::{rules_text, RulesPage},
     strings, Page, Place,
@@ -19,7 +19,7 @@ use countlet_core::{
     report::length,
     rules::{Kind, Rules},
     settings::{HealthSettings, Limit},
-    status::{paused_text, short_length},
+    status::short_length,
 };
 use slint::{SharedString, VecModel};
 use std::{
@@ -119,13 +119,7 @@ impl CarePage {
     }
 
     fn look(&self) {
-        let (limits, pause) = {
-            let h = &self.saved.settings().borrow().health;
-            (h.limits.clone(), h.paused_until)
-        };
-        if pause.is_some_and(|t| t <= clock::utc()) {
-            self.tracking.change_care(|h| h.paused_until = None);
-        }
+        let limits = self.saved.settings().borrow().health.limits.clone();
         self.blocked.set(toast::is_blocked());
         self.tracking.ask(Ask::Spent(limits));
     }
@@ -158,14 +152,8 @@ impl CarePage {
     }
 
     fn add_limit(&self, kind: i32, i: i32, choice: i32, pause: bool) {
-        let (known, site) = (&self.tracking.known, kind == 1);
-        let i = usize::try_from(i).unwrap_or(usize::MAX);
-        let found = if site {
-            known.sites.borrow().get(i).map(|s| (s.clone(), s.clone()))
-        } else {
-            known.apps.borrow().get(i).map(|r| (r.app.exe.to_lowercase(), r.app.name.clone()))
-        };
-        let (Some((name, title)), Some(mins)) = (found, at(&LIMITS, choice)) else { return };
+        let found = self.tracking.known.at(kind, i);
+        let (Some((site, name, title)), Some(mins)) = (found, at(&LIMITS, choice)) else { return };
         if self.saved.settings().borrow().health.limits.len() >= HealthSettings::MOST_LIMITS {
             return self.speaker.say("You have reached the maximum number of limits");
         }
@@ -213,18 +201,13 @@ impl CarePage {
         l.on_add_limit(move |kind, i, choice, pause| f((kind, i, choice, pause)));
     }
 
-    fn connect_quiet(&self, l: &Live<'_>) {
-        l.on_pause_care(self.me.link(|p, how| p.tracking.change_care(|h| h.paused_until = pause_until(how))));
-        let f = self.me.link(|p, long| {
-            if let Some(ms) = pause_length(long) {
-                p.tracking.change_care(|h| h.paused_until = Some(clock::utc() + ms));
-            }
-        });
-        l.on_pause_care_for(move |h, m| f((h, m)));
-        l.on_set_care_full(self.me.link(|p, on| p.tracking.change_care(|h| h.quiet_in_full = on)));
-        l.on_set_care_calls(self.me.link(|p, on| p.tracking.change_care(|h| h.quiet_in_calls = on)));
-        let f = self.me.link(|p, (which, text): (i32, SharedString)| p.save_rules(which, &text));
-        l.on_save_care_rules(move |which, text| f((which, text)));
+    fn connect_rest(&self, l: &Live<'_>) {
+        l.on_set_rest(self.me.link(|p, n: i32| {
+            let range = HealthSettings::REST;
+            p.tracking.change_care(|h| h.rest_mins = n.clamp((*range.start()).into(), (*range.end()).into()) as u8);
+        }));
+        l.on_set_rest_covers(self.me.link(|p, on| p.tracking.change_care(|h| h.rest_covers = on)));
+        l.on_set_rest_alone(self.me.link(|p, on| p.tracking.change_care(|h| h.rest_alone = on)));
     }
 }
 
@@ -232,7 +215,9 @@ impl Page for CarePage {
     fn connect(&self, l: &Live<'_>) {
         set_choices(l);
         self.connect_limits(l);
-        self.connect_quiet(l);
+        self.connect_rest(l);
+        let f = self.me.link(|p, (which, text): (i32, SharedString)| p.save_rules(which, &text));
+        l.on_save_care_rules(move |which, text| f((which, text)));
         l.on_look_at_care(self.me.call(CarePage::look));
         l.on_set_care(self.me.link(CarePage::turn));
         l.on_set_break(self.me.link(|p, on| p.tracking.change_care(|h| h.break_on = on)));
@@ -257,19 +242,18 @@ impl Page for CarePage {
         let state = match h.on {
             false if s.usage.on => "Off",
             false => "Off. Usage tracking turns on with this",
+            true if s.is_frozen(now) => "Paused while CountLet is frozen",
             true if s.usage.is_paused(now) => "Paused together with usage tracking",
             true if self.blocked.get() => "Notifications for CountLet are turned off in Windows",
             true => "On. Uses your usage data on this computer",
         };
-        let left = h.paused_until.map_or(0, |until| (until - now).max(0)) as u64;
-        let paused = if left > 0 { paused_text(left / 1000, clock::secs_of_day()) } else { String::new() };
         let (hr, min, sec) = self.typed.get().unwrap_or(boxes(h.regular_secs));
         let (long, _, _) = boxes(u32::from(h.break_mins) * 60);
         let (break_hr, break_min) = self.typed_break.get().unwrap_or((long, i32::from(h.break_mins % 60)));
         let spent = self.spent.borrow();
         let of = |i: usize| spent.get(i).copied().unwrap_or(0);
         put_all(&self.rows, h.limits.iter().enumerate().map(|(i, l)| limit_row(l, of(i), now)).collect());
-        let (quiet, except) = (rules_text(&h.quiet_apps), rules_text(&h.regular_except));
+        let except = rules_text(&h.regular_except);
         views.each(|l| {
             l.set_care_on(h.on);
             l.set_care_state(state.into());
@@ -282,11 +266,9 @@ impl Page for CarePage {
             l.set_regular_seconds(sec);
             l.set_regular_rules(h.regular_except.text().into());
             l.set_regular_text(except.as_str().into());
-            l.set_care_paused(paused.as_str().into());
-            l.set_care_full(h.quiet_in_full);
-            l.set_care_calls(h.quiet_in_calls);
-            l.set_quiet_rules(h.quiet_apps.text().into());
-            l.set_quiet_text(quiet.as_str().into());
+            l.set_rest_minutes(h.rest_mins.into());
+            l.set_rest_covers(h.rest_covers);
+            l.set_rest_alone(h.rest_alone);
         });
     }
 

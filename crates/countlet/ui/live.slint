@@ -1,5 +1,11 @@
 import { IconKind, WidgetState } from "widget.slint";
 
+// The pages of the settings window.
+export enum PageName { general, alerts, shortcuts, ticklet, position, clicks, tracking, report, ai, reminders, focus, sleep, help }
+// `way` is a place in the list of ways. Without `ready`, the part of CountLet that it belongs to is off.
+export struct AlertRow { name: string, note: string, way: int, way-name: string, sound: string, on: bool, ready: bool }
+// An entry of a list with a cross.
+export struct NamedRow { name: string, note: string }
 export struct ShortcutRow { name: string, detail: string, keys: [string], warning: string }
 export struct AppEntry { name: string, file: string, excepted: bool }
 // 0 works, 1 is turned off, 2 needs attention.
@@ -48,6 +54,11 @@ export global Live {
     in property <IconKind> action;
     // Counts up each time the widget should pulse.
     in property <int> nudges;
+    // The same for an action that was just done.
+    in property <int> acts;
+    in property <IconKind> acted;
+    // "16:42 left", or nothing.
+    in property <string> left;
     out property <bool> busy: state == WidgetState.running || state == WidgetState.paused;
 
     // The timer's length, or how often the stopwatch alerts.
@@ -56,10 +67,36 @@ export global Live {
     in property <int> seconds;
     in property <int> shape;
     in property <int> theme;
-    in property <[string]> sounds;
-    in property <int> sound;
     in property <int> alert-secs;
-    in property <bool> previewing;
+    // TickLet is on the screen.
+    in property <bool> ticklet;
+    // Where TickLet sits in the title bar of the settings window, in hundredths from the left, or -1.
+    in property <int> seat: -1;
+    // Until when all of CountLet rests, or nothing.
+    in property <string> frozen;
+
+    // The alerts.
+    in property <[AlertRow]> alerts;
+    // The one that is being changed, or -1, and how it is.
+    in property <int> alert: -1;
+    in property <int> alert-way;
+    in property <[string]> tones;
+    // A place among the tones, or -1 for another sound, whose name follows.
+    in property <int> alert-tone;
+    in property <string> alert-sound;
+    in property <[string]> windows-sounds;
+    in property <int> alert-windows: -1;
+    in property <bool> alert-pop-up;
+    in property <[string]> stays-choices;
+    in property <int> alert-stays;
+    in property <bool> alert-in-quiet;
+    // A sound is being listened to.
+    in property <bool> trying;
+    // It is one that TickLet shows by itself.
+    in property <bool> trying-face;
+    in property <int> volume;
+    in property <[string]> pill-places;
+    in property <int> pill-place;
     in property <bool> startup;
 
     in property <[ShortcutRow]> shortcuts;
@@ -124,6 +161,9 @@ export global Live {
     in property <int> regular-hours;
     in property <int> regular-minutes;
     in property <int> regular-seconds;
+    in property <int> rest-minutes;
+    in property <bool> rest-covers;
+    in property <bool> rest-alone;
     in property <string> regular-rules;
     in property <string> regular-text;
     in property <[LimitRow]> limits;
@@ -131,8 +171,23 @@ export global Live {
     in property <string> care-paused;
     in property <bool> care-full;
     in property <bool> care-calls;
+    in property <bool> care-games;
     in property <string> quiet-rules;
-    in property <string> quiet-text;
+    in property <[NamedRow]> quiet;
+
+    // Focus.
+    in property <bool> focus-on;
+    in property <string> focus-state;
+    in property <[string]> focus-lists;
+    in property <int> focus-list;
+    in property <string> focus-name;
+    in property <int> focus-hours;
+    in property <int> focus-minutes;
+    in property <int> focus-away-minutes;
+    in property <int> focus-away-seconds;
+    in property <[NamedRow]> focus-targets;
+    // Such as "Study, 1 h".
+    in property <string> focus-short;
 
     // Sleep.
     in property <bool> sleep-on;
@@ -143,6 +198,10 @@ export global Live {
     in property <int> wake;
     in property <bool> sleep-notify;
     in property <bool> sleep-before;
+    in property <bool> gray;
+    in property <bool> gray-early;
+    // The screen has no colours now.
+    in property <bool> gray-now;
     in property <[NightRow]> nights;
     in property <[ReportMark]> night-marks;
     in property <float> plan-from;
@@ -231,9 +290,27 @@ export global Live {
     callback end-duration();
     callback choose-shape(int);
     callback choose-theme(int);
-    callback choose-sound(int);
-    callback preview-sound();
+    callback turn-ticklet(bool);
+    callback place-seat(int);
+    // Where the working TickLet is in its window, so that dragging it does not move the window.
+    callback face-placed(length, length, length, length);
+    callback freeze(int);
+    callback freeze-for(int, int);
+    callback turn-alert(int, bool);
+    callback open-alert(int);
+    callback close-alert();
+    callback choose-way(int);
+    // Also lets the user hear it.
+    callback choose-tone(int);
+    callback choose-windows-sound(int);
     callback own-sound();
+    callback no-sound();
+    callback set-pop-up(bool);
+    callback choose-stays(int);
+    callback set-in-quiet(bool);
+    callback try-alert();
+    callback set-volume(int);
+    callback choose-pill-place(int);
     callback face-clicked();
     callback face-hovered(bool);
     callback set-alert(int);
@@ -245,6 +322,7 @@ export global Live {
     callback set-when-floating(int);
     callback set-when-full(int);
     callback open-settings();
+    callback open-page(PageName);
     callback quit();
 
     callback record(int);
@@ -294,6 +372,8 @@ export global Live {
     callback save-rules(string, string);
     // 1 for the apps without regular reminders, 2 for the quiet ones.
     callback save-care-rules(int, string);
+    callback add-quiet(int);
+    callback remove-quiet(int);
     // Lets the user show an app that is not in the list.
     callback browse-app();
     // Puts a website into the list. Gives why it is none, or nothing.
@@ -322,6 +402,9 @@ export global Live {
     callback set-regular(bool);
     callback type-regular(int, int, int);
     callback end-regular();
+    callback set-rest(int);
+    callback set-rest-covers(bool);
+    callback set-rest-alone(bool);
     callback choose-limit(int, int);
     callback set-limit-pause(int, bool);
     callback restore-limit(int);
@@ -332,12 +415,29 @@ export global Live {
     callback pause-care-for(int, int);
     callback set-care-full(bool);
     callback set-care-calls(bool);
+    callback set-care-games(bool);
+    callback turn-focus(bool);
+    callback look-at-focus();
+    callback choose-focus(int);
+    callback add-focus();
+    callback remove-focus();
+    callback name-focus(string);
+    callback type-focus(int, int);
+    callback type-focus-away(int, int);
+    callback end-focus-times();
+    // Apps or websites, and the place in the list.
+    callback add-target(int, int);
+    callback remove-target(int);
     callback look-at-nights();
     callback set-sleep(bool);
     callback choose-bed(int);
     callback choose-wake(int);
     callback set-sleep-notify(bool);
     callback set-sleep-before(bool);
+    callback set-gray(bool);
+    callback set-gray-early(bool);
+    callback try-gray();
+    callback turn-gray(bool);
     callback correct-night(int, int, int);
     callback use-estimate(int);
     callback open-usage-folder();

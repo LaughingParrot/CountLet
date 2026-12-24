@@ -2,17 +2,20 @@
 
 use crate::{
     announcer::Announcer,
+    browsers::BrowserWatch,
+    gray::GrayScreen,
     pages::{
-        addresses::AddressesPage, care::CarePage, clicks::ClicksPage, clip::Clip, data::DataPage, dialogs::Dialogs,
-        failures::Failures, help::HelpPage,
-        looks::LooksPage, picking::Picking, places::PlacesPage, questions::Questions, rings::RingsPage, rules::RulesPage,
-        shortcuts::ShortcutsPage, sleep::SleepPage, sound::SoundPage, timer::TimerPage, usage::UsagePage, Page,
+        addresses::AddressesPage, alerts::AlertsPage, care::CarePage, clicks::ClicksPage, clip::Clip, data::DataPage, dialogs::Dialogs,
+        failures::Failures, focus::FocusPage, freeze::FreezePage, help::HelpPage,
+        looks::LooksPage, picking::Picking, places::PlacesPage, questions::Questions, quiet::QuietPage, rings::RingsPage, rules::RulesPage,
+        shortcuts::ShortcutsPage, sleep::SleepPage, timer::TimerPage, usage::UsagePage, Page,
     },
     parts::{
         body::Body, message::Speaker, saved::Saved, shortcuts::Shortcuts, sounds::Sounds, tray_icon::TrayIcon,
         views::Views,
     },
     reminders::Reminders,
+    rest::Rest,
     signal::Me,
     timing::{Timing, Told},
     tracking::Tracking,
@@ -46,11 +49,14 @@ pub struct App {
     announcer: Rc<Announcer>,
     tracking: Rc<Tracking>,
     reminders: Rc<Reminders>,
+    rest: Rc<Rest>,
+    gray: Rc<GrayScreen>,
+    browsers: Rc<BrowserWatch>,
     dialogs: Rc<Dialogs>,
     failures: Rc<Failures>,
     // The pages that Windows has news for.
     timer_page: Rc<TimerPage>,
-    sound_page: Rc<SoundPage>,
+    alerts_page: Rc<AlertsPage>,
     shortcuts_page: Rc<ShortcutsPage>,
     picking: Rc<Picking>,
     data: Rc<DataPage>,
@@ -59,14 +65,14 @@ pub struct App {
 impl App {
     pub fn new(path: PathBuf, usage_path: PathBuf) -> Result<Rc<Self>, Box<dyn std::error::Error>> {
         let saved = Saved::open(path);
-        let sounds = Rc::new(Sounds::new(saved.own_sound()));
+        let sounds = Sounds::new(saved.clone());
         let timing = Timing::new(saved.clone(), sounds.clone());
         let (views, tray, shortcuts) = (Rc::<Views>::default(), Rc::<TrayIcon>::default(), Rc::<Shortcuts>::default());
 
         // The widget.
         let stage = Stage::new(Body::new()?, saved.clone(), timing.clone(), views.clone());
         let speaker: Rc<dyn Speaker> = stage.clone();
-        let announcer = Announcer::new(stage.clone());
+        let announcer = Announcer::new(stage.clone(), sounds.clone());
         let travel = Travel::new(stage.clone());
         let snap = Snap::new(stage.clone(), travel.clone());
         let away = Away::new(stage.clone(), travel, snap.clone(), announcer.clone());
@@ -74,14 +80,25 @@ impl App {
 
         // Usage tracking, and what comes from it.
         let tracking = Tracking::new(usage_path, saved.clone(), tray.clone(), speaker.clone());
-        let reminders = Reminders::new(stage.clone(), announcer.clone(), tracking.clone());
+        let rest = Rest::new(stage.clone(), announcer.clone(), tracking.clone());
+        let gray = GrayScreen::new(saved.clone());
+        let reminders =
+            Reminders::new(stage.clone(), announcer.clone(), tracking.clone(), rest.clone(), gray.clone());
+        let browsers = BrowserWatch::new(saved.clone(), tracking.clone(), announcer.clone(), views.clone());
 
         // The pages.
         let questions = Questions::new(views.clone());
         let clip = Clip::new(views.clone(), speaker.clone());
-        let timer_page = 
+        let timer_page =
             TimerPage::new(sounds.clone(), stage.clone(), hand.clone(), questions.clone(), views.clone());
-        let sound_page = SoundPage::new(saved.clone(), sounds, timing.clone(), views.clone(), speaker.clone());
+        let alerts_page = AlertsPage::new(
+            saved.clone(),
+            sounds,
+            announcer.clone(),
+            tracking.clone(),
+            views.clone(),
+            speaker.clone(),
+        );
         let shortcuts_page = ShortcutsPage::new(saved.clone(), shortcuts.clone(), views.clone());
         let rings = RingsPage::new(tracking.clone(), views.clone());
         let rules =
@@ -94,7 +111,10 @@ impl App {
         let pages: Vec<Rc<dyn Page>> = vec![
             timer_page.clone(),
             LooksPage::new(stage.clone(), hand.clone(), views.clone()),
-            sound_page.clone(),
+            alerts_page.clone(),
+            QuietPage::new(saved.clone(), tracking.clone()),
+            FreezePage::new(saved.clone(), tracking.clone()),
+            FocusPage::new(saved.clone(), tracking.clone(), questions.clone(), views.clone(), speaker.clone()),
             shortcuts_page.clone(),
             ClicksPage::new(saved.clone(), views.clone()),
             PlacesPage::new(saved.clone(), snap.clone(), away.clone()),
@@ -116,7 +136,14 @@ impl App {
                 views.clone(),
                 speaker.clone(),
             ),
-            SleepPage::new(saved.clone(), tracking.clone(), questions.clone(), views.clone(), speaker),
+            SleepPage::new(
+                saved.clone(),
+                tracking.clone(),
+                questions.clone(),
+                views.clone(),
+                speaker,
+                gray.clone(),
+            ),
             help,
             AddressesPage::new(saved.clone(), tracking.clone(), questions.clone(), views.clone()),
             data.clone(),
@@ -140,10 +167,13 @@ impl App {
             announcer,
             tracking,
             reminders,
+            rest,
+            gray,
+            browsers,
             dialogs,
             failures,
             timer_page,
-            sound_page,
+            alerts_page,
             shortcuts_page,
             picking,
             data,
@@ -158,7 +188,14 @@ impl App {
         self.timing.told.connect(self.me.link(App::timer_told));
         self.saved.change.connect(self.me.link(|a, ()| {
             a.reminders.follow_theme();
+            a.stage.show_or_hide();
+            a.gray.sync();
             a.views.fill();
+        }));
+        self.gray.turned.connect(self.me.link(|a, ()| a.views.fill()));
+        self.stage.turned.connect(self.me.link(|a, ()| {
+            a.snap.wake();
+            a.away.sync();
         }));
         self.hand.wants_panel.connect(self.me.link(|a, ()| a.dialogs.open_panel()));
         self.tray.clicked.connect(self.me.link(|a, ()| a.dialogs.open_panel()));
@@ -173,9 +210,10 @@ impl App {
         match t {
             Told::Shows(v) => {
                 self.hand.show(&v);
+                self.stage.show_or_hide();
                 self.timer_page.show(&v);
             }
-            Told::TimeUp => self.away.note_time_up(),
+            Told::Reached(e) => self.announcer.time_told(e),
             Told::Refused(why) => self.stage.refuse(why),
         }
     }
@@ -194,6 +232,8 @@ impl App {
         self.tray.show()?;
         self.tracking.sync();
         crate::win::startup::repair();
+        self.gray.sync();
+        self.rest.repair();
         self.failures.start(last);
         Ok(())
     }
@@ -204,7 +244,8 @@ impl App {
         self.timing.refresh();
         self.return_home();
         let body = &self.stage.body;
-        let (x, y) = body.window_spot(body.shape());
+        // Turned off, it opens where nobody can see it, until it can be hidden.
+        let (x, y) = if self.stage.is_off() { (-32_000, -32_000) } else { body.window_spot(body.shape()) };
         body.ui.window().set_position(PhysicalPosition::new(x, y));
         body.ui.show()?;
         let me = self.me.weak();
@@ -228,6 +269,7 @@ impl App {
             window::make_floating(h, false);
             window::ignore_raw_input();
         }
+        self.stage.show_or_hide();
         // The real scale is known only now.
         self.return_home();
         self.stage.place();
@@ -237,6 +279,8 @@ impl App {
 
     /// Writes what is left. Nothing can be shown any more, so a busy file gets a little more time.
     pub fn end(&self) {
+        self.rest.end();
+        self.gray.end();
         self.tracking.end();
         toast::clear();
         for _ in 0..5 {
@@ -252,10 +296,11 @@ impl App {
     fn news(&self, n: News) {
         match n {
             News::Hotkey(id) => self.shortcut(id),
-            News::TrayRightClick => self.dialogs.open_settings(),
+            News::TrayRightClick => self.dialogs.open_menu(),
             News::Overdue => self.timing.refresh(),
             News::OpenedAgain => match self.views.settings_in_view() {
                 Some(h) => window::focus(h),
+                None if self.stage.is_off() => self.dialogs.open_settings(),
                 None => {
                     self.away.show_for_a_moment();
                     self.stage.body.ui.invoke_nudge();
@@ -263,7 +308,7 @@ impl App {
             },
             News::Key(k) => self.shortcuts_page.key_pressed(k),
             News::KeysLost => self.shortcuts_page.stop(),
-            News::OwnSound(result) => self.sound_page.take_own(result),
+            News::OwnSound(result) => self.alerts_page.take_own(result),
             News::AppChosen(chosen) => self.picking.take_app(chosen),
             News::PlaceChosen(path) => self.data.write(path),
             News::Usage(r) => self.usage_told(&r),
@@ -271,6 +316,7 @@ impl App {
             News::Failure => self.failures.look(),
             News::Ending => {
                 let _ = self.saved.save_now();
+                self.rest.end();
                 self.tracking.end();
                 toast::clear();
                 crate::diag::end();
@@ -304,6 +350,7 @@ impl App {
         if self.reminders.take(r) {
             return;
         }
+        self.browsers.take(r);
         self.tracking.known.take(r);
         self.dialogs.pages().iter().for_each(|p| p.news(r));
         self.views.fill();
@@ -313,6 +360,8 @@ impl App {
     fn surroundings_changed(&self) {
         self.tracking.check_pause();
         self.tray.fit();
+        self.gray.sync();
+        self.rest.fit();
         self.stage.show_look();
         self.reminders.follow_theme();
         self.views.fill();
@@ -351,7 +400,7 @@ mod tests {
         &["parts"],
         &["timing.rs"],
         &["widget", "announcer.rs"],
-        &["tracking.rs", "reminders.rs"],
+        &["tracking.rs", "reminders.rs", "rest.rs", "gray.rs", "browsers.rs"],
         &["pages"],
     ];
 

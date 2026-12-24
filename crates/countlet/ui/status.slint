@@ -1,59 +1,163 @@
-import { Theme } from "theme.slint";
+import { Glyph, Theme } from "theme.slint";
 import { Live } from "live.slint";
 import { Icon, Label } from "controls.slint";
-import { Arc, Circle, WidgetState } from "widget.slint";
+import { WidgetFace, WidgetState } from "widget.slint";
 
 component RoundButton inherits Rectangle {
     in property <string> glyph;
+    in property <string> name;
     in property <bool> enabled: true;
     callback clicked();
     border-radius: self.width / 2;
     background: (Theme.dark ? white : enabled ? white : #ffffffa0).with-alpha((Theme.dark ? 0.13 : 0.66) + (touch.has-hover && enabled ? 0.12 : 0));
     accessible-role: button;
+    accessible-label: name;
+    accessible-enabled: enabled;
+    accessible-action-default => { clicked(); }
+    keys := FocusScope {
+        enabled: root.enabled;
+        focus-on-click: false;
+        focus-on-tab-navigation: true;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { clicked(); return accept; }
+            return reject;
+        }
+    }
+    if keys.has-focus: Rectangle { border-radius: self.width / 2; border-width: 1.5px; border-color: Theme.text; }
     Icon { text: glyph; font-size: 13px; color: enabled ? Theme.text : Theme.dark ? #9298a3 : #969daa; }
     touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
 
-// The live state of the timer, in the colour of that state.
+// TickLet itself, in the colour of its state. In the settings window it can be dragged into the title bar.
 export component StatusBanner inherits Rectangle {
     in property <bool> compact;
-    // Red near the end, as on the widget.
+    // Red near the end, as on TickLet.
     property <color> state-colour: Live.state == WidgetState.running ? (Live.low ? Theme.red : Theme.green)
         : Live.state == WidgetState.paused ? #f5a623
         : Live.state == WidgetState.time-up ? Theme.red : #828c9c;
-    property <length> button: compact ? 32px : 34px;
-    property <length> step: compact ? 39px : 44px;
+    property <length> button: compact ? 34px : 34px;
+    property <length> step: 44px;
+    property <length> middle: compact ? 42px : 57px;
+
+    // The place of TickLet: at home here, in the title bar, or in the hand of the user.
+    property <length> home-x: compact ? 18px : 32px;
+    property <length> strip: 34px;
+    property <length> seat-from: 16px;
+    property <length> seat-room: max(1px, root.width - 88px - 16px - seat-from - seat-width);
+    property <length> seat-width: face.full-width * 27 / 44;
+    property <bool> seated: !compact && Live.seat >= 0;
+    property <bool> pressed;
+    property <bool> moving;
+    property <length> drag-x;
+    property <length> drag-y;
+    property <bool> above-strip: drag-y + 22px < strip + 6px;
+    property <float> aimed: clamp((drag-x + face.width / 2 - seat-width / 2 - seat-from) / seat-room, 0, 1);
+    property <bool> noticed: face.over || Live.alerting || Live.trying-face || Live.state == WidgetState.time-up;
+    property <int> nudges: Live.nudges;
+    property <int> acts: Live.acts;
+    changed nudges => { face.nudge(); }
+    changed acts => { face.act(Live.acted); }
+
+    function carry() {
+        if (!pressed || compact) { return; }
+        if (!moving) {
+            if (abs(face.mouse-x - face.pressed-x) < 4px && abs(face.mouse-y - face.pressed-y) < 4px) { return; }
+            drag-x = face.x;
+            drag-y = face.y;
+            moving = true;
+            keys.focus();
+        }
+        drag-x = clamp(drag-x + face.mouse-x - min(face.pressed-x, face.width), 0px, root.width - 88px - face.width);
+        drag-y = clamp(drag-y + face.mouse-y - min(face.pressed-y, face.height), 0px, root.height - face.height);
+    }
+    function drop() {
+        if (moving) {
+            Live.place-seat(above-strip ? round(aimed * 100) : -1);
+            moving = false;
+        } else if (pressed && face.on-button) {
+            Live.face-clicked();
+        }
+        pressed = false;
+    }
 
     background: state-colour.with-alpha(Theme.dark ? 0.275 : 0.23);
     clip: true;
 
-    Rectangle {
-        x: compact ? 24px : 35px;
-        y: compact ? 28px : 31px;
-        width: 44px;
-        height: 44px;
-        Circle { across: 42px; stroke-width: 5.5px; stroke: Live.fraction > 0.999 ? state-colour : Theme.track; }
-        if Live.fraction > 0.001 && Live.fraction <= 0.999: Arc {
-            r: 21;
-            from: Live.stopwatch ? -90deg : 270deg - Live.fraction * 360deg;
-            sweep-by: Live.fraction * 360deg;
-            stroke: state-colour;
-            stroke-width: 5.5px;
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        focus-on-click: false;
+        // Taken back to where it was.
+        key-pressed(e) => {
+            if (e.text == Key.Escape && moving) { moving = false; pressed = false; return accept; }
+            return reject;
         }
     }
-    Label { x: compact ? 86px : 98px; y: (compact ? 41px : 43px) - self.height / 2; text: Live.title; font-size: compact ? 20px : 21px; strong: true; }
-    Label { x: compact ? 86px : 98px; y: (compact ? 67px : 69px) - self.height / 2; text: compact ? Live.short-detail : Live.detail; font-size: 13px; color: Theme.dark ? #cdd4dc : Theme.text2; }
+
+    // Where it would sit.
+    if moving: Rectangle {
+        x: seat-from + aimed * seat-room;
+        y: (strip - self.height) / 2;
+        width: seat-width;
+        height: 27px;
+        border-radius: self.height / 2;
+        border-width: 1.5px;
+        border-color: above-strip ? Theme.text : Theme.text.with-alpha(0.35);
+        background: above-strip ? Theme.text.with-alpha(0.1) : transparent;
+    }
+
+    text := Rectangle {
+        x: home-x + (seated && !moving ? 0px : face.full-width + 24px);
+        y: middle - 25px;
+        width: root.width - self.x - (compact ? 145px : 165px);
+        height: 50px;
+        animate x { duration: 200ms; easing: ease-in-out; }
+        if !compact: Label { x: 0px; y: 0px; height: 27px; width: 100%; text: Live.title; font-size: 21px; strong: true; overflow: elide; }
+        if !compact: Label { x: 0px; y: 28px; height: 20px; width: 100%; text: Live.detail; font-size: 13px; color: Theme.dark ? #cdd4dc : Theme.text2; overflow: elide; }
+        // The disc has no digits.
+        if compact && Live.shape == 1: Label { x: 0px; width: 100%; text: Live.title; font-size: 17px; strong: true; overflow: elide; }
+    }
+
+    face := WidgetFace {
+        out property <length> full-width: self.disc ? 44px : 63px + Live.time-width + self.unit-w;
+        x: moving ? drag-x : seated ? seat-from + Live.seat / 100 * seat-room : home-x;
+        y: moving ? drag-y : seated ? (strip - self.height) / 2 : middle - self.height / 2 - (self.label ? 12px : 0px);
+        animate x, y { duration: moving ? 0ms : 200ms; easing: ease-in-out; }
+        size: seated && !moving ? 27 / 44 : 1;
+        quiet: seated && !moving && !noticed;
+        digits: Live.digits;
+        time-width: Live.time-width;
+        unit: Live.unit;
+        fraction: Live.fraction;
+        // Trying an alert also shows how it looks.
+        state: Live.trying-face && !Live.stopwatch ? WidgetState.time-up : Live.state;
+        alerting: Live.alerting || (Live.trying-face && Live.stopwatch);
+        low: Live.low;
+        stopwatch: Live.stopwatch;
+        disc: Live.shape == 1;
+        final-text: Live.final-text;
+        action: Live.action;
+        pressed => { root.pressed = true; }
+        dragged => { carry(); }
+        released => { drop(); }
+        changed on-button => { Live.face-hovered(self.on-button); }
+        property <length> place: self.x + self.y + self.width;
+        init => { tell(); }
+        changed place => { tell(); }
+        function tell() { if (!compact) { Live.face-placed(root.x + self.x, root.y + self.y, self.width, self.height); } }
+    }
 
     for b[i] in [
-        { glyph: Live.state == WidgetState.running ? "\u{E769}" : "\u{E768}", on: true },
-        { glyph: "\u{E72C}", on: Live.busy },
-        { glyph: "\u{E71A}", on: Live.busy || Live.state == WidgetState.time-up },
+        { glyph: Live.state == WidgetState.running ? Glyph.pause : Glyph.play, name: Live.state == WidgetState.running ? "Pause" : "Start", on: true },
+        { glyph: Glyph.restart, name: "Restart", on: Live.busy },
+        { glyph: Glyph.stop, name: "Stop", on: Live.busy || Live.state == WidgetState.time-up },
     ]: RoundButton {
-        x: root.width - (compact ? 131px : 151px) + i * step;
-        y: compact ? 36px : 46px;
+        x: root.width - (compact ? 140px : 151px) + i * step;
+        y: compact ? 25px : 46px;
         width: button;
         height: button;
         glyph: b.glyph;
+        name: b.name;
         enabled: b.on;
         clicked => {
             if (i == 0) { Live.toggle-run(); } else if (i == 1) { Live.restart(); } else { Live.stop(); }

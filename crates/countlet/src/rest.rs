@@ -1,0 +1,164 @@
+//! A break: covers every screen and keeps the computer quiet until it is over. It counts by itself, so a timer of the
+//! user goes on meanwhile.
+
+use crate::{
+    announcer::Announcer,
+    parts::{
+        message::Speaker,
+        rest_screen::{Early, RestScreens},
+    },
+    signal::Me,
+    tracking::Tracking,
+    widget::stage::Stage,
+    win::{calm::{self, Calm}, clock, mic},
+};
+use countlet_core::{alerts::Alert, care::Reply, format::plain};
+use slint::{Timer, TimerMode};
+use std::{
+    cell::{Cell, RefCell},
+    path::PathBuf,
+    rc::Rc,
+    time::Duration,
+};
+
+const LOOK: Duration = Duration::from_millis(500);
+/// So long the user can still say no before a break begins by itself.
+const NOTICE: Duration = Duration::from_secs(20);
+/// Minutes until the break comes back: after "Not now", after "Postpone", and while there is no good moment for it.
+const NOT_NOW: u8 = 10;
+const POSTPONED: u8 = 5;
+const BUSY: u8 = 2;
+
+pub struct Rest {
+    me: Me<Rest>,
+    stage: Rc<Stage>,
+    announcer: Rc<Announcer>,
+    tracking: Rc<Tracking>,
+    screens: RestScreens,
+    calm: RefCell<Option<Calm>>,
+    /// When it is over, and how long it is.
+    end: Cell<Option<(Duration, Duration)>>,
+    tick: Timer,
+    /// Runs before one that begins by itself.
+    soon: Timer,
+}
+
+impl Rest {
+    pub fn new(stage: Rc<Stage>, announcer: Rc<Announcer>, tracking: Rc<Tracking>) -> Rc<Self> {
+        Rc::new_cyclic(|me| Rest {
+            me: Me::new(me),
+            stage,
+            announcer,
+            tracking,
+            screens: RestScreens::default(),
+            calm: RefCell::default(),
+            end: Cell::default(),
+            tick: Timer::default(),
+            soon: Timer::default(),
+        })
+    }
+
+    fn file(&self) -> Option<PathBuf> {
+        self.tracking.folder().map(|f| f.join("muted-in-break.txt"))
+    }
+
+    /// Gives back what an earlier CountLet left without sound.
+    pub fn repair(&self) {
+        self.file().into_iter().for_each(calm::repair);
+    }
+
+    pub fn is_on(&self) -> bool {
+        self.end.get().is_some()
+    }
+
+    /// Begins the break that the user has agreed to.
+    pub fn begin(&self) {
+        self.soon.stop();
+        if self.is_on() {
+            return;
+        }
+        let (long, covers) = {
+            let h = &self.stage.saved.settings().borrow().health;
+            (Duration::from_secs(u64::from(h.rest_mins) * 60), h.rest_covers)
+        };
+        self.tracking.reply(Reply::BreakSeen);
+        let ends = self.me.link(Rest::end_early);
+        if !covers || !self.screens.open(Rc::new(ends)) {
+            if !self.stage.timing.start_break(long) {
+                self.stage.say("Your current timer keeps running");
+            }
+            return;
+        }
+        self.calm.replace(self.file().and_then(Calm::start));
+        self.end.set(Some((clock::now() + long, long)));
+        self.tick.start(TimerMode::Repeated, LOOK, self.me.call(Rest::look));
+        self.look();
+    }
+
+    /// Tells that a break is about to begin by itself. Without an answer it does.
+    pub fn begin_soon(&self, why: &str) {
+        if self.is_on() || self.soon.running() {
+            return;
+        }
+        if self.announcer.has_card() || mic::is_in_use() {
+            return self.tracking.reply(Reply::BreakLater(BUSY));
+        }
+        self.announcer.ring(Alert::Break);
+        self.soon.start(TimerMode::SingleShot, NOTICE, self.me.call(|r| {
+            if mic::is_in_use() {
+                return r.tracking.reply(Reply::BreakLater(BUSY));
+            }
+            r.begin();
+        }));
+        let texts = ["Your break starts in 20 seconds", why, "Not now", "Start now"];
+        self.announcer.show_card(texts, NOTICE, self.me.link(|r: &Rest, answer| {
+            r.soon.stop();
+            match answer {
+                Some(true) => r.begin(),
+                _ => r.tracking.reply(Reply::BreakLater(NOT_NOW)),
+            }
+        }));
+    }
+
+    fn look(&self) {
+        let Some((end, long)) = self.end.get() else { return };
+        let left = end.saturating_sub(clock::now());
+        if left.is_zero() {
+            self.finish(false);
+            self.tracking.reply(Reply::BreakTaken);
+            return self.announcer.ring(Alert::Break);
+        }
+        let secs = left.as_millis().div_ceil(1000) as u64;
+        self.screens.show(&plain(secs), 1.0 - left.as_secs_f32() / long.as_secs_f32());
+    }
+
+    fn end_early(&self, how: Early) {
+        self.finish(false);
+        if how == Early::Later {
+            self.tracking.reply(Reply::BreakLater(POSTPONED));
+        }
+    }
+
+    fn finish(&self, wait: bool) {
+        self.tick.stop();
+        self.end.set(None);
+        self.screens.close();
+        if let Some(c) = self.calm.take() {
+            c.end(wait);
+        }
+    }
+
+    /// The monitors are different now.
+    pub fn fit(&self) {
+        if self.is_on() {
+            self.screens.open(Rc::new(self.me.link(Rest::end_early)));
+            self.look();
+        }
+    }
+
+    /// CountLet closes.
+    pub fn end(&self) {
+        self.soon.stop();
+        self.finish(true);
+    }
+}

@@ -1,0 +1,83 @@
+import { Theme } from "theme.slint";
+import { Label } from "controls.slint";
+
+component CalmButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    width: label.preferred-width + 44px;
+    height: 40px;
+    border-radius: 20px;
+    background: white.with-alpha(touch.has-hover ? 0.2 : 0.1);
+    border-width: 1px;
+    border-color: white.with-alpha(0.18);
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    keys := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: true;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { clicked(); return accept; }
+            return reject;
+        }
+    }
+    if keys.has-focus: Rectangle { border-radius: self.height / 2; border-width: 2px; border-color: white; }
+    label := Label { text: root.text; font-size: 14.5px; color: white; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component Line inherits Label { width: 100%; horizontal-alignment: center; }
+
+// A break. One lies over every screen. It looks the same in both themes, because a bright one would not be calm.
+export component RestWindow inherits Window {
+    // Such as "4:32".
+    in property <string> left;
+    // The part of the break that is over.
+    in property <float> part;
+    // Only one screen has the buttons.
+    in property <bool> main;
+    callback skip();
+    callback later();
+    title: "CountLet break";
+    no-frame: true;
+    always-on-top: true;
+    background: @linear-gradient(160deg, #18222e 0%, #1c3038 55%, #1f3b3a 100%);
+    default-font-family: Theme.font;
+    init => { keys.focus(); }
+
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(e) => {
+            if (e.text == Key.Escape && main) { skip(); return accept; }
+            return reject;
+        }
+    }
+    // Whatever is below gets no clicks.
+    TouchArea { }
+
+    Rectangle {
+        width: min(root.width, 640px);
+        height: 340px;
+        Line { y: 0px; height: 30px; text: "Time for a break"; font-size: 22px; strong: true; color: white.with-alpha(0.92); }
+        Line { y: 46px; height: 120px; text: left; font-size: 92px; font-weight: 300; color: white; }
+        Rectangle {
+            y: 182px;
+            width: 220px;
+            height: 4px;
+            border-radius: 2px;
+            background: white.with-alpha(0.14);
+            Rectangle { x: 0px; width: parent.width * clamp(part, 0, 1); height: 4px; border-radius: 2px; background: #5fd3a8; }
+        }
+        Line { y: 206px; height: 24px; text: "Stand up, move a little, and let your eyes rest on something far away"; font-size: 15px; color: white.with-alpha(0.72); overflow: elide; }
+        if main: HorizontalLayout {
+            y: 260px;
+            height: 40px;
+            alignment: center;
+            spacing: 12px;
+            CalmButton { text: "Postpone by 5 minutes"; clicked => { later(); } }
+            CalmButton { text: "Skip break"; clicked => { skip(); } }
+        }
+        if main: Line { y: 312px; height: 20px; text: "Press Esc to skip it"; font-size: 12.5px; color: white.with-alpha(0.5); }
+    }
+}

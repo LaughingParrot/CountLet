@@ -7,7 +7,6 @@ const MINUTE: i64 = 60 * SECOND;
 pub const REST: i64 = 5 * MINUTE;
 /// The second one of a round, after the first was ignored.
 const AGAIN: i64 = 90 * SECOND;
-const LATER: i64 = 10 * MINUTE;
 /// How long to look for a good moment. The second one comes less than two minutes after the first.
 const PATIENCE: i64 = 3 * MINUTE;
 const LITTLE_PATIENCE: i64 = 20 * SECOND;
@@ -100,8 +99,13 @@ impl Breaks {
         self.wait(self.each.unwrap_or_default(), up);
     }
 
-    pub fn later(&mut self, up: i64) {
-        self.wait(LATER, up);
+    /// A whole break was taken, although the computer was not left.
+    pub fn taken(&mut self, up: i64) {
+        *self = Breaks { each: self.each, begun: Some(up), ..Default::default() };
+    }
+
+    pub fn later(&mut self, mins: u8, up: i64) {
+        self.wait(i64::from(mins) * MINUTE, up);
     }
 
     fn wait(&mut self, ms: i64, up: i64) {
@@ -153,8 +157,8 @@ mod tests {
         b.seen(51 * MINUTE);
         assert_eq!(b.when(51 * MINUTE), When::In(50 * MINUTE));
         b.shown(101 * MINUTE);
-        b.later(101 * MINUTE);
-        assert_eq!(b.when(101 * MINUTE), When::In(LATER));
+        b.later(10, 101 * MINUTE);
+        assert_eq!(b.when(101 * MINUTE), When::In(10 * MINUTE));
         b.shown(111 * MINUTE);
         assert_eq!(b.when(111 * MINUTE), When::In(AGAIN), "a new round");
     }
@@ -189,6 +193,15 @@ mod tests {
         b.away(51 * MINUTE);
         b.here(56 * MINUTE);
         assert_eq!(b.when(56 * MINUTE), When::In(50 * MINUTE));
+    }
+
+    #[test]
+    fn a_break_that_was_taken_starts_it_over() {
+        let mut b = at_it(50);
+        b.shown(50 * MINUTE);
+        b.taken(56 * MINUTE);
+        assert_eq!(b.when(56 * MINUTE), When::In(50 * MINUTE));
+        assert_eq!(now(&mut b, 106 * MINUTE), Some(PATIENCE), "and it is the first of a new round");
     }
 
     #[test]

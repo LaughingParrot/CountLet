@@ -1,57 +1,68 @@
 //! What the reminders and limits show: the pill, the notes and the pause screen.
 
 use crate::{
-    announcer::Announcer,
+    announcer::{Announcer, Telling},
+    gray::GrayScreen,
     parts::{
         message::Speaker,
         pause_screen::{Choice, PauseScreens},
-        pill::Pill,
     },
+    rest::Rest,
     signal::Me,
     tracking::Tracking,
     usage::Report,
     widget::stage::Stage,
     win::{clock, window},
 };
-use countlet_core::care::{Cover, Notice, Reply};
-use slint::{Timer, TimerMode};
+use countlet_core::{
+    alerts::Alert,
+    care::{in_words, spent_text, Cover, Notice, Reply},
+    focus::FocusNotice,
+};
+use slint::Timer;
 use std::{ffi::c_void, rc::Rc, time::Duration};
 use windows::Win32::Foundation::HWND;
 
-const NOTICE_TIME: Duration = Duration::from_secs(20);
-/// While another card is open.
-const NEXT_CARD: Duration = Duration::from_secs(10);
 const SOUND_BACK: Duration = Duration::from_millis(200);
+/// Minutes until a break that the user has put off.
+const LATER: u8 = 10;
 
 pub struct Reminders {
     me: Me<Reminders>,
     stage: Rc<Stage>,
     announcer: Rc<Announcer>,
     tracking: Rc<Tracking>,
-    pill: Rc<Pill>,
+    rest: Rc<Rest>,
+    gray: Rc<GrayScreen>,
     pause_screens: Rc<PauseScreens>,
-    later: Timer,
 }
 
 impl Reminders {
-    pub fn new(stage: Rc<Stage>, announcer: Rc<Announcer>, tracking: Rc<Tracking>) -> Rc<Self> {
+    pub fn new(
+        stage: Rc<Stage>,
+        announcer: Rc<Announcer>,
+        tracking: Rc<Tracking>,
+        rest: Rc<Rest>,
+        gray: Rc<GrayScreen>,
+    ) -> Rc<Self> {
         Rc::new_cyclic(|me| Reminders {
             me: Me::new(me),
             stage,
             announcer,
             tracking,
-            pill: Rc::default(),
+            rest,
+            gray,
             pause_screens: Rc::default(),
-            later: Timer::default(),
         })
     }
 
     /// Shows what is meant for this moment. False if the report is about something else.
     pub fn take(&self, r: &Report) -> bool {
         match r {
-            Report::Pill { secs, window } => self.pill.show(*secs, HWND(*window as *mut c_void), self.stage.is_dark()),
-            Report::PillOver => self.pill.close(),
+            Report::Pill { secs, window } => self.spent(*secs, HWND(*window as *mut c_void)),
+            Report::PillOver => self.announcer.close_pill(),
             Report::Notice(n) => self.notice(n.clone()),
+            Report::FocusNotice(n, window) => self.focus_notice(n, *window),
             Report::Covers(all) => self.cover(all),
             _ => return false,
         }
@@ -67,20 +78,31 @@ impl Reminders {
         self.pause_screens.set_dark(self.stage.is_dark());
     }
 
+    /// So long the user has spent in the app of this window today.
+    fn spent(&self, secs: i64, app: HWND) {
+        let title = format!("{} spent here today", in_words(secs));
+        let t = Telling::new(Alert::Spent, [title, "Regular reminder".into()], ["", ""]);
+        self.announcer.tell(t.with_short("Spent", spent_text(secs)), Some(app), |_| {});
+    }
+
     fn notice(&self, n: Notice) {
-        if self.announcer.is_busy() {
-            self.later.start(TimerMode::SingleShot, NEXT_CARD, self.me.call(move |r| r.notice(n.clone())));
-            return;
-        }
-        let (tag, first, main) = match n {
-            Notice::Limit { .. } => ("limit", "Unlimited for today", "15 more minutes"),
-            Notice::Break { .. } => ("break", "In 10 minutes", "Start break"),
-            Notice::Bedtime { .. } => ("bedtime", "Not tonight", "OK"),
-            Notice::BedtimeSoon { .. } => ("bedtime", "", "OK"),
+        let buttons = match n {
+            Notice::Limit { .. } => ["Unlimited for today", "15 more minutes"],
+            Notice::Break { .. } => ["In 10 minutes", "Start break"],
+            Notice::Bedtime { .. } => ["Not tonight", "OK"],
+            Notice::BedtimeSoon { .. } => ["", "OK"],
         };
-        let [title, text] = n.texts(clock::secs_of_day());
-        let then = self.me.link(move |r, answer| r.answered(&n, answer));
-        self.announcer.tell(tag, [&title, &text, first, main], NOTICE_TIME, then);
+        let now = clock::secs_of_day();
+        let alone = {
+            let h = &self.stage.saved.settings().borrow().health;
+            h.rest_covers && h.rest_alone
+        };
+        if alone && matches!(n, Notice::Break { .. }) {
+            let [_, why] = n.texts(now);
+            return self.rest.begin_soon(&why);
+        }
+        let t = Telling::new(n.alert(), n.texts(now), buttons).with_short("", n.short(now));
+        self.announcer.tell(t, None, self.me.link(move |r, answer| r.answered(&n, answer)));
     }
 
     /// `answer` is whether the main button was chosen, or nothing if the notice was only closed.
@@ -94,16 +116,29 @@ impl Reminders {
         match (n, main) {
             (Notice::Limit { site, name, .. }, true) => self.tracking.reply(Reply::More { site: *site, name: name.clone() }),
             (Notice::Limit { site, name, .. }, false) => self.tracking.set_free(*site, name, true),
-            (Notice::Break { .. }, true) => {
-                self.tracking.reply(Reply::BreakSeen);
-                if !self.stage.timing.start_break() {
-                    self.stage.say("Your current timer keeps running");
-                }
+            (Notice::Break { .. }, true) => self.rest.begin(),
+            (Notice::Break { .. }, false) => self.tracking.reply(Reply::BreakLater(LATER)),
+            (Notice::Bedtime { .. }, false) => {
+                self.tracking.reply(Reply::NotTonight);
+                self.gray.choose(false);
             }
-            (Notice::Break { .. }, false) => self.tracking.reply(Reply::BreakLater),
-            (Notice::Bedtime { .. }, false) => self.tracking.reply(Reply::NotTonight),
             (Notice::Bedtime { .. } | Notice::BedtimeSoon { .. }, _) => {}
         }
+    }
+
+    /// `window` is where the user was last with the focus, or 0.
+    fn focus_notice(&self, n: &FocusNotice, window: isize) {
+        let buttons = match n {
+            FocusNotice::Away { .. } => ["End focus", "Back to focus"],
+            FocusNotice::Over { .. } => ["", "OK"],
+        };
+        let away = matches!(n, FocusNotice::Away { .. });
+        let t = Telling::new(Alert::Focus, n.texts(), buttons).with_short("", n.short());
+        self.announcer.tell(t, None, self.me.link(move |r, answer| match answer {
+            Some(false) => r.tracking.focus(None),
+            Some(true) if away && window != 0 => window::focus(HWND(window as *mut c_void)),
+            _ => {}
+        }));
     }
 
     // ---- The pause screens ----

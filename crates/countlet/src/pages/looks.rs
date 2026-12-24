@@ -1,4 +1,4 @@
-//! Shape, theme, and starting with Windows.
+//! TickLet on the screen and in the settings window, the theme, and starting with Windows.
 
 use super::Page;
 use crate::{
@@ -6,7 +6,7 @@ use crate::{
     parts::{message::Speaker, saved::Saved, views::Views},
     signal::Me,
     widget::{hand::Hand, stage::Stage},
-    win::startup,
+    win::{dialog, startup},
     Live,
 };
 use countlet_core::{
@@ -51,6 +51,10 @@ impl Page for LooksPage {
             p.stage.show_look();
             p.saved.changed();
         }));
+        l.on_turn_ticklet(self.me.link(|p, on| p.saved.set(|s| s.ticklet = on)));
+        l.on_place_seat(self.me.link(|p, at: i32| p.saved.set(|s| s.seat_in_settings = u8::try_from(at).ok().filter(|n| *n <= 100))));
+        l.on_face_placed(|x, y, w, h| dialog::keep_free([x, y, w, h]));
+        l.on_open_page(self.me.link(|p, page| p.views.open_page(page)));
         l.on_set_startup(self.me.link(LooksPage::set_startup));
         l.on_open_settings(self.me.call(|p| p.views.open_settings()));
         l.on_quit(|| {
@@ -65,6 +69,8 @@ impl Page for LooksPage {
             l.set_shape(i32::from(s.shape == Shape::Disc));
             l.set_theme(s.theme as i32);
             l.set_startup(startup);
+            l.set_ticklet(s.ticklet);
+            l.set_seat(s.seat_in_settings.map_or(-1, i32::from));
         });
     }
 }

@@ -4,7 +4,7 @@ use super::{
     choose::{self, Com, Wanted},
     hub::{tell, News},
 };
-use countlet_core::replace_file;
+use countlet_core::{replace_file, wave::Wave};
 use std::path::{Path, PathBuf};
 use windows::{
     core::{w, HSTRING, PCWSTR},
@@ -115,27 +115,10 @@ fn read(from: &Path) -> windows::core::Result<Option<Vec<u8>>> {
 /// 16-bit samples as a wave file with one or two channels. Further channels are left out.
 fn wave_file(data: &[u8], rate: u32, channels: usize) -> Option<Vec<u8>> {
     let frame = channels.checked_mul(2).filter(|f| *f > 0)?;
-    let kept = channels.min(2) * 2;
-    let sound: Vec<u8> = data.chunks_exact(frame).flat_map(|f| &f[..kept]).copied().collect();
-    if sound.is_empty() {
-        return None;
-    }
-    let size = u32::try_from(sound.len()).ok()?;
-    let mut file = Vec::with_capacity(sound.len() + 44);
-    file.extend_from_slice(b"RIFF");
-    file.extend_from_slice(&size.checked_add(36)?.to_le_bytes());
-    file.extend_from_slice(b"WAVEfmt ");
-    file.extend_from_slice(&16u32.to_le_bytes());
-    file.extend_from_slice(&1u16.to_le_bytes());
-    file.extend_from_slice(&(kept as u16 / 2).to_le_bytes());
-    file.extend_from_slice(&rate.to_le_bytes());
-    file.extend_from_slice(&rate.checked_mul(kept as u32)?.to_le_bytes());
-    file.extend_from_slice(&(kept as u16).to_le_bytes());
-    file.extend_from_slice(&16u16.to_le_bytes());
-    file.extend_from_slice(b"data");
-    file.extend_from_slice(&size.to_le_bytes());
-    file.extend_from_slice(&sound);
-    Some(file)
+    let kept = channels.min(2);
+    let sound = data.chunks_exact(frame).flat_map(|f| f.as_chunks::<2>().0.iter().take(kept));
+    let samples: Vec<_> = sound.map(|b| i16::from_le_bytes(*b)).collect();
+    (!samples.is_empty()).then(|| Wave { rate, channels: kept as u16, samples }.to_file())
 }
 
 #[cfg(test)]

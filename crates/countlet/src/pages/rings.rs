@@ -14,7 +14,7 @@ use crate::{
         Report,
     },
     win::clock::{self, text_at},
-    Live, ReportBlock, ReportDay, ReportMark, ReportRow, SiteLine, UsageSlice,
+    Live, PageName, ReportBlock, ReportDay, ReportMark, ReportRow, SiteLine, UsageSlice,
 };
 use countlet_core::report::{length, percent, slice_at, slices, visits, Colours, TOP};
 use slint::{Model, ModelRc, Timer, TimerMode, VecModel};
@@ -30,7 +30,6 @@ const MARKED: Duration = Duration::from_secs(2);
 /// The next question waits for the answer to the last one, but not for ever.
 const PATIENCE: Duration = Duration::from_secs(10);
 const TOP_SITES: usize = 3;
-const REPORT_PAGE: i32 = 6;
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 
 pub struct RingsPage {
@@ -243,7 +242,7 @@ impl RingsPage {
                 p.views.fill();
             }));
         }
-        self.views.open_page(REPORT_PAGE);
+        self.views.open_page(PageName::Report);
         self.views.fill();
     }
 

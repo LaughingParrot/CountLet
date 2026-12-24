@@ -1,16 +1,8 @@
 import { Theme } from "theme.slint";
 import { ComponentRow, Live } from "live.slint";
 import { Icon, Label, TextButton, Toggle } from "controls.slint";
-import { Page, Row } from "page.slint";
+import { Heading, Page, Row } from "page.slint";
 import { Overlay, ScrollMark, Sheet } from "overlay.slint";
-
-component Heading inherits Label {
-    x: 0px;
-    height: 16px;
-    font-size: 11px;
-    strong: true;
-    color: Theme.text3;
-}
 
 component Link inherits Label {
     callback clicked();

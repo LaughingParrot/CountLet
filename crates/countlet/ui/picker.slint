@@ -1,0 +1,104 @@
+import { Theme } from "theme.slint";
+import { Live, AppEntry } from "live.slint";
+import { Icon, Label, TextButton, TextField } from "controls.slint";
+import { ScrollMark } from "overlay.slint";
+
+// Lets the user pick an app or a website, also one that was never used.
+export component Picker inherits Rectangle {
+    // There are only apps.
+    in property <bool> only-apps;
+    // Shown under the list of websites if everything is in order.
+    in property <string> about-sites;
+    // Apps, or websites.
+    out property <int> kind;
+    out property <int> picked: -1;
+    property <[AppEntry]> entries: kind == 0 ? Live.apps : Live.sites;
+    property <string> wrong;
+    property <int> turn: Live.found-turn;
+    changed turn => {
+        kind = Live.found-kind;
+        picked = Live.found;
+        list.content-y = min(0px, max(list.height - list.content-height, -Live.found * 38px));
+    }
+    init => {
+        Live.list-apps();
+        Live.list-sites();
+        // This also marks what is excluded.
+        Live.check-rules(0, Live.app-rules, Live.site-rules);
+    }
+    if !only-apps: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 172px;
+        height: 32px;
+        border-radius: 6px;
+        background: Theme.box;
+        for name[i] in ["Apps", "Websites"]: Rectangle {
+            x: 3px + i * 74px;
+            y: 3px;
+            width: i == 0 ? 74px : 92px;
+            height: 26px;
+            border-radius: 4px;
+            background: kind == i ? Theme.picked : transparent;
+            accessible-role: tab;
+            accessible-label: name;
+            Label { text: name; font-size: 13px; strong: kind == i; color: kind == i ? Theme.text : Theme.text2; }
+            TouchArea { clicked => { kind = i; picked = -1; wrong = ""; list.content-y = 0px; } }
+        }
+    }
+    if only-apps: Label { x: 0px; y: 0px; height: 32px; text: "Apps you have used"; font-size: 13px; color: Theme.text2; }
+    if kind == 0: TextButton { x: parent.width - self.width; y: 1px; text: "Browse…"; clicked => { Live.browse-app(); } }
+    if kind == 1: site := TextField {
+        function add() {
+            wrong = Live.name-site(self.text);
+            if (wrong == "") { self.text = ""; }
+        }
+        x: 182px;
+        y: 1px;
+        width: parent.width - 182px - 62px;
+        hint: "Or enter a website address";
+        edited => { wrong = ""; }
+        accepted => { add(); }
+        TextButton { x: parent.width + 8px; width: 54px; text: "Add"; enabled: site.text != ""; clicked => { site.add(); } }
+    }
+    Rectangle {
+        y: 42px;
+        height: parent.height - 42px - (note.text == "" ? 0px : 40px);
+        border-radius: 6px;
+        background: Theme.box;
+        clip: true;
+        if entries.length == 0: Label {
+            width: parent.width - 60px;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+            text: kind == 0 ? "Looking for apps…" : Live.save-sites ? "No websites have been recorded yet" : "Websites need website tracking. You can turn it on under Usage tracking.";
+            font-size: 13px;
+            color: Theme.text2;
+        }
+        list := Flickable {
+            content-height: entries.length * 38px + 8px;
+            for e[i] in entries: Rectangle {
+                x: 6px;
+                y: 4px + i * 38px;
+                width: list.width - 18px;
+                height: 38px;
+                Rectangle { y: 1px; height: 35px; border-radius: 5px; background: picked == i ? Theme.picked : touch.has-hover && !e.excepted ? Theme.picked.with-alpha(0.05) : transparent; }
+                Label { x: 10px; width: parent.width * 0.55 - 10px; text: e.name; overflow: elide; color: e.excepted ? Theme.disabled : Theme.text; }
+                Label { x: parent.width * 0.55 + 6px; width: parent.width * 0.45 - 40px; text: e.excepted ? "Excluded from tracking" : e.file; font-size: 12px; color: Theme.text3; overflow: elide; }
+                if picked == i: Icon { x: parent.width - 26px; width: 16px; text: "\u{E73E}"; font-size: 13px; color: Theme.accent-text; }
+                touch := TouchArea { enabled: !e.excepted; clicked => { picked = i; } }
+            }
+        }
+        ScrollMark { x: parent.width - 7px; y: 3px; height: parent.height - 6px; content: list.content-height; at: list.content-y; }
+    }
+    note := Label {
+        x: 0px;
+        y: parent.height - 34px;
+        width: parent.width;
+        height: 34px;
+        wrap: word-wrap;
+        font-size: 12.5px;
+        color: wrong != "" ? Theme.danger : Theme.text2;
+        text: wrong != "" ? wrong : kind == 0 ? "" : !Live.save-sites ? "Websites need website tracking. You can turn it on under Usage tracking." : Live.browsers == "" ? "No browser is connected. This works as soon as the CountLet extension is." : about-sites;
+    }
+}

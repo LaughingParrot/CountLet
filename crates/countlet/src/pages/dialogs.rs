@@ -1,4 +1,4 @@
-//! Opens and closes the quick panel and the settings window. Each exists only while it is open.
+//! Opens and closes the quick panel, the menu of the tray icon and the settings window. Each exists only while it is open.
 
 use super::{Page, Place};
 use crate::{
@@ -6,7 +6,7 @@ use crate::{
     signal::Me,
     widget::stage::Stage,
     win::{dialog, window},
-    Live, PanelWindow, SettingsWindow,
+    Live, MenuWindow, PanelWindow, SettingsWindow,
 };
 use countlet_core::geometry::{self, Rect};
 use slint::{
@@ -19,9 +19,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PANEL: (f32, f32) = (384.0, 466.0);
+const PANEL: (f32, f32) = (384.0, 360.0);
 /// How much higher the panel is with the ring.
-const RING: f32 = 190.0;
+const RING: f32 = 104.0;
 const SETTINGS: (f32, f32) = (860.0, 690.0);
 /// A tray click first takes the focus, which closes the panel. The same click must not reopen it.
 const SAME_CLICK: Duration = Duration::from_millis(400);
@@ -64,6 +64,9 @@ impl Dialogs {
         if let Some(s) = self.views.settings.borrow().as_ref() {
             s.set_dark(dark);
         }
+        if let Some(m) = self.views.menu.borrow().as_ref() {
+            m.set_dark(dark);
+        }
         self.pages.iter().for_each(|p| p.fill(&self.views));
     }
 
@@ -72,6 +75,18 @@ impl Dialogs {
             p.enter(at);
             p.connect(l);
         }
+    }
+
+    /// Runs `lost` a moment after another window has taken the keyboard.
+    fn on_lost_focus(&self, w: &slint::Window, lost: fn(&Dialogs)) {
+        let lost = Rc::new(self.me.call(lost));
+        w.on_winit_window_event(move |_, e| {
+            if matches!(e, WindowEvent::Focused(false)) {
+                let lost = lost.clone();
+                Timer::single_shot(Duration::ZERO, move || lost());
+            }
+            EventResult::Propagate
+        });
     }
 
     fn leave(&self, at: Place) {
@@ -92,14 +107,7 @@ impl Dialogs {
         let Ok(p) = window::as_panel(PanelWindow::new) else { return };
         self.enter(Place::Panel, &p.global::<Live>());
         p.on_dismiss(self.me.call(Dialogs::close_panel));
-        let lost = Rc::new(self.me.call(Dialogs::panel_lost_focus));
-        p.window().on_winit_window_event(move |_, e| {
-            if matches!(e, WindowEvent::Focused(false)) {
-                let lost = lost.clone();
-                Timer::single_shot(Duration::ZERO, move || lost());
-            }
-            EventResult::Propagate
-        });
+        self.on_lost_focus(p.window(), Dialogs::panel_lost_focus);
         let (spot, ring) = self.panel_spot();
         p.set_ring(ring);
         parts::show(&p, (spot.x, spot.y), |_, h| window::focus(h));
@@ -147,11 +155,42 @@ impl Dialogs {
         }
     }
 
+    // ---- The menu of the tray icon ----
+
+    /// Opens the menu at the mouse, or closes it.
+    pub fn open_menu(&self) {
+        if self.views.menu.borrow().is_some() {
+            return self.close_menu();
+        }
+        self.close_panel();
+        // The free part beside it is no window to the eye, so it gets no frame from Windows.
+        let Ok(m) = window::quietly(MenuWindow::new) else { return };
+        let l = m.global::<Live>();
+        self.pages.iter().for_each(|p| p.connect(&l));
+        m.on_dismiss(self.me.call(Dialogs::close_menu));
+        self.on_lost_focus(m.window(), Dialogs::close_menu);
+        let mouse = window::cursor();
+        let scale = window::scale_at(mouse);
+        let size = [m.get_wide(), m.get_high()].map(|v| (v * scale).round() as i32);
+        let area = geometry::nearest(Rect::new(mouse.0, mouse.1, 1, 1), &window::work_areas());
+        let spot = geometry::menu_spot((size[0], size[1]), mouse, area.unwrap_or(Rect::new(0, 0, 1280, 720)));
+        parts::show(&m, spot, |_, h| window::focus(h));
+        self.views.menu.replace(Some(m));
+        self.fill();
+    }
+
+    fn close_menu(&self) {
+        if let Some(m) = self.views.menu.take() {
+            parts::close(m);
+        }
+    }
+
     // ---- The settings window ----
 
     /// Opens the settings window, or brings the open one to the front.
     pub fn open_settings(&self) {
         self.close_panel();
+        self.close_menu();
         if let Some(h) = self.views.settings.borrow().as_ref().and_then(|s| window::handle(s.window())) {
             return window::focus(h);
         }

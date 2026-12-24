@@ -15,7 +15,7 @@ use crate::{
 };
 use countlet_core::{
     engine::{Action, Mode, View},
-    settings::duration_from_parts,
+    settings::{duration_from_parts, MAX_ALERT_SECS},
     status::status,
 };
 use std::{cell::Cell, rc::Rc};
@@ -81,11 +81,11 @@ impl TimerPage {
         if !self.views.any_open() {
             return;
         }
-        let s = status(v, self.timing.mode(), self.timing.run_secs(), clock::secs_of_day());
+        let s = status(v, self.timing.mode(), self.timing.run_secs(), clock::secs_of_day(), self.stage.wants_disc());
         self.views.each(|l| {
             l.set_title(s.title.as_str().into());
             l.set_detail(s.detail.as_str().into());
-            l.set_short_detail(s.short_detail.as_str().into());
+            l.set_left(s.time.as_str().into());
             l.set_fraction((v.fraction * 720.0).round() / 720.0);
             l.set_state(WidgetState::from(v.state));
         });
@@ -164,9 +164,10 @@ impl Page for TimerPage {
         l.on_type_duration(move |h, m, s| f((h, m, s)));
         l.on_end_duration(self.me.call(TimerPage::end_typing));
         l.on_face_clicked(self.me.call(|p| {
-            p.sounds.end_preview();
+            p.sounds.end_trying();
             p.hand.click();
         }));
+        l.on_set_alert(self.me.link(|p, n: i32| p.timing.set_alert(n.clamp(1, MAX_ALERT_SECS.into()) as u8)));
         l.on_face_hovered(self.me.link(|p, on| p.hand.hover_face(on)));
     }
 
@@ -175,25 +176,23 @@ impl Page for TimerPage {
         self.stage.show_face();
         let stopwatch = self.timing.mode() == Mode::Stopwatch;
         let (hr, min, sec) = self.typed.get().unwrap_or(boxes(self.length()));
+        let alert = self.saved.settings().borrow().alert_secs;
         views.each(|l| {
             l.set_stopwatch(stopwatch);
             l.set_hours(hr);
             l.set_minutes(min);
             l.set_seconds(sec);
+            l.set_alert_secs(alert.into());
         });
     }
 
-    fn enter(&self, at: Place) {
-        if at == Place::Settings {
-            self.hand.hover_face(false);
-        }
+    fn enter(&self, _: Place) {
+        self.hand.hover_face(false);
     }
 
-    fn leave(&self, at: Place) {
+    fn leave(&self, _: Place) {
         self.typed.set(None);
         self.asked.set(None);
-        if at == Place::Settings {
-            self.hand.hover_face(false);
-        }
+        self.hand.hover_face(false);
     }
 }

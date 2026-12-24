@@ -1,0 +1,138 @@
+import { Glyph, Theme } from "theme.slint";
+import { Live } from "live.slint";
+import { DropDown, EntryRow, Label, NumberBox, TextButton, TextField, TimeBoxes } from "controls.slint";
+import { Overlay, Sheet } from "overlay.slint";
+import { Heading, Page, PageSwitch, Row } from "page.slint";
+import { Picker } from "picker.slint";
+
+// Minutes and seconds.
+component AwayBoxes inherits HorizontalLayout {
+    in property <int> minutes;
+    in property <int> seconds;
+    in property <bool> enabled;
+    callback typed(int, int);
+    callback done();
+    spacing: 6px;
+    property <bool> typing: m.typing || s.typing;
+    changed typing => { if (!typing) { done(); } }
+    m := NumberBox { width: 66px; value: minutes; unit: "min"; enabled: root.enabled; typed(n) => { root.typed(n, seconds); } }
+    s := NumberBox { width: 66px; value: seconds; unit: "sec"; enabled: root.enabled; typed(n) => { root.typed(minutes, n); } }
+}
+
+export component Focus inherits Page {
+    callback add-target();
+    property <bool> free: !Live.focus-on;
+    property <length> box: 58px + max(1, Live.focus-targets.length) * 33px;
+    out property <length> needed: 457px + box + 60px;
+    title: "Focus";
+    detail: "Stay with a few apps and websites. CountLet reminds you when you drift away.";
+    init => { Live.look-at-focus(); }
+    Timer { interval: 1s; running: Live.focus-on; triggered => { Live.look-at-focus(); } }
+    PageSwitch {
+        y: 84px;
+        glyph: Glyph.focus;
+        name: Live.focus-on ? "Focusing" : "Start focus";
+        detail: Live.focus-state;
+        on: Live.focus-on;
+        switched(on) => { Live.turn-focus(on); }
+    }
+    Row {
+        y: 170px;
+        name: "Saved focus";
+        detail: "One for each thing you do, such as Study or Work";
+        enabled: free;
+        DropDown { x: new.x - self.width - 6px; choices: Live.focus-lists; current: Live.focus-list; enabled: free; chosen(i) => { Live.choose-focus(i); } }
+        new := TextButton { x: gone.x - self.width - 6px; y: 15px; text: "New"; enabled: free; clicked => { Live.add-focus(); } }
+        gone := TextButton { x: parent.width - self.width; y: 15px; text: "Delete"; enabled: free; clicked => { Live.remove-focus(); } }
+    }
+    Row {
+        y: 233px;
+        name: "Name";
+        detail: "Shown while you focus";
+        enabled: free;
+        name-field := TextField {
+            property <string> kept: Live.focus-name;
+            changed kept => { self.text = kept; }
+            init => { self.text = Live.focus-name; }
+            x: parent.width - self.width;
+            y: 15px;
+            width: 200px;
+            enabled: free;
+            hint: "Focus";
+            edited => { Live.name-focus(self.text); }
+        }
+    }
+    Row {
+        y: 296px;
+        name: "Duration";
+        detail: "How long you want to focus";
+        enabled: free;
+        TimeBoxes {
+            x: parent.width - self.width;
+            y: 15px;
+            width: self.preferred-width;
+            height: 30px;
+            hours: Live.focus-hours;
+            minutes: Live.focus-minutes;
+            enabled: free;
+            typed(h, m) => { Live.type-focus(h, m); }
+            done => { Live.end-focus-times(); }
+        }
+    }
+    Row {
+        y: 359px;
+        name: "Remind me after";
+        detail: "So long in other apps or websites. Repeats until you are back";
+        enabled: free;
+        last: true;
+        AwayBoxes {
+            x: parent.width - self.width;
+            y: 15px;
+            width: self.preferred-width;
+            height: 30px;
+            minutes: Live.focus-away-minutes;
+            seconds: Live.focus-away-seconds;
+            enabled: free;
+            typed(m, s) => { Live.type-focus-away(m, s); }
+            done => { Live.end-focus-times(); }
+        }
+    }
+    Heading { y: 433px; text: "WHAT YOU WANT TO USE"; }
+    Rectangle {
+        y: 455px;
+        height: box;
+        border-radius: 8px;
+        background: Theme.box;
+        Label { x: 14px; y: 11px; height: 30px; text: "Apps and websites"; font-size: 14px; strong: true; }
+        TextButton { x: parent.width - self.width - 12px; y: 11px; text: "Add…"; enabled: free; clicked => { add-target(); } }
+        for t[i] in Live.focus-targets: EntryRow { y: 48px + i * 33px; name: t.name; note: t.note; enabled: free; remove => { Live.remove-target(i); } }
+        if Live.focus-targets.length == 0: Label { x: 14px; y: 48px; height: 26px; text: "Add at least one app or website to start"; font-size: 13px; color: Theme.text2; }
+    }
+    Label {
+        y: 455px + box + 10px;
+        x: 0px;
+        width: parent.width;
+        height: 34px;
+        vertical-alignment: top;
+        wrap: word-wrap;
+        text: "Focus needs usage tracking, and the browser extension for websites. TickLet and its timer are not changed by it.";
+        font-size: 12px;
+        color: Theme.text3;
+    }
+}
+
+export component AddTarget inherits Rectangle {
+    callback done();
+    Overlay {
+        done => { root.done(); }
+        Sheet {
+            width: 500px;
+            height: min(root.height - 40px, 500px);
+            Label { x: 24px; y: 20px; text: "Add to this focus"; font-size: 17px; strong: true; }
+            Label { x: 24px; y: 47px; text: "Time in it counts as focused."; font-size: 13px; color: Theme.text2; }
+            picker := Picker { x: 24px; y: 78px; width: parent.width - 48px; height: parent.height - 78px - 62px; about-sites: "Everything below its address belongs to it as well."; }
+            TextButton { x: save.x - self.width - 8px; y: parent.height - 48px; text: "Cancel"; clicked => { done(); } }
+            save := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Add"; main: true; enabled: picker.picked >= 0; clicked => { Live.add-target(picker.kind, picker.picked); done(); } }
+        }
+    }
+}

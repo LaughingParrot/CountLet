@@ -1,0 +1,297 @@
+import { Glyph, Theme } from "theme.slint";
+import { AlertRow, Live } from "live.slint";
+import { DropDown, EntryRow, Icon, IconButton, Label, Link, Slider, TextButton, Toggle } from "controls.slint";
+import { Overlay, Sheet } from "overlay.slint";
+import { Heading, Page, Row } from "page.slint";
+import { PauseRow } from "pause.slint";
+import { Picker } from "picker.slint";
+
+// A small sign for each way an alert can appear.
+component WayIcon inherits Icon {
+    in property <int> way;
+    text: way == 0 ? Glyph.ticklet : way == 1 ? "\u{E76F}" : way == 2 ? "\u{E8BD}" : "\u{E91C}";
+    font-size: 14px;
+}
+
+component AlertLine inherits Rectangle {
+    in property <AlertRow> alert;
+    in property <bool> last;
+    callback clicked();
+    callback switched(bool);
+    property <bool> works: alert.on && alert.ready;
+    height: 46px;
+    Rectangle { x: -10px; y: 1px; width: parent.width + 20px; height: 42px; border-radius: 6px; background: touch.has-hover || keys.has-focus ? Theme.picked.with-alpha(0.06) : transparent; }
+    accessible-role: button;
+    accessible-label: "Change " + alert.name;
+    accessible-action-default => { clicked(); }
+    keys := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: true;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { width: parent.width - 50px; x: 0px; mouse-cursor: pointer; clicked => { root.clicked(); } }
+    Label { x: 0px; y: 4px; height: 20px; text: alert.name; font-size: 14px; strong: true; color: works ? Theme.text : Theme.disabled; }
+    Label { x: 0px; y: 23px; height: 16px; text: alert.note; font-size: 11.5px; color: works ? Theme.text2 : Theme.disabled; }
+    WayIcon { x: 222px; y: 12px; width: 18px; height: 20px; way: alert.way; color: works ? Theme.accent-text : Theme.disabled; }
+    Label { x: 248px; y: 12px; height: 20px; text: alert.way-name; font-size: 13.5px; color: works ? Theme.text : Theme.disabled; }
+    Label { x: 366px; y: 12px; width: parent.width - 366px - 56px; height: 20px; text: alert.sound; font-size: 13.5px; color: works ? Theme.text : Theme.disabled; overflow: elide; }
+    Toggle { x: parent.width - self.width; y: 11px; name: alert.name; on: alert.on; enabled: alert.ready; switched(on) => { root.switched(on); } }
+    if !last: Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+}
+
+export component Alerts inherits Page {
+    callback add-quiet();
+    callback edit-rules();
+    title: "Alerts";
+    detail: "Every notification in one place. Select a row to change it.";
+    pure function group(i: int) -> int { return i < 2 ? 0 : i < 7 ? 1 : 2; }
+    property <length> rest: 124px + 9 * 46px + 2 * 26px + 20px;
+    property <length> box: 58px + max(1, Live.quiet.length) * 33px;
+    property <length> end: rest + 17px + 4 * 63px + 8px + box + 20px;
+    out property <length> needed: end + 160px;
+    Heading { x: 0px; y: 86px; text: "ALERT"; }
+    Heading { x: 222px; y: 86px; text: "APPEARS AS"; }
+    Heading { x: 366px; y: 86px; text: "SOUND"; }
+    for name[i] in ["TICKLET", "HEALTH", "COUNTLET"]: Heading { y: 108px + (i == 0 ? 0px : i == 1 ? 118px : 374px); text: name; }
+    for a[i] in Live.alerts: AlertLine {
+        y: 124px + i * 46px + group(i) * 26px;
+        alert: a;
+        last: i == 1 || i == 6 || i == 8;
+        clicked => { Live.open-alert(i); }
+        switched(on) => { Live.turn-alert(i, on); }
+    }
+
+    Heading { y: rest; text: "DO NOT DISTURB"; }
+    PauseRow {
+        y: rest + 17px;
+        name: "Do not disturb now";
+        about: "Hold all alerts for a while";
+        verb: "Start";
+        paused: Live.care-paused;
+        pause(how) => { Live.pause-care(how); }
+        pause-for(h, m) => { Live.pause-care-for(h, m); }
+    }
+    Row {
+        y: rest + 80px;
+        name: "In full screen";
+        detail: "Films and presentations";
+        Toggle { x: parent.width - self.width; name: "In full screen"; on: Live.care-full; switched(on) => { Live.set-care-full(on); } }
+    }
+    Row {
+        y: rest + 143px;
+        name: "During calls";
+        detail: "While an app uses the microphone";
+        Toggle { x: parent.width - self.width; name: "During calls"; on: Live.care-calls; switched(on) => { Live.set-care-calls(on); } }
+    }
+    Row {
+        y: rest + 206px;
+        name: "In games";
+        detail: "Games are recognized by themselves";
+        last: true;
+        Toggle { x: parent.width - self.width; name: "In games"; on: Live.care-games; switched(on) => { Live.set-care-games(on); } }
+    }
+    Rectangle {
+        y: rest + 17px + 4 * 63px;
+        height: box;
+        border-radius: 8px;
+        background: Theme.box;
+        Label { x: 14px; y: 11px; height: 30px; text: "Quiet apps and games"; font-size: 14px; strong: true; }
+        TextButton { x: add.x - self.width - 6px; y: 11px; text: "Edit rules"; clicked => { edit-rules(); } }
+        add := TextButton { x: parent.width - self.width - 12px; y: 11px; text: "Add…"; clicked => { add-quiet(); } }
+        for q[i] in Live.quiet: EntryRow { y: 48px + i * 33px; name: q.name; note: q.note; remove => { Live.remove-quiet(i); } }
+        if Live.quiet.length == 0: Label { x: 14px; y: 48px; height: 26px; text: "No alerts come while one of these is in front"; font-size: 13px; color: Theme.text2; }
+    }
+    Heading { y: end; text: "FOR ALL ALERTS"; }
+    Row {
+        y: end + 17px;
+        name: "Volume";
+        detail: Live.volume == 0 ? "Silent" : Live.volume + " %";
+        Slider { x: parent.width - self.width; y: 15px; name: "Volume of all alerts"; value: Live.volume; chosen(n) => { Live.set-volume(n); } }
+    }
+    Row {
+        y: end + 80px;
+        name: "Place of the small pill";
+        detail: "In the app that it is about. You can also drag it";
+        last: true;
+        DropDown { x: parent.width - self.width; choices: Live.pill-places; current: Live.pill-place; chosen(i) => { Live.choose-pill-place(i); } }
+    }
+}
+
+component Choice inherits Rectangle {
+    in property <bool> current;
+    in property <string> name;
+    callback clicked();
+    out property <bool> pointed: touch.has-hover;
+    border-radius: 6px;
+    background: current ? Theme.tint : touch.has-hover ? Theme.picked : Theme.field;
+    border-width: 1px;
+    border-color: keys.has-focus ? Theme.text2 : current ? Theme.green : Theme.field-edge;
+    accessible-role: radio-button;
+    accessible-label: name;
+    accessible-checked: current;
+    accessible-action-default => { clicked(); }
+    keys := FocusScope {
+        focus-on-click: false;
+        focus-on-tab-navigation: true;
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { clicked(); return accept; }
+            return reject;
+        }
+    }
+    @children
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// How one alert appears and sounds.
+export component EditAlert inherits Rectangle {
+    property <AlertRow> alert: Live.alerts[Live.alert];
+    property <bool> windows: Live.alert-way == 3;
+    property <bool> more;
+    Overlay {
+        done => { Live.close-alert(); }
+        Sheet {
+            width: min(root.width - 40px, 640px);
+            height: min(root.height - 24px, 524px);
+            body := Flickable {
+                x: 26px;
+                y: 0px;
+                width: parent.width - 52px;
+                height: parent.height - 62px;
+                content-height: 462px;
+                interactive: self.height < self.content-height;
+                property <length> card: (self.width - 30px) / 4;
+                property <length> chip: (self.width - 32px) / 5;
+                Label { x: 0px; y: 18px; height: 26px; text: alert.name; font-size: 19px; strong: true; }
+                Label { x: 0px; y: 52px; height: 18px; text: "How it should appear"; font-size: 13px; color: Theme.text2; }
+                for w[i] in [
+                    { name: "In TickLet", text: "Grows for a moment" },
+                    { name: "Small pill", text: "Floats near the app" },
+                    { name: "Banner", text: "CountLet's own card" },
+                    { name: "Windows", text: "In the notification center" },
+                ]: Choice {
+                    x: i * (body.card + 10px);
+                    y: 75px;
+                    width: body.card;
+                    height: 104px;
+                    name: w.name + ". " + w.text;
+                    current: Live.alert-way == i;
+                    clicked => { Live.choose-way(i); }
+                    Rectangle {
+                        x: 8px;
+                        y: 8px;
+                        width: parent.width - 16px;
+                        height: 48px;
+                        border-radius: 4px;
+                        background: Theme.dark ? #0000004d : #141e3214;
+                        if i < 2: Rectangle {
+                            width: i == 0 ? 82px : 48px;
+                            height: 19px;
+                            border-radius: 9.5px;
+                            background: Theme.body;
+                            border-width: 1px;
+                            border-color: Theme.edge;
+                            Label { text: i == 0 ? "24:31 | Alert" : "Alert"; font-size: 10px; color: Theme.ink; }
+                        }
+                        if i == 2: Rectangle { width: 64px; height: 24px; border-radius: 3px; background: Theme.body; border-width: 1px; border-color: Theme.green; }
+                        if i == 3: Rectangle { x: parent.width - self.width - 4px; y: parent.height - self.height - 4px; width: 62px; height: 24px; border-radius: 3px; background: Theme.body; border-width: 1px; border-color: Theme.blue; }
+                    }
+                    Label { x: 9px; y: 61px; height: 18px; text: w.name; font-size: 13px; strong: true; }
+                    Label { x: 9px; y: 79px; width: parent.width - 12px; height: 16px; text: w.text; font-size: 11px; color: Theme.text2; overflow: elide; }
+                }
+
+                Label { x: 0px; y: 190px; height: 18px; text: "Sound"; font-size: 13px; color: Theme.text2; }
+                for name[i] in Live.tones: Choice {
+                    x: mod(i, 5) * (body.chip + 8px);
+                    y: 212px + floor(i / 5) * 38px;
+                    width: body.chip;
+                    height: 31px;
+                    name: name;
+                    current: Live.alert-tone == i;
+                    clicked => { Live.choose-tone(i); }
+                    Icon { x: 9px; width: 12px; text: Glyph.play; font-size: 9px; color: Theme.text2; }
+                    Label { x: 26px; width: parent.width - 30px; text: name; font-size: 12.5px; overflow: elide; }
+                }
+                Link { x: 0px; y: 292px; height: 26px; text: "Windows sounds …"; clicked => { list.show(); } }
+                Link { x: 124px; y: 292px; height: 26px; text: "Choose file …"; clicked => { Live.own-sound(); } }
+                Link { x: 220px; y: 292px; height: 26px; text: "No sound"; clicked => { Live.no-sound(); } }
+                Label { x: 300px; y: 292px; width: parent.width - 300px; height: 26px; horizontal-alignment: right; text: Live.alert-tone >= 0 ? "" : Live.alert-sound == "None" ? "Silent" : "Chosen: " + Live.alert-sound; font-size: 12.5px; color: Theme.text2; overflow: elide; }
+                list := PopupWindow {
+                    x: 0px;
+                    y: 60px;
+                    width: 230px;
+                    height: 232px;
+                    Rectangle {
+                        border-radius: 6px;
+                        background: Theme.popup;
+                        border-width: 1px;
+                        border-color: Theme.field-edge;
+                        view := Flickable {
+                            x: 4px;
+                            y: 4px;
+                            width: parent.width - 8px;
+                            height: parent.height - 8px;
+                            content-height: Live.windows-sounds.length * 31px;
+                            for name[i] in Live.windows-sounds: Rectangle {
+                                y: i * 31px;
+                                height: 31px;
+                                Rectangle { y: 1.5px; height: 28px; border-radius: 4px; background: touch.has-hover ? Theme.picked : transparent; }
+                                Label { x: 9px; width: parent.width - 34px; text: name; font-size: 13px; overflow: elide; }
+                                if i == Live.alert-windows: Icon { x: parent.width - 24px; width: 14px; text: "\u{E73E}"; font-size: 10px; color: Theme.accent-text; }
+                                touch := TouchArea { clicked => { Live.choose-windows-sound(i); list.close(); } }
+                            }
+                        }
+                    }
+                }
+
+                Row {
+                    y: 322px;
+                    height: 46px;
+                    enabled: windows;
+                    name: "";
+                    Label { x: 0px; y: 3px; height: 20px; text: "Pop up on the screen"; font-size: 14px; strong: true; color: windows ? Theme.text : Theme.disabled; }
+                    Label { x: 0px; y: 22px; height: 16px; text: windows ? "Off: only listed, nothing pops up" : "Only for alerts in the notification center"; font-size: 12px; color: windows ? Theme.text2 : Theme.disabled; }
+                    Toggle { x: parent.width - self.width; y: 11px; name: "Pop up on the screen"; on: Live.alert-pop-up || !windows; enabled: windows; switched(on) => { Live.set-pop-up(on); } }
+                }
+                Row {
+                    y: 368px;
+                    height: 46px;
+                    name: "";
+                    enabled: !windows;
+                    Label { x: 0px; y: 0px; height: 43px; text: "Stays for"; font-size: 14px; strong: true; color: windows ? Theme.disabled : Theme.text; }
+                    if windows: Label { x: parent.width - self.width; y: 0px; height: 43px; text: "Decided by Windows"; font-size: 13px; color: Theme.disabled; }
+                    if !windows: DropDown { x: parent.width - self.width; y: 6px; width: 122px; choices: Live.stays-choices; current: Live.alert-stays; chosen(i) => { Live.choose-stays(i); } }
+                }
+                Row {
+                    y: 414px;
+                    height: 46px;
+                    name: "";
+                    last: true;
+                    Label { x: 0px; y: 0px; height: 43px; text: "Allow during do not disturb"; font-size: 14px; strong: true; }
+                    Toggle { x: parent.width - self.width; y: 11px; name: "Allow during do not disturb"; on: Live.alert-in-quiet; switched(on) => { Live.set-in-quiet(on); } }
+                }
+            }
+            Rectangle { y: parent.height - 62px; height: 1px; background: Theme.line; }
+            TextButton { x: done.x - self.width - 8px; y: parent.height - 46px; text: "Try it"; clicked => { Live.try-alert(); } }
+            done := TextButton { x: parent.width - self.width - 26px; y: parent.height - 46px; text: "Done"; main: true; clicked => { Live.close-alert(); } }
+        }
+    }
+}
+
+export component AddQuiet inherits Rectangle {
+    callback done();
+    Overlay {
+        done => { root.done(); }
+        Sheet {
+            width: 500px;
+            height: min(root.height - 40px, 480px);
+            Label { x: 24px; y: 20px; text: "Add a quiet app or game"; font-size: 17px; strong: true; }
+            Label { x: 24px; y: 47px; text: "No alerts come while it is in front."; font-size: 13px; color: Theme.text2; }
+            picker := Picker { x: 24px; y: 78px; width: parent.width - 48px; height: parent.height - 78px - 62px; only-apps: true; }
+            TextButton { x: save.x - self.width - 8px; y: parent.height - 48px; text: "Cancel"; clicked => { done(); } }
+            save := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Add"; main: true; enabled: picker.picked >= 0; clicked => { Live.add-quiet(picker.picked); done(); } }
+        }
+    }
+}

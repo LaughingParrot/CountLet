@@ -36,7 +36,7 @@ impl Component {
 
     pub fn name(self) -> &'static str {
         match self {
-            Component::Widget => "Widget",
+            Component::Widget => "TickLet",
             Component::Timer => "Timer and stopwatch",
             Component::Tray => "Tray icon",
             Component::Sound => "Alert sound",
@@ -138,7 +138,7 @@ impl Problem {
             Problem::TimerLate => facts("TIMER-LATE", C::Timer, "the display was updated much too late",
                 "The timer display fell behind", "The time itself is still correct.", Report, 0),
             Problem::TrayIcon => facts("TRAY-ICON", C::Tray, "clicks on the tray icon could not be received",
-                "The tray icon isn't responding", "You can still open Settings from the widget.", Report, 1),
+                "The tray icon isn't responding", "You can still open Settings from TickLet.", Report, 1),
             Problem::SoundPlay => facts("SOUND-PLAY", C::Sound, "the alert sound could not be played",
                 "The alert sound couldn't play", "CountLet still shows when time is up. Try another sound.", Report, 1),
             Problem::ShortcutTaken => facts("SHORTCUT-TAKEN", C::Shortcuts, "another app uses the same shortcut",

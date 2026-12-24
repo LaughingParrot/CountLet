@@ -9,6 +9,7 @@ pub mod message;
 pub mod pause_screen;
 pub mod pill;
 mod popup;
+pub mod rest_screen;
 pub mod saved;
 pub mod shortcuts;
 pub mod sounds;

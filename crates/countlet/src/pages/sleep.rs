@@ -6,6 +6,7 @@ use super::{
     strings, Page, HOUR,
 };
 use crate::{
+    gray::GrayScreen,
     lists::put_all,
     parts::{message::Speaker, saved::Saved, views::Views},
     signal::Me,
@@ -32,6 +33,7 @@ pub struct SleepPage {
     questions: Rc<Questions>,
     views: Rc<Views>,
     speaker: Rc<dyn Speaker>,
+    gray: Rc<GrayScreen>,
     nights: RefCell<Vec<NightReport>>,
     rows: Rc<VecModel<NightRow>>,
 }
@@ -122,6 +124,7 @@ impl SleepPage {
         questions: Rc<Questions>,
         views: Rc<Views>,
         speaker: Rc<dyn Speaker>,
+        gray: Rc<GrayScreen>,
     ) -> Rc<Self> {
         Rc::new_cyclic(|me| SleepPage {
             me: Me::new(me),
@@ -130,6 +133,7 @@ impl SleepPage {
             questions,
             views,
             speaker,
+            gray,
             nights: RefCell::default(),
             rows: Rc::default(),
         })
@@ -185,6 +189,12 @@ impl SleepPage {
         self.look();
     }
 
+    fn gray_done(&self, done: bool) {
+        if !done {
+            self.speaker.say("Windows can't do that while its own color filter is on");
+        }
+    }
+
     fn correct(&self, i: i32, times: Option<(i32, i32)>) {
         let night = self.nights.borrow().get(usize::try_from(i).unwrap_or(usize::MAX)).map(|n| n.night);
         let Some(night) = night else { return };
@@ -210,6 +220,10 @@ impl Page for SleepPage {
         l.on_set_sleep_before(self.me.link(|p, on| p.tracking.change_care(|h| h.sleep.before = on)));
         let f = self.me.link(|p, (i, from, to): (i32, i32, i32)| p.correct(i, Some((from, to))));
         l.on_correct_night(move |i, from, to| f((i, from, to)));
+        l.on_set_gray(self.me.link(|p, on| p.tracking.change_care(|h| h.sleep.gray = on)));
+        l.on_set_gray_early(self.me.link(|p, on| p.tracking.change_care(|h| h.sleep.gray_early = on)));
+        l.on_try_gray(self.me.call(|p| p.gray_done(p.gray.try_out())));
+        l.on_turn_gray(self.me.link(|p, on| p.gray_done(p.gray.choose(on))));
         l.on_use_estimate(self.me.link(|p, i| p.correct(i, None)));
     }
 
@@ -230,6 +244,9 @@ impl Page for SleepPage {
             l.set_wake(i32::from(h.sleep.wake / 15));
             l.set_sleep_notify(h.sleep.notify);
             l.set_sleep_before(h.sleep.before);
+            l.set_gray(h.sleep.gray);
+            l.set_gray_early(h.sleep.gray_early);
+            l.set_gray_now(self.gray.is_on());
             draw_nights(l, &self.rows, &nights);
         });
     }

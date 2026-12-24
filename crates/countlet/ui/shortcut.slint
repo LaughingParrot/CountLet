@@ -1,6 +1,7 @@
 import { Theme } from "theme.slint";
 import { Live, ShortcutRow } from "live.slint";
 import { Label } from "controls.slint";
+import { Page, Row } from "page.slint";
 
 component KeyCap inherits Rectangle {
     in property <string> text;
@@ -36,4 +37,17 @@ export component ShortcutKeys inherits Rectangle {
         for k in recording ? [] : shortcut.keys: KeyCap { text: k; }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { Live.record(recording ? -1 : index); } }
+}
+
+export component Shortcuts inherits Page {
+    title: "Shortcuts";
+    detail: "Use these in any app. Select a shortcut to change it.";
+    for s[i] in Live.shortcuts: Row {
+        y: 84px + i * 63px;
+        name: s.name;
+        detail: s.warning != "" ? s.warning : Live.recording == i ? "Press Esc to cancel or Backspace to clear" : s.detail;
+        detail-ink: s.warning != "" ? Theme.danger : Theme.text2;
+        last: i == Live.shortcuts.length - 1;
+        ShortcutKeys { x: parent.width - self.width; shortcut: s; index: i; }
+    }
 }

@@ -1,0 +1,73 @@
+//! Pictures of the whole app as it is, for the eye: `cargo test -p countlet gallery -- --ignored`, into target/pictures.
+
+use super::desk::{alone, Desk, MINUTE, PAGES};
+use crate::{win::pretend::TASKBAR, Live};
+use countlet_core::{focus::Target, settings::{Limit, Settings}};
+
+/// Someone who uses everything.
+fn full(s: &mut Settings) {
+    (s.usage.on, s.health.on, s.health.break_on, s.health.regular_on) = (true, true, true, true);
+    (s.health.sleep.on, s.health.sleep.gray) = (true, true);
+    let limit = |name: &str, site| Limit { site, name: name.into(), title: name.into(), mins: 60, ..Default::default() };
+    s.health.limits = vec![limit("Game", false), limit("video.example", true)];
+    let list = s.focus.list_mut();
+    list.name = "Study".into();
+    for (site, name) in [(false, "Word"), (true, "docs.example"), (true, "wiki.example/physics")] {
+        list.add(Target { site, name: name.to_lowercase(), title: name.into() });
+    }
+    s.health.quiet_apps = countlet_core::rules::Rules::new(countlet_core::rules::Kind::Apps, "zoom.exe\ngame*");
+}
+
+fn take(d: &Desk, name: &str, size: (u32, u32), l: impl Fn(&Live)) {
+    for (theme, look) in [(2, "dark"), (1, "light")] {
+        d.live(|l| l.invoke_choose_theme(theme));
+        d.live(&l);
+        d.run(MINUTE / 60);
+        d.picture(&format!("app-{name}-{look}"), size);
+    }
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn every_page() {
+    alone(concat!(module_path!(), "::every_page"), |d| {
+        d.prepare(full);
+        d.open();
+        d.open_settings();
+        d.live(|l| l.invoke_toggle_run());
+        d.run(8 * MINUTE);
+        for page in PAGES {
+            d.app().views.open_page(page);
+            take(d, &format!("{page:?}").to_lowercase(), (860, 690), |_| {});
+        }
+        d.app().views.open_page(crate::PageName::Alerts);
+        d.live(|l| l.invoke_open_alert(0));
+        take(d, "alert", (860, 690), |_| {});
+        d.live(|l| l.invoke_close_alert());
+        d.live(|l| l.invoke_place_seat(30));
+        take(d, "seated", (860, 690), |_| {});
+        d.live(|l| l.invoke_place_seat(-1));
+        d.live(|l| l.invoke_choose_shape(1));
+        take(d, "disc", (860, 690), |_| {});
+    });
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn small_windows() {
+    alone(concat!(module_path!(), "::small_windows"), |d| {
+        d.prepare(full);
+        d.open();
+        d.app().dialogs.open_panel();
+        d.live(|l| l.invoke_toggle_run());
+        d.run(8 * MINUTE);
+        take(d, "panel", (384, 464), |_| {});
+        d.app().dialogs.open_panel();
+        d.win.mouse.set((1700, TASKBAR.y + 10));
+        d.app().dialogs.open_menu();
+        d.settle();
+        let m = d.menu().unwrap();
+        let size = (m.get_wide() as u32, m.get_high() as u32);
+        d.picture("app-menu", size);
+    });
+}

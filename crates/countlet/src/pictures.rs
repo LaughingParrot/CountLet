@@ -14,8 +14,8 @@ use crate::{
         figures::{Figures, Reach},
         store::{KnownApp, Rows},
     },
-    AppEntry, CardWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, DataRow, IconKind, LimitRow, Live, PanelWindow,
-    SettingsWindow, ShortcutRow, SpentWindow, WidgetState, WidgetWindow,
+    AppEntry, CardWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, DataRow, IconKind, LimitRow, Live, PageName, PanelWindow, PillWindow, RestWindow,
+    SettingsWindow, ShortcutRow, WidgetState, WidgetWindow,
 };
 use countlet_core::{
     browser::Shown,
@@ -131,10 +131,6 @@ fn pictures() {
     for dark in [true, false] {
         s.set_dark(dark);
         let name = |n: &str| format!("{}-{n}", if dark { "dark" } else { "light" });
-        for page in 0..11 {
-            s.set_page(page);
-            c.take(&name(&format!("page{page}")));
-        }
         for (kind, removed) in [(1, ""), (1, "We removed 1 folder path. Please check the text before you share it."), (2, ""), (3, "")] {
             l.set_site_known(true);
             l.set_report_text("CountLet 1.0.0\nWindows 11, build 26300\n\nComponents\nAlert sound: Couldn't play the alert sound\n".into());
@@ -145,7 +141,7 @@ fn pictures() {
             c.take(&name(&format!("report{kind}{}", if removed.is_empty() { "" } else { "-warned" })));
         }
         l.set_report_kind(0);
-        s.set_page(4);
+        s.set_page(PageName::Tracking);
         c.take(&name("before-rules"));
         c.click(780.0, 661.0);
         c.take(&name("rules"));
@@ -160,7 +156,7 @@ fn pictures() {
         // Beside the sheets, which closes them.
         c.click(5.0, 5.0);
         c.click(590.0, 612.0);
-        s.set_page(8);
+        s.set_page(PageName::Help);
         for (what, x, y) in [("status", 779.0, 453.0), ("licenses", 375.0, 638.0), ("privacy", 437.0, 638.0)] {
             c.click(x, y);
             c.take(&name(what));
@@ -245,7 +241,7 @@ fn pictures_of_websites_in_the_report() {
     l.set_usage_on(true);
     s.show().unwrap();
     resize(&paper, SIZE);
-    s.set_page(6);
+    s.set_page(PageName::Report);
     for dark in [true, false] {
         s.set_dark(dark);
         for sites in [false, true] {
@@ -259,17 +255,14 @@ fn pictures_of_websites_in_the_report() {
 #[test]
 #[ignore = "makes pictures to look at"]
 fn pictures_of_websites_in_the_panel() {
-    const PANEL: (u32, u32) = (384, 656);
+    const PANEL: (u32, u32) = (384, 464);
     let paper = sharp_paper();
     let p = PanelWindow::new().unwrap();
     let l = p.global::<Live>();
     l.set_usage_on(true);
     l.set_title("Ready".into());
     l.set_detail("25-minute timer".into());
-    l.set_short_detail("25-minute timer".into());
     l.set_minutes(25);
-    l.set_sounds(ModelRc::new(VecModel::from(vec!["None".into(), "Soft bell".into()])));
-    l.set_sound(1);
     l.on_slice_under(|_, _, _, _, _| -1);
     p.set_ring(true);
     p.show().unwrap();
@@ -326,15 +319,15 @@ fn pictures_of_usage_tracking() {
     for dark in [true, false] {
         s.set_dark(dark);
         let name = |what: &str| format!("usage-{what}-{}", if dark { "dark" } else { "light" });
-        s.set_page(4);
+        s.set_page(PageName::Tracking);
         take_sharp(&paper, &name("page"), SIZE);
         c(790.0, 280.0);
         take_sharp(&paper, &name("pause"), SIZE);
         c(800.0, 480.0);
         take_sharp(&paper, &name("addresses"), SIZE);
         c(5.0, 5.0);
-        s.set_page(0);
-        s.set_page(6);
+        s.set_page(PageName::General);
+        s.set_page(PageName::Report);
         c(800.0, 383.0);
         take_sharp(&paper, &name("data"), SIZE);
         c(5.0, 5.0);
@@ -374,9 +367,9 @@ fn pictures_of_health() {
     l.set_regular_on(true);
     l.set_regular_minutes(20);
     l.set_regular_text("2 rules".into());
-    l.set_quiet_text("None".into());
-    l.set_care_full(true);
-    l.set_care_calls(true);
+    l.set_rest_minutes(5);
+    l.set_rest_covers(true);
+    l.set_gray(true);
     let limit = |name: &str, used: &str, part, choice, pause, free| LimitRow { name: name.into(), used: used.into(), part, choice, pause, free };
     let limits = [limit("Google Chrome", "36 min used today", 0.6, 3, true, false), limit("video.example", "Unlimited until midnight", 1.0, 2, true, true)];
     l.set_limits(ModelRc::new(VecModel::from(limits.to_vec())));
@@ -400,7 +393,7 @@ fn pictures_of_health() {
             l.set_care_on(on);
             l.set_sleep_on(on);
             let on = if on { "" } else { "-off" };
-            for (page, name) in [(9, "reminders"), (10, "sleep")] {
+            for (page, name) in [(PageName::Reminders, "reminders"), (PageName::Sleep, "sleep")] {
                 s.set_page(page);
                 take_sharp(&paper, &format!("health-{name}{on}-{look}"), SIZE);
                 paper.dispatch_event(WindowEvent::PointerScrolled { position: LogicalPosition::new(500.0, 400.0), delta_x: 0.0, delta_y: -900.0 });
@@ -409,7 +402,7 @@ fn pictures_of_health() {
         }
         l.set_care_on(true);
         l.set_sleep_on(true);
-        for (page, name, (x, y)) in [(9, "add", (787.0, 620.0)), (10, "correct", (400.0, 569.0)), (9, "rules", (787.0, 403.0))] {
+        for (page, name, (x, y)) in [(PageName::Reminders, "add", (787.0, 620.0)), (PageName::Sleep, "correct", (400.0, 569.0)), (PageName::Reminders, "rules", (787.0, 403.0))] {
             s.set_page(page);
             take_sharp(&paper, "unused", SIZE);
             c.click(x, y);
@@ -441,32 +434,33 @@ fn pictures_of_the_pause_screen() {
 fn pictures_of_the_reminder_pill() {
     const PILL: (u32, u32) = (420, 52);
     let paper = sharp_paper();
-    let p = SpentWindow::new().unwrap();
-    p.set_time("5 seconds".into());
+    let p = PillWindow::new().unwrap();
+    p.set_word("Spent".into());
+    p.set_still(true);
+    p.set_shown(true);
     p.show().unwrap();
     resize(&paper, PILL);
-    let wait = |ms| {
-        std::thread::sleep(std::time::Duration::from_millis(ms));
-        slint::platform::update_timers_and_animations();
-    };
     for (look, dark) in [("dark", true), ("light", false)] {
         p.set_dark(dark);
-        take_sharp(&paper, &format!("pill-{look}-0"), PILL);
-        for (i, time) in ["5 seconds", "10 seconds", "20 minutes", "1 hour 20 minutes", "11 hours 59 minutes"].iter().enumerate() {
-            p.set_time((*time).into());
-            p.set_shown(true);
-            take_sharp(&paper, &format!("pill-{look}-{i}a"), PILL);
-            wait(150);
-            take_sharp(&paper, &format!("pill-{look}-{i}b"), PILL);
-            wait(400);
-            take_sharp(&paper, &format!("pill-{look}-{i}c"), PILL);
+        for (i, text) in ["5 s", "20 min", "11 h 59 min"].iter().enumerate() {
+            p.set_text((*text).into());
+            take_sharp(&paper, &format!("pill-{look}-{i}"), PILL);
         }
-        p.set_shown(false);
-        take_sharp(&paper, &format!("pill-{look}-x"), PILL);
-        wait(150);
-        take_sharp(&paper, &format!("pill-{look}-y"), PILL);
-        wait(400);
     }
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_a_break() {
+    const SCREEN: (u32, u32) = (1280, 720);
+    let paper = sharp_paper();
+    let w = RestWindow::new().unwrap();
+    w.set_left("4:32".into());
+    w.set_part(0.1);
+    w.set_main(true);
+    w.show().unwrap();
+    resize(&paper, SCREEN);
+    take_sharp(&paper, "rest", SCREEN);
 }
 
 fn strings(all: Vec<String>) -> ModelRc<SharedString> {
@@ -477,14 +471,13 @@ fn strings(all: Vec<String>) -> ModelRc<SharedString> {
 fn show_running(l: &Live<'_>) {
     l.set_state(WidgetState::Running);
     l.set_title("Running".into());
-    l.set_detail("16:42 left of 25 minutes".into());
-    l.set_short_detail("25-minute timer".into());
+    l.set_detail("Timer, set to 25 minutes. Ends at 5:29 PM".into());
+    l.set_left("16:42 left".into());
+    l.set_ticklet(true);
     l.set_fraction(0.668);
     l.set_digits(strings(["", "", "", "1", "6", ":", "4", "2"].map(Into::into).to_vec()));
     l.set_time_width(59.3);
     l.set_minutes(25);
-    l.set_sounds(strings(vec!["None".into(), "Soft bell".into()]));
-    l.set_sound(1);
     l.set_alert_secs(2);
     l.set_usage_on(true);
     l.set_away_mins(5);
@@ -528,7 +521,15 @@ fn pictures_in_use() {
     resize(&paper, SIZE);
     for (look, dark) in [("dark", true), ("light", false)] {
         s.set_dark(dark);
-        for (page, name) in [(0, "general"), (1, "alerts"), (2, "shortcuts"), (3, "clicks"), (4, "tracking"), (5, "position"), (7, "ai")] {
+        for (page, name) in [
+            (PageName::General, "general"),
+            (PageName::Ticklet, "ticklet"),
+            (PageName::Shortcuts, "shortcuts"),
+            (PageName::Clicks, "clicks"),
+            (PageName::Tracking, "tracking"),
+            (PageName::Position, "position"),
+            (PageName::Ai, "ai"),
+        ] {
             s.set_page(page);
             std::thread::sleep(std::time::Duration::from_millis(400));
             slint::platform::update_timers_and_animations();
@@ -545,12 +546,12 @@ fn pictures_of_the_panel_in_use() {
     show_running(&p.global::<Live>());
     p.set_ring(true);
     p.show().unwrap();
-    resize(&paper, (384, 656));
+    resize(&paper, (384, 464));
     show_example(&p.global::<Live>(), &example_day(), false);
     for (look, dark) in [("dark", true), ("light", false)] {
         p.set_dark(dark);
         std::thread::sleep(std::time::Duration::from_millis(400));
-        take_sharp(&paper, &format!("use-panel-{look}"), (384, 656));
+        take_sharp(&paper, &format!("use-panel-{look}"), (384, 464));
     }
 }
 
@@ -713,7 +714,7 @@ fn typing_starts_at_once() {
         }
         draw();
     };
-    s.set_page(4);
+    s.set_page(PageName::Tracking);
     draw();
     c.click(780.0, 661.0);
     draw();
@@ -729,7 +730,7 @@ fn typing_starts_at_once() {
     typed("\u{1b}z");
     assert_eq!(*seen.borrow(), "ab*|x.yz");
     c.click(590.0, 612.0);
-    s.set_page(8);
+    s.set_page(PageName::Help);
     l.set_report_kind(2);
     l.set_report_turn(1);
     draw();
