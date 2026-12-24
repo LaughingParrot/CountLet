@@ -95,6 +95,9 @@ export global Live {
     // It is one that TickLet shows by itself.
     in property <bool> trying-face;
     in property <int> volume;
+    // So long messages wait in TickLet.
+    in property <int> keep-minutes;
+    in property <int> keep-seconds;
     in property <[string]> pill-places;
     in property <int> pill-place;
     in property <bool> startup;
@@ -166,6 +169,9 @@ export global Live {
     in property <int> rest-minutes;
     in property <bool> rest-covers;
     in property <bool> rest-alone;
+    // The countdown before a break that starts by itself.
+    in property <int> notice-minutes;
+    in property <int> notice-seconds;
     in property <string> regular-rules;
     in property <string> regular-text;
     in property <[LimitRow]> limits;
@@ -312,6 +318,8 @@ export global Live {
     callback set-in-quiet(bool);
     callback try-alert();
     callback set-volume(int);
+    callback type-keep(int, int);
+    callback end-keep();
     callback choose-pill-place(int);
     callback face-clicked();
     callback face-hovered(bool);
@@ -411,6 +419,8 @@ export global Live {
     callback set-rest(int);
     callback set-rest-covers(bool);
     callback set-rest-alone(bool);
+    callback type-notice(int, int);
+    callback end-notice();
     callback choose-limit(int, int);
     callback set-limit-pause(int, bool);
     callback restore-limit(int);

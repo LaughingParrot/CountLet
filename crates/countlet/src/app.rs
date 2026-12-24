@@ -308,6 +308,7 @@ impl App {
             },
             News::Key(k) => self.shortcuts_page.key_pressed(k),
             News::KeysLost => self.shortcuts_page.stop(),
+            News::LeaveBreak => self.rest.skip(),
             News::OwnSound(result) => self.alerts_page.take_own(result),
             News::AppChosen(chosen) => self.picking.take_app(chosen),
             News::PlaceChosen(path) => self.data.write(path),

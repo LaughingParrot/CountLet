@@ -1,6 +1,6 @@
 //! How each alert appears and sounds.
 
-use super::{strings, Page, Place};
+use super::{boxes, strings, typed_secs, Page, Place};
 use crate::{
     announcer::{Announcer, Telling},
     lists::{at, put_all},
@@ -10,7 +10,7 @@ use crate::{
     AlertRow, Live,
 };
 use countlet_core::{
-    alerts::{Alert, Look, Way, STAYS},
+    alerts::{Alert, Alerts, Look, Way, STAYS},
     settings::{Settings, OWN_SOUND},
     spots::Place as PillPlace,
     tones::Tone,
@@ -31,6 +31,8 @@ pub struct AlertsPage {
     open: Cell<Option<Alert>>,
     /// The one whose sound can be heard.
     tried: Cell<Option<Alert>>,
+    /// How long messages wait, as it is being typed.
+    typed: Cell<Option<(i32, i32)>>,
 }
 
 /// When it comes.
@@ -116,6 +118,7 @@ impl AlertsPage {
             rows: Rc::default(),
             open: Cell::default(),
             tried: Cell::default(),
+            typed: Cell::default(),
         });
         page.sounds.trying_changed.connect(page.me.link(|p, ()| p.show_trying()));
         page
@@ -174,6 +177,14 @@ impl AlertsPage {
         if let Some(a) = self.open.get() {
             self.hear(a);
         }
+    }
+
+    /// The boxes were left, or their window closes.
+    fn end_keep(&self) {
+        let Some((m, s)) = self.typed.take() else { return };
+        let range = Alerts::KEEP;
+        let secs = typed_secs((0, m, s)).clamp((*range.start()).into(), (*range.end()).into());
+        self.saved.set(|s| s.alerts.keep_secs = secs as u16);
     }
 
     fn hear(&self, a: Alert) {
@@ -259,6 +270,12 @@ impl Page for AlertsPage {
             p.saved.set(|s| s.alerts.volume = n.clamp(0, 100) as u8);
             p.hear(Alert::TimeUp);
         }));
+        let f = self.me.link(|p, typed| {
+            p.typed.set(Some(typed));
+            p.views.fill();
+        });
+        l.on_type_keep(move |m, s| f((m, s)));
+        l.on_end_keep(self.me.call(AlertsPage::end_keep));
         l.on_choose_pill_place(self.me.link(|p, i| {
             if let Some(place) = at(&PillPlace::ALL, i) {
                 p.saved.set(|s| s.alerts.place = place);
@@ -279,8 +296,12 @@ impl Page for AlertsPage {
         };
         put_all(&self.rows, Alert::ALL.map(row).into());
         let open = self.open.get();
+        let (_, m, sec) = boxes(s.alerts.keep_secs.into());
+        let (keep_min, keep_sec) = self.typed.get().unwrap_or((m, sec));
         views.each(|l| {
             l.set_volume(s.alerts.volume.into());
+            l.set_keep_minutes(keep_min);
+            l.set_keep_seconds(keep_sec);
             l.set_pill_place(PillPlace::ALL.iter().position(|p| *p == s.alerts.place).unwrap_or(0) as i32);
             let Some(a) = open else { return l.set_alert(-1) };
             let look = s.alerts.of(a);
@@ -299,6 +320,7 @@ impl Page for AlertsPage {
     }
 
     fn leave(&self, at: Place) {
+        self.end_keep();
         if at == Place::Settings {
             self.open.set(None);
             self.sounds.end_trying();

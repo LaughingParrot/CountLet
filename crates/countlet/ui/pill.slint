@@ -75,11 +75,35 @@ export component TailWindow inherits Window {
     in property <float> size: 1;
     in property <length> body;
     callback clicked();
+    // The mouse has come to it.
+    callback touched();
 
+    // Nearly as large as the digits. In a low bar TickLet is small, but the text stays easy to read.
+    out property <length> letters: max(18px * size, 14px);
     // How far it grows with each of the texts.
-    out property <length> long-width: long-measure.preferred-width + 24px * size;
-    out property <length> short-width: short-measure.preferred-width + 24px * size;
+    out property <length> long-width: long-measure.preferred-width + max(26px * size, 20px);
+    out property <length> short-width: short-measure.preferred-width + max(26px * size, 20px);
     property <length> grown: brief ? short-width : long-width;
+
+    // 1 while the text glows.
+    in-out property <float> glow: 0;
+    animate glow { duration: still ? 0ms : glow-time; easing: ease-in-out; }
+    property <duration> glow-time: 350ms;
+    property <length> reach: max(1px, letters / 14);
+    property <[{x: float, y: float, strength: float}]> halo: [
+        { x: 2, y: 0, strength: 0.10 }, { x: -2, y: 0, strength: 0.10 }, { x: 0, y: 2, strength: 0.10 }, { x: 0, y: -2, strength: 0.10 },
+        { x: 1.4, y: 1.4, strength: 0.10 }, { x: -1.4, y: 1.4, strength: 0.10 }, { x: 1.4, y: -1.4, strength: 0.10 }, { x: -1.4, y: -1.4, strength: 0.10 },
+        { x: 1, y: 0, strength: 0.16 }, { x: -1, y: 0, strength: 0.16 }, { x: 0, y: 1, strength: 0.16 }, { x: 0, y: -1, strength: 0.16 },
+    ];
+    changed shown => {
+        glow-time = shown ? 350ms : 150ms;
+        glow = shown ? 1 : 0;
+    }
+    Timer {
+        interval: 1100ms;
+        running: shown && glow-time == 350ms;
+        triggered => { glow-time = 900ms; glow = 0; }
+    }
 
     title: "CountLet reminder";
     no-frame: true;
@@ -89,8 +113,8 @@ export component TailWindow inherits Window {
     width: body + grown;
     height: 44px * size;
 
-    long-measure := Text { visible: false; text: long; font-size: 13.5px * size; font-weight: 600; }
-    short-measure := Text { visible: false; text: short; font-size: 13.5px * size; font-weight: 600; }
+    long-measure := Text { visible: false; text: long; font-size: letters; font-weight: 600; }
+    short-measure := Text { visible: false; text: short; font-size: letters; font-weight: 600; }
 
     Rectangle {
         property <length> wide: body + (shown ? grown : 0px);
@@ -102,15 +126,27 @@ export component TailWindow inherits Window {
         border-width: 1px;
         border-color: Theme.edge;
         clip: true;
-        Text {
-            x: root.left ? 14px * size : body + 9px * size;
-            text: brief ? short : long;
-            font-size: 13.5px * size;
+        // The text comes in with a soft glow, which fades and leaves it calm.
+        for by in glow > 0 ? halo : []: Text {
+            x: words.x + by.x * reach;
+            y: words.y + by.y * reach;
+            text: words.text;
+            font-size: letters;
             font-weight: 600;
-            color: Theme.mute;
+            color: Theme.green.with-alpha(by.strength * glow);
+        }
+        words := Text {
+            x: root.left ? max(15px * size, 11px) : body + max(9px * size, 7px);
+            text: brief ? short : long;
+            font-size: letters;
+            font-weight: 600;
+            color: Theme.ink.mix(Theme.mute, glow);
             opacity: shown ? 1 : 0;
             animate opacity { duration: 200ms; }
         }
     }
-    TouchArea { clicked => { root.clicked(); } }
+    TouchArea {
+        clicked => { root.clicked(); }
+        changed has-hover => { if (self.has-hover) { touched(); } }
+    }
 }

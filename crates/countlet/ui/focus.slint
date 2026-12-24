@@ -1,23 +1,9 @@
 import { Glyph, Theme } from "theme.slint";
 import { Live } from "live.slint";
-import { DropDown, EntryRow, Label, NumberBox, TextButton, TextField, TimeBoxes } from "controls.slint";
+import { DropDown, EntryRow, Label, MinuteBoxes, TextButton, TextField, TimeBoxes } from "controls.slint";
 import { Overlay, Sheet } from "overlay.slint";
 import { Heading, Page, PageSwitch, Row } from "page.slint";
 import { Picker } from "picker.slint";
-
-// Minutes and seconds.
-component AwayBoxes inherits HorizontalLayout {
-    in property <int> minutes;
-    in property <int> seconds;
-    in property <bool> enabled;
-    callback typed(int, int);
-    callback done();
-    spacing: 6px;
-    property <bool> typing: m.typing || s.typing;
-    changed typing => { if (!typing) { done(); } }
-    m := NumberBox { width: 66px; value: minutes; unit: "min"; enabled: root.enabled; typed(n) => { root.typed(n, seconds); } }
-    s := NumberBox { width: 66px; value: seconds; unit: "sec"; enabled: root.enabled; typed(n) => { root.typed(minutes, n); } }
-}
 
 export component Focus inherits Page {
     callback add-target();
@@ -85,7 +71,7 @@ export component Focus inherits Page {
         detail: "So long in other apps or websites. Repeats until you are back";
         enabled: free;
         last: true;
-        AwayBoxes {
+        MinuteBoxes {
             x: parent.width - self.width;
             y: 15px;
             width: self.preferred-width;

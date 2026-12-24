@@ -60,6 +60,7 @@ Its floating timer and stopwatch is called **TickLet**: a small pill or disc tha
 <img src="docs/images/alerts.png" alt="The Alerts page, and the choices for one alert" width="100%">
 
 - **Choose for each alert** how it appears: inside TickLet, as a small pill, as a banner, or in the Windows notification center
+- **Messages wait in TickLet.** Point at it to read and answer the last ones, for as long as you set
 - **Ten sounds made for CountLet**, the sounds of Windows, or a file of your own. You hear each one as you choose it
 - **Do not disturb** during calls, games and full screen, in the apps you name, or for a time you set
 
@@ -89,7 +90,7 @@ Name the apps and websites that you want to use, and for how long. CountLet remi
 
 <img src="docs/images/break.png" alt="The break reminder, and the break that covers the screen with the time left" width="100%">
 
-A break can cover every screen, pause what plays and turn off its sound until the break is over. You can always postpone or skip it, and it never starts during a call. Windows has no way to pause a game: CountLet turns off its sound and covers it, and an online game goes on.
+A break can cover every screen, pause what plays and turn off its sound until the break is over. It also keeps the keyboard, so you don't type into the app below. You can always postpone or skip it, and it never starts during a call. If you like, breaks start automatically after a countdown that you set. Windows has no way to pause a game: CountLet turns off its sound and covers it, and an online game goes on.
 
 ### A pause screen that respects you
 

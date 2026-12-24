@@ -8,7 +8,7 @@ use crate::{
         sounds::Sounds,
     },
     signal::Me,
-    widget::{stage::Stage, tail::Tail},
+    widget::{inbox::{Inbox, Message}, stage::Stage, tail::Tail},
     win::{clock, quiet, toast, window},
 };
 use countlet_core::{
@@ -18,7 +18,7 @@ use countlet_core::{
 };
 use slint::{Timer, TimerMode};
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::{HashMap, VecDeque},
     rc::Rc,
     time::Duration,
@@ -70,8 +70,11 @@ pub struct Announcer {
     stage: Rc<Stage>,
     sounds: Rc<Sounds>,
     card: Rc<Card>,
+    /// What the open card is about, if it is an alert.
+    about: Cell<Option<Alert>>,
     pill: Rc<Pill>,
     tail: Rc<Tail>,
+    inbox: Rc<Inbox>,
     /// What to do when a note in the notification centre is answered.
     said: RefCell<HashMap<&'static str, Answered>>,
     /// They wait for the open card.
@@ -81,12 +84,17 @@ pub struct Announcer {
 
 impl Announcer {
     pub fn new(stage: Rc<Stage>, sounds: Rc<Sounds>) -> Rc<Self> {
+        let (tail, inbox) = (Tail::new(stage.clone()), Inbox::new(stage.clone()));
+        let list = inbox.clone();
+        tail.touched.connect(move |face| list.touch(Some(face)));
         Rc::new_cyclic(|me| Announcer {
             me: Me::new(me),
-            tail: Tail::new(stage.clone()),
+            tail,
+            inbox,
             stage,
             sounds,
             card: Rc::default(),
+            about: Cell::default(),
             pill: Rc::default(),
             said: RefCell::default(),
             waiting: RefCell::default(),
@@ -132,6 +140,7 @@ impl Announcer {
         let stays = time.unwrap_or(Duration::from_secs(look.stays_secs.into()));
         // TickLet looks for itself whether it has room.
         let way = way_now(look.way, Can { ticklet: true, windows: toast::is_ready() });
+        let then = if way == Way::TickLet && !self.stage.is_hidden() { self.keep(&t, stays, then) } else { then };
         match way {
             Way::TickLet if self.grow(&t, stays, &then) => {}
             Way::TickLet | Way::Pill => self.show_pill(t, over, stays, then),
@@ -151,6 +160,25 @@ impl Announcer {
                 }
             }
         }
+    }
+
+    /// It also waits in the list below TickLet. An answer in one place is one for both.
+    fn keep(&self, t: &Telling, stays: Duration, then: Answered) -> Answered {
+        let time = Duration::from_secs(self.stage.saved.settings().borrow().alerts.keep_secs.into()).max(stays);
+        let message = Message { alert: t.alert, title: t.title.clone(), text: t.text.clone(), buttons: [t.first, t.main] };
+        let me = self.me.weak();
+        let id = Rc::new(Cell::new(0));
+        let mine = id.clone();
+        let then: Answered = Rc::new(move |answer| {
+            if let Some(a) = me.upgrade() {
+                a.inbox.remove(mine.get());
+                a.tail.close();
+                a.pill.close();
+            }
+            then(answer);
+        });
+        id.set(self.inbox.add(message, time, then.clone()));
+        then
     }
 
     // ---- Small ones ----
@@ -208,6 +236,7 @@ impl Announcer {
             return self.wait_for_card();
         }
         self.show_card([&t.title, &t.text, t.first, t.main], stays, move |answer| then(answer));
+        self.about.set(Some(t.alert));
     }
 
     fn wait_for_card(&self) {
@@ -229,6 +258,7 @@ impl Announcer {
         // Over a film on its screen, otherwise on the main screen, above the taskbar.
         let full = self.stage.sight.full(|f| f.screen);
         let screen = full.or_else(|| window::work_areas().first().copied()).unwrap_or(self.stage.body.shape());
+        self.about.set(None);
         self.card.show(texts, self.stage.is_dark(), screen, time, then);
     }
 
@@ -238,6 +268,22 @@ impl Announcer {
 
     pub fn close_card(&self) {
         self.card.close();
+    }
+
+    /// The alert is out of date, wherever it is shown. An answer to a note that Windows still has counts no more.
+    pub fn take_back(&self, a: Alert) {
+        self.close_pill();
+        self.waiting.borrow_mut().retain(|(t, ..)| t.alert != a);
+        self.said.borrow_mut().remove(a.tag());
+        self.inbox.take_back(a);
+        if self.about.get() == Some(a) {
+            self.close_card();
+        }
+    }
+
+    /// Whether it goes to the notification centre. Windows closes a note there by itself, so that is no answer.
+    pub fn is_for_windows(&self, a: Alert) -> bool {
+        way_now(self.look(a).way, Can { ticklet: true, windows: toast::is_ready() }) == Way::Windows
     }
 
     // ---- Windows ----

@@ -4,7 +4,7 @@
 use super::{seat::frame_of, stage::Stage};
 use crate::{
     parts,
-    signal::Me,
+    signal::{Me, Signal},
     win::window,
     TailWindow,
 };
@@ -30,6 +30,8 @@ pub struct Tail {
     window: RefCell<Option<(TailWindow, Was)>>,
     end: Timer,
     look: Timer,
+    /// The mouse has come to the text, which is here together with TickLet.
+    pub touched: Signal<Rect>,
 }
 
 impl Tail {
@@ -40,6 +42,7 @@ impl Tail {
             window: RefCell::default(),
             end: Timer::default(),
             look: Timer::default(),
+            touched: Signal::default(),
         })
     }
 
@@ -90,6 +93,8 @@ impl Tail {
         let x = if side == Side::Left { shape.x - lengths[which] } else { shape.x };
         let spot = (x, shape.y);
         let above = body.handle();
+        let whole = Rect::new(spot.0, spot.1, shape.w + lengths[which], shape.h);
+        t.on_touched(self.me.call(move |me: &Tail| me.touched.send(whole)));
         t.on_clicked(self.me.call(move |me: &Tail| {
             me.remove();
             clicked();

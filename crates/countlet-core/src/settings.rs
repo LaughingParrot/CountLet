@@ -387,8 +387,10 @@ pub struct HealthSettings {
     pub rest_mins: u8,
     /// A break covers all screens and pauses what plays.
     pub rest_covers: bool,
-    /// A break begins by itself, after a short countdown.
+    /// A break begins by itself, after a countdown.
     pub rest_alone: bool,
+    /// How long that countdown is.
+    pub rest_notice_secs: u16,
     /// Alerts that are told also during do not disturb. Only for the thread that watches, see `Settings::to_watch`.
     #[serde(skip)]
     pub passes: BTreeSet<Alert>,
@@ -416,6 +418,7 @@ impl Default for HealthSettings {
             rest_mins: 5,
             rest_covers: true,
             rest_alone: false,
+            rest_notice_secs: 20,
             passes: BTreeSet::new(),
             no_limit_notices: false,
         }
@@ -428,6 +431,7 @@ impl HealthSettings {
     pub const BREAK: std::ops::RangeInclusive<u16> = 1..=12 * 60;
     pub const MOST_LIMITS: usize = 50;
     pub const REST: std::ops::RangeInclusive<u8> = 1..=60;
+    pub const NOTICE: std::ops::RangeInclusive<u16> = 5..=5 * 60;
 
     /// Whether the usage thread has anything to watch for.
     pub fn is_active(&self) -> bool {
@@ -451,6 +455,7 @@ impl HealthSettings {
         self.break_mins = self.break_mins.clamp(*Self::BREAK.start(), *Self::BREAK.end());
         self.regular_secs = self.regular_secs.clamp(*Self::REGULAR.start(), *Self::REGULAR.end());
         self.rest_mins = self.rest_mins.clamp(*Self::REST.start(), *Self::REST.end());
+        self.rest_notice_secs = self.rest_notice_secs.clamp(*Self::NOTICE.start(), *Self::NOTICE.end());
         for mut l in std::mem::take(&mut self.limits) {
             l.name = l.name.trim().to_lowercase();
             l.mins = l.mins.clamp(1, 24 * 60);

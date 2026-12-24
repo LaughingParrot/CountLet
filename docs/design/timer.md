@@ -290,6 +290,7 @@ Wished by the user, in a list of 31 points and one more. Details left open were 
 ### Alerts
 Every alert goes through one gate. For each one, the user chooses:
 - **Where:** in TickLet, as a small pill near the app, as a banner, or in the notification center of Windows. In TickLet: it grows to its free side for a moment, the time never moves, and afterwards it is exactly as before. Without room, or if TickLet is off or out of sight, the small pill is used.
+- **Messages below TickLet:** what was told in TickLet also waits in a list, the newest first, at most five. The mouse on TickLet or on its text opens the list after 0.2 s, with the buttons of each message. It closes when the mouse leaves. A message waits 30 seconds at first, 5 seconds to 10 minutes, and never less than it is shown. An answer in one place counts for all. Not over a full-screen app.
 - **Sound:** ten of CountLet's own, made by its own code (`tones.rs`), the sounds of Windows, a file, or none. Heard at once when chosen.
 - How long it stays, and whether it may come during do not disturb. At first only "Time is up" may.
 

@@ -1,6 +1,6 @@
 import { Glyph, Theme } from "theme.slint";
 import { AlertRow, Live } from "live.slint";
-import { DropDown, EntryRow, Icon, IconButton, Label, Link, Slider, TextButton, Toggle } from "controls.slint";
+import { DropDown, EntryRow, Icon, IconButton, Label, Link, MinuteBoxes, Slider, TextButton, Toggle } from "controls.slint";
 import { Overlay, Sheet } from "overlay.slint";
 import { Heading, Page, Row } from "page.slint";
 import { PauseRow } from "pause.slint";
@@ -51,7 +51,7 @@ export component Alerts inherits Page {
     property <length> rest: 124px + 9 * 46px + 2 * 26px + 20px;
     property <length> box: 58px + max(1, Live.quiet.length) * 33px;
     property <length> end: rest + 17px + 4 * 63px + 8px + box + 20px;
-    out property <length> needed: end + 160px;
+    out property <length> needed: end + 223px;
     Heading { x: 0px; y: 86px; text: "ALERT"; }
     Heading { x: 222px; y: 86px; text: "APPEARS AS"; }
     Heading { x: 366px; y: 86px; text: "SOUND"; }
@@ -113,6 +113,22 @@ export component Alerts inherits Page {
     }
     Row {
         y: end + 80px;
+        name: "Keep messages in TickLet";
+        detail: "Point at TickLet to read and answer them";
+        MinuteBoxes {
+            x: parent.width - self.width;
+            y: 15px;
+            width: self.preferred-width;
+            height: 30px;
+            minutes: Live.keep-minutes;
+            seconds: Live.keep-seconds;
+            enabled: true;
+            typed(m, s) => { Live.type-keep(m, s); }
+            done => { Live.end-keep(); }
+        }
+    }
+    Row {
+        y: end + 143px;
         name: "Place of the small pill";
         detail: "In the app that it is about. You can also drag it";
         last: true;

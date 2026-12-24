@@ -15,8 +15,8 @@ use crate::{
         figures::{Figures, Reach},
         store::{KnownApp, Rows},
     },
-    AppEntry, CardWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, DataRow, IconKind, LimitRow, Live, PageName, PanelWindow, PillWindow, RestWindow,
-    SettingsWindow, ShortcutRow, WidgetState, WidgetWindow,
+    AppEntry, CardWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, InboxWindow, Told, DataRow, IconKind, LimitRow, Live, PageName, PanelWindow, PillWindow, RestWindow,
+    SettingsWindow, ShortcutRow, TailWindow, WidgetState, WidgetWindow,
 };
 use countlet_core::{
     browser::Shown,
@@ -370,6 +370,7 @@ fn pictures_of_health() {
     l.set_regular_text("2 rules".into());
     l.set_rest_minutes(5);
     l.set_rest_covers(true);
+    l.set_notice_seconds(20);
     l.set_gray(true);
     let limit = |name: &str, used: &str, part, choice, pause, free| LimitRow { name: name.into(), used: used.into(), part, choice, pause, free };
     let limits = [limit("Google Chrome", "36 min used today", 0.6, 3, true, false), limit("video.example", "Unlimited until midnight", 1.0, 2, true, true)];
@@ -448,6 +449,56 @@ fn pictures_of_the_reminder_pill() {
         for (i, text) in ["5 s", "20 min", "11 h 59 min"].iter().enumerate() {
             p.set_text((*text).into());
             take_sharp(&paper, &format!("pill-{look}-{i}"), PILL);
+        }
+    }
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_the_messages_below_ticklet() {
+    let paper = sharp_paper();
+    let w = InboxWindow::new().unwrap();
+    let t = |name: &str, detail: &str, first: &str, second: &str| Told { name: name.into(), detail: detail.into(), first: first.into(), second: second.into() };
+    let all = vec![
+        t("Your break starts in 20 seconds", "You have used the computer for 8 minutes.", "Not now", "Start now"),
+        t("Time limit reached", "You have used an app with quite a long name for 1 hour and 20 minutes today.", "Unlimited for today", "15 more minutes"),
+        t("You spent 20 min in an app", "", "", ""),
+    ];
+    w.set_all(ModelRc::new(VecModel::from(all)));
+    w.show().unwrap();
+    let size = (330, w.get_full_height().ceil() as u32);
+    resize(&paper, size);
+    for (look, dark) in [("dark", true), ("light", false)] {
+        w.set_dark(dark);
+        take_sharp(&paper, &format!("inbox-{look}"), size);
+    }
+}
+
+/// What TickLet says, floating and in the lowest bar. TickLet itself covers the empty end.
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_what_ticklet_says() {
+    const TAIL: (u32, u32) = (420, 52);
+    let paper = sharp_paper();
+    let t = TailWindow::new().unwrap();
+    t.set_long("Spent 1 h 20 min".into());
+    t.set_still(true);
+    t.set_shown(true);
+    t.show().unwrap();
+    resize(&paper, TAIL);
+    for (look, dark) in [("dark", true), ("light", false)] {
+        t.set_dark(dark);
+        for (place, size) in [("floating", 1.0), ("bar", 20.0 / 44.0)] {
+            t.set_size(size);
+            t.set_body(128.0 * size);
+            assert!(t.get_letters() >= 14.0, "{place}");
+            for (side, left) in [("right", false), ("left", true)] {
+                t.set_left(left);
+                for (name, glow) in [("", 0.0), ("-glow", 1.0)] {
+                    t.set_glow(glow);
+                    take_sharp(&paper, &format!("tail-{look}-{place}-{side}{name}"), TAIL);
+                }
+            }
         }
     }
 }

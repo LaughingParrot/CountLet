@@ -140,16 +140,20 @@ pub struct Alerts {
     pub volume: u8,
     /// Where the small pill lies near an app.
     pub place: Place,
+    /// So long a message in TickLet can still be read and answered below it.
+    pub keep_secs: u16,
     looks: BTreeMap<Alert, Look>,
 }
 
 impl Default for Alerts {
     fn default() -> Self {
-        Alerts { volume: 100, place: Place::default(), looks: Alert::ALL.map(|a| (a, a.usual())).into() }
+        Alerts { volume: 100, place: Place::default(), keep_secs: 30, looks: Alert::ALL.map(|a| (a, a.usual())).into() }
     }
 }
 
 impl Alerts {
+    pub const KEEP: std::ops::RangeInclusive<u16> = 5..=10 * 60;
+
     pub fn of(&self, a: Alert) -> &Look {
         &self.looks[&a]
     }
@@ -166,6 +170,7 @@ impl Alerts {
     /// A file may lack alerts that are newer than itself.
     pub fn repair(&mut self) {
         self.volume = self.volume.min(100);
+        self.keep_secs = self.keep_secs.clamp(*Self::KEEP.start(), *Self::KEEP.end());
         for a in Alert::ALL {
             let l = self.of_mut(a);
             l.stays_secs = STAYS.into_iter().min_by_key(|s| s.abs_diff(l.stays_secs)).unwrap_or(l.stays_secs);

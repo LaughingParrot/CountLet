@@ -6,9 +6,14 @@
 - Each shortcut can be reset by itself, and all of them together
 - The same shortcut for two actions is shown with a yellow warning until you change one of them. CountLet asks before it discards one that is not saved
 - Click actions show their keys in full
-- An incognito window of Chrome or Brave is recognised from the start, also when no other window was used before
+- An incognito window of Chrome or Brave is recognized from the start, also when no other window was used before
 - "No website" in the usage report is now "New tab and other pages", which is what it is
 - Texts no longer run under the buttons beside them
+- A break that covers the screens now keeps the keyboard too. Alt+Tab, the Windows key and Alt+F4 do nothing until it is over, and then the app you used before has the keyboard again. Esc still skips the break
+- A break that starts automatically is announced where you chose on the Alerts page, for example in TickLet, not always on a card
+- The countdown before a break that starts automatically is yours to set, from 5 seconds to 5 minutes
+- Point at TickLet to see the messages it has shown lately in a list below it, with their buttons. **Keep messages in TickLet** on the Alerts page sets for how long, from 5 seconds to 10 minutes
+- What TickLet says is larger, glows softly when it appears, and stays easy to read when TickLet sits in a title bar
 - CountLet is now licensed under the GNU General Public License 3.0. Earlier versions keep the Apache License 2.0
 
 ## 1.1.0

@@ -34,6 +34,7 @@ pub mod hub;
 pub mod leave;
 pub mod link;
 pub mod hush;
+pub mod keep_keys;
 pub mod media;
 pub mod mic;
 pub mod own_sound;

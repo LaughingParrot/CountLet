@@ -133,6 +133,9 @@ impl Hand {
         if self.stage.hovered.replace(on) != on {
             self.fit();
             self.watch_keys();
+            if on {
+                self.stage.touched.send(());
+            }
         }
     }
 

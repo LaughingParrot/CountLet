@@ -1,0 +1,54 @@
+import { Theme } from "theme.slint";
+import { CloseCross, Label, TextButton } from "controls.slint";
+
+export struct Told {
+    name: string,
+    detail: string,
+    first: string,
+    // The main button.
+    second: string,
+}
+
+// What TickLet has said lately, below it while the mouse is on it. It never takes the keyboard.
+export component InboxWindow inherits Window {
+    in property <[Told]> all;
+    in property <bool> dark <=> Theme.dark;
+    // Which message, and 0 and 1 for its buttons, 2 if it was only closed.
+    callback answered(int, int);
+    title: "CountLet messages";
+    no-frame: true;
+    always-on-top: true;
+    background: Theme.popup;
+    default-font-family: Theme.font;
+    out property <length> full-height: list.preferred-height;
+    width: 330px;
+    height: full-height;
+    Rectangle { border-width: 1px; border-color: Theme.field-edge; }
+    list := VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: self.preferred-height;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        for t[i] in all: Rectangle {
+            property <bool> asks: t.first != "" || t.second != "";
+            property <length> text-end: 33px + (t.detail == "" ? 0px : detail.preferred-height + 3px);
+            height: text-end + (asks ? 48px : 10px);
+            if i > 0: Rectangle { x: 14px; y: 0px; width: parent.width - 28px; height: 1px; background: Theme.line; }
+            Label { x: 14px; y: 11px; width: parent.width - 58px; height: 20px; text: t.name; font-size: 14px; strong: true; overflow: elide; }
+            detail := Label { x: 14px; y: 33px; width: root.width - 28px; text: t.detail; font-size: 12.5px; color: Theme.text2; wrap: word-wrap; }
+            CloseCross { x: parent.width - 37px; y: 6px; clicked => { answered(i, 2); } }
+            if asks: HorizontalLayout {
+                x: 14px;
+                y: text-end + 8px;
+                width: parent.width - 28px;
+                height: 30px;
+                spacing: 8px;
+                alignment: end;
+                if t.first != "": TextButton { text: t.first; clicked => { answered(i, 0); } }
+                if t.second != "": TextButton { text: t.second; main: true; clicked => { answered(i, 1); } }
+            }
+        }
+    }
+}

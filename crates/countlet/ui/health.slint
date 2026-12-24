@@ -1,6 +1,6 @@
 import { Glyph, Theme } from "theme.slint";
 import { Live, NightRow, PageName } from "live.slint";
-import { DropDown, DurationBoxes, Icon, IconButton, Label, Stepper, TextButton, TimeBoxes, Toggle } from "controls.slint";
+import { DropDown, DurationBoxes, Icon, IconButton, Label, MinuteBoxes, Stepper, TextButton, TimeBoxes, Toggle } from "controls.slint";
 import { Heading, Page, PageSwitch, Row } from "page.slint";
 import { Overlay, Sheet } from "overlay.slint";
 import { Picker } from "picker.slint";
@@ -63,11 +63,23 @@ export component Reminders inherits Page {
     Row {
         property <bool> any: on && Live.break-on && Live.rest-covers;
         y: 359px;
-        name: "Start breaks by themselves";
-        detail: "After a short countdown, in which you can say no";
+        name: "Start breaks automatically";
+        detail: "After this countdown, in which you can say no";
+        kept: 200px;
         sub: true;
         enabled: any;
-        Toggle { x: parent.width - self.width; name: "Start breaks by themselves"; on: Live.rest-alone; enabled: any; switched(on) => { Live.set-rest-alone(on); } }
+        MinuteBoxes {
+            x: parent.width - 48px - self.width;
+            y: 15px;
+            width: self.preferred-width;
+            height: 30px;
+            minutes: Live.notice-minutes;
+            seconds: Live.notice-seconds;
+            enabled: any && Live.rest-alone;
+            typed(m, s) => { Live.type-notice(m, s); }
+            done => { Live.end-notice(); }
+        }
+        Toggle { x: parent.width - self.width; name: "Start breaks automatically"; on: Live.rest-alone; enabled: any; switched(on) => { Live.set-rest-alone(on); } }
     }
     Row {
         y: 422px;

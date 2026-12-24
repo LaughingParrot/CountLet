@@ -5,7 +5,13 @@ use crate::{
     usage::Report,
     win::{hub::News, window::Screen},
 };
-use countlet_core::{care::Notice, engine::State, geometry::Rect, settings::Settings};
+use countlet_core::{
+    alerts::{Alert, Way},
+    care::Notice,
+    engine::State,
+    geometry::Rect,
+    settings::Settings,
+};
 
 fn on(s: &mut Settings) {
     (s.usage.on, s.health.on, s.health.break_on) = (true, true, true);
@@ -83,6 +89,35 @@ scenario!(the_computer_sleeps_through_a_break, closed |d| {
     assert!(d.rests().is_empty() && !d.win.calm.get());
 });
 
+scenario!(a_break_keeps_the_keyboard_until_it_is_over, closed |d| {
+    open(d, |s| s.health.rest_mins = 1);
+    d.win.show_other(Rect::new(200, 100, 800, 600), None);
+    let app = d.win.others();
+    due(d);
+    assert!(!d.win.keys_kept.get(), "only the question is there");
+    d.answer_card(true);
+    assert!(d.win.keys_kept.get());
+    d.run(SECOND);
+    assert!(d.win.front().is_none(), "nothing reaches the app below");
+    // The user changes to another app all the same.
+    let taken = d.win.taken.get();
+    d.win.show_above(Rect::new(0, 0, 500, 500), None);
+    d.run(SECOND);
+    assert!(d.win.front().is_none() && d.win.taken.get() > taken);
+    let taken = d.win.taken.get();
+    d.run(5 * SECOND);
+    assert_eq!(d.win.taken.get(), taken, "once is enough");
+    d.run(MINUTE);
+    assert!(d.rests().is_empty() && !d.win.keys_kept.get());
+    assert_eq!(d.win.front(), Some(app), "the user goes on where they were");
+    // Esc ends it from anywhere, and does nothing without a break.
+    d.news(News::LeaveBreak);
+    due(d);
+    d.answer_card(true);
+    d.news(News::LeaveBreak);
+    assert!(d.rests().is_empty() && !d.win.keys_kept.get());
+});
+
 scenario!(countlet_closes_in_a_break, closed |d| {
     open(d, |_| {});
     due(d);
@@ -119,6 +154,63 @@ scenario!(a_break_begins_by_itself_if_nobody_says_no, closed |d| {
     d.win.in_call.set(true);
     d.run(MINUTE);
     assert!(d.rests().is_empty());
+});
+
+scenario!(a_break_that_begins_by_itself_is_told_where_the_user_wants, closed |d| {
+    open(d, |s| {
+        s.health.rest_alone = true;
+        s.alerts.of_mut(Alert::Break).way = Way::TickLet;
+    });
+    let said = |d: &Desk| d.win.tail.borrow().upgrade().map(|t| t.get_long().to_string());
+    // Nobody answers.
+    due(d);
+    assert_eq!((said(d).as_deref(), d.card().is_none()), (Some("Break in 20 sec"), true));
+    d.run(21 * SECOND);
+    assert!(d.rests().len() == 1 && said(d).is_none() && d.card().is_none());
+    d.rests()[0].invoke_skip();
+    d.settle();
+    // A click on it asks, and both answers count.
+    for start in [false, true] {
+        due(d);
+        d.win.tail.borrow().upgrade().unwrap().invoke_clicked();
+        d.settle();
+        assert_eq!(d.card_name(), "Your break starts in 20 seconds");
+        d.answer_card(start);
+        assert_eq!((d.rests().len(), d.card().is_none()), (usize::from(start), true));
+        d.run(30 * SECOND);
+        assert_eq!(d.rests().len(), usize::from(start));
+    }
+    d.rests()[0].invoke_skip();
+    d.settle();
+    // The question goes when the break begins.
+    due(d);
+    d.run(10 * SECOND);
+    d.win.tail.borrow().upgrade().unwrap().invoke_clicked();
+    d.run(11 * SECOND);
+    assert!(d.rests().len() == 1 && d.card().is_none());
+});
+
+scenario!(the_countdown_before_a_break_is_the_users, closed |d| {
+    open(d, |s| (s.health.rest_alone, s.health.rest_notice_secs) = (true, 60));
+    due(d);
+    assert_eq!(d.card_name(), "Your break starts in 1 minute");
+    d.run(58 * SECOND);
+    assert!(d.rests().is_empty());
+    d.run(4 * SECOND);
+    assert_eq!(d.rests().len(), 1);
+    d.rests()[0].invoke_skip();
+    d.open_settings();
+    for (typed, kept) in [((1, 30), 90), ((0, 0), 5), ((99, 0), 300), ((0, 45), 45)] {
+        d.live(|l| l.invoke_type_notice(typed.0, typed.1));
+        assert_ne!(d.kept().health.rest_notice_secs, kept, "not while typing");
+        d.live(|l| l.invoke_end_notice());
+        assert_eq!(d.kept().health.rest_notice_secs, kept);
+        assert_eq!(d.live(|l| l.get_notice_minutes() * 60 + l.get_notice_seconds()), i32::from(kept));
+    }
+    // Leaving the box by closing the window counts too.
+    d.live(|l| l.invoke_type_notice(0, 30));
+    d.close_settings();
+    assert_eq!(d.kept().health.rest_notice_secs, 30);
 });
 
 scenario!(a_break_without_covered_screens_uses_the_timer, closed |d| {

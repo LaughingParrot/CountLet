@@ -19,6 +19,8 @@ CountLet works on your computer only. It has no account, no advertising and no a
 
 For Do not disturb and before a break, CountLet asks Windows whether an app is using the microphone. It never listens, and it doesn't save the answer. To recognize a game, it looks at where the program in front is installed, and whether Windows reports a game in full screen. It doesn't search your computer for games. The names of games you played while CountLet was open are kept in memory for the list on the Alerts page.
 
+During a break that covers the screens, CountLet holds back key presses so that they don't reach the app below. It looks at each key only to decide that, and keeps none of them.
+
 The pause screen makes only the app or website quiet that it covers. For an app, CountLet asks Windows which app is playing, never what it plays. For a website, the browser extension mutes the tabs of that website. It leaves private windows and all other tabs alone.
 
 A break that covers the screen asks every player that Windows knows to pause, and turns off the sound of the others. CountLet never learns what they play. When the break is over, it starts what it paused and brings the sound back.

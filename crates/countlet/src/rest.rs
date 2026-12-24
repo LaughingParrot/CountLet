@@ -2,7 +2,7 @@
 //! user goes on meanwhile.
 
 use crate::{
-    announcer::Announcer,
+    announcer::{Announcer, Telling},
     parts::{
         message::Speaker,
         rest_screen::{Early, RestScreens},
@@ -12,7 +12,12 @@ use crate::{
     widget::stage::Stage,
     win::{calm::{self, Calm}, clock, mic},
 };
-use countlet_core::{alerts::Alert, care::Reply, format::plain};
+use countlet_core::{
+    alerts::Alert,
+    care::Reply,
+    format::plain,
+    status::{length_text, short_length},
+};
 use slint::{Timer, TimerMode};
 use std::{
     cell::{Cell, RefCell},
@@ -22,8 +27,6 @@ use std::{
 };
 
 const LOOK: Duration = Duration::from_millis(500);
-/// So long the user can still say no before a break begins by itself.
-const NOTICE: Duration = Duration::from_secs(20);
 /// Minutes until the break comes back: after "Not now", after "Postpone", and while there is no good moment for it.
 const NOT_NOW: u8 = 10;
 const POSTPONED: u8 = 5;
@@ -103,21 +106,33 @@ impl Rest {
         if self.announcer.has_card() || mic::is_in_use() {
             return self.tracking.reply(Reply::BreakLater(BUSY));
         }
+        // So long the user can still say no.
+        let secs = u32::from(self.stage.saved.settings().borrow().health.rest_notice_secs);
+        let notice = Duration::from_secs(secs.into());
         self.announcer.ring(Alert::Break);
-        self.soon.start(TimerMode::SingleShot, NOTICE, self.me.call(|r| {
+        self.soon.start(TimerMode::SingleShot, notice, self.me.call(|r| {
             if mic::is_in_use() {
                 return r.tracking.reply(Reply::BreakLater(BUSY));
             }
             r.begin();
+            r.announcer.take_back(Alert::Break);
         }));
-        let texts = ["Your break starts in 20 seconds", why, "Not now", "Start now"];
-        self.announcer.show_card(texts, NOTICE, self.me.link(|r: &Rest, answer| {
+        let title = format!("Your break starts in {}", length_text(secs));
+        // It appears where the user wants break reminders, as long as the countdown runs.
+        let t = Telling::new(Alert::Break, [title, why.into()], ["Not now", "Start now"])
+            .with_short("", format!("Break in {}", short_length(secs)));
+        let may_vanish = self.announcer.is_for_windows(Alert::Break);
+        self.announcer.show(t, None, Some(notice), Rc::new(self.me.link(move |r: &Rest, answer: Option<bool>| {
+            if !r.soon.running() || (may_vanish && answer.is_none()) {
+                return;
+            }
             r.soon.stop();
+            r.announcer.take_back(Alert::Break);
             match answer {
                 Some(true) => r.begin(),
                 _ => r.tracking.reply(Reply::BreakLater(NOT_NOW)),
             }
-        }));
+        })));
     }
 
     fn look(&self) {
@@ -128,8 +143,16 @@ impl Rest {
             self.tracking.reply(Reply::BreakTaken);
             return self.announcer.ring(Alert::Break);
         }
+        self.screens.hold();
         let secs = left.as_millis().div_ceil(1000) as u64;
         self.screens.show(&plain(secs), 1.0 - left.as_secs_f32() / long.as_secs_f32());
+    }
+
+    /// Esc.
+    pub fn skip(&self) {
+        if self.is_on() {
+            self.end_early(Early::Skip);
+        }
     }
 
     fn end_early(&self, how: Early) {

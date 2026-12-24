@@ -2,7 +2,7 @@
 //! sounds. It answers only on the thread that made it, and only in tests, so nothing there touches the real desktop.
 
 use super::window::Screen;
-use crate::{CardWindow, CoverWindow, MessageWindow, PillWindow, RestWindow, TailWindow};
+use crate::{CardWindow, CoverWindow, InboxWindow, MessageWindow, PillWindow, RestWindow, TailWindow};
 use countlet_core::{gaps::Bar, geometry::Rect};
 use std::{
     cell::{Cell, RefCell},
@@ -65,6 +65,8 @@ pub struct Desktop {
     pub pill: RefCell<slint::Weak<PillWindow>>,
     /// What TickLet says by growing.
     pub tail: RefCell<slint::Weak<TailWindow>>,
+    /// The messages below TickLet.
+    pub inbox: RefCell<slint::Weak<InboxWindow>>,
     /// The app in front is a game.
     pub in_game: Cell<bool>,
     /// Another app uses the microphone.
@@ -72,6 +74,9 @@ pub struct Desktop {
     /// The screens of a break, and whether everything is quiet for it.
     pub rests: RefCell<Vec<slint::Weak<RestWindow>>>,
     pub calm: Cell<bool>,
+    /// The break has the keyboard, and how often it took it from another app.
+    pub keys_kept: Cell<bool>,
+    pub taken: Cell<u32>,
     /// The screens have no colours.
     pub gray: Cell<bool>,
     /// The file names of apps with a window.
@@ -131,10 +136,13 @@ impl Desktop {
             message: RefCell::default(),
             pill: RefCell::default(),
             tail: RefCell::default(),
+            inbox: RefCell::default(),
             in_game: Cell::default(),
             in_call: Cell::default(),
             rests: RefCell::default(),
             calm: Cell::default(),
+            keys_kept: Cell::default(),
+            taken: Cell::default(),
             gray: Cell::default(),
             open_apps: RefCell::default(),
             chooses: Cell::default(),
@@ -183,6 +191,24 @@ impl Desktop {
     pub fn show_above(&self, frame: Rect, bar: Option<Bar>) {
         self.behind.borrow_mut().extend(self.other.take().map(|o| (self.others.get(), o)));
         self.show_next(frame, bar);
+    }
+
+    /// CountLet takes the keyboard. The other app stays open behind it.
+    pub fn keep_front(&self) {
+        self.taken.set(self.taken.get() + 1);
+        if let Some(o) = self.other.take() {
+            self.behind.borrow_mut().push((self.others.replace(hidden()), o));
+        }
+    }
+
+    /// This app has the keyboard again.
+    pub fn return_to(&self, h: HWND) {
+        let mut behind = self.behind.borrow_mut();
+        if let Some(i) = behind.iter().position(|(w, _)| *w == h) {
+            let (w, o) = behind.remove(i);
+            self.others.set(w);
+            self.other.replace(Some(o));
+        }
     }
 
     /// The other app with this window.

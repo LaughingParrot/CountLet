@@ -107,7 +107,9 @@ scenario!(a_focus_needs_something_to_focus_on_and_tracking, |d| {
     d.until("it runs", || d.live(|l| l.get_focus_on()));
     let s = d.kept();
     assert_eq!((s.usage.on, s.frozen_until), (true, None));
-    assert_eq!(d.live(|l| l.get_focus_short()), "1 h 0 min left");
+    // The thread that counts has a real clock, so a moment may be gone.
+    let left = d.live(|l| l.get_focus_short());
+    assert!(["1 h 0 min left", "59 min left"].contains(&left.as_str()), "{left}");
     // Its list stays as it is meanwhile.
     d.live(|l| l.invoke_add_target(1, 0));
     d.live(|l| l.invoke_name_focus("X".into()));

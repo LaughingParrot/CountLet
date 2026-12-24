@@ -43,6 +43,8 @@ pub enum News {
     Noted(super::toast::Answer),
     /// An answer from usage tracking.
     Usage(crate::usage::Report),
+    /// Esc was pressed in a break.
+    LeaveBreak,
     /// The settings window lost the keyboard while recording.
     KeysLost,
     /// Another window is in front.

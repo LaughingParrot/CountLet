@@ -189,6 +189,20 @@ export component DurationBoxes inherits HorizontalLayout {
 }
 
 // Hours and minutes, for times where seconds make no sense.
+// Minutes and seconds.
+export component MinuteBoxes inherits HorizontalLayout {
+    in property <int> minutes;
+    in property <int> seconds;
+    in property <bool> enabled;
+    callback typed(int, int);
+    callback done();
+    spacing: 6px;
+    property <bool> typing: m.typing || s.typing;
+    changed typing => { if (!typing) { done(); } }
+    m := NumberBox { width: 66px; value: minutes; unit: "min"; enabled: root.enabled; typed(n) => { root.typed(n, seconds); } }
+    s := NumberBox { width: 66px; value: seconds; unit: "sec"; enabled: root.enabled; typed(n) => { root.typed(minutes, n); } }
+}
+
 export component TimeBoxes inherits HorizontalLayout {
     in property <int> hours;
     in property <int> minutes;

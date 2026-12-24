@@ -39,6 +39,84 @@ fn pill(d: &Desk) -> Option<String> {
     d.win.pill.borrow().upgrade().map(|p| p.get_text().to_string())
 }
 
+fn list(d: &Desk) -> Option<Vec<String>> {
+    d.win.inbox.borrow().upgrade().map(|w| w.get_all().iter().map(|t| t.name.to_string()).collect())
+}
+
+/// The mouse comes to TickLet, or leaves it.
+fn point(d: &Desk, on: bool) {
+    let r = d.app().stage.body.shape();
+    d.win.mouse.set(if on { (r.x + 8, r.y + r.h / 2) } else { (900, 900) });
+    d.app().stage.body.ui.invoke_hovered(on);
+    d.run(SECOND);
+}
+
+scenario!(messages_of_ticklet_wait_below_it, closed |d| {
+    d.prepare(|s| {
+        all_on(s);
+        for a in [Alert::Break, Alert::Limit] {
+            s.alerts.of_mut(a).way = Way::TickLet;
+        }
+    });
+    d.open();
+    let limit = |title: &str| {
+        let n = Notice::Limit { site: false, name: "a.exe".into(), title: title.into(), spent: 3_600_000 };
+        d.news(News::Usage(Report::Notice(n)));
+    };
+    let pause = || d.news(News::Usage(Report::Notice(Notice::Break { used: 3_000_000 })));
+    point(d, true);
+    assert!(list(d).is_none(), "nothing to tell");
+    point(d, false);
+    limit("A");
+    pause();
+    assert!(list(d).is_none(), "only when the mouse comes");
+    point(d, true);
+    assert_eq!(list(d).unwrap(), ["Time for a short break?", "Time limit reached"]);
+    // One more while it is open, and one that is closed.
+    d.win.inbox.borrow().upgrade().unwrap().invoke_answered(1, 2);
+    d.settle();
+    assert_eq!(list(d).unwrap(), ["Time for a short break?"]);
+    limit("B");
+    assert_eq!(list(d).unwrap().len(), 2);
+    // It stays as long as the mouse does, and goes with it.
+    d.run(2 * MINUTE);
+    assert_eq!(list(d).unwrap().len(), 2);
+    point(d, false);
+    assert!(list(d).is_none());
+    point(d, true);
+    assert!(list(d).is_none(), "their time is over");
+    point(d, false);
+    // Its buttons do what they say.
+    pause();
+    point(d, true);
+    d.win.inbox.borrow().upgrade().unwrap().invoke_answered(0, 1);
+    d.run(SECOND);
+    assert!(list(d).is_none() && tail(d).is_none());
+    assert_eq!(d.rests().len(), 1);
+});
+
+scenario!(how_long_messages_wait_in_ticklet, closed |d| {
+    d.prepare(|s| {
+        all_on(s);
+        s.alerts.of_mut(Alert::Break).way = Way::TickLet;
+    });
+    d.open();
+    d.open_settings();
+    for (typed, kept) in [((0, 0), 5), ((99, 0), 600), ((1, 0), 60)] {
+        d.live(|l| l.invoke_type_keep(typed.0, typed.1));
+        let s = after(d, |l| l.invoke_end_keep());
+        assert_eq!(s.alerts.keep_secs, kept);
+    }
+    d.close_settings();
+    for (wait, there) in [(50, true), (70, false)] {
+        d.news(News::Usage(Report::Notice(Notice::Break { used: 3_000_000 })));
+        d.run(wait * SECOND);
+        point(d, true);
+        assert_eq!(list(d).is_some(), there, "after {wait} s");
+        point(d, false);
+    }
+});
+
 scenario!(each_alert_has_one_switch_wherever_it_is_shown, closed |d| {
     d.prepare(all_on);
     d.open();

@@ -42,7 +42,7 @@ pub fn status(v: &View, mode: Mode, run_secs: u32, local_secs_of_day: u32, disc:
 }
 
 /// "40 minutes", or "1:30:45" when it is not a round number.
-fn length_text(secs: u32) -> String {
+pub fn length_text(secs: u32) -> String {
     let named = |n: u32, unit: &str| format!("{n} {unit}{}", if n == 1 { "" } else { "s" });
     match (secs / 3600, secs / 60 % 60, secs % 60) {
         (0, 0, s) => named(s, "second"),

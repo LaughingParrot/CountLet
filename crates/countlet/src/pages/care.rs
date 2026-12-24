@@ -42,6 +42,8 @@ pub struct CarePage {
     typed: Cell<Option<(i32, i32, i32)>>,
     /// The hours and minutes of the break reminder, the same way.
     typed_break: Cell<Option<(i32, i32)>>,
+    /// The minutes and seconds before a break that starts by itself.
+    typed_notice: Cell<Option<(i32, i32)>>,
     /// Today's milliseconds for each limit.
     spent: RefCell<Vec<i64>>,
     rows: Rc<VecModel<LimitRow>>,
@@ -99,6 +101,7 @@ impl CarePage {
             speaker,
             typed: Cell::new(None),
             typed_break: Cell::new(None),
+            typed_notice: Cell::new(None),
             spent: RefCell::default(),
             rows: Rc::default(),
             blocked: Cell::new(false),
@@ -137,6 +140,13 @@ impl CarePage {
         let range = HealthSettings::BREAK;
         let mins = (typed_secs((h, m, 0)) / 60).clamp((*range.start()).into(), (*range.end()).into());
         self.tracking.change_care(|h| h.break_mins = mins as u16);
+    }
+
+    fn end_notice(&self) {
+        let Some((m, s)) = self.typed_notice.take() else { return };
+        let range = HealthSettings::NOTICE;
+        let secs = typed_secs((0, m, s)).clamp((*range.start()).into(), (*range.end()).into());
+        self.tracking.change_care(|h| h.rest_notice_secs = secs as u16);
     }
 
     fn save_rules(&self, which: i32, text: &str) {
@@ -208,6 +218,12 @@ impl CarePage {
         }));
         l.on_set_rest_covers(self.me.link(|p, on| p.tracking.change_care(|h| h.rest_covers = on)));
         l.on_set_rest_alone(self.me.link(|p, on| p.tracking.change_care(|h| h.rest_alone = on)));
+        let f = self.me.link(|p, typed| {
+            p.typed_notice.set(Some(typed));
+            p.views.fill();
+        });
+        l.on_type_notice(move |m, s| f((m, s)));
+        l.on_end_notice(self.me.call(CarePage::end_notice));
     }
 }
 
@@ -250,6 +266,8 @@ impl Page for CarePage {
         let (hr, min, sec) = self.typed.get().unwrap_or(boxes(h.regular_secs));
         let (long, _, _) = boxes(u32::from(h.break_mins) * 60);
         let (break_hr, break_min) = self.typed_break.get().unwrap_or((long, i32::from(h.break_mins % 60)));
+        let (_, notice_min, notice_sec) = boxes(h.rest_notice_secs.into());
+        let (notice_min, notice_sec) = self.typed_notice.get().unwrap_or((notice_min, notice_sec));
         let spent = self.spent.borrow();
         let of = |i: usize| spent.get(i).copied().unwrap_or(0);
         put_all(&self.rows, h.limits.iter().enumerate().map(|(i, l)| limit_row(l, of(i), now)).collect());
@@ -269,6 +287,8 @@ impl Page for CarePage {
             l.set_rest_minutes(h.rest_mins.into());
             l.set_rest_covers(h.rest_covers);
             l.set_rest_alone(h.rest_alone);
+            l.set_notice_minutes(notice_min);
+            l.set_notice_seconds(notice_sec);
         });
     }
 
@@ -281,6 +301,7 @@ impl Page for CarePage {
     fn leave(&self, _: Place) {
         self.end_regular();
         self.end_break();
+        self.end_notice();
     }
 }
 

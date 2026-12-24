@@ -191,6 +191,21 @@ pub fn focus(h: HWND) {
     }
 }
 
+/// Gives the keyboard to a window also while the user is in another app. Windows allows that only to the program that
+/// had the last input, so an empty one comes first. It moves and presses nothing.
+pub fn take_keyboard(h: HWND) {
+    pretend!(|d| d.keep_front());
+    let nothing = INPUT { r#type: INPUT_MOUSE, ..Default::default() };
+    unsafe { SendInput(&[nothing], size_of::<INPUT>() as i32) };
+    focus(h);
+}
+
+/// Returns the keyboard to the app that had it.
+pub fn give_back(h: HWND) {
+    pretend!(|d| d.return_to(h));
+    let _ = unsafe { SetForegroundWindow(h) };
+}
+
 /// Whether the window in use belongs to CountLet.
 pub fn ours_in_front() -> bool {
     pretend!(|d| d.front().is_none());
