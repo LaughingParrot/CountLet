@@ -16,8 +16,8 @@ jobs:
     env:
       # Set the variable when SignPath Foundation has accepted the project. Until then nothing is signed.
       SIGN: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
-      INNO: C:\Program Files (x86)\Inno Setup 6
-      ISCC: C:\Program Files (x86)\Inno Setup 6\ISCC.exe
+      INNO: C:\InnoSetup
+      ISCC: C:\InnoSetup\ISCC.exe
     defaults:
       run:
         shell: bash
@@ -25,7 +25,12 @@ jobs:
       - uses: actions/checkout@v4
       - name: The tag must match the version
         run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' crates/countlet/Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
-      - run: choco install innosetup --version=6.7.3 --allow-downgrade -y --no-progress
+      - name: Install Inno Setup, from its own project and only this very file
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/inno.exe" https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe
+          echo "9c73c3bae7ed48d44112a0f48e66742c00090bdb5bef71d9d3c056c66e97b732 *$(cygpath -u "$RUNNER_TEMP")/inno.exe" | sha256sum -c -
+          MSYS_NO_PATHCONV=1 "$RUNNER_TEMP/inno.exe" /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER "/DIR=$INNO"
+          test -f "$ISCC"
       - run: cargo test --workspace --locked
       - run: sh installer/build.sh program
 
