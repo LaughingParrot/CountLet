@@ -14,17 +14,25 @@ use windows::Win32::{
 
 /// Time since Windows started, including sleep. Changing the date or time zone does not affect it.
 pub fn now() -> Duration {
+    pretend!(|d| d.now());
     Duration::from_nanos(unsafe { QueryInterruptTime() } * 100)
+}
+
+/// The date and time on the wall.
+fn wall() -> SYSTEMTIME {
+    pretend!(|d| local(d.utc()).unwrap_or_default());
+    unsafe { GetLocalTime() }
 }
 
 /// The clock on the wall, in seconds since midnight.
 pub fn secs_of_day() -> u32 {
-    let t = unsafe { GetLocalTime() };
+    let t = wall();
     u32::from(t.wHour) * 3600 + u32::from(t.wMinute) * 60 + u32::from(t.wSecond)
 }
 
 /// Like `now`, but it stands still while the computer sleeps.
 pub fn awake() -> Duration {
+    pretend!(|d| d.awake.get());
     let mut ticks = 0;
     // It can only fail for an unusable address.
     let _ = unsafe { QueryUnbiasedInterruptTime(&mut ticks) };
@@ -36,12 +44,13 @@ const EPOCH: i64 = 11_644_473_600_000;
 
 /// UTC in milliseconds since 1970.
 pub fn utc() -> i64 {
+    pretend!(|d| d.utc());
     std::time::UNIX_EPOCH.elapsed().map_or(0, |t| t.as_millis() as i64)
 }
 
 /// The last midnight here, as `utc` gives it.
 pub fn day_start() -> i64 {
-    midnight_of(unsafe { GetLocalTime() })
+    midnight_of(wall())
 }
 
 const HOUR: i64 = 3_600_000;
@@ -101,6 +110,7 @@ fn midnight_of(today: SYSTEMTIME) -> i64 {
 
 /// How long ago the mouse or keyboard was last used.
 pub fn since_input() -> Duration {
+    pretend!(|d| d.idle.get());
     let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
     if !unsafe { GetLastInputInfo(&mut last) }.as_bool() {
         return Duration::ZERO;

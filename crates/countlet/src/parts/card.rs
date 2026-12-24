@@ -54,6 +54,7 @@ impl Card {
         if !shown {
             return;
         }
+        pretend!(also |d| d.card.replace(slint::ComponentHandle::as_weak(&c)));
         self.window.replace(Some(c));
         let me = Rc::downgrade(self);
         self.end.start(TimerMode::SingleShot, time, move || {

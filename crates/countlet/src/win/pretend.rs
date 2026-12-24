@@ -1,0 +1,205 @@
+//! A made-up Windows for the tests of the whole app in `src/scenarios`: its clock, screens, mouse, clipboard and
+//! sounds. It answers only on the thread that made it, and only in tests, so nothing there touches the real desktop.
+
+use super::window::Screen;
+use crate::{CardWindow, CoverWindow, MessageWindow};
+use countlet_core::{gaps::Bar, geometry::Rect};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+    time::Duration,
+};
+use windows::{
+    core::w,
+    Win32::{
+        Foundation::HWND,
+        UI::WindowsAndMessaging::{CreateWindowExW, HWND_MESSAGE, WINDOW_EX_STYLE, WINDOW_STYLE},
+    },
+};
+
+/// Where the taskbar is.
+pub const TASKBAR: Rect = Rect { x: 0, y: 1032, w: 1920, h: 48 };
+
+/// An app of another program.
+#[derive(Debug, Clone)]
+pub struct Other {
+    pub frame: Rect,
+    pub minimised: bool,
+    /// What can be read of its title bar.
+    pub bar: Option<Bar>,
+}
+
+pub struct Desktop {
+    /// Time since the start, without the time asleep.
+    pub awake: Cell<Duration>,
+    pub asleep: Cell<Duration>,
+    /// UTC in milliseconds at the start. Changing it is the same as changing the clock in Windows.
+    pub wall: Cell<i64>,
+    pub idle: Cell<Duration>,
+    pub screens: RefCell<Vec<Screen>>,
+    pub mouse: Cell<(i32, i32)>,
+    pub button: Cell<bool>,
+    /// Ctrl and Shift.
+    pub keys: Cell<(bool, bool)>,
+    pub settings_minimised: Cell<bool>,
+    /// Whether the widget was cloaked last.
+    pub concealed: Cell<bool>,
+    pub other: RefCell<Option<Other>>,
+    pub clipboard: RefCell<Option<String>>,
+    pub clipboard_busy: Cell<bool>,
+    /// What was opened in another program, and whether Windows can do that.
+    pub opened: RefCell<Vec<String>>,
+    pub can_open: Cell<bool>,
+    /// The sound that plays, until when, and how many were played so far.
+    pub sound: RefCell<Option<(String, Duration)>>,
+    pub rung: Cell<u32>,
+    /// Another program has every shortcut that Countlet asks for.
+    pub keys_taken: Cell<bool>,
+    /// The latest of the small windows. They are gone once they have closed.
+    pub card: RefCell<slint::Weak<CardWindow>>,
+    pub cover: RefCell<slint::Weak<CoverWindow>>,
+    pub message: RefCell<slint::Weak<MessageWindow>>,
+    /// How often the window for choosing a sound was opened.
+    pub chooses: Cell<u32>,
+    /// What can be read of the taskbar. Nothing while Explorer does not run.
+    pub taskbar: RefCell<Option<Bar>>,
+    /// The titles in the notification centre. Nothing if Countlet has no entry there.
+    pub notes: RefCell<Option<Vec<String>>>,
+    /// The user has turned the notes of Countlet off in Windows.
+    pub notes_blocked: Cell<bool>,
+    /// How often the screen was looked at for a quiet place.
+    pub sought: Cell<u32>,
+    own: HWND,
+    others: HWND,
+    pub bar: HWND,
+}
+
+thread_local!(static HERE: RefCell<Option<Rc<Desktop>>> = const { RefCell::new(None) });
+
+pub fn here() -> Option<Rc<Desktop>> {
+    HERE.with_borrow(Clone::clone)
+}
+
+/// A real window that nobody can see, so that whatever is done to it does no harm.
+fn hidden() -> HWND {
+    let none = (WINDOW_EX_STYLE(0), WINDOW_STYLE(0));
+    unsafe { CreateWindowExW(none.0, w!("STATIC"), None, none.1, 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) }.unwrap()
+}
+
+impl Desktop {
+    /// One screen of 1920 x 1080 with a taskbar, on the morning of the given time.
+    pub fn enter(wall: i64) -> Rc<Desktop> {
+        let d = Rc::new(Desktop {
+            awake: Cell::new(Duration::from_secs(1000)),
+            asleep: Cell::default(),
+            wall: Cell::new(wall - 1_000_000),
+            idle: Cell::default(),
+            screens: RefCell::new(vec![Screen::new(Rect::new(0, 0, 1920, 1080), Rect::new(0, 0, 1920, 1032), true)]),
+            mouse: Cell::new((960, 900)),
+            button: Cell::default(),
+            keys: Cell::default(),
+            settings_minimised: Cell::default(),
+            concealed: Cell::default(),
+            other: RefCell::default(),
+            clipboard: RefCell::default(),
+            clipboard_busy: Cell::default(),
+            opened: RefCell::default(),
+            can_open: Cell::new(true),
+            sound: RefCell::default(),
+            rung: Cell::default(),
+            keys_taken: Cell::default(),
+            card: RefCell::default(),
+            cover: RefCell::default(),
+            message: RefCell::default(),
+            chooses: Cell::default(),
+            taskbar: RefCell::default(),
+            notes: RefCell::default(),
+            notes_blocked: Cell::default(),
+            sought: Cell::default(),
+            own: hidden(),
+            others: hidden(),
+            bar: hidden(),
+        });
+        HERE.set(Some(d.clone()));
+        d
+    }
+
+    pub fn now(&self) -> Duration {
+        self.awake.get() + self.asleep.get()
+    }
+
+    pub fn utc(&self) -> i64 {
+        self.wall.get() + self.now().as_millis() as i64
+    }
+
+    /// Every window of Countlet.
+    pub fn own(&self) -> HWND {
+        self.own
+    }
+
+    /// The window of the other app, whether it is there or not.
+    pub fn others(&self) -> HWND {
+        self.others
+    }
+
+    /// The other app is in front, with this frame.
+    pub fn show_other(&self, frame: Rect, bar: Option<Bar>) {
+        self.other.replace(Some(Other { frame, minimised: false, bar }));
+    }
+
+    pub fn is_other(&self, h: HWND) -> bool {
+        h == self.others && self.other.borrow().is_some()
+    }
+
+    pub fn is_open(&self, h: HWND) -> bool {
+        match h == self.own {
+            true => !self.settings_minimised.get(),
+            false if h == self.bar => self.taskbar.borrow().is_some(),
+            false => self.is_other(h) && !self.is_minimised(h),
+        }
+    }
+
+    pub fn is_minimised(&self, h: HWND) -> bool {
+        h == self.others && self.other.borrow().as_ref().is_some_and(|o| o.minimised)
+    }
+
+    /// The other app, if it can be seen.
+    pub fn front(&self) -> Option<HWND> {
+        Some(self.others).filter(|h| self.is_open(*h))
+    }
+
+    pub fn frame(&self, h: HWND) -> Option<Rect> {
+        match h == self.own {
+            true => Some(Rect::new(530, 171, 860, 690)),
+            false if h == self.bar => self.taskbar.borrow().as_ref().map(|_| TASKBAR),
+            false => self.other.borrow().as_ref().filter(|_| h == self.others).map(|o| o.frame),
+        }
+    }
+
+    pub fn screen_at(&self, (x, y): (i32, i32)) -> Option<Screen> {
+        let far = |s: &Screen| {
+            let gap = |p: i32, from: i32, len: i32| i64::from((from - p).max(p - (from + len - 1)).max(0));
+            gap(x, s.all.x, s.all.w).pow(2) + gap(y, s.all.y, s.all.h).pow(2)
+        };
+        self.screens.borrow().iter().copied().min_by_key(far)
+    }
+
+    pub fn scale_at(&self, _: (i32, i32)) -> f32 {
+        1.0
+    }
+
+    /// The other app covers a whole screen.
+    pub fn fills(&self, screen: Rect) -> Option<HWND> {
+        self.front().filter(|h| self.frame(*h) == Some(screen))
+    }
+
+    pub fn play(&self, file: &str, length: Duration) {
+        self.sound.replace(Some((file.into(), self.now() + length)));
+        self.rung.set(self.rung.get() + 1);
+    }
+
+    /// The sound that can be heard now.
+    pub fn heard(&self) -> Option<String> {
+        self.sound.borrow().as_ref().filter(|(_, end)| self.now() < *end).map(|(file, _)| file.clone())
+    }
+}

@@ -1,5 +1,8 @@
 #![windows_subsystem = "windows"]
 
+#[macro_use]
+mod win;
+
 mod ai;
 mod announcer;
 mod app;
@@ -15,7 +18,6 @@ mod timing;
 mod tracking;
 mod usage;
 mod widget;
-mod win;
 slint::include_modules!();
 
 use app::App;

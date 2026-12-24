@@ -78,6 +78,19 @@ pub struct Reader {
 impl Reader {
     /// The answer comes as news with the number that is returned here.
     pub fn ask(&mut self, window: isize, unless_same: Option<Rect>) -> u64 {
+        pretend!(|d| {
+            self.ticket += 1;
+            let taskbar = window == d.bar.0 as isize;
+            let title = || d.other.borrow().as_ref().and_then(|o| o.bar.clone());
+            let bar = if taskbar { d.taskbar.borrow().clone() } else { title() }.map_or(Look::Unknown, Look::Bar);
+            let app = match (taskbar, &bar) {
+                (true, _) => SnapSettings::TASKBAR.into(),
+                (_, Look::Unknown) => String::new(),
+                _ => "editor.exe".into(),
+            };
+            tell(News::Bar(Found { ticket: self.ticket, window, app, bar }));
+            self.ticket
+        });
         if self.running.as_ref().is_some_and(|r| r.waiting.is_some_and(|t| t.elapsed() > TOO_LONG)) {
             if self.lost >= MOST_LOST {
                 // The last question still counts, so its answer starts everything again.
@@ -169,11 +182,13 @@ fn class_is(window: HWND, names: &[&str]) -> bool {
 }
 
 pub fn is_taskbar(window: HWND) -> bool {
+    pretend!(|d| window == d.bar);
     class_is(window, &["Shell_TrayWnd", "Shell_SecondaryTrayWnd"])
 }
 
 /// The taskbars of all screens, the main one first.
 pub fn taskbars() -> Vec<HWND> {
+    pretend!(|d| d.taskbar.borrow().iter().map(|_| d.bar).collect());
     let mut found = Vec::new();
     for name in [w!("Shell_TrayWnd"), w!("Shell_SecondaryTrayWnd")] {
         let mut after = None;
@@ -201,6 +216,7 @@ pub fn is_cloaked(window: HWND) -> bool {
 
 /// An ordinary window of another app, large enough to have free space in its title bar.
 pub fn is_suitable(window: HWND) -> bool {
+    pretend!(|d| d.is_other(window) && d.is_open(window));
     unsafe {
         if !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() || is_cloaked(window) {
             return false;
@@ -232,11 +248,13 @@ fn each_window(mut stop_at: impl FnMut(HWND) -> bool) -> Option<HWND> {
 
 /// The suitable window closest to the front.
 pub fn top_window() -> Option<HWND> {
+    pretend!(|d| d.front());
     each_window(is_suitable)
 }
 
 /// The window the user sees at a point, without Countlet's own, if it is suitable.
 pub fn window_at(point: (i32, i32)) -> Option<HWND> {
+    pretend!(|d| d.front().filter(|h| d.frame(*h).is_some_and(|f| f.contains(point, 0))));
     each_window(|h| {
         let seen = unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() } && !is_cloaked(h);
         let passes = style(h, GWL_EXSTYLE) & WS_EX_TRANSPARENT.0 != 0;
@@ -248,6 +266,7 @@ pub fn window_at(point: (i32, i32)) -> Option<HWND> {
 /// The full-screen app on this screen, such as a video, a game or a presentation.
 /// A maximised window is not one, even when the taskbar hides by itself.
 pub fn fills(screen: Rect) -> Option<HWND> {
+    pretend!(|d| d.fills(screen));
     let middle = (screen.x + screen.w / 2, screen.y + screen.h / 2);
     let top = each_window(|h| {
         let seen = unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() };

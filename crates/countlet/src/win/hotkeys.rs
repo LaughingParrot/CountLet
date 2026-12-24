@@ -17,6 +17,7 @@ pub struct Hotkeys {
 }
 
 fn register(window: Option<HWND>, id: i32, k: Hotkey) -> bool {
+    pretend!(|d| !d.keys_taken.get());
     let mut held = MOD_NOREPEAT;
     for (on, m) in [(k.ctrl, MOD_CONTROL), (k.alt, MOD_ALT), (k.shift, MOD_SHIFT), (k.win, MOD_WIN)] {
         if on {

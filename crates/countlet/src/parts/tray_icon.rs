@@ -13,6 +13,10 @@ pub struct TrayIcon {
 
 impl TrayIcon {
     pub fn show(self: &Rc<Self>) -> Result<(), slint::PlatformError> {
+        pretend!(|d| {
+            drop(d);
+            Ok(())
+        });
         let tray = Tray::new()?;
         let me = Rc::downgrade(self);
         tray.on_open(move || {

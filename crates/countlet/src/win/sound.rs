@@ -61,6 +61,7 @@ fn find(folder: &Path, file: &str) -> Option<PathBuf> {
 /// Repeats a short sound and cuts a long one. Without any sound file, Windows plays its own.
 /// `own` is the copy of the user's own sound.
 pub fn play_for(file: &str, own: &Path, length: Duration) {
+    pretend!(|d| d.play(file, length));
     let own = Some(own.to_path_buf()).filter(|p| file == OWN_SOUND && p.is_file());
     let started = own.or_else(|| find(&folder(), file)).is_some_and(|path| {
         let path = HSTRING::from(path.as_os_str());
@@ -76,6 +77,7 @@ pub fn play_for(file: &str, own: &Path, length: Duration) {
 }
 
 pub fn stop() {
+    pretend!(|d| drop(d.sound.take()));
     unsafe {
         let _ = PlaySoundW(PCWSTR::null(), None, SND_FLAGS(0));
     }

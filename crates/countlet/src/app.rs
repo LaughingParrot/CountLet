@@ -325,6 +325,10 @@ impl From<State> for WidgetState {
 }
 
 #[cfg(test)]
+#[path = "scenarios/mod.rs"]
+mod scenarios;
+
+#[cfg(test)]
 mod tests {
     use std::{fs, path::Path};
 

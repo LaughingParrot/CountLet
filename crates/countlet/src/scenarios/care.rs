@@ -1,0 +1,360 @@
+//! Reminders, limits, the pause screen and the sleep schedule. When something is due is a matter of
+//! `countlet_core::care`. Here it is said, and answered.
+
+use super::desk::{scenario, Desk, HOUR, MINUTE, SECOND};
+use crate::{
+    usage::{store::KnownApp, AppRow, Report},
+    win::{clock, hub::News, toast::Answer},
+};
+use countlet_core::{
+    care::{Cover, Notice},
+    engine::{Mode, State},
+    geometry::Rect,
+    settings::{HealthSettings, Limit},
+};
+use slint::Model;
+
+const MIN: i64 = 60_000;
+
+fn tell(d: &Desk, r: Report) {
+    d.news(News::Usage(r));
+}
+
+fn limit(name: &str, mins: u16) -> Limit {
+    Limit { site: false, name: name.into(), title: name.to_uppercase(), mins, ..Default::default() }
+}
+
+fn at_limit(name: &str) -> Notice {
+    Notice::Limit { site: false, name: name.into(), title: name.to_uppercase(), spent: 60 * MIN }
+}
+
+/// Health is on, with a limit for one app.
+fn with_a_limit(d: &Desk) {
+    d.prepare(|s| {
+        (s.usage.on, s.health.on) = (true, true);
+        s.health.limits = vec![Limit { pause: true, ..limit("game.exe", 60) }];
+    });
+    d.use_real_clock();
+    d.open();
+}
+
+fn cover(d: &Desk, site: bool) {
+    let c = Cover { site, name: "game.exe".into(), title: "Game".into(), spent: 60 * MIN };
+    tell(d, Report::Cover(Some((c, d.win.others().0 as isize))));
+}
+
+fn is_free(d: &Desk) -> bool {
+    d.kept().health.limits[0].is_free(clock::utc())
+}
+
+// ---- The page ----
+
+scenario!(reminders_need_usage_tracking_and_ask_for_it, |d| {
+    d.open_settings();
+    assert!(d.live(|l| l.get_care_state()).starts_with("Off. Usage tracking"));
+    d.live(|l| l.invoke_set_care(true));
+    assert_eq!(d.question(), "Turn on usage tracking too?");
+    d.answer(0);
+    let s = d.kept();
+    assert!(!s.health.on && !s.usage.on);
+    d.live(|l| l.invoke_set_care(true));
+    d.answer(1);
+    let s = d.kept();
+    assert!(s.health.on && s.usage.on);
+    d.live(|l| l.invoke_pause_usage(1));
+    assert_eq!(d.live(|l| l.get_care_state()), "Paused together with usage tracking");
+    d.live(|l| l.invoke_pause_usage(0));
+    d.win.notes_blocked.set(true);
+    d.live(|l| l.invoke_look_at_care());
+    d.until("it is said", || d.live(|l| l.get_care_state()) == "Notifications for Countlet are turned off in Windows");
+    d.live(|l| l.invoke_set_care(false));
+    assert_eq!((d.kept().usage.on, d.live(|l| l.get_care_state())), (true, "Off".into()));
+});
+
+scenario!(the_times_of_the_reminders_stay_within_bounds, closed |d| {
+    d.prepare(|s| (s.usage.on, s.health.on) = (true, true));
+    d.open();
+    d.open_settings();
+    for (typed, secs) in [((0, 0, 0), 5), ((99, 99, 99), 12 * 3600), ((-1, 5, -9), 300), ((1, 2, 3), 3723)] {
+        d.live(|l| l.invoke_type_regular(typed.0, typed.1, typed.2));
+        d.live(|l| l.invoke_end_regular());
+        assert_eq!(d.kept().health.regular_secs, secs, "{typed:?}");
+    }
+    // Typed, and then the window was closed.
+    d.live(|l| l.invoke_type_regular(0, 7, 0));
+    d.close_settings();
+    assert_eq!(d.kept().health.regular_secs, 420);
+    d.open_settings();
+    d.live(|l| l.invoke_choose_break(1));
+    d.live(|l| l.invoke_choose_break(99));
+    d.live(|l| l.invoke_choose_break(-1));
+    d.live(|l| l.invoke_set_break(true));
+    d.live(|l| l.invoke_set_care_calls(false));
+    d.live(|l| l.invoke_set_care_full(false));
+    let h = d.kept().health;
+    assert_eq!((h.break_mins, h.break_on, h.quiet_in_calls, h.quiet_in_full), (30, true, false, false));
+    d.live(|l| l.invoke_save_care_rules(1, "a.exe".into()));
+    d.live(|l| l.invoke_save_care_rules(2, "b.exe\nc*".into()));
+    d.live(|l| l.invoke_save_care_rules(2, "/(/".into()));
+    let h = d.kept().health;
+    assert_eq!((h.regular_except.text(), h.quiet_apps.text()), ("a.exe", "b.exe\nc*"));
+    assert_eq!(d.live(|l| l.get_quiet_text()), "2 rules");
+});
+
+scenario!(reminders_pause_until_the_time_is_over, closed |d| {
+    d.prepare(|s| (s.usage.on, s.health.on) = (true, true));
+    d.open();
+    d.open_settings();
+    d.live(|l| l.invoke_pause_care(1));
+    assert!(!d.live(|l| l.get_care_paused()).is_empty());
+    d.run(HOUR + MINUTE);
+    d.live(|l| l.invoke_look_at_care());
+    assert_eq!((d.kept().health.paused_until, d.live(|l| l.get_care_paused())), (None, "".into()));
+});
+
+scenario!(limits_are_added_changed_and_removed, closed |d| {
+    d.prepare(|s| (s.usage.on, s.health.on) = (true, true));
+    d.open();
+    d.open_settings();
+    let app = |i: usize| AppRow { app: KnownApp { exe: format!("App{i}.exe"), name: format!("App {i}") }, recorded: true };
+    // The recording may answer with its own list meanwhile, so each time the list is told first.
+    let add = |kind: i32, i: i32, choice: i32| {
+        tell(d, Report::Apps((0..60).map(app).collect()));
+        tell(d, Report::Sites(vec!["shop.example".into()]));
+        d.live(|l| l.invoke_add_limit(kind, i, choice, true));
+    };
+    add(0, 3, 0);
+    add(1, 0, 3);
+    let limits = d.kept().health.limits;
+    assert_eq!(limits.iter().map(|l| (l.name.as_str(), l.site, l.mins)).collect::<Vec<_>>(), [("app3.exe", false, 15), ("shop.example", true, 60)]);
+    add(0, 3, 5);
+    assert_eq!(d.kept().health.limits.iter().map(|l| l.mins).collect::<Vec<_>>(), [120, 60], "one for each app");
+    for (kind, i, choice) in [(0, -1, 0), (0, 60, 0), (1, 1, 0), (0, 1, 11), (0, 1, -1)] {
+        add(kind, i, choice);
+    }
+    assert_eq!(d.kept().health.limits.len(), 2);
+    d.live(|l| l.invoke_choose_limit(1, 1));
+    d.live(|l| l.invoke_set_limit_pause(1, false));
+    for row in [-1, 2, i32::MAX] {
+        d.live(|l| l.invoke_choose_limit(row, 1));
+        d.live(|l| l.invoke_set_limit_pause(row, false));
+        d.live(|l| l.invoke_remove_limit(row));
+        d.live(|l| l.invoke_restore_limit(row));
+    }
+    d.live(|l| l.invoke_remove_limit(0));
+    let limits = d.kept().health.limits;
+    assert_eq!((limits.len(), limits[0].mins, limits[0].pause), (1, 30, false));
+    for i in 0..60 {
+        add(0, i, 0);
+    }
+    assert_eq!(d.kept().health.limits.len(), HealthSettings::MOST_LIMITS);
+    assert_eq!(d.said(), "You have reached the maximum number of limits");
+    d.draw();
+});
+
+// ---- What is said ----
+
+scenario!(a_limit_is_said_and_can_be_lifted_for_today, closed |d| {
+    with_a_limit(d);
+    tell(d, Report::Notice(at_limit("game.exe")));
+    assert_eq!(d.card_name(), "Time limit reached");
+    d.answer_card(true);
+    assert!(!is_free(d), "15 more minutes are no change of the limit");
+    tell(d, Report::Notice(at_limit("game.exe")));
+    d.answer_card(false);
+    assert!(is_free(d));
+    d.open_settings();
+    assert_eq!(d.live(|l| l.get_limits()).row_data(0).unwrap().used, "Unlimited until midnight");
+    d.live(|l| l.invoke_restore_limit(0));
+    assert!(!is_free(d));
+    d.live(|l| l.invoke_remove_limit(0));
+    // Answered after its limit was removed.
+    tell(d, Report::Notice(at_limit("game.exe")));
+    d.answer_card(false);
+    assert!(d.kept().health.limits.is_empty());
+});
+
+scenario!(notices_wait_for_each_other, |d| {
+    tell(d, Report::Notice(at_limit("a.exe")));
+    tell(d, Report::Notice(Notice::BedtimeSoon { bed: 1410 }));
+    assert_eq!(d.card_name(), "Time limit reached");
+    d.answer_card(true);
+    d.run(11 * SECOND);
+    assert_eq!(d.card_name(), "Your bedtime is 11:30 PM");
+    d.run(21 * SECOND);
+    assert!(d.card().is_none(), "nobody answered");
+});
+
+scenario!(a_break_uses_the_timer_only_if_it_is_free, |d| {
+    let due = || Report::Notice(Notice::Break { used: 50 * MIN });
+    tell(d, due());
+    d.answer_card(true);
+    assert_eq!((d.state(), d.secs()), (State::Running, 5 * 60));
+    d.run(5 * MINUTE + SECOND);
+    assert_eq!(d.state(), State::TimeUp);
+    d.click((true, false));
+    assert_eq!((d.state(), d.secs()), (State::Ready, 25 * 60), "the usual length again");
+    d.click((false, false));
+    d.run(MINUTE);
+    tell(d, due());
+    d.answer_card(true);
+    assert_eq!((d.said().as_str(), d.secs()), ("Your current timer keeps running", 24 * 60));
+    d.click((true, false));
+    d.app().timing.set_mode(Mode::Stopwatch);
+    tell(d, due());
+    d.answer_card(true);
+    assert_eq!((d.app().timing.mode(), d.state()), (Mode::Timer, State::Running));
+});
+
+scenario!(bedtime_in_its_three_forms, |d| {
+    for (n, title) in [
+        (Notice::BedtimeSoon { bed: 0 }, "Your bedtime is 12:00 AM"),
+        (Notice::Bedtime { bed: 1410, wake: 420, late: false }, "It is 11:30 PM, your bedtime"),
+        (Notice::Bedtime { bed: 1410, wake: 420, late: true }, "It is 10:00 AM"),
+    ] {
+        tell(d, Report::Notice(n));
+        assert_eq!(d.card_name(), title);
+        d.answer_card(false);
+    }
+});
+
+scenario!(the_pill_of_the_regular_reminder_comes_and_goes, |d| {
+    d.win.show_other(Rect::new(200, 100, 800, 600), None);
+    let window = d.win.others().0 as isize;
+    for secs in [5, 1800, 86_400] {
+        tell(d, Report::Pill { secs, window });
+    }
+    tell(d, Report::PillOver);
+    tell(d, Report::PillOver);
+    // Its window has just been closed.
+    d.win.other.take();
+    tell(d, Report::Pill { secs: 60, window });
+    d.run(MINUTE);
+});
+
+scenario!(an_installed_countlet_uses_the_notification_centre, closed |d| {
+    with_a_limit(d);
+    d.win.notes.replace(Some(Vec::new()));
+    let chosen = |tag: &str, chosen: u8| d.news(News::Noted(Answer { tag: tag.into(), chosen }));
+    chosen("limit", 0);
+    assert!(!is_free(d), "there is no such note");
+    tell(d, Report::Notice(at_limit("game.exe")));
+    assert!(d.card().is_none());
+    assert_eq!(d.win.notes.borrow().as_deref(), Some(&["Time limit reached".to_owned()][..]));
+    chosen("limit", 2);
+    chosen("limit", 0);
+    assert!(!is_free(d), "a click beside the buttons has answered it");
+    tell(d, Report::Notice(at_limit("game.exe")));
+    chosen("limit", 0);
+    assert!(is_free(d));
+    // A click on the note about a failure opens what it is about.
+    crate::diag::failed(countlet_core::health::Problem::SoundPlay, 1);
+    d.run(5 * SECOND);
+    chosen("failure", 2);
+    assert_eq!(d.page(), 8);
+});
+
+// ---- The pause screen ----
+
+scenario!(the_pause_screen_and_its_three_ways_out, closed |d| {
+    with_a_limit(d);
+    d.win.show_other(Rect::new(200, 100, 800, 600), None);
+    cover(d, false);
+    assert_eq!(d.cover().unwrap().get_spent(), "Game: 1 hour today");
+    d.draw();
+    d.cover().unwrap().invoke_more();
+    d.settle();
+    assert!(d.cover().is_none() && !is_free(d));
+    cover(d, true);
+    d.cover().unwrap().invoke_free();
+    d.settle();
+    assert!(d.cover().is_none() && !is_free(d), "this app is no website");
+    cover(d, false);
+    d.cover().unwrap().invoke_free();
+    d.settle();
+    assert!(d.cover().is_none() && is_free(d));
+    cover(d, false);
+    d.cover().unwrap().invoke_close_app();
+    d.run(SECOND);
+    assert!(d.win.other.borrow().is_none(), "the app was asked to close");
+    tell(d, Report::Cover(None));
+    assert!(d.cover().is_none());
+});
+
+scenario!(the_covered_app_is_moved_minimised_or_gone, |d| {
+    cover(d, false);
+    assert!(d.cover().is_none(), "there is no such window");
+    d.win.show_other(Rect::new(200, 100, 800, 600), None);
+    cover(d, false);
+    d.win.show_other(Rect::new(-100, 900, 50, 20), None);
+    d.news(News::Covered);
+    d.win.other.borrow_mut().as_mut().unwrap().minimised = true;
+    d.news(News::Covered);
+    d.win.other.take();
+    d.news(News::Covered);
+    // The app closed itself in the moment in which the user chose to close it.
+    if let Some(c) = d.cover() {
+        c.invoke_close_app();
+    }
+    d.run(SECOND);
+    assert_eq!(d.said(), "Couldn't close this app. It may be waiting for an answer");
+    d.close();
+});
+
+// ---- Sleep ----
+
+scenario!(a_sleep_schedule, |d| {
+    d.use_real_clock();
+    d.open_settings();
+    d.live(|l| l.invoke_set_sleep(true));
+    d.answer(1);
+    d.until("the nights are there", || d.live(|l| l.get_nights()).row_count() == 7);
+    d.live(|l| l.invoke_choose_bed(92));
+    d.live(|l| l.invoke_choose_wake(24));
+    let s = d.kept().health.sleep;
+    assert_eq!((s.on, s.bed, s.wake), (true, 23 * 60, 6 * 60));
+    assert_eq!(d.live(|l| l.get_sleep_text()), "7 h 0 min between bedtime and wake time");
+    d.live(|l| l.invoke_choose_wake(92));
+    assert_eq!((d.said().as_str(), d.kept().health.sleep.wake), ("Bedtime and wake time can't be the same", 360));
+    d.live(|l| l.invoke_choose_wake(10));
+    assert!(d.live(|l| l.get_sleep_text()).ends_with("Most adults need 7 hours or more"));
+    d.live(|l| l.invoke_choose_bed(-7));
+    d.live(|l| l.invoke_choose_bed(4000));
+    assert_eq!(d.kept().health.sleep.bed, 95 * 15);
+});
+
+scenario!(a_night_is_corrected_and_the_correction_deleted, closed |d| {
+    d.prepare(|s| (s.usage.on, s.health.sleep.on) = (true, true));
+    d.use_real_clock();
+    d.open();
+    d.open_settings();
+    d.live(|l| l.invoke_look_at_nights());
+    let row = |i: usize| d.live(|l| l.get_nights()).row_data(i);
+    d.until("the nights are there", || row(2).is_some());
+    d.live(|l| l.invoke_correct_night(2, 94, 26));
+    d.until("it is corrected", || row(2).unwrap().corrected);
+    assert_eq!((row(2).unwrap().text, row(2).unwrap().known), ("7 h 0 min".into(), true));
+    d.live(|l| l.invoke_correct_night(2, 40, 39));
+    assert_eq!(d.said(), "A night can be up to 16 hours long");
+    for i in [-1, 7, i32::MAX] {
+        d.live(|l| l.invoke_correct_night(i, 94, 26));
+        d.live(|l| l.invoke_use_estimate(i));
+    }
+    d.draw();
+    d.live(|l| l.invoke_use_estimate(2));
+    d.until("it is an estimate again", || !row(2).unwrap().corrected);
+    d.live(|l| l.invoke_set_sleep(false));
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    d.settle();
+    assert_eq!(d.question(), "", "nothing to delete");
+    d.live(|l| l.invoke_set_sleep(true));
+    d.until("the nights are there", || row(2).is_some());
+    d.live(|l| l.invoke_correct_night(2, 94, 26));
+    d.until("it is corrected", || row(2).unwrap().corrected);
+    d.live(|l| l.invoke_set_sleep(false));
+    d.until("it asks", || !d.question().is_empty());
+    assert_eq!(d.question(), "Delete the nights you corrected?");
+    d.answer(1);
+    d.live(|l| l.invoke_set_sleep(true));
+    d.until("the correction is gone", || row(2).is_some_and(|r| !r.corrected));
+});

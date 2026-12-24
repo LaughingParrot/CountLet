@@ -70,6 +70,7 @@ pub fn attributes(a: WindowAttributes) -> WindowAttributes {
 
 /// `None` until Slint has really created the window.
 pub fn handle(w: &slint::Window) -> Option<HWND> {
+    pretend!(|d| Some(d.own()));
     w.with_winit_window(|w| match w.window_handle().ok()?.as_raw() {
         RawWindowHandle::Win32(h) => Some(HWND(h.hwnd.get() as *mut _)),
         _ => None,
@@ -116,6 +117,7 @@ pub fn watch_tray() -> bool {
 
 /// Display scale of the screen that holds a point.
 pub fn scale_at((x, y): (i32, i32)) -> f32 {
+    pretend!(|d| d.scale_at((x, y)));
     let (mut dx, mut dy) = (96, 96);
     let _ = unsafe {
         let screen = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
@@ -184,12 +186,14 @@ pub fn focus(h: HWND) {
 
 /// Whether the window in use belongs to Countlet.
 pub fn ours_in_front() -> bool {
+    pretend!(|d| d.front().is_none());
     let mut id = 0;
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut id)) };
     id == std::process::id()
 }
 
 pub fn cursor() -> (i32, i32) {
+    pretend!(|d| d.mouse.get());
     let mut p = POINT::default();
     let _ = unsafe { GetCursorPos(&mut p) };
     (p.x, p.y)
@@ -197,18 +201,21 @@ pub fn cursor() -> (i32, i32) {
 
 /// Where the mouse was when the message that is handled now was sent.
 pub fn cursor_of_message() -> (i32, i32) {
+    pretend!(|d| d.mouse.get());
     let both = unsafe { GetMessagePos() };
     (i32::from(both as u16 as i16), i32::from((both >> 16) as u16 as i16))
 }
 
 /// Whether Ctrl and Shift are held. No other key is ever read.
 pub fn keys() -> (bool, bool) {
+    pretend!(|d| d.keys.get());
     let held = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0.into()) } < 0;
     (held(VK_CONTROL), held(VK_SHIFT))
 }
 
 /// Whether the main mouse button is down right now.
 pub fn button_held() -> bool {
+    pretend!(|d| d.button.get());
     unsafe {
         let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
         GetAsyncKeyState(button.0.into()) < 0
@@ -217,12 +224,14 @@ pub fn button_held() -> bool {
 
 /// Hides a window without closing it: it keeps its place and its contents, and clicks pass through.
 pub fn conceal(h: HWND, on: bool) {
+    pretend!(|d| d.concealed.set(on && h == d.own()));
     let on = windows::core::BOOL::from(on);
     let _ = unsafe { DwmSetWindowAttribute(h, DWMWA_CLOAK, (&raw const on).cast(), size_of_val(&on) as u32) };
 }
 
 /// Whether the user can see this window: it is shown and not minimised.
 pub fn is_open(h: HWND) -> bool {
+    pretend!(|d| d.is_open(h));
     unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() }
 }
 
@@ -292,16 +301,19 @@ pub fn page_of(browser: HWND) -> Option<Rect> {
 
 /// Asks a window to close, as its own button does. False if it cannot be asked now.
 pub fn ask_to_close(h: HWND) -> bool {
+    pretend!(|d| d.is_other(h) && d.other.take().is_some());
     // It is disabled while one of its dialogs waits for an answer.
     unsafe { IsWindowEnabled(h).as_bool() && PostMessageW(Some(h), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() }
 }
 
 /// Also false for a window that is closed.
 pub fn is_minimised(window: isize) -> bool {
+    pretend!(|d| d.is_minimised(HWND(window as _)));
     unsafe { IsIconic(HWND(window as _)) }.as_bool()
 }
 
 pub fn bounds(h: HWND) -> Option<Rect> {
+    pretend!(|d| d.frame(h));
     let mut r = RECT::default();
     unsafe { GetWindowRect(h, &mut r) }.ok()?;
     Some(from_rect(r))
@@ -309,6 +321,7 @@ pub fn bounds(h: HWND) -> Option<Rect> {
 
 /// Whether the window in use is this one.
 pub fn in_front(h: HWND) -> bool {
+    pretend!(|d| d.front().is_none() && h == d.own());
     unsafe { GetForegroundWindow() == h }
 }
 
@@ -320,6 +333,7 @@ pub fn report_failure(what: &str, why: &str) {
 
 /// Shows a folder in File Explorer.
 pub fn open_folder(folder: &std::path::Path) {
+    pretend!(|d| d.opened.borrow_mut().push(folder.display().to_string()));
     if let Some(explorer) = explorer() {
         let _ = std::process::Command::new(explorer).arg(folder).spawn();
     }
@@ -327,6 +341,10 @@ pub fn open_folder(folder: &std::path::Path) {
 
 /// Opens a file or an address in the app that the user has chosen for it. False if that did not work.
 pub fn open(what: &str) -> bool {
+    pretend!(|d| {
+        d.opened.borrow_mut().push(what.into());
+        d.can_open.get()
+    });
     let done = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(what), None, None, SW_SHOWNORMAL) };
     // Numbers up to 32 are errors.
     done.0 as isize > 32
@@ -367,6 +385,13 @@ pub struct Screen {
     main: bool,
 }
 
+impl Screen {
+    #[cfg(test)]
+    pub fn new(all: Rect, work: Rect, main: bool) -> Screen {
+        Screen { all, work, main }
+    }
+}
+
 fn from_rect(r: RECT) -> Rect {
     Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top)
 }
@@ -383,11 +408,13 @@ fn screen(m: HMONITOR) -> Option<Screen> {
 
 /// The screen that holds a point, or the closest one.
 pub fn screen_at((x, y): (i32, i32)) -> Option<Screen> {
+    pretend!(|d| d.screen_at((x, y)));
     screen(unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) })
 }
 
 /// The main screen comes first.
 pub fn screens() -> Vec<Screen> {
+    pretend!(|d| d.screens.borrow().clone());
     unsafe extern "system" fn add(m: HMONITOR, _: HDC, _: *mut RECT, out: LPARAM) -> windows::core::BOOL {
         let out = unsafe { &mut *(out.0 as *mut Vec<Screen>) };
         out.extend(screen(m));
@@ -408,6 +435,7 @@ pub fn work_areas() -> Vec<Rect> {
 
 /// The visible frame of a window, without the invisible edges Windows adds for resizing.
 pub fn frame(h: HWND) -> Option<Rect> {
+    pretend!(|d| d.frame(h));
     let mut r = RECT::default();
     let size = size_of_val(&r) as u32;
     unsafe { DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, (&raw mut r).cast(), size) }.ok()?;
@@ -416,6 +444,10 @@ pub fn frame(h: HWND) -> Option<Rect> {
 
 /// The text cursor of the app in front, if it tells where that is.
 pub fn caret() -> Option<(i32, i32)> {
+    pretend!(|d| {
+        let _ = d;
+        None
+    });
     unsafe {
         let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
         GetGUIThreadInfo(0, &mut info).ok()?;
@@ -433,6 +465,7 @@ pub fn round_corners(h: HWND) {
 }
 
 pub fn front_window() -> HWND {
+    pretend!(|d| d.front().unwrap_or(d.own()));
     unsafe { GetForegroundWindow() }
 }
 
@@ -445,6 +478,10 @@ pub fn raise(h: HWND) {
 
 /// Whether the user wants movement. Windows has a switch for it.
 pub fn animations() -> bool {
+    pretend!(|d| {
+        let _ = d;
+        false
+    });
     let mut on = windows::core::BOOL::from(true);
     let _ = unsafe {
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), Default::default())

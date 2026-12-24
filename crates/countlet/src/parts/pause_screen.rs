@@ -80,6 +80,7 @@ impl PauseScreen {
             }
         });
         if shown {
+            pretend!(also |d| d.cover.replace(w.as_weak()));
             self.window.replace(Some(w));
             self.watch.replace(Some(Under::new(under)));
         }

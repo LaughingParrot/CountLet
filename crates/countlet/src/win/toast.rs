@@ -53,11 +53,13 @@ pub struct Note<'a> {
 
 /// Whether the installer has introduced Countlet to Windows.
 pub fn is_ready() -> bool {
+    pretend!(|d| d.notes.borrow().is_some());
     unsafe { RegGetValueW(HKEY_CURRENT_USER, ENTRY, w!("DisplayName"), RRF_RT_REG_SZ, None, None, None) }.is_ok()
 }
 
 /// The user has turned the notes of Countlet off in Windows.
 pub fn is_blocked() -> bool {
+    pretend!(|d| d.notes_blocked.get());
     let setting = || ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP))?.Setting();
     is_ready() && setting().is_ok_and(|s| s != NotificationSetting::Enabled)
 }
@@ -93,6 +95,10 @@ fn xml(n: &Note) -> String {
 }
 
 pub fn show(n: &Note) -> Result<()> {
+    pretend!(|d| {
+        d.notes.borrow_mut().iter_mut().for_each(|all| all.push(n.title.into()));
+        Ok(())
+    });
     listen()?;
     let page = XmlDocument::new()?;
     page.LoadXml(&HSTRING::from(xml(n)))?;

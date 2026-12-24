@@ -22,6 +22,10 @@ const CANNOT_KEEP: &str = "Couldn't save the sound";
 /// Asks for a file and copies its sound to `to`. Runs on its own thread, because the dialog would
 /// otherwise stop the timer; `News::OwnSound` brings the result. Nothing chosen is `Ok(None)`.
 pub fn choose(owner: HWND, to: PathBuf) -> bool {
+    pretend!(|d| {
+        d.chooses.set(d.chooses.get() + 1);
+        true
+    });
     let owner = owner.0 as usize;
     let work = move || {
         let _com = Com::start(COINIT_APARTMENTTHREADED);

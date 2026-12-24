@@ -1,0 +1,290 @@
+//! The timer and the stopwatch, from the click on the widget to the sound of the alert.
+
+use super::desk::{scenario, Desk, HOUR, MINUTE, SECOND};
+use crate::{win::hub::News, IconKind};
+use countlet_core::{
+    engine::{Mode, State},
+    settings::{Command, Settings},
+};
+use slint::Model;
+use std::time::Duration;
+
+const PLAIN: (bool, bool) = (false, false);
+const SHIFT: (bool, bool) = (false, true);
+const CTRL: (bool, bool) = (true, false);
+const BOTH: (bool, bool) = (true, true);
+const MOMENT: Duration = Duration::from_millis(50);
+
+/// The digits as the widget shows them.
+fn digits(d: &Desk) -> String {
+    d.app().stage.body.ui.get_digits().iter().map(|c| c.to_string()).collect()
+}
+
+fn hotkey(d: &Desk, c: Command) {
+    let id = (1..20).find(|i| d.app().shortcuts.command(*i) == Some(c)).expect("this shortcut is set");
+    d.news(News::Hotkey(id));
+}
+
+scenario!(a_timer_runs_to_its_end_and_rings_once, |d| {
+    d.click(PLAIN);
+    d.run(24 * MINUTE + 59 * SECOND);
+    assert_eq!((d.state(), d.secs(), d.win.rung.get()), (State::Running, 1, 0));
+    assert!(d.app().stage.body.ui.get_low());
+    d.run(SECOND + MOMENT);
+    assert_eq!((d.state(), d.win.heard()), (State::TimeUp, Settings::default().alert_sound));
+    d.run(2 * SECOND);
+    assert_eq!((d.state(), digits(d), d.win.heard()), (State::Ready, "25:00".into(), None));
+    d.run(HOUR);
+    assert_eq!(d.win.rung.get(), 1);
+});
+
+scenario!(a_pause_stops_the_time_however_long_it_is, |d| {
+    d.click(PLAIN);
+    d.run(5 * MINUTE);
+    d.click(SHIFT);
+    d.run(26 * HOUR);
+    assert_eq!((d.state(), d.secs()), (State::Paused, 20 * 60));
+    d.click(PLAIN);
+    d.run(MINUTE);
+    assert_eq!((d.state(), d.secs()), (State::Running, 19 * 60));
+    // A plain click on a running timer starts it over.
+    d.click(PLAIN);
+    assert_eq!(d.secs(), 25 * 60);
+    d.click(CTRL);
+    assert_eq!((d.state(), d.secs(), d.win.rung.get()), (State::Ready, 25 * 60, 0));
+});
+
+scenario!(what_cannot_be_done_is_said_and_changes_nothing, |d| {
+    for keys in [SHIFT, CTRL] {
+        d.click(keys);
+        assert_eq!((d.state(), d.said()), (State::Ready, "The timer isn't running".into()));
+        d.run(3 * SECOND);
+        assert_eq!(d.said(), "", "the message leaves by itself");
+    }
+});
+
+scenario!(the_computer_sleeps_past_the_end, |d| {
+    d.click(PLAIN);
+    d.run(MINUTE);
+    d.sleep(3 * HOUR);
+    assert_eq!((d.state(), d.win.rung.get()), (State::TimeUp, 1), "it rings as soon as the user is back");
+    d.run(3 * SECOND);
+    assert_eq!(d.state(), State::Ready);
+    // A shorter sleep counts as time that has passed.
+    d.click(PLAIN);
+    d.sleep(10 * MINUTE);
+    assert_eq!((d.state(), d.secs()), (State::Running, 15 * 60));
+});
+
+scenario!(another_time_on_the_clock_of_windows_changes_no_run, |d| {
+    d.click(PLAIN);
+    for hours in [-30, 9000] {
+        d.win.wall.set(d.win.wall.get() + hours * 3_600_000);
+        d.news(News::Surroundings);
+        d.run(MINUTE);
+    }
+    assert_eq!((d.state(), d.secs()), (State::Running, 23 * 60));
+});
+
+scenario!(any_click_ends_the_alert, closed |d| {
+    d.prepare(|s| (s.duration_secs, s.alert_secs) = (1, 30));
+    d.open();
+    let ring = || {
+        d.click(PLAIN);
+        d.run(SECOND + MOMENT);
+        assert!(d.win.heard().is_some());
+    };
+    ring();
+    d.click(CTRL);
+    assert_eq!((d.state(), d.win.heard()), (State::Ready, None));
+    ring();
+    d.click(PLAIN);
+    assert_eq!((d.state(), d.win.heard()), (State::Running, None), "a new run");
+    d.run(SECOND + MOMENT);
+    d.run(30 * SECOND);
+    assert_eq!((d.state(), d.win.heard()), (State::Ready, None), "the longest alert");
+});
+
+scenario!(silence_still_shows_that_time_is_up, closed |d| {
+    d.prepare(|s| (s.duration_secs, s.alert_sound) = (2, None));
+    d.open();
+    d.click(PLAIN);
+    d.run(2 * SECOND + MOMENT);
+    assert_eq!((d.state(), d.win.rung.get()), (State::TimeUp, 0));
+});
+
+scenario!(the_stopwatch_rings_at_each_interval_and_keeps_its_result, closed |d| {
+    d.prepare(|s| (s.mode, s.stopwatch_every_secs) = (Mode::Stopwatch, 90));
+    d.open();
+    d.click(PLAIN);
+    d.run(91 * SECOND);
+    assert_eq!((d.state(), d.win.rung.get(), d.win.heard().is_some()), (State::Running, 1, true));
+    d.run(2 * SECOND);
+    assert_eq!(d.win.heard(), None);
+    d.run(178 * SECOND);
+    assert_eq!((digits(d), d.win.rung.get()), ("4:31".into(), 3));
+    d.click(CTRL);
+    assert_eq!((d.state(), digits(d), d.win.heard()), (State::Ready, "4:31".into(), None), "the result stays");
+    d.click(PLAIN);
+    d.run(SECOND);
+    assert_eq!(d.secs(), 1, "and the next run begins at zero");
+});
+
+scenario!(a_stopwatch_can_run_for_days, closed |d| {
+    d.prepare(|s| (s.mode, s.stopwatch_every_secs) = (Mode::Stopwatch, 359_999));
+    d.open();
+    d.click(PLAIN);
+    d.sleep(120 * HOUR);
+    assert_eq!((d.secs(), digits(d)), (432_000, "120:00:00".into()));
+    // What passed while the computer slept is said once.
+    d.run(SECOND);
+    assert_eq!(d.win.rung.get(), 1);
+});
+
+scenario!(a_change_of_mode_asks_only_if_something_would_end, |d| {
+    d.open_settings();
+    d.live(|l| l.invoke_choose_mode(1));
+    assert_eq!((d.app().timing.mode(), d.live(|l| l.get_ask_mode())), (Mode::Stopwatch, false));
+    d.live(|l| l.invoke_toggle_run());
+    d.live(|l| l.invoke_choose_mode(1));
+    assert!(!d.live(|l| l.get_ask_mode()), "it is this mode already");
+    d.live(|l| l.invoke_choose_mode(0));
+    assert_eq!((d.live(|l| l.get_ask_mode()), d.app().timing.mode()), (true, Mode::Stopwatch));
+    d.live(|l| l.invoke_answer_mode(false));
+    assert_eq!((d.state(), d.app().timing.mode()), (State::Running, Mode::Stopwatch));
+    d.live(|l| l.invoke_choose_mode(0));
+    d.live(|l| l.invoke_answer_mode(true));
+    assert_eq!((d.state(), d.app().timing.mode(), d.kept().mode), (State::Ready, Mode::Timer, Mode::Timer));
+    // An answer without a question.
+    d.live(|l| l.invoke_answer_mode(true));
+    assert_eq!(d.app().timing.mode(), Mode::Timer);
+});
+
+scenario!(a_question_about_the_mode_ends_with_its_window, |d| {
+    d.click(PLAIN);
+    d.open_settings();
+    d.live(|l| l.invoke_choose_mode(1));
+    d.close_settings();
+    d.open_settings();
+    assert!(!d.live(|l| l.get_ask_mode()));
+    d.live(|l| l.invoke_answer_mode(true));
+    assert_eq!((d.state(), d.app().timing.mode()), (State::Running, Mode::Timer));
+});
+
+scenario!(any_length_that_can_be_typed_is_usable, |d| {
+    d.open_settings();
+    let cases = [
+        ((0, 0, 0), 1),
+        ((-5, 0, 7), 7),
+        ((0, 90, 90), 5490),
+        ((99, 59, 59), 359_999),
+        ((i32::MAX, i32::MAX, i32::MAX), 359_999),
+        ((i32::MIN, i32::MIN, i32::MIN), 1),
+    ];
+    for ((h, m, s), secs) in cases {
+        d.live(|l| l.invoke_type_duration(h, m, s));
+        assert_eq!(d.secs(), secs, "{h}:{m}:{s}");
+        assert_eq!(d.live(|l| (l.get_hours(), l.get_minutes(), l.get_seconds())), (h, m, s), "as it was typed");
+    }
+    d.live(|l| l.invoke_type_duration(0, 90, 90));
+    d.live(|l| l.invoke_end_duration());
+    assert_eq!(d.live(|l| (l.get_hours(), l.get_minutes(), l.get_seconds())), (1, 31, 30), "tidy once it is left");
+    assert_eq!(d.kept().duration_secs, 5490);
+});
+
+scenario!(a_new_length_counts_from_the_next_run, |d| {
+    d.open_settings();
+    d.live(|l| l.invoke_toggle_run());
+    d.live(|l| l.invoke_type_duration(0, 1, 0));
+    assert_eq!(d.secs(), 25 * 60);
+    assert_eq!(d.live(|l| l.get_detail()), "Timer running, set to 25 minutes. Ends at 10:25 AM");
+    d.live(|l| l.invoke_restart());
+    assert_eq!(d.secs(), 60);
+    d.live(|l| l.invoke_stop());
+    assert_eq!(d.live(|l| (l.get_title(), l.get_detail())), ("Ready to start".into(), "Timer set to 1 minute".into()));
+});
+
+scenario!(shortcuts_do_what_they_say, closed |d| {
+    d.prepare(|s| {
+        for (c, key) in [(Command::Restart, b'1'), (Command::SwitchShape, b'2'), (Command::Follow, b'3')] {
+            s.shortcuts.insert(c, Some(countlet_core::hotkey::Hotkey::ctrl_alt(key.into())));
+        }
+    });
+    d.open();
+    hotkey(d, Command::StartPause);
+    d.run(MINUTE);
+    hotkey(d, Command::StartPause);
+    assert_eq!((d.state(), d.secs()), (State::Paused, 24 * 60));
+    hotkey(d, Command::Restart);
+    assert_eq!((d.state(), d.secs()), (State::Running, 25 * 60));
+    hotkey(d, Command::Stop);
+    assert_eq!(d.state(), State::Ready);
+    hotkey(d, Command::Stop);
+    assert_eq!(d.said(), "The timer isn't running");
+    hotkey(d, Command::SwitchShape);
+    assert!(d.app().stage.body.ui.get_disc());
+    hotkey(d, Command::Follow);
+    assert_eq!(d.said(), "No longer following");
+    hotkey(d, Command::Follow);
+    assert_eq!(d.said(), "Following the active window");
+    // Numbers that Windows never gave.
+    for id in [0, -1, 99, i32::MAX] {
+        d.news(News::Hotkey(id));
+    }
+    assert_eq!(d.state(), State::Ready);
+});
+
+scenario!(a_stop_at_the_very_end_does_not_swallow_the_alert, closed |d| {
+    d.prepare(|s| s.duration_secs = 1);
+    d.open();
+    d.click(PLAIN);
+    // Time is up, but nothing has noticed it yet.
+    d.win.awake.set(d.win.awake.get() + SECOND);
+    let id = (1..20).find(|i| d.app().shortcuts.command(*i) == Some(Command::Stop)).unwrap();
+    d.app().news(News::Hotkey(id));
+    assert_eq!((d.state(), d.win.rung.get()), (State::TimeUp, 1));
+});
+
+scenario!(the_icon_follows_the_keys_that_are_held, |d| {
+    let app = d.app();
+    let ui = &app.stage.body.ui;
+    let r = app.stage.body.shape();
+    d.win.mouse.set((r.x + r.w / 2, r.y + r.h / 2));
+    ui.invoke_hovered(true);
+    let icons = [(PLAIN, IconKind::Play), (SHIFT, IconKind::GreyPause), (CTRL, IconKind::GreyStop), (BOTH, IconKind::Gear)];
+    for (keys, icon) in icons {
+        d.win.keys.set(keys);
+        d.run(2 * MOMENT);
+        assert_eq!(ui.get_action(), icon, "{keys:?}");
+    }
+    // Windows did not say that the mouse has left.
+    d.win.mouse.set((5, 5));
+    d.run(2 * MOMENT);
+    assert_eq!((ui.get_action(), app.stage.hovered.get()), (IconKind::Dot, false));
+});
+
+scenario!(ctrl_and_shift_open_the_quick_panel_and_close_it, |d| {
+    d.click(BOTH);
+    assert!(d.app().views.panel.borrow().is_some());
+    d.live(|l| l.invoke_toggle_run());
+    d.run(MINUTE);
+    assert_eq!(d.live(|l| (l.get_title(), l.get_short_detail())), ("24:00 left".into(), "Ends at 10:25 AM".into()));
+    d.draw();
+    d.live(|l| l.invoke_open_settings());
+    let app = d.app();
+    assert!(app.views.panel.borrow().is_none() && app.views.settings.borrow().is_some(), "one takes the place of the other");
+});
+
+scenario!(the_widget_in_the_settings_window_works_like_the_real_one, |d| {
+    d.open_settings();
+    d.live(|l| l.invoke_face_hovered(true));
+    assert_eq!(d.live(|l| l.get_action()), IconKind::Play);
+    d.live(|l| l.invoke_face_clicked());
+    d.run(MINUTE);
+    assert_eq!((d.state(), d.live(|l| l.get_title())), (State::Running, "24:00 left".into()));
+    assert_eq!(d.live(|l| l.get_action()), IconKind::Dot, "the mouse is not on that window any more");
+    let nudges = d.live(|l| l.get_nudges());
+    d.live(|l| l.invoke_stop());
+    d.live(|l| l.invoke_stop());
+    assert_eq!(d.live(|l| l.get_nudges()), nudges + 1, "it shakes as well");
+});

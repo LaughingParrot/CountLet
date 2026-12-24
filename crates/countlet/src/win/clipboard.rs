@@ -12,6 +12,10 @@ use windows::Win32::{
 
 /// False if another program keeps the clipboard to itself.
 pub fn copy(owner: HWND, text: &str) -> bool {
+    pretend!(|d| !d.clipboard_busy.get() && {
+        d.clipboard.replace(Some(text.into()));
+        true
+    });
     let wide: Vec<u16> = std::ffi::OsStr::new(text).encode_wide().chain([0]).collect();
     unsafe {
         // Clipboard history and similar programs hold it for a moment after each change.

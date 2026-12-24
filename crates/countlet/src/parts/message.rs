@@ -38,6 +38,7 @@ impl Message {
         if !shown {
             return;
         }
+        pretend!(also |d| d.message.replace(slint::ComponentHandle::as_weak(&m)));
         if let Some(old) = self.window.replace(Some(m)) {
             popup::close(old);
         }

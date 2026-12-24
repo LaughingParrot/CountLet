@@ -1,0 +1,296 @@
+//! The settings window: every control changes what it says, and nothing else.
+
+use super::desk::{scenario, Desk, SECOND};
+use crate::{win::hub::News, Live};
+use countlet_core::{
+    clicks::{Click, ClickAction, ClickSetup, Column},
+    engine::Mode,
+    hotkey::Hotkey,
+    settings::{Command, Settings, Shape, Theme, WhenFloating, WhenFull, OWN_SOUND},
+};
+use slint::Model;
+use std::time::Duration;
+
+/// Uses a control and gives what is in the file afterwards.
+fn after(d: &Desk, f: impl FnOnce(&Live)) -> Settings {
+    d.live(f);
+    d.kept()
+}
+
+scenario!(each_switch_changes_its_own_setting_only, |d| {
+    d.open_settings();
+    d.live(|l| l.invoke_set_snap_title(false));
+    d.live(|l| l.invoke_set_snap_title(true));
+    let mut wanted = d.kept();
+    type Step = (fn(&Live), fn(&mut Settings));
+    let steps: [Step; 16] = [
+        (|l| l.invoke_choose_shape(1), |s| s.shape = Shape::Disc),
+        (|l| l.invoke_choose_shape(1), |_| {}),
+        (|l| l.invoke_choose_shape(0), |s| s.shape = Shape::Pill),
+        (|l| l.invoke_choose_theme(2), |s| s.theme = Theme::Dark),
+        (|l| l.invoke_choose_theme(1), |s| s.theme = Theme::Light),
+        (|l| l.invoke_choose_theme(-7), |s| s.theme = Theme::System),
+        (|l| l.invoke_choose_theme(i32::MAX), |s| s.theme = Theme::Dark),
+        (|l| l.invoke_set_alert(30), |s| s.alert_secs = 30),
+        (|l| l.invoke_set_alert(0), |s| s.alert_secs = 1),
+        (|l| l.invoke_set_alert(1000), |s| s.alert_secs = 30),
+        (|l| l.invoke_set_follow(false), |s| s.snap.follow = false),
+        (|l| l.invoke_set_snap_taskbar(false), |s| s.snap.taskbar = false),
+        (|l| l.invoke_set_move_away(false), |s| s.away.on = false),
+        (|l| l.invoke_set_when_floating(1), |s| s.away.floating = WhenFloating::FadeAndMove),
+        (|l| l.invoke_set_when_full(1), |s| (s.away.full, s.away.asked) = (WhenFull::Notify, true)),
+        (|l| l.invoke_set_notify_failures(false), |s| s.diagnostics.notify = false),
+    ];
+    for (i, (use_it, change)) in steps.into_iter().enumerate() {
+        change(&mut wanted);
+        let mut is = after(d, use_it);
+        // The widget may lie elsewhere when its size changes.
+        (is.position, is.fixed_edge) = (wanted.position, wanted.fixed_edge);
+        assert_eq!(is, wanted, "step {i}");
+    }
+    let shown = d.live(|l| (l.get_theme(), l.get_alert_secs(), l.get_follow(), l.get_when_full(), l.get_notify_failures()));
+    assert_eq!(shown, (2, 30, false, 1, false));
+});
+
+scenario!(what_was_chosen_is_still_there_the_next_time, |d| {
+    d.open_settings();
+    d.live(|l| l.invoke_choose_theme(2));
+    d.live(|l| l.invoke_type_duration(1, 2, 3));
+    // Closed before the usual moment of saving.
+    d.close();
+    d.open();
+    assert_eq!((d.secs(), d.app().stage.is_dark()), (3723, true));
+});
+
+scenario!(windows_ends_and_everything_is_saved_at_once, |d| {
+    d.open_settings();
+    d.live(|l| l.invoke_set_alert(17));
+    d.app().news(News::Ending);
+    d.vanish();
+    assert_eq!(Settings::peek(&d.settings_file()).alert_secs, 17);
+    d.open();
+    assert!(!d.knows_of_crash());
+});
+
+scenario!(one_window_at_a_time_and_none_left_behind, |d| {
+    for _ in 0..3 {
+        d.open_settings();
+        let app = d.app();
+        app.dialogs.open_settings();
+        assert!(app.views.settings.borrow().is_some());
+        d.run(SECOND);
+        assert!(d.win.concealed.get(), "the widget makes way");
+        d.close_settings();
+        assert!(app.views.settings.borrow().is_none() && !d.win.concealed.get());
+    }
+    d.news(News::TrayRightClick);
+    d.win.settings_minimised.set(true);
+    d.app().stage.show_or_hide();
+    assert!(!d.win.concealed.get(), "a running time stays in sight while the window is minimised");
+});
+
+scenario!(every_page_can_be_drawn_in_both_themes, |d| {
+    d.open_settings();
+    for theme in [1, 2] {
+        d.live(|l| l.invoke_choose_theme(theme));
+        for page in 0..11 {
+            d.app().views.open_page(page);
+            assert_eq!(d.page(), page);
+            d.draw();
+        }
+    }
+});
+
+scenario!(quit_asks_nobody, |d| {
+    d.open_settings();
+    assert!(!d.has_quit());
+    d.live(|l| l.invoke_quit());
+    assert!(d.has_quit());
+});
+
+scenario!(opening_countlet_again_shows_the_one_that_runs, |d| {
+    d.news(News::OpenedAgain);
+    assert!(d.app().views.settings.borrow().is_none());
+    d.open_settings();
+    d.news(News::OpenedAgain);
+    assert!(d.app().views.settings.borrow().is_some());
+});
+
+scenario!(launch_at_startup_goes_on_and_off, |d| {
+    d.open_settings();
+    assert!(!d.live(|l| l.get_startup()));
+    for on in [true, true, false, false] {
+        d.live(|l| l.invoke_set_startup(on));
+        assert_eq!((d.live(|l| l.get_startup()), crate::win::startup::is_on()), (on, on));
+    }
+});
+
+// ---- Sounds ----
+
+scenario!(a_sound_can_be_heard_before_it_is_chosen, |d| {
+    d.open_settings();
+    let names: Vec<_> = d.live(|l| l.get_sounds().iter().collect());
+    assert!(names.len() > 1 && names[0] == "None", "Windows has sounds");
+    let s = after(d, |l| l.invoke_choose_sound(1));
+    let file = s.alert_sound.unwrap();
+    d.live(|l| l.invoke_preview_sound());
+    assert_eq!((d.win.heard(), d.live(|l| l.get_previewing())), (Some(file), true));
+    d.live(|l| l.invoke_preview_sound());
+    assert_eq!((d.win.heard(), d.live(|l| l.get_previewing())), (None, false));
+    d.live(|l| l.invoke_preview_sound());
+    d.run(3 * SECOND);
+    assert!(!d.live(|l| l.get_previewing()), "it ends by itself");
+    d.live(|l| l.invoke_preview_sound());
+    d.close_settings();
+    assert_eq!(d.win.heard(), None, "and with its window");
+    d.open_settings();
+    assert_eq!(after(d, |l| l.invoke_choose_sound(0)).alert_sound, None);
+    d.live(|l| l.invoke_preview_sound());
+    assert_eq!(d.win.rung.get(), 3, "there is nothing to hear");
+});
+
+scenario!(the_users_own_sound, |d| {
+    d.open_settings();
+    d.live(|l| l.invoke_own_sound());
+    d.live(|l| l.invoke_own_sound());
+    assert_eq!(d.win.chooses.get(), 1, "one window for choosing is enough");
+    d.news(News::OwnSound(Ok(None)));
+    assert_eq!(d.kept().own_sound, None);
+    d.live(|l| l.invoke_own_sound());
+    assert_eq!(d.win.chooses.get(), 2);
+    d.news(News::OwnSound(Err("This file can't be played")));
+    assert_eq!(d.said(), "This file can't be played");
+    d.news(News::OwnSound(Ok(Some("Rooster.mp3".into()))));
+    let s = d.kept();
+    assert_eq!((s.alert_sound.as_deref(), s.own_sound.as_deref()), (Some(OWN_SOUND), Some("Rooster.mp3")));
+    assert_eq!(d.live(|l| (l.get_sound(), l.get_sounds().row_data(1))), (1, Some("Rooster.mp3".into())));
+});
+
+// ---- Shortcuts ----
+
+fn press(d: &Desk, k: Hotkey) {
+    d.news(News::Key(k));
+}
+
+fn row(d: &Desk, c: Command) -> (Vec<String>, String) {
+    let row = d.live(|l| l.get_shortcuts().row_data(c as usize)).unwrap();
+    (row.keys.iter().map(|k| k.to_string()).collect(), row.warning.to_string())
+}
+
+scenario!(recording_a_shortcut, |d| {
+    let plain = |key: u16| Hotkey { ctrl: false, alt: false, shift: false, win: false, key };
+    d.open_settings();
+    assert_eq!(row(d, Command::Restart).0, Vec::<String>::new());
+    d.live(|l| l.invoke_record(Command::Restart as i32));
+    assert_eq!(d.live(|l| l.get_recording()), Command::Restart as i32);
+    press(d, plain(0x11));
+    assert_eq!(d.live(|l| l.get_recording()), Command::Restart as i32, "only Ctrl so far");
+    press(d, Hotkey::ctrl_alt(b'R'.into()));
+    assert_eq!((d.live(|l| l.get_recording()), row(d, Command::Restart)), (-1, (vec!["Ctrl".into(), "Alt".into(), "R".into()], String::new())));
+    // Each reason to refuse one.
+    let refused = [
+        (plain(b'R'.into()), "Add Ctrl, Alt or Win"),
+        (Hotkey { alt: true, shift: true, ..plain(0x20) }, "Already used for Start / Pause"),
+    ];
+    for (key, why) in refused {
+        d.live(|l| l.invoke_record(Command::Restart as i32));
+        press(d, key);
+        assert_eq!(row(d, Command::Restart), (vec!["Ctrl".into(), "Alt".into(), "R".into()], why.into()));
+    }
+    d.live(|l| l.invoke_record(Command::Restart as i32));
+    press(d, plain(0x1B));
+    assert_eq!(row(d, Command::Restart).1, "", "Esc leaves everything as it was");
+    d.live(|l| l.invoke_record(Command::Restart as i32));
+    d.news(News::KeysLost);
+    assert_eq!(d.live(|l| l.get_recording()), -1);
+    press(d, Hotkey::ctrl_alt(b'X'.into()));
+    d.live(|l| l.invoke_record(Command::Stop as i32));
+    press(d, plain(0x08));
+    let s = d.kept();
+    assert_eq!((s.shortcuts[&Command::Restart], s.shortcuts[&Command::Stop]), (Some(Hotkey::ctrl_alt(b'R'.into())), None));
+    d.live(|l| l.invoke_record(77));
+    assert_eq!(d.live(|l| l.get_recording()), -1);
+});
+
+scenario!(a_shortcut_that_another_app_has, closed |d| {
+    d.win.keys_taken.set(true);
+    d.open();
+    d.open_settings();
+    assert_eq!(row(d, Command::Stop).1, "In use by another app");
+    assert!(d.log().contains("SHORTCUT-TAKEN"));
+    d.live(|l| l.invoke_record(Command::Follow as i32));
+    press(d, Hotkey::ctrl_alt(b'F'.into()));
+    assert_eq!(row(d, Command::Follow), (vec![], "In use by another app".into()));
+    // The other app has closed. Recording asks again for all of them.
+    d.win.keys_taken.set(false);
+    d.live(|l| l.invoke_record(Command::Follow as i32));
+    press(d, Hotkey::ctrl_alt(b'F'.into()));
+    assert_eq!((row(d, Command::Follow).1, d.kept().shortcuts[&Command::Follow]), (String::new(), Some(Hotkey::ctrl_alt(b'F'.into()))));
+});
+
+// ---- Clicks ----
+
+fn cell(s: &ClickSetup, m: Mode) -> ClickAction {
+    s.table(m).cell(Click::Shift, Column::Ready)
+}
+
+scenario!(clicks_can_be_changed_taken_back_and_reset, |d| {
+    d.open_settings();
+    let to_shape = |l: &Live| l.invoke_choose_click(Click::Shift as i32, Column::Ready as i32, ClickAction::SwitchShape as i32);
+    assert_eq!(cell(&after(d, to_shape).clicks, Mode::Timer), ClickAction::SwitchShape);
+    d.click((false, true));
+    assert_eq!(d.kept().shape, Shape::Disc);
+    d.live(|l| l.invoke_reset_row(Click::Shift as i32));
+    assert_eq!((cell(&d.kept().clicks, Mode::Timer), d.live(|l| l.get_undo_text())), (ClickAction::NoAction, "Actions reset".into()));
+    d.live(|l| l.invoke_undo());
+    assert_eq!((cell(&d.kept().clicks, Mode::Timer), d.live(|l| l.get_undo_text())), (ClickAction::SwitchShape, "".into()));
+    d.live(|l| l.invoke_reset_clicks(0));
+    d.run(6 * SECOND);
+    assert_eq!(d.live(|l| l.get_undo_text()), "", "the offer ends");
+    d.live(|l| l.invoke_undo());
+    assert_eq!(d.kept().clicks, ClickSetup::default());
+    // Places that no table has.
+    for (r, c, a) in [(-1, 0, 0), (4, 0, 0), (0, 3, 0), (0, 0, 8), (i32::MIN, i32::MAX, -1)] {
+        d.live(|l| l.invoke_choose_click(r, c, a));
+    }
+    d.live(|l| l.invoke_reset_row(4));
+    assert_eq!(d.kept().clicks, ClickSetup::default());
+});
+
+scenario!(clicks_for_each_mode_and_back_to_one_setup, |d| {
+    d.open_settings();
+    let choose = |a: ClickAction| move |l: &Live| l.invoke_choose_click(Click::Shift as i32, Column::Ready as i32, a as i32);
+    d.live(|l| l.invoke_choose_per_mode(true));
+    d.live(choose(ClickAction::Start));
+    d.live(|l| l.invoke_choose_tab(1));
+    let s = after(d, choose(ClickAction::Settings)).clicks;
+    assert_eq!((s.per_mode, cell(&s, Mode::Timer), cell(&s, Mode::Stopwatch)), (true, ClickAction::Start, ClickAction::Settings));
+    d.live(|l| l.invoke_choose_per_mode(false));
+    assert!(d.live(|l| l.get_ask_keep()) && d.kept().clicks.per_mode, "one of them would be lost");
+    d.live(|l| l.invoke_answer_keep(0));
+    assert!(!d.live(|l| l.get_ask_keep()) && d.kept().clicks.per_mode);
+    d.live(|l| l.invoke_reset_clicks(1));
+    assert_eq!(d.live(|l| l.get_undo_text()), "Both profiles reset");
+    d.live(|l| l.invoke_undo());
+    d.live(|l| l.invoke_choose_per_mode(false));
+    d.live(|l| l.invoke_answer_keep(2));
+    let s = d.kept().clicks;
+    assert_eq!((s.per_mode, cell(&s, Mode::Timer)), (false, ClickAction::Settings));
+    // Two equal setups need no question.
+    d.live(|l| l.invoke_choose_per_mode(true));
+    d.live(|l| l.invoke_choose_per_mode(false));
+    assert!(!d.live(|l| l.get_ask_keep()) && !d.kept().clicks.per_mode);
+});
+
+scenario!(quick_changes_are_written_once_and_the_last_one_counts, |d| {
+    d.open_settings();
+    d.live(|l| l.invoke_set_alert(9));
+    d.kept();
+    let before = std::fs::metadata(d.settings_file()).unwrap().modified().unwrap();
+    for n in 1..=30 {
+        d.live(|l| l.invoke_set_alert(n));
+        d.run(Duration::from_millis(20));
+    }
+    assert_eq!(std::fs::metadata(d.settings_file()).unwrap().modified().unwrap(), before, "not yet");
+    assert_eq!(d.kept().alert_secs, 30);
+});

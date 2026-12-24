@@ -38,6 +38,7 @@ thread_local! {
 /// A plain key message is not enough: a shortcut owned by another app never arrives as one.
 pub fn record(on: bool) {
     RECORDING.set(on);
+    pretend!(|d| drop(d));
     if on && HOOK.get().is_none() {
         let hook = unsafe {
             let me = GetModuleHandleW(None).unwrap_or_default();

@@ -1,0 +1,510 @@
+//! What is recorded, what is shown of it, what the user excludes or deletes, and data that cannot be read.
+//! The recording has its own thread and the real clock. So most scenarios read what an earlier time has left.
+
+use super::desk::{scenario, Desk, HOUR, MINUTE, SECOND};
+use crate::{
+    usage::{
+        store::{Break, Rest, RunInfo, Store},
+        AppRow, Report,
+    },
+    win::{hub::News, link, sqlite::Db},
+};
+use countlet_core::{
+    browser::Shown,
+    settings::{Keep, Unit},
+    usage::{Detail, Ended, Period},
+};
+use slint::Model;
+use std::{fs, time::Duration};
+use windows::Win32::{
+    Foundation::{HWND, LPARAM, WPARAM},
+    System::DataExchange::COPYDATASTRUCT,
+    UI::WindowsAndMessaging::*,
+};
+
+const MIN: i64 = 60_000;
+const DAY: i64 = 24 * 60 * MIN;
+
+/// An app, the minute at which it came to the front, for how many minutes, and what it showed.
+type Seed<'a> = (&'a str, i64, i64, Option<&'a str>);
+
+fn data(d: &Desk) -> std::path::PathBuf {
+    d.local().join("usage.db")
+}
+
+/// Leaves a database with these periods, in minutes of today.
+fn seed(d: &Desk, all: &[Seed]) {
+    d.use_real_clock();
+    let today = crate::win::clock::day_start();
+    let mut store = Store::open(&data(d)).unwrap();
+    let (mut runs, mut periods, mut details) = (Vec::new(), Vec::new(), Vec::new());
+    for (i, (app, at, mins, site)) in all.iter().enumerate() {
+        let (key, start) = (i as u64 + 1, today + at * MIN);
+        let stop = start + mins * MIN;
+        runs.push(RunInfo { id: key, exe: format!("{app}.exe"), name: app.to_uppercase(), opened: start, closed: Some(stop) });
+        periods.push(Period { key, start, stop, run: Some(key), ended: Ended::Switched });
+        if let Some(s) = site {
+            let shown = if s.is_empty() { Shown::Private } else { Shown::Site((*s).into()) };
+            details.push(Detail { key, period: key, start, stop, shown });
+        }
+    }
+    let locked = Break { kind: Rest::Locked, start: today - DAY, stop: Some(today - DAY + MIN) };
+    store.write(&runs, &periods, &details, &[locked]).unwrap();
+}
+
+/// Opens the page and waits for its figures.
+fn look(d: &Desk) {
+    d.open_settings();
+    d.live(|l| l.invoke_list_apps());
+    d.live(|l| l.invoke_list_sites());
+    d.live(|l| l.invoke_look_at_usage());
+    d.until("the figures are there", || d.live(|l| l.get_usage_total()) != "–");
+    d.until("the apps are known", || d.app().tracking.known.apps.borrow().iter().any(|r| r.recorded));
+}
+
+fn total(d: &Desk) -> String {
+    d.live(|l| l.get_usage_total()).into()
+}
+
+/// There are figures, and nothing is in them.
+fn is_empty(d: &Desk) -> bool {
+    total(d) != "–" && d.live(|l| l.get_usage_slices()).row_count() == 0
+}
+
+fn rows(d: &Desk) -> Vec<(String, String)> {
+    d.live(|l| l.get_report_rows()).iter().map(|r| (r.name.into(), r.time.into())).collect()
+}
+
+fn pair(a: &str, b: &str) -> (String, String) {
+    (a.into(), b.into())
+}
+
+// ---- Recording ----
+
+scenario!(recording_starts_only_when_it_is_wanted, |d| {
+    d.use_real_clock();
+    d.run(HOUR);
+    assert!(!data(d).exists(), "nothing is recorded unasked");
+    d.open_settings();
+    d.live(|l| l.invoke_set_usage(true));
+    d.until("the database is there", || data(d).exists());
+    assert!(d.kept().usage.on && d.live(|l| l.get_usage_trouble()).is_empty());
+    d.live(|l| l.invoke_set_usage(false));
+    assert!(!d.kept().usage.on);
+    // Again and again, faster than the recording can begin.
+    for i in 0..50 {
+        d.live(|l| l.invoke_set_usage(i % 2 == 0));
+    }
+    assert!(!d.kept().usage.on);
+    d.live(|l| l.invoke_set_usage(true));
+});
+
+scenario!(a_pause_ends_by_itself, |d| {
+    d.use_real_clock();
+    d.open_settings();
+    d.live(|l| l.invoke_set_usage(true));
+    d.live(|l| l.invoke_pause_usage(1));
+    assert!(!d.live(|l| l.get_usage_paused()).is_empty());
+    d.run(59 * MINUTE);
+    assert!(d.kept().usage.paused_until.is_some());
+    d.run(2 * MINUTE);
+    assert_eq!((d.kept().usage.paused_until, d.live(|l| l.get_usage_paused())), (None, "".into()));
+    d.live(|l| l.invoke_pause_usage(2));
+    // The user puts the clock two days ahead.
+    d.win.wall.set(d.win.wall.get() + 2 * DAY);
+    d.run(61 * SECOND);
+    assert_eq!(d.kept().usage.paused_until, None);
+    d.live(|l| l.invoke_pause_usage(1));
+    d.live(|l| l.invoke_pause_usage(0));
+    assert!(d.kept().usage.on && d.kept().usage.paused_until.is_none());
+});
+
+scenario!(turning_usage_off_turns_health_off, closed |d| {
+    d.prepare(|s| (s.usage.on, s.health.on, s.health.sleep.on) = (true, true, true));
+    d.open();
+    d.open_settings();
+    d.live(|l| l.invoke_set_usage(false));
+    let s = d.kept();
+    assert_eq!((s.usage.on, s.health.on, s.health.sleep.on), (false, false, false));
+    assert_eq!(d.live(|l| (l.get_care_on(), l.get_sleep_on())), (false, false));
+});
+
+/// The hidden window of the thread that records in this process.
+fn recorder() -> HWND {
+    let mut last = None;
+    while let Ok(w) = unsafe { FindWindowExW(None, last, link::TRACKER, None) } {
+        let mut id = 0;
+        unsafe { GetWindowThreadProcessId(w, Some(&mut id)) };
+        if id == std::process::id() {
+            return w;
+        }
+        last = Some(w);
+    }
+    panic!("nothing records");
+}
+
+scenario!(a_lock_and_sleep_are_written_down, |d| {
+    d.use_real_clock();
+    d.open_settings();
+    d.live(|l| l.invoke_set_usage(true));
+    d.until("the database is there", || data(d).exists());
+    let send = |message, w: u32| unsafe { SendMessageW(recorder(), message, Some(WPARAM(w as usize)), Some(LPARAM(0))) };
+    let kinds = || {
+        Db::open(&data(d)).and_then(|db| db.rows("SELECT kind FROM break WHERE stop IS NOT NULL ORDER BY start", &[], |r| r.text(0).unwrap()))
+    };
+    send(WM_WTSSESSION_CHANGE, WTS_SESSION_LOCK);
+    std::thread::sleep(Duration::from_millis(50));
+    send(WM_WTSSESSION_CHANGE, WTS_SESSION_UNLOCK);
+    send(WM_POWERBROADCAST, PBT_APMSUSPEND);
+    std::thread::sleep(Duration::from_millis(50));
+    send(WM_POWERBROADCAST, PBT_APMRESUMEAUTOMATIC);
+    send(WM_WTSSESSION_CHANGE, 999);
+    // Asking for anything writes what is in memory.
+    d.live(|l| l.invoke_set_usage(false));
+    d.until("both are written", || kinds().is_ok_and(|k| k == ["locked", "sleep"]));
+});
+
+scenario!(any_program_can_send_anything_as_a_browser, closed |d| {
+    d.prepare(|s| (s.usage.on, s.usage.sites) = (true, true));
+    d.use_real_clock();
+    d.open();
+    d.open_settings();
+    d.live(|l| l.invoke_look_at_usage());
+    d.until("it records", || data(d).exists());
+    let page = 0x436F_756E;
+    let send = |kind: usize, text: &[u8]| {
+        let c = COPYDATASTRUCT { dwData: kind, cbData: text.len() as u32, lpData: text.as_ptr() as _ };
+        unsafe { SendMessageW(recorder(), WM_COPYDATA, Some(WPARAM(77)), Some(LPARAM(&raw const c as isize))) };
+    };
+    let long = [b"a.exe\n".as_slice(), &[b'x'; 100_000]].concat();
+    for bad in [&b""[..], b"\n", b"a.exe", b"a.exe\n{", b"\xFF\n{\"is\":\"ask\"}", &long] {
+        send(page, bad);
+        send(12345, bad);
+    }
+    unsafe { SendMessageW(recorder(), WM_COPYDATA, Some(WPARAM(77)), Some(LPARAM(0))) };
+    send(page, br#"chrome.exe
+{"is":"site","site":"shop.example"}"#);
+    d.until("the browser is known", || !d.live(|l| l.get_browsers()).is_empty());
+    assert_eq!(d.app().tracking.known.browsers.borrow()[..], ["chrome.exe"]);
+    send(page + 1, b"");
+    d.until("it is gone", || d.live(|l| l.get_browsers()).is_empty());
+});
+
+scenario!(the_time_until_someone_counts_as_away, |d| {
+    d.open_settings();
+    for (typed, kept) in [(0, 1), (7, 7), (i32::MAX, countlet_core::settings::MAX_AWAY_MINS)] {
+        d.live(|l| l.invoke_set_away(typed));
+        assert_eq!(d.kept().usage.away_mins, kept);
+    }
+});
+
+// ---- Figures ----
+
+scenario!(the_figures_of_a_day_and_a_week, closed |d| {
+    seed(d, &[("a", 10, 60, None), ("b", 70, 30, None), ("a", 100, 15, None), ("b", 5 - 3 * 1440, 120, None)]);
+    d.open();
+    look(d);
+    assert_eq!((total(d).as_str(), d.live(|l| l.get_usage_visits())), ("1 h 45 min", "3".into()));
+    let slices: Vec<_> = d.live(|l| l.get_usage_slices()).iter().map(|s| (s.name.to_string(), s.share.to_string())).collect();
+    assert_eq!(slices, [pair("A", "71%"), pair("B", "29%")]);
+    d.live(|l| l.invoke_look_at_report());
+    d.until("the report is there", || rows(d).len() == 2);
+    assert_eq!(rows(d), [pair("A", "1 h 15 min"), pair("B", "30 min")]);
+    assert_eq!(d.live(|l| l.get_report_longest()), "1 h 45 min");
+    d.live(|l| l.invoke_choose_report_week(true));
+    d.until("the week is there", || d.live(|l| l.get_report_time()) != "–");
+    assert_eq!(rows(d), [pair("B", "2 h 30 min"), pair("A", "1 h 15 min")]);
+    let days: Vec<_> = d.live(|l| l.get_report_days()).iter().map(|x| x.part > 0.0).collect();
+    assert_eq!(days, [false, false, false, true, false, false, true]);
+    d.live(|l| l.invoke_choose_report_week(false));
+    assert_eq!(rows(d)[0].0, "A", "at once, without waiting");
+    d.draw();
+});
+
+scenario!(more_apps_than_there_is_room_for, closed |d| {
+    let names: Vec<_> = (0..40).map(|i| format!("app{i:02}")).collect();
+    let all: Vec<Seed> = names.iter().enumerate().map(|(i, n)| (n.as_str(), i as i64 * 10, 9 - i as i64 / 5, None)).collect();
+    seed(d, &all);
+    d.open();
+    look(d);
+    let slices = d.live(|l| l.get_usage_slices());
+    assert_eq!(slices.row_count(), 6);
+    assert_eq!(slices.row_data(5).unwrap().name, "Other (35 apps)");
+    let whole: f32 = slices.iter().map(|s| s.length).sum();
+    assert!((whole - 1.0).abs() < 0.01, "{whole}");
+    d.live(|l| l.invoke_look_at_report());
+    d.until("the report is there", || !rows(d).is_empty());
+    assert_eq!((rows(d).len(), rows(d)[29].0.as_str()), (30, "11 others"));
+});
+
+scenario!(the_ring_stands_still_under_the_mouse, closed |d| {
+    seed(d, &[("a", 10, 60, None)]);
+    d.open();
+    look(d);
+    d.live(|l| l.invoke_hold_usage(true));
+    let mut store = Store::open(&data(d)).unwrap();
+    store.forget_older(i64::MAX).unwrap();
+    d.live(|l| l.invoke_look_at_usage());
+    std::thread::sleep(Duration::from_millis(200));
+    d.run(SECOND);
+    assert_eq!(total(d), "1 h 0 min");
+    d.live(|l| l.invoke_hold_usage(false));
+    d.until("it is up to date", || is_empty(d));
+});
+
+// ---- Exclusions ----
+
+scenario!(earlier_data_of_an_excluded_app_is_hidden_and_deleted_on_request, closed |d| {
+    seed(d, &[("game", 0, 60, None), ("work", 60, 30, None)]);
+    d.open();
+    look(d);
+    d.live(|l| l.invoke_check_rules(0, "GAME.exe".into(), "".into()));
+    assert_eq!(d.live(|l| l.get_rules_matches()), "These rules match 1 app you have already recorded.");
+    d.live(|l| l.invoke_save_rules("GAME.exe".into(), "".into()));
+    d.until("it asks", || !d.question().is_empty());
+    assert_eq!(d.question(), "Delete the earlier data too?");
+    d.answer(2);
+    d.until("it is hidden", || total(d) == "30 min");
+    d.live(|l| l.invoke_save_rules("".into(), "".into()));
+    d.until("it is still there", || total(d) == "1 h 30 min");
+    d.live(|l| l.invoke_save_rules("ga*".into(), "".into()));
+    d.until("it asks", || !d.question().is_empty());
+    d.answer(1);
+    d.until("it is hidden", || total(d) == "30 min");
+    d.live(|l| l.invoke_save_rules("".into(), "".into()));
+    d.until("it is deleted", || d.app().tracking.known.apps.borrow().iter().all(|r| r.app.exe != "game.exe") || {
+        d.live(|l| l.invoke_list_apps());
+        false
+    });
+    d.live(|l| l.invoke_look_at_usage());
+    d.until("the figures are there", || total(d) == "30 min");
+    assert_eq!(d.question(), "");
+});
+
+scenario!(a_rule_for_everything_is_asked_about_and_a_faulty_one_is_not_saved, |d| {
+    d.open_settings();
+    for faulty in ["/(a/", "ok.exe\n/[/", "/a{99999999}/"] {
+        d.live(|l| l.invoke_check_rules(0, faulty.into(), "".into()));
+        assert!(!d.live(|l| l.get_rules_fault()).is_empty(), "{faulty}");
+        d.live(|l| l.invoke_save_rules(faulty.into(), "".into()));
+        assert_eq!(d.kept().usage.hidden_apps.text(), "", "{faulty}");
+    }
+    d.live(|l| l.invoke_save_rules("".into(), "a.example\n*".into()));
+    assert_eq!(d.question(), "Exclude every website?");
+    d.answer(0);
+    assert_eq!(d.kept().usage.hidden_sites.text(), "");
+    d.live(|l| l.invoke_save_rules("".into(), "a.example\n*".into()));
+    d.answer(1);
+    assert_eq!(d.kept().usage.hidden_sites.text(), "a.example\n*");
+    d.live(|l| l.invoke_save_rules("b.exe".into(), "a.example\n*".into()));
+    assert_eq!((d.question(), d.kept().usage.hidden_apps.text()), (String::new(), "b.exe"), "it was answered already");
+    let long = "x".repeat(5_000) + "\n";
+    d.live(|l| l.invoke_check_rules(1, "".into(), long.repeat(20).into()));
+    d.draw();
+});
+
+scenario!(rules_are_added_from_the_lists, closed |d| {
+    seed(d, &[("game", 0, 9, None), ("web", 9, 9, Some("shop.example"))]);
+    d.open();
+    look(d);
+    d.until("the sites are known", || d.app().tracking.known.sites.borrow().len() == 1);
+    d.live(|l| l.invoke_check_rules(1, "".into(), "".into()));
+    let i = d.live(|l| l.get_apps()).iter().position(|a| a.file == "game.exe").unwrap() as i32;
+    assert_eq!(d.live(|l| l.invoke_add_rule(0, i, "a.exe".into())), "a.exe\ngame.exe\n");
+    assert_eq!(d.live(|l| l.invoke_add_rule(1, 0, "".into())), "shop.example\n");
+    assert_eq!(d.live(|l| l.invoke_add_rule(1, 0, "shop.example".into())), "shop.example", "not twice");
+    for none in [-1, 9999, i32::MIN] {
+        assert_eq!(d.live(|l| l.invoke_add_rule(0, none, "a.exe".into())), "a.exe");
+    }
+});
+
+// ---- Websites, private windows and AI apps ----
+
+scenario!(websites_are_saved_only_after_a_yes_and_offered_for_deletion, closed |d| {
+    seed(d, &[("web", 0, 20, Some("shop.example")), ("web", 20, 10, Some(""))]);
+    d.open();
+    look(d);
+    d.live(|l| l.invoke_set_save_sites(true));
+    assert_eq!(d.question(), "Save visited websites?");
+    d.answer(0);
+    assert!(!d.kept().usage.sites);
+    d.live(|l| l.invoke_set_ai_sites(true));
+    assert!(!d.kept().usage.ai.sites, "nothing to share");
+    d.live(|l| l.invoke_set_save_sites(true));
+    d.answer(1);
+    d.live(|l| l.invoke_set_ai_sites(true));
+    let u = d.kept().usage;
+    assert!(u.sites && u.ai.sites && !u.private);
+    d.live(|l| l.invoke_set_save_sites(false));
+    let u = d.kept().usage;
+    assert!(!u.sites && !u.ai.sites, "it is not shared silently next time");
+    d.until("it offers to delete", || !d.question().is_empty());
+    assert_eq!((d.question().as_str(), d.live(|l| l.get_usage_second())), ("Delete saved websites?", "Keep".into()));
+    d.answer(1);
+    d.until("they are gone", || d.app().tracking.known.sites.borrow().is_empty());
+    d.until("the time of the browser stays", || total(d) == "30 min");
+    let left = Db::open(&data(d)).unwrap().rows("SELECT * FROM detail", &[], |_| ()).map(|r| r.len());
+    assert_eq!(left.ok(), Some(1), "the private time was not meant");
+});
+
+scenario!(turned_on_again_before_the_offer_came, closed |d| {
+    seed(d, &[("web", 0, 20, Some(""))]);
+    d.prepare(|s| s.usage.private = true);
+    d.open();
+    look(d);
+    d.live(|l| l.invoke_set_save_private(false));
+    d.live(|l| l.invoke_set_save_private(true));
+    d.answer(1);
+    std::thread::sleep(Duration::from_millis(300));
+    d.run(SECOND);
+    assert_eq!((d.question(), d.kept().usage.private), (String::new(), true));
+});
+
+scenario!(browsers_can_reach_countlet_only_while_it_is_wanted, |d| {
+    d.use_real_clock();
+    let link = d.local().join("Browser\\chromium.json");
+    d.open_settings();
+    d.live(|l| l.invoke_set_usage(true));
+    assert!(!link.exists());
+    d.live(|l| l.invoke_set_save_sites(true));
+    d.answer(1);
+    let told: serde_json::Value = serde_json::from_slice(&fs::read(&link).unwrap()).unwrap();
+    assert_eq!(told["path"], std::env::current_exe().unwrap().display().to_string());
+    d.live(|l| l.invoke_look_for_browsers());
+    let extension = d.local().join("Browser\\Extension");
+    let manifest: serde_json::Value = serde_json::from_slice(&fs::read(extension.join("manifest.json")).unwrap()).unwrap();
+    assert!(manifest["version"].is_string());
+    d.news(News::Usage(Report::Browsers(vec!["chrome.exe".into(), "msedge.exe".into()])));
+    assert!(d.live(|l| l.get_browsers()).contains(", "));
+    d.live(|l| l.invoke_copy(1));
+    assert_eq!(d.win.clipboard.take(), Some(extension.display().to_string()));
+    d.live(|l| l.invoke_open_extension_folder());
+    assert_eq!(d.win.opened.take(), [extension.display().to_string()]);
+    d.live(|l| l.invoke_set_usage(false));
+    assert!(!link.exists());
+    assert_eq!(d.live(|l| l.get_browsers()), "");
+});
+
+scenario!(ai_apps_are_allowed_only_after_a_yes, |d| {
+    d.open_settings();
+    d.live(|l| l.invoke_set_ai(true));
+    d.answer(0);
+    assert!(!d.kept().usage.ai.on);
+    d.live(|l| l.invoke_set_ai(true));
+    d.answer(1);
+    assert!(d.kept().usage.ai.on);
+    d.live(|l| l.invoke_look_at_ai());
+    assert_eq!(d.live(|l| l.get_ai_read()), "No AI app has read your usage yet");
+    d.live(|l| l.invoke_copy(2));
+    let setup: serde_json::Value = serde_json::from_str(&d.win.clipboard.take().unwrap()).unwrap();
+    assert!(setup.to_string().contains("--mcp"), "{setup}");
+    d.live(|l| l.invoke_copy(77));
+    assert_eq!(d.win.clipboard.take(), None);
+    d.live(|l| l.invoke_set_ai(false));
+    assert!(!d.kept().usage.ai.on);
+});
+
+// ---- Keeping and deleting ----
+
+scenario!(keeping_less_is_asked_about_and_keeping_more_is_not, closed |d| {
+    seed(d, &[("old", -40 * 1440, 60, None), ("new", 5, 60, None)]);
+    d.open();
+    look(d);
+    d.live(|l| l.invoke_set_keep(1, 1));
+    assert_eq!(d.question(), "Delete older data now?");
+    d.answer(0);
+    let before = d.kept().usage.keep;
+    d.live(|l| l.invoke_set_keep(i32::MAX, 0));
+    d.answer(1);
+    assert_ne!(d.kept().usage.keep, before);
+    d.live(|l| l.invoke_set_keep(1, 0));
+    d.answer(1);
+    d.until("the old one is gone", || d.app().tracking.known.apps.borrow().iter().all(|r| r.app.exe != "old.exe") || {
+        d.live(|l| l.invoke_list_apps());
+        false
+    });
+    d.live(|l| l.invoke_set_keep(2, 9));
+    assert_eq!((d.kept().usage.keep, d.question()), (Keep::Forever, String::new()));
+    d.live(|l| l.invoke_set_keep(-5, 0));
+    d.answer(1);
+    assert_eq!(d.kept().usage.keep, Keep::For(1, Unit::Days));
+});
+
+scenario!(everything_is_deleted_or_it_says_that_it_could_not, closed |d| {
+    seed(d, &[("a", 0, 60, Some("shop.example"))]);
+    d.open();
+    look(d);
+    let held = Db::open(&data(d)).unwrap();
+    held.run("BEGIN IMMEDIATE", &[]).unwrap();
+    d.live(|l| l.invoke_delete_usage());
+    d.answer(1);
+    d.until("it says so", || d.said() == "Couldn't delete the usage data");
+    held.run("ROLLBACK", &[]).unwrap();
+    drop(held);
+    d.live(|l| l.invoke_delete_usage());
+    d.answer(1);
+    d.until("nothing is left", || is_empty(d));
+    for f in fs::read_dir(d.local()).unwrap().flatten().filter(|f| f.path().is_file()) {
+        let bytes = fs::read(f.path()).unwrap();
+        assert!(!bytes.windows(12).any(|w| w == b"shop.example"), "{:?}", f.path());
+    }
+});
+
+// ---- Data that cannot be read ----
+
+scenario!(a_damaged_database_is_set_aside_and_recording_goes_on, closed |d| {
+    seed(d, &[("a", 0, 60, None)]);
+    fs::write(data(d), [b"SQLite format 3\0".as_slice(), &[0xAB; 9000]].concat()).unwrap();
+    d.prepare(|s| s.usage.on = true);
+    d.open();
+    d.run(5 * SECOND);
+    d.open_settings();
+    d.live(|l| l.invoke_look_at_usage());
+    d.until("a new one is there", || fs::read(data(d)).is_ok_and(|b| b.len() > 100 && b[100] != 0xAB));
+    d.run(5 * SECOND);
+    assert_eq!(d.card_name(), countlet_core::health::Problem::UsageDamaged.title());
+    d.answer_card(false);
+    assert_eq!(d.live(|l| l.get_usage_trouble()), "");
+    let aside = fs::read_dir(d.local()).unwrap().flatten().any(|f| f.file_name().to_string_lossy().contains("damaged"));
+    assert!(aside);
+});
+
+scenario!(a_database_of_a_later_version_is_left_alone, closed |d| {
+    seed(d, &[("a", 0, 60, None)]);
+    Db::open(&data(d)).unwrap().run("PRAGMA user_version = 99", &[]).unwrap();
+    d.prepare(|s| s.usage.on = true);
+    d.open();
+    d.run(5 * SECOND);
+    d.open_settings();
+    d.live(|l| l.invoke_look_at_usage());
+    d.until("it says so", || d.live(|l| l.get_usage_trouble()).contains("newer version"));
+    assert_eq!(d.live(|l| l.get_usage_empty()), "Couldn't load your usage");
+    d.close();
+    assert_eq!(Db::open(&data(d)).unwrap().number("SELECT COUNT(*) FROM focus", &[]).unwrap(), Some(1));
+});
+
+scenario!(answers_that_come_late_find_nobody, closed |d| {
+    seed(d, &[("a", 0, 60, None)]);
+    d.open();
+    for _ in 0..5 {
+        look(d);
+        d.live(|l| l.invoke_choose_report_week(true));
+        d.live(|l| l.invoke_choose_report_week(false));
+        d.live(|l| l.invoke_look_at_nights());
+        d.close_settings();
+    }
+    d.live_free_reports();
+    d.close();
+    d.open();
+    look(d);
+    assert_eq!(total(d), "1 h 0 min");
+});
+
+impl Desk {
+    /// Reports that fit nothing on the screen.
+    fn live_free_reports(&self) {
+        let none: Vec<AppRow> = Vec::new();
+        let all = [Report::Apps(none), Report::Spent(vec![1; 90]), Report::Nights(Vec::new()), Report::PillOver, Report::Cover(None)];
+        all.into_iter().for_each(|r| self.news(News::Usage(r)));
+    }
+}

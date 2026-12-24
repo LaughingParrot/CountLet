@@ -1,5 +1,22 @@
 //! Everything that talks to Windows.
 
+/// In the tests of the whole app, `win::pretend` answers instead of Windows. Otherwise this is nothing.
+macro_rules! pretend {
+    (|$d:ident| $answer:expr) => {
+        #[cfg(test)]
+        if let Some($d) = $crate::win::pretend::here() {
+            return $answer;
+        }
+    };
+    // Windows is still asked as well.
+    (also |$d:ident| $note:expr) => {
+        #[cfg(test)]
+        if let Some($d) = $crate::win::pretend::here() {
+            $note;
+        }
+    };
+}
+
 pub mod audible;
 pub mod bars;
 pub mod clipboard;
@@ -15,6 +32,8 @@ pub mod hush;
 pub mod media;
 pub mod mic;
 pub mod own_sound;
+#[cfg(test)]
+pub mod pretend;
 pub mod program;
 pub mod single;
 pub mod sound;

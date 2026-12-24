@@ -22,6 +22,14 @@ cargo test --workspace
 cargo clippy --workspace --all-targets
 ```
 
+This takes a few seconds and needs no mouse, no keyboard and no waiting. There are three kinds of tests:
+
+- **Rules**, beside the code they test, mostly in `countlet-core`.
+- **Scenarios** in `crates/countlet/src/scenarios`. Each one runs the whole app in a process of its own, with made-up time, screens and input, and with its own folders and registry. A week with the computer asleep takes less than a second. `desk.rs` has everything a scenario can do.
+- **The real program** in `crates/countlet/tests/real.rs`: how it starts and ends, and what browsers and AI apps start. These are left out while your own Countlet is open.
+
+A new feature or a fix gets a scenario if a user would notice it. In code that talks to Windows, `pretend!` gives the answer of the pretended Windows. It is not part of the finished program.
+
 The interface can be drawn without opening a window. The pictures go to `target/pictures`:
 
 ```

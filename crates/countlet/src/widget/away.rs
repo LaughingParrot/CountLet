@@ -140,6 +140,7 @@ impl Away {
         }
         let (r, far, margin) = (stage.body.shape(), stage.body.px(FAR), stage.body.px(12.0));
         let Some(area) = nearest(r, &window::work_areas()) else { return };
+        pretend!(|d| d.sought.set(d.sought.get() + 1));
         let looks = std::thread::Builder::new().name("quiet place".into()).spawn(move || {
             let small = |v: i32| v / SMALLER;
             let Some((pixels, width)) = bars::picture_of(area, SMALLER) else { return };
