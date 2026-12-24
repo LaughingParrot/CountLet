@@ -1,0 +1,132 @@
+import { Theme } from "theme.slint";
+import { Live } from "live.slint";
+import { CloseCross, DropDown, Label, TextButton, TextField } from "controls.slint";
+import { Overlay, ScrollMark, Sheet } from "overlay.slint";
+
+// The saved data as it is, table by table.
+export component SavedData inherits Rectangle {
+    callback done();
+    property <int> picked: -1;
+    property <string> place: Live.data-place;
+    changed place => { picked = -1; list.content-y = 0px; }
+    init => { Live.open-data(0); }
+    function leave() { Live.close-data(); done(); }
+
+    Overlay {
+        done => { root.leave(); }
+        Sheet {
+            width: min(root.width - 40px, 800px);
+            height: min(root.height - 40px, 600px);
+            Label { x: 24px; y: 20px; text: "Saved data"; font-size: 19px; strong: true; }
+            CloseCross { x: parent.width - self.width - 14px; y: 14px; clicked => { root.leave(); } }
+            Label { x: 24px; y: 48px; text: "Everything CountLet has saved about your usage, exactly as it is in the database."; font-size: 13px; color: Theme.text2; }
+            DropDown { x: 24px; y: 78px; width: 130px; choices: Live.data-tables; current: Live.data-table; chosen(i) => { picked = -1; Live.open-data(i); } }
+            Label { x: 168px; y: 84px; width: parent.width - 192px; text: Live.data-about; font-size: 12.5px; color: Theme.text2; overflow: elide; }
+
+            Rectangle {
+                x: 24px;
+                y: 120px;
+                width: parent.width - 48px;
+                height: parent.height - 120px - 64px;
+                border-radius: 6px;
+                background: Theme.box;
+                clip: true;
+                property <length> wide: self.width - 32px;
+                for c in Live.data-columns: Label { x: 14px + c.from * wide; y: 0px; height: 30px; width: c.width * wide - 8px; text: c.name; font-size: 12px; strong: true; color: Theme.text2; overflow: elide; }
+                Rectangle { y: 30px; height: 1px; background: Theme.line; }
+                list := Flickable {
+                    y: 31px;
+                    height: parent.height - 31px;
+                    content-height: Live.data-rows.length * 26px + 6px;
+                    for r[i] in Live.data-rows: Rectangle {
+                        y: 3px + i * 26px;
+                        height: 26px;
+                        width: list.width;
+                        Rectangle { x: 5px; width: parent.width - 14px; border-radius: 4px; background: picked == i ? Theme.picked : touch.has-hover ? Theme.picked.with-alpha(0.05) : transparent; }
+                        for text[j] in r.cells: Label {
+                            x: 14px + Live.data-columns[j].from * wide;
+                            width: Live.data-columns[j].width * wide - 8px;
+                            text: text;
+                            font-family: "Consolas";
+                            font-size: 12px;
+                            overflow: elide;
+                        }
+                        touch := TouchArea { clicked => { picked = picked == i ? -1 : i; } }
+                    }
+                }
+                ScrollMark { x: parent.width - 7px; y: 34px; height: parent.height - 40px; content: list.content-height; at: list.content-y; }
+            }
+
+            TextButton { x: 24px; y: parent.height - 48px; text: "Save as CSV…"; enabled: Live.data-rows.length > 0; clicked => { Live.save-data(); } }
+            TextButton { x: 146px; y: parent.height - 48px; text: "Delete entry"; enabled: picked >= 0; clicked => { Live.delete-data(picked); } }
+            Label { x: 268px; y: parent.height - 42px; width: newer.x - 280px; horizontal-alignment: right; text: Live.data-place; font-size: 12.5px; color: Theme.text2; overflow: elide; }
+            newer := TextButton { x: older.x - self.width - 6px; y: parent.height - 48px; text: "Newer"; enabled: Live.data-back; clicked => { Live.go-in-data(-1); } }
+            older := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Older"; enabled: Live.data-on; clicked => { Live.go-in-data(1); } }
+        }
+    }
+}
+
+// The parts of websites whose time is counted by itself.
+export component Addresses inherits Rectangle {
+    callback done();
+    property <string> wrong;
+    Overlay {
+        has-field: true;
+        focus-field => { field.focus(); }
+        done => { root.done(); }
+        Sheet {
+            width: 500px;
+            height: min(root.height - 40px, 470px);
+            Label { x: 24px; y: 20px; text: "Tracked addresses"; font-size: 17px; strong: true; }
+            CloseCross { x: parent.width - self.width - 14px; y: 14px; clicked => { root.done(); } }
+            Label { x: 24px; y: 47px; text: "Their time appears under the website in the usage report, from now on."; font-size: 13px; color: Theme.text2; }
+            field := TextField {
+                function add() {
+                    wrong = Live.track-address(self.text);
+                    if (wrong == "") { self.text = ""; }
+                }
+                x: 24px;
+                y: 79px;
+                width: parent.width - 48px - 68px;
+                hint: "A website and a part of it, such as youtube.com/shorts";
+                edited => { wrong = ""; }
+                accepted => { add(); }
+                TextButton { x: parent.width + 8px; width: 60px; text: "Add"; main: true; enabled: field.text != ""; clicked => { field.add(); } }
+            }
+            Rectangle {
+                x: 24px;
+                y: 120px;
+                width: parent.width - 48px;
+                height: parent.height - 120px - 132px;
+                border-radius: 6px;
+                background: Theme.box;
+                clip: true;
+                if Live.addresses.length == 0: Label { text: "No addresses yet"; font-size: 13px; color: Theme.text2; }
+                list := Flickable {
+                    content-height: Live.addresses.length * 38px + 8px;
+                    for a[i] in Live.addresses: Rectangle {
+                        x: 14px;
+                        y: 4px + i * 38px;
+                        width: list.width - 26px;
+                        height: 38px;
+                        Label { x: 0px; width: parent.width - 40px; text: a; overflow: elide; }
+                        CloseCross { x: parent.width - self.width; accessible-label: "Remove this address"; clicked => { Live.untrack-address(i); } }
+                    }
+                }
+                ScrollMark { x: parent.width - 7px; y: 3px; height: parent.height - 6px; content: list.content-height; at: list.content-y; }
+            }
+            Label {
+                x: 24px;
+                y: parent.height - 122px;
+                width: parent.width - 48px;
+                height: 66px;
+                vertical-alignment: top;
+                text: wrong != "" ? wrong : "Everything below an address counts too. What follows a ? or # is ignored, so single videos can't be told apart. Your browser compares the addresses itself. CountLet never learns any other address, and nothing from private windows.";
+                font-size: 12.5px;
+                color: wrong != "" ? Theme.danger : Theme.text2;
+                wrap: word-wrap;
+            }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Done"; clicked => { root.done(); } }
+        }
+    }
+}

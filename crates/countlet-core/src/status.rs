@@ -92,12 +92,17 @@ pub fn recorded_text(ms: i64, visits: u32) -> String {
 
 /// `left` is the rest of the pause in seconds.
 pub fn paused_text(left: u64, local_secs_of_day: u32) -> String {
+    format!("Paused {}", until_text(left, local_secs_of_day))
+}
+
+/// "until 7:45 PM". `left` is in seconds, and at most a day.
+pub fn until_text(left: u64, local_secs_of_day: u32) -> String {
     let end = u64::from(local_secs_of_day) + left;
-    // The clock has moved on a little since the pause was set to end at midnight.
-    if end + 60 >= 24 * 3600 {
-        "Paused until tomorrow".into()
+    // The clock has moved on a little since it was set to end at midnight.
+    if (24 * 3600 - 60..=24 * 3600).contains(&end) {
+        "until tomorrow".into()
     } else {
-        format!("Paused until {}", clock_text(end))
+        format!("until {}", clock_text(end))
     }
 }
 
@@ -131,6 +136,7 @@ mod tests {
         assert_eq!(paused_text(3600, 16 * 3600 + 29 * 60), "Paused until 5:29 PM");
         assert_eq!(paused_text(3600, 23 * 3600), "Paused until tomorrow");
         assert_eq!(paused_text(3590, 23 * 3600), "Paused until tomorrow");
+        assert_eq!(until_text(3 * 3600, 23 * 3600), "until 2:00 AM", "past midnight");
     }
 
     const NOON: u32 = 12 * 3600;

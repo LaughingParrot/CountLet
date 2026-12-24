@@ -14,7 +14,7 @@ use crate::{
         figures::{Figures, Reach},
         store::{KnownApp, Rows},
     },
-    AppEntry, CardWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, IconKind, LimitRow, Live, PanelWindow,
+    AppEntry, CardWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, DataRow, IconKind, LimitRow, Live, PanelWindow,
     SettingsWindow, ShortcutRow, SpentWindow, WidgetState, WidgetWindow,
 };
 use countlet_core::{
@@ -147,7 +147,7 @@ fn pictures() {
         l.set_report_kind(0);
         s.set_page(4);
         c.take(&name("before-rules"));
-        c.click(780.0, 598.0);
+        c.click(780.0, 661.0);
         c.take(&name("rules"));
         c.click(297.0, 141.0);
         c.take(&name("rules-sites"));
@@ -283,6 +283,61 @@ fn pictures_of_websites_in_the_panel() {
         // On the name of the browser, the first in the list.
         paper.dispatch_event(WindowEvent::PointerMoved { position: LogicalPosition::new(230.0, 458.0) });
         take_sharp(&paper, &format!("web-panel-{look}-sites"), PANEL);
+    }
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_usage_tracking() {
+    let paper = sharp_paper();
+    let c = |x: f32, y: f32| {
+        let (position, button) = (LogicalPosition::new(x, y), PointerEventButton::Left);
+        paper.dispatch_event(WindowEvent::PointerPressed { position, button });
+        paper.dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    let s = SettingsWindow::new().unwrap();
+    let l = s.global::<Live>();
+    l.set_usage_on(true);
+    l.set_save_sites(true);
+    l.set_usage_today("Recorded today: 4 h 34 min, 11 visits".into());
+    l.set_browsers("Google Chrome".into());
+    l.set_excepted_text("2 rules".into());
+    l.set_away_mins(5);
+    l.set_keep_count(1);
+    l.set_keep_unit(2);
+    l.on_pause_end(|_, _| "Until 7:45 PM".into());
+    let strings = |all: &[&str]| ModelRc::new(VecModel::from(all.iter().map(|s| (*s).into()).collect::<Vec<slint::SharedString>>()));
+    l.set_addresses(strings(&["video.example/shorts", "docs.example/team/plans"]));
+    l.set_addresses_text("video.example/shorts, docs.example/team/plans".into());
+    let columns = [("id", 0.0, 0.1), ("start", 0.1, 0.26), ("stop", 0.36, 0.26), ("run", 0.62, 0.25), ("ended", 0.87, 0.13)];
+    let columns = columns.map(|(name, from, width)| DataColumn { name: name.into(), from, width });
+    let row = |i: i32| {
+        let (start, stop) = (format!("2026-12-24 11:{:02}:07.915", 59 - i), format!("2026-12-24 11:{:02}:52.040", 59 - i));
+        DataRow { cells: strings(&[&(812 - i).to_string(), &start, &stop, "31 (chrome.exe)", "switched"]) }
+    };
+    l.set_data_tables(strings(&["focus", "detail", "text", "app", "run", "break", "night"]));
+    l.set_data_about("Each time an app was in front, and why that ended. Without a run: not recorded.".into());
+    l.set_data_columns(ModelRc::new(VecModel::from(columns.to_vec())));
+    l.set_data_rows(ModelRc::new(VecModel::from((0..50).map(row).collect::<Vec<_>>())));
+    l.set_data_place("1 to 50 of 812".into());
+    l.set_data_on(true);
+    s.show().unwrap();
+    resize(&paper, SIZE);
+    for dark in [true, false] {
+        s.set_dark(dark);
+        let name = |what: &str| format!("usage-{what}-{}", if dark { "dark" } else { "light" });
+        s.set_page(4);
+        take_sharp(&paper, &name("page"), SIZE);
+        c(790.0, 280.0);
+        take_sharp(&paper, &name("pause"), SIZE);
+        c(800.0, 480.0);
+        take_sharp(&paper, &name("addresses"), SIZE);
+        c(5.0, 5.0);
+        s.set_page(0);
+        s.set_page(6);
+        c(800.0, 383.0);
+        take_sharp(&paper, &name("data"), SIZE);
+        c(5.0, 5.0);
     }
 }
 
@@ -660,7 +715,7 @@ fn typing_starts_at_once() {
     };
     s.set_page(4);
     draw();
-    c.click(780.0, 598.0);
+    c.click(780.0, 661.0);
     draw();
     typed("ab*");
     assert_eq!(*seen.borrow(), "ab*|");

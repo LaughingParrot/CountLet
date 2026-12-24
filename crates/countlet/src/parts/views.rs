@@ -35,6 +35,11 @@ impl Views {
         window::handle(s.as_ref()?.window()).filter(|h| window::is_open(*h))
     }
 
+    /// Something is open, but the user cannot see it.
+    pub fn hidden(&self) -> bool {
+        self.panel.borrow().is_none() && self.settings.borrow().is_some() && self.settings_in_view().is_none()
+    }
+
     /// Brings everything they show up to date.
     pub fn fill(&self) {
         self.outdated.send(());

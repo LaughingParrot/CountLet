@@ -2,7 +2,7 @@
 
 use super::{
     clip::Clip,
-    pause_until,
+    connect_pauses, pause_length, pause_until,
     questions::{Question, Questions},
     Page,
 };
@@ -77,7 +77,7 @@ fn allow(which: &Details) -> Question {
     match which {
         Details::Private => Question::new(
             "Track private browsing time?",
-            "CountLet records when a private window is in use, but never which website.",
+            "CountLet records when a private window is in use, but never what is in it.",
             "Track",
         ),
         Details::Sites => Question::new(
@@ -132,12 +132,18 @@ impl UsagePage {
             p.tracking.ask_figures(Reach::Today);
         }));
         l.on_look_at_usage(self.me.call(|p| {
-            p.tracking.ask_figures(Reach::Today);
             if p.tracking.known.apps.borrow().is_empty() {
                 p.tracking.ask(Ask::Apps);
             }
         }));
         l.on_pause_usage(self.me.link(|p, how| p.tracking.change(|u| u.paused_until = pause_until(how))));
+        let f = self.me.link(|p, long| {
+            if let Some(ms) = pause_length(long) {
+                p.tracking.change(|u| u.paused_until = Some(clock::utc() + ms));
+            }
+        });
+        l.on_pause_usage_for(move |h, m| f((h, m)));
+        connect_pauses(l);
         l.on_set_away(self.me.link(|p, n: i32| {
             p.tracking.change(|u| u.away_mins = n.clamp(1, MAX_AWAY_MINS.into()) as u8);
         }));

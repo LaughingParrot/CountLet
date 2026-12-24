@@ -3,6 +3,7 @@ import { Live, AppEntry, NightRow } from "live.slint";
 import { DropDown, DurationBoxes, Icon, IconButton, Label, TextButton, TextField, TimeBoxes, Toggle } from "controls.slint";
 import { Page, Row } from "page.slint";
 import { Overlay, ScrollMark, Sheet } from "overlay.slint";
+import { PauseRow } from "pause.slint";
 
 component Heading inherits Label {
     x: 0px;
@@ -107,15 +108,14 @@ export component Reminders inherits Page {
         TextButton { x: parent.width - self.width; y: 15px; text: "Add limit"; enabled: on; clicked => { add-limit(); } }
     }
     Heading { y: after + 74px; text: "DO NOT DISTURB"; }
-    Row {
-        property <bool> any: on || Live.sleep-on;
+    PauseRow {
         y: after + 91px;
         name: "Pause all reminders";
-        detail: Live.care-paused != "" ? Live.care-paused : "Including the ones about bedtime";
-        enabled: any;
-        if Live.care-paused == "": TextButton { x: parent.width - self.width - 118px; y: 15px; text: "For 1 hour"; enabled: any; clicked => { Live.pause-care(1); } }
-        if Live.care-paused == "": TextButton { x: parent.width - self.width; y: 15px; width: 112px; text: "Until tomorrow"; enabled: any; clicked => { Live.pause-care(2); } }
-        if Live.care-paused != "": TextButton { x: parent.width - self.width; y: 15px; text: "Resume"; enabled: any; clicked => { Live.pause-care(0); } }
+        about: "Including the ones about bedtime";
+        paused: Live.care-paused;
+        enabled: on || Live.sleep-on;
+        pause(how) => { Live.pause-care(how); }
+        pause-for(h, m) => { Live.pause-care-for(h, m); }
     }
     Row {
         property <bool> any: on || Live.sleep-on;

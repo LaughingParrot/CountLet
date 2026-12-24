@@ -19,8 +19,18 @@ const LONGEST_PATH: usize = 400;
 pub enum Shown {
     /// Such as `video.example`, or `video.example/shorts` if the user has named that part of it.
     Site(String),
-    /// A private window, or one of which CountLet cannot tell.
+    /// A private window. Nothing is known of what is in it.
     Private,
+}
+
+impl Shown {
+    /// Without the part of the site.
+    pub fn whole(&self) -> Shown {
+        match self {
+            Shown::Site(name) => Shown::Site(host(name).to_owned()),
+            Shown::Private => Shown::Private,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,6 +182,39 @@ pub fn typed_address(text: &str) -> Option<String> {
     Some(if path.is_empty() { site } else { format!("{site}/{path}") })
 }
 
+/// What a browser calls its private windows, and its own short name.
+const PRIVATE: [(&str, &str, &str); 7] = [
+    ("chrome.exe", "Incognito", "Chrome"),
+    ("chromium.exe", "Incognito", "Chromium"),
+    ("msedge.exe", "InPrivate", "Edge"),
+    ("firefox.exe", "Private Window", "Firefox"),
+    ("brave.exe", "Private Window", "Brave"),
+    ("opera.exe", "Private Window", "Opera"),
+    ("vivaldi.exe", "Private Window", "Vivaldi"),
+];
+
+/// Whether this is a browser that CountLet knows.
+pub fn is_browser(exe: &str) -> bool {
+    PRIVATE.iter().any(|(e, ..)| e.eq_ignore_ascii_case(exe))
+}
+
+/// "Incognito (Chrome)". `name` is the usual name of the app.
+pub fn private_name(exe: &str, name: &str) -> String {
+    let known = PRIVATE.iter().find(|(e, ..)| e.eq_ignore_ascii_case(exe));
+    let (window, browser) = known.map_or(("Private Window", name), |(_, window, browser)| (*window, *browser));
+    format!("{window} ({browser})")
+}
+
+/// Whether Windows itself shows that a window is private: Firefox gives it a taskbar group of its own, and Edge
+/// writes it into the title in every language. The title is looked at and forgotten.
+pub fn marks_private(exe: &str, title: &str, group: &str) -> bool {
+    match exe.to_lowercase().as_str() {
+        "firefox.exe" => group.ends_with(";PrivateBrowsingAUMID"),
+        "msedge.exe" => title.contains("[InPrivate]"),
+        _ => false,
+    }
+}
+
 /// The site of an address that may hold more than that.
 pub fn host(address: &str) -> &str {
     address.split('/').next().unwrap_or(address)
@@ -212,6 +255,28 @@ pub fn manifest(exe: &str, firefox: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn private_windows_have_the_name_that_their_browser_gives_them() {
+        assert_eq!(private_name("Chrome.exe", "Google Chrome"), "Incognito (Chrome)");
+        assert_eq!(private_name("firefox.exe", ""), "Private Window (Firefox)");
+        assert_eq!(private_name("new.exe", "New Browser"), "Private Window (New Browser)");
+        assert!(is_browser("MSEDGE.exe") && !is_browser("notepad.exe"));
+    }
+
+    #[test]
+    fn windows_shows_some_private_windows_by_itself() {
+        for (exe, title, group, private) in [
+            ("firefox.exe", "", "308046B0AF4A39CB;PrivateBrowsingAUMID", true),
+            ("firefox.exe", "a page about [InPrivate]", "308046B0AF4A39CB", false),
+            ("msedge.exe", "Neuer Tab - [InPrivate] - Microsoft\u{200b} Edge", "MSEdge", true),
+            ("msedge.exe", "New tab - Profile 1 - Microsoft\u{200b} Edge", "MSEdge", false),
+            ("chrome.exe", "[InPrivate]", "Chrome;PrivateBrowsingAUMID", false),
+            ("notepad.exe", "[InPrivate]", ";PrivateBrowsingAUMID", false),
+        ] {
+            assert_eq!(marks_private(exe, title, group), private, "{exe} {title}");
+        }
+    }
 
     #[test]
     fn site_names() {

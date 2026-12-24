@@ -1,0 +1,47 @@
+import { Theme } from "theme.slint";
+import { Live } from "live.slint";
+import { Label, TextButton, TimeBoxes } from "controls.slint";
+import { Row } from "page.slint";
+
+// A pause for an hour, until tomorrow, or for as long as the user says.
+export component PauseRow inherits Row {
+    in property <string> about;
+    // Until when it is paused, or nothing.
+    in property <string> paused;
+    // 0 for no pause, 1 for an hour, 2 until tomorrow.
+    callback pause(int);
+    callback pause-for(int, int);
+    property <bool> custom;
+    property <int> hours: 2;
+    property <int> minutes;
+    detail: paused != "" ? paused : custom ? Live.pause-end(hours, minutes) : about;
+    changed paused => { if (paused != "") { custom = false; } }
+    changed enabled => { if (!self.enabled) { custom = false; } }
+
+    if paused == "" && !custom: Rectangle {
+        property <length> gap: 6px;
+        x: parent.width - self.width;
+        y: 15px;
+        height: 30px;
+        width: one.width + two.width + three.width + 2 * gap;
+        one := TextButton { x: 0px; text: "For 1 hour"; enabled: root.enabled; clicked => { root.pause(1); } }
+        two := TextButton { x: one.width + gap; text: "Until tomorrow"; enabled: root.enabled; clicked => { root.pause(2); } }
+        three := TextButton { x: parent.width - self.width; text: "Custom…"; enabled: root.enabled; clicked => { custom = true; } }
+    }
+    if paused == "" && custom: Rectangle {
+        x: parent.width - self.width;
+        y: 15px;
+        height: 30px;
+        width: boxes.preferred-width + start.width + back.width + 12px;
+        boxes := TimeBoxes {
+            x: 0px;
+            width: self.preferred-width;
+            hours: root.hours;
+            minutes: root.minutes;
+            typed(h, m) => { root.hours = h; root.minutes = m; }
+        }
+        start := TextButton { x: boxes.preferred-width + 6px; text: "Pause"; main: true; enabled: root.hours + root.minutes > 0; clicked => { root.pause-for(root.hours, root.minutes); } }
+        back := TextButton { x: parent.width - self.width; text: "Cancel"; clicked => { custom = false; } }
+    }
+    if paused != "": TextButton { x: parent.width - self.width; y: 15px; text: "Resume"; enabled: root.enabled; clicked => { root.pause(0); } }
+}

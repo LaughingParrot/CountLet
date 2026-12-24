@@ -102,23 +102,25 @@ component Area inherits Rectangle {
     out property <bool> pointing: touch.has-hover;
     out property <length> at-x: touch.mouse-x;
     out property <length> at-y: touch.mouse-y;
+    // The slice that a click opens in the report.
+    in property <int> chosen: -1;
     border-radius: 8px;
     background: pointing || keys.has-focus ? Theme.picked : Theme.box;
     border-width: keys.has-focus ? 1px : 0px;
     border-color: Theme.green;
     accessible-role: button;
     accessible-label: "Usage report";
-    accessible-action-default => { Live.open-report(); }
-    init => { Live.look-at-usage(); }
-    Timer { interval: 15s; running: true; triggered => { Live.look-at-usage(); } }
+    accessible-action-default => { Live.open-report(-1); }
+    init => { Live.look-at-usage(); Live.look-at-rings(); }
+    Timer { interval: 1s; running: true; triggered => { Live.look-at-rings(); } }
     // Nothing moves under the mouse.
     changed pointing => { Live.hold-usage(pointing); }
-    touch := TouchArea { mouse-cursor: pointer; clicked => { Live.open-report(); } }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { Live.open-report(chosen); } }
     keys := FocusScope {
         focus-on-click: false;
         focus-on-tab-navigation: true;
         key-pressed(e) => {
-            if (e.text == Key.Return || e.text == " ") { Live.open-report(); return accept; }
+            if (e.text == Key.Return || e.text == " ") { Live.open-report(-1); return accept; }
             return reject;
         }
     }
@@ -129,6 +131,7 @@ export component PanelUsage inherits Area {
     property <int> on-ring: Live.slice-under(false, (self.at-x - 76px) / 1px, (self.at-y - 104px) / 1px, ring.inner, ring.outer);
     property <int> on-name: self.at-x >= 158px && self.at-y >= 34px ? floor((self.at-y - 34px) / 23px) : -1;
     property <int> pointed: !self.pointing ? -1 : on-ring >= 0 ? on-ring : on-name < Live.usage-slices.length ? on-name : -1;
+    chosen: pointed;
     height: 180px;
     Label { x: 12px; y: 11px; text: "Today"; font-size: 12.5px; strong: true; color: Theme.text2; }
     Label { x: parent.width - 28px - self.width; y: 11px; text: "Usage report"; font-size: 12px; color: Theme.text2; }
@@ -165,6 +168,7 @@ export component TwoRings inherits Area {
     property <int> on-visits: Live.slice-under(true, (self.at-x - 313px) / 1px, (self.at-y - 87px) / 1px, visits.inner, visits.outer);
     property <int> on-name: self.at-x >= 128px && self.at-x < 250px && self.at-y >= 28px ? floor((self.at-y - 28px) / 19px) : -1;
     out property <int> pointed: !self.pointing ? -1 : on-time >= 0 ? on-time : on-visits >= 0 ? on-visits : on-name < Live.usage-slices.length ? on-name : -1;
+    chosen: pointed;
     width: 376px;
     height: 150px;
     Label { x: 12px; y: 7px; text: "Time in front"; font-size: 12px; strong: true; color: Theme.text2; }

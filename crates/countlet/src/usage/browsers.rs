@@ -1,5 +1,6 @@
 //! What the browsers with the extension show.
 
+use crate::win::group::Sign;
 use countlet_core::{
     browser::{Page, Shown},
     usage::Stamp,
@@ -14,6 +15,8 @@ struct Relay {
     page: Page,
     /// What the browser calls the window with this page.
     number: Option<u32>,
+    /// Where Windows groups the windows of this profile, once one of them was seen.
+    group: String,
 }
 
 /// A window of a browser that showed a website when it was last in front.
@@ -28,7 +31,8 @@ struct Tab {
 pub enum Now {
     /// What to save, or nothing, since then.
     Known(Option<Shown>, Stamp),
-    /// None of the windows that the extension can see is in front. If that stays, it is a private one.
+    /// None of the windows that the extension can see is in front. If that stays, it is a private one or one of
+    /// another profile.
     Unsure,
 }
 
@@ -49,7 +53,7 @@ impl Browsers {
             return false;
         }
         let (page, number) = page.unwrap_or((Page::Elsewhere, None));
-        self.relays.push(Relay { window, exe: exe.into(), page, number });
+        self.relays.push(Relay { window, exe: exe.into(), page, number, group: String::new() });
         true
     }
 
@@ -75,20 +79,28 @@ impl Browsers {
 
     /// What `exe`, which is in front, shows. `settled`: a moment has passed since it was last unsure,
     /// and a window of this program really is in front.
-    pub fn now(&mut self, exe: Option<&str>, settled: bool, at: Stamp) -> Now {
+    pub fn now(&mut self, exe: Option<&str>, sign: &Sign, settled: bool, at: Stamp) -> Now {
+        if exe.is_some() && sign.private {
+            self.unsure = None;
+            return Now::Known(Some(Shown::Private), at);
+        }
         let mut mine = self.relays.iter().filter(|r| exe.is_some_and(|e| e.eq_ignore_ascii_case(&r.exe))).peekable();
         if mine.peek().is_none() {
             // An app without the extension.
             self.unsure = None;
             return Now::Known(None, at);
         }
+        // The extension sees every window of its profile, but no private one.
+        let same_profile = mine.clone().any(|r| !r.group.is_empty() && r.group == sign.group);
         let front = mine.find(|r| r.page != Page::Elsewhere).map(|r| r.page.clone());
         match front {
             Some(page) => {
                 self.unsure = None;
                 Now::Known(if let Page::Shown(s) = page { Some(s) } else { None }, at)
             }
-            None if settled && self.unsure.is_some() => Now::Known(Some(Shown::Private), self.unsure.unwrap_or(at)),
+            None if settled && self.unsure.is_some() => {
+                Now::Known(same_profile.then_some(Shown::Private), self.unsure.unwrap_or(at))
+            }
             None => {
                 self.unsure.get_or_insert(at);
                 Now::Unsure
@@ -108,9 +120,12 @@ impl Browsers {
     }
 
     /// `window` of `exe` is in front, and what the extension has said is about it.
-    pub fn is_shown_in(&mut self, window: isize, exe: &str) {
-        let telling = self.relays.iter().find(|r| r.exe.eq_ignore_ascii_case(exe) && r.page != Page::Elsewhere);
+    pub fn is_shown_in(&mut self, window: isize, exe: &str, sign: &Sign) {
+        let telling = self.relays.iter_mut().find(|r| r.exe.eq_ignore_ascii_case(exe) && r.page != Page::Elsewhere);
         let Some(r) = telling else { return };
+        if !sign.group.is_empty() && !sign.private && !matches!(r.page, Page::Shown(Shown::Private)) {
+            r.group.clone_from(&sign.group);
+        }
         // The browser gives each number to one window only.
         self.tabs.retain(|t| t.window != window && !(t.relay == r.window && t.number.is_some() && t.number == r.number));
         if let Page::Shown(Shown::Site(site)) = &r.page {
@@ -147,6 +162,10 @@ impl Browsers {
 mod tests {
     use super::*;
 
+    fn plain() -> Sign {
+        Sign { private: false, group: "Chrome".into() }
+    }
+
     fn at(ms: i64) -> Stamp {
         Stamp { wall: ms, up: ms }
     }
@@ -163,27 +182,27 @@ mod tests {
     fn the_sites_of_windows_in_the_background() {
         let mut b = Browsers::default();
         let in_window = |name: &str, n: u32| Some((site(name).0, Some(n)));
-        b.is_shown_in(100, "chrome.exe");
+        b.is_shown_in(100, "chrome.exe", &plain());
         b.heard(1, "chrome.exe", in_window("a.org", 7));
-        b.is_shown_in(100, "chrome.exe");
+        b.is_shown_in(100, "chrome.exe", &plain());
         b.heard(1, "chrome.exe", in_window("b.org", 8));
-        b.is_shown_in(200, "chrome.exe");
+        b.is_shown_in(200, "chrome.exe", &plain());
         assert_eq!((b.site_in(100), b.site_in(200), b.site_in(300)), (Some("a.org"), Some("b.org"), None));
         // The other tab in the window in front replaces the first one.
         b.heard(1, "chrome.exe", in_window("c.org", 8));
-        b.is_shown_in(200, "chrome.exe");
+        b.is_shown_in(200, "chrome.exe", &plain());
         assert_eq!((b.site_in(100), b.site_in(200)), (Some("a.org"), Some("c.org")));
         b.left(2, 7);
         assert_eq!(b.site_in(100), Some("a.org"), "another browser has the same number");
         b.left(1, 7);
         assert_eq!((b.site_in(100), b.site_in(200)), (None, Some("c.org")));
         b.heard(1, "chrome.exe", Some((Page::Nothing, None)));
-        b.is_shown_in(200, "chrome.exe");
+        b.is_shown_in(200, "chrome.exe", &plain());
         assert_eq!(b.site_in(200), None);
         // An extension of before numbers no windows.
         b.heard(1, "chrome.exe", Some(site("a.org")));
-        b.is_shown_in(100, "chrome.exe");
-        b.is_shown_in(200, "chrome.exe");
+        b.is_shown_in(100, "chrome.exe", &plain());
+        b.is_shown_in(200, "chrome.exe", &plain());
         assert_eq!((b.site_in(100), b.site_in(200)), (Some("a.org"), Some("a.org")));
         b.keep_windows(|w| w == 200);
         assert_eq!((b.site_in(100), b.site_in(200)), (None, Some("a.org")));
@@ -198,32 +217,34 @@ mod tests {
     #[test]
     fn the_site_of_the_browser_in_front() {
         let mut b = Browsers::default();
-        assert_eq!(b.now(Some("chrome.exe"), false, at(1)), Now::Known(None, at(1)), "no extension");
+        assert_eq!(b.now(Some("chrome.exe"), &plain(), false, at(1)), Now::Known(None, at(1)), "no extension");
         assert!(b.heard(1, "chrome.exe", Some(site("a.org"))));
         assert!(!b.heard(1, "chrome.exe", Some(site("b.org"))));
-        assert_eq!(b.now(Some("Chrome.exe"), false, at(2)), known("b.org", 2));
-        assert_eq!(b.now(Some("code.exe"), false, at(3)), Now::Known(None, at(3)));
-        assert_eq!(b.now(None, false, at(3)), Now::Known(None, at(3)));
+        assert_eq!(b.now(Some("Chrome.exe"), &plain(), false, at(2)), known("b.org", 2));
+        assert_eq!(b.now(Some("code.exe"), &plain(), false, at(3)), Now::Known(None, at(3)));
+        assert_eq!(b.now(None, &plain(), false, at(3)), Now::Known(None, at(3)));
         b.heard(1, "chrome.exe", None);
-        assert_eq!(b.now(Some("chrome.exe"), false, at(4)), known("b.org", 4), "a question changes nothing");
+        assert_eq!(b.now(Some("chrome.exe"), &plain(), false, at(4)), known("b.org", 4), "a question changes nothing");
         b.heard(1, "chrome.exe", Some((Page::Nothing, None)));
-        assert_eq!(b.now(Some("chrome.exe"), false, at(5)), Now::Known(None, at(5)));
+        assert_eq!(b.now(Some("chrome.exe"), &plain(), false, at(5)), Now::Known(None, at(5)));
     }
 
     #[test]
     fn a_window_that_no_extension_sees_counts_as_private_after_a_moment() {
         let mut b = Browsers::default();
-        b.heard(1, "chrome.exe", Some(elsewhere()));
-        assert_eq!(b.now(Some("chrome.exe"), false, at(100)), Now::Unsure);
-        assert_eq!(b.now(Some("chrome.exe"), false, at(600)), Now::Unsure);
-        assert_eq!(b.now(Some("chrome.exe"), true, at(1100)), Now::Known(Some(Shown::Private), at(100)));
         b.heard(1, "chrome.exe", Some(site("a.org")));
-        assert_eq!(b.now(Some("chrome.exe"), false, at(2000)), known("a.org", 2000));
+        b.is_shown_in(100, "chrome.exe", &plain());
+        b.heard(1, "chrome.exe", Some(elsewhere()));
+        assert_eq!(b.now(Some("chrome.exe"), &plain(), false, at(100)), Now::Unsure);
+        assert_eq!(b.now(Some("chrome.exe"), &plain(), false, at(600)), Now::Unsure);
+        assert_eq!(b.now(Some("chrome.exe"), &plain(), true, at(1100)), Now::Known(Some(Shown::Private), at(100)));
+        b.heard(1, "chrome.exe", Some(site("a.org")));
+        assert_eq!(b.now(Some("chrome.exe"), &plain(), false, at(2000)), known("a.org", 2000));
         // The doubt of an earlier window must not date the next one back.
         b.heard(1, "chrome.exe", Some(elsewhere()));
-        b.now(Some("chrome.exe"), false, at(3000));
+        b.now(Some("chrome.exe"), &plain(), false, at(3000));
         b.starts_anew();
-        assert_eq!(b.now(Some("chrome.exe"), true, at(9000)), Now::Unsure);
+        assert_eq!(b.now(Some("chrome.exe"), &plain(), true, at(9000)), Now::Unsure);
     }
 
     #[test]
@@ -232,8 +253,8 @@ mod tests {
         b.heard(1, "chrome.exe", Some(site("a.org")));
         b.heard(2, "firefox.exe", Some(site("b.org")));
         assert_eq!(b.came_to_front("Chrome.exe"), [1]);
-        assert_eq!(b.now(Some("chrome.exe"), false, at(1)), Now::Unsure);
-        assert_eq!(b.now(Some("firefox.exe"), false, at(2)), known("b.org", 2));
+        assert_eq!(b.now(Some("chrome.exe"), &plain(), false, at(1)), Now::Unsure);
+        assert_eq!(b.now(Some("firefox.exe"), &plain(), false, at(2)), known("b.org", 2));
         assert!(b.came_to_front("code.exe").is_empty());
     }
 
@@ -243,12 +264,43 @@ mod tests {
         b.heard(1, "chrome.exe", Some(elsewhere()));
         b.heard(2, "chrome.exe", Some(site("work.org")));
         b.heard(3, "firefox.exe", Some(site("c.org")));
-        assert_eq!(b.now(Some("chrome.exe"), false, at(1)), known("work.org", 1));
+        assert_eq!(b.now(Some("chrome.exe"), &plain(), false, at(1)), known("work.org", 1));
         assert_eq!(b.relays(), [1, 2, 3]);
         assert_eq!(b.names(), ["chrome.exe", "firefox.exe"]);
         assert!(b.gone(2) && !b.gone(2));
-        assert_eq!(b.now(Some("chrome.exe"), false, at(2)), Now::Unsure);
+        assert_eq!(b.now(Some("chrome.exe"), &plain(), false, at(2)), Now::Unsure);
         assert!(b.check(|w| w == 3));
         assert_eq!(b.names(), ["firefox.exe"]);
+    }
+
+    #[test]
+    fn a_window_of_another_profile_is_not_private() {
+        let mut b = Browsers::default();
+        let other = Sign { private: false, group: "Chrome.Profile2".into() };
+        b.heard(1, "chrome.exe", Some(elsewhere()));
+        b.now(Some("chrome.exe"), &plain(), false, at(1));
+        assert_eq!(b.now(Some("chrome.exe"), &plain(), true, at(9)), Now::Known(None, at(1)), "no window was seen yet");
+        b.heard(1, "chrome.exe", Some(site("a.org")));
+        b.is_shown_in(100, "chrome.exe", &plain());
+        b.heard(1, "chrome.exe", Some(elsewhere()));
+        for (sign, shown) in [(&other, None), (&Sign::default(), None), (&plain(), Some(Shown::Private))] {
+            b.starts_anew();
+            assert_eq!(b.now(Some("chrome.exe"), sign, false, at(20)), Now::Unsure);
+            assert_eq!(b.now(Some("chrome.exe"), sign, true, at(30)), Now::Known(shown, at(20)));
+        }
+    }
+
+    #[test]
+    fn windows_can_tell_a_private_window_without_any_extension() {
+        let mut b = Browsers::default();
+        let private = Sign { private: true, group: "F;PrivateBrowsingAUMID".into() };
+        assert_eq!(b.now(Some("firefox.exe"), &private, false, at(1)), Now::Known(Some(Shown::Private), at(1)));
+        assert_eq!(b.now(Some("firefox.exe"), &plain(), false, at(2)), Now::Known(None, at(2)));
+        // Its group says nothing about the profile.
+        b.heard(1, "firefox.exe", Some(site("a.org")));
+        b.is_shown_in(5, "firefox.exe", &private);
+        b.heard(1, "firefox.exe", Some(elsewhere()));
+        b.now(Some("firefox.exe"), &Sign { private: false, ..private.clone() }, false, at(3));
+        assert_eq!(b.now(Some("firefox.exe"), &Sign { private: false, ..private }, true, at(4)), Now::Known(None, at(3)));
     }
 }

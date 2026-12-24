@@ -25,6 +25,7 @@ pub mod clock;
 pub mod crash;
 pub mod dialog;
 pub mod follow;
+pub mod group;
 pub mod hotkeys;
 pub mod hub;
 pub mod leave;

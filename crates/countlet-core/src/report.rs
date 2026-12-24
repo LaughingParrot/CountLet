@@ -75,6 +75,44 @@ pub fn clip(spans: &mut [Span], stays: &mut [Stay], from: i64, to: i64) {
     }
 }
 
+/// Makes an app of its own of the time at some sites, wherever it lies. `own` gives the place of that app, or nothing
+/// for a site that belongs to the app around it. The spans must be in order.
+pub fn set_apart(spans: &mut Vec<Span>, stays: &mut Vec<Stay>, mut own: impl FnMut(usize, usize) -> Option<usize>) {
+    let mut of: HashMap<usize, Vec<Stay>> = HashMap::new();
+    for s in stays.drain(..) {
+        of.entry(s.span).or_default().push(s);
+    }
+    for (i, s) in std::mem::take(spans).into_iter().enumerate() {
+        let mut inside = of.remove(&i).unwrap_or_default();
+        inside.sort_by_key(|s| s.start);
+        let mut at = s.start;
+        // These belong to the piece of the app that is not finished yet.
+        let mut open = Vec::new();
+        for stay in inside {
+            let other = s.app.and_then(|app| own(app, stay.site));
+            let Some(other) = other else {
+                open.push(stay);
+                continue;
+            };
+            let from = stay.start.max(at);
+            if stay.stop <= from {
+                continue;
+            }
+            if from > at {
+                stays.extend(open.drain(..).map(|o| Stay { span: spans.len(), ..o }));
+                spans.push(Span { start: at, stop: from, app: s.app });
+            }
+            open.clear();
+            spans.push(Span { start: from, stop: stay.stop, app: Some(other) });
+            at = stay.stop;
+        }
+        if at < s.stop || at == s.start {
+            stays.extend(open.into_iter().map(|o| Stay { span: spans.len(), ..o }));
+            spans.push(Span { start: at, stop: s.stop, app: s.app });
+        }
+    }
+}
+
 fn add(all: &mut HashMap<usize, Total>, id: usize, ms: i64, visit: bool) {
     let t = all.entry(id).or_insert(Total { id, ms: 0, visits: 0 });
     t.ms += ms;
@@ -225,11 +263,11 @@ pub fn percent(part: i64, total: i64) -> String {
     }
 }
 
-/// "1 h 24 min".
+/// "1 h 24 min", or "45 s" for less than a minute.
 pub fn length(ms: i64) -> String {
     let minutes = ms.max(0) / MINUTE;
     match (minutes / 60, minutes % 60) {
-        (0, 0) if ms > 0 => "< 1 min".into(),
+        (0, 0) if ms > 0 => format!("{} s", (ms / 1000).max(1)),
         (0, m) => format!("{m} min"),
         (h, m) => format!("{h} h {m} min"),
     }
@@ -293,6 +331,34 @@ mod tests {
         assert_eq!(visit_starts(&spans).len(), 4, "as many as the visits");
         assert!(app_totals(&[]).is_empty());
         assert!(app_totals(&[span(5, 5, 0)]).is_empty(), "without length");
+    }
+
+    #[test]
+    fn private_time_is_an_app_of_its_own() {
+        // App 0 is a browser, site 9 its private windows.
+        let mut spans = vec![span(0, 30, 0), span(30, 40, 1), span(40, 50, 0), hidden(50, 60), span(60, 60, 0)];
+        let mut stays = vec![
+            stay(0, 10, 0, 7),
+            stay(10, 15, 0, 9),
+            stay(20, 30, 0, 8),
+            stay(40, 50, 2, 9), // all of it
+            stay(52, 55, 3, 9), // an app that is not known
+        ];
+        set_apart(&mut spans, &mut stays, |app, site| (site == 9).then_some(app + 100));
+        let whole = [
+            span(0, 10, 0), span(10, 15, 100), span(15, 30, 0), span(30, 40, 1), span(40, 50, 100), hidden(50, 60),
+            span(60, 60, 0),
+        ];
+        assert_eq!(spans, whole);
+        assert_eq!(stays, [stay(0, 10, 0, 7), stay(20, 30, 2, 8), stay(52, 55, 5, 9)]);
+        assert_eq!(plain(&app_totals(&spans)), [(0, 25, 2), (100, 15, 2), (1, 10, 1)]);
+        // Nothing private: nothing changes. Times that overlap never count twice.
+        let before = (spans.clone(), stays.clone());
+        set_apart(&mut spans, &mut stays, |_, _| None);
+        assert_eq!((spans, stays), before);
+        let (mut spans, mut stays) = (vec![span(0, 10, 0)], vec![stay(0, 6, 0, 9), stay(4, 8, 0, 9), stay(5, 7, 0, 9)]);
+        set_apart(&mut spans, &mut stays, |_, _| Some(1));
+        assert_eq!(spans, [span(0, 6, 1), span(6, 8, 1), span(8, 10, 0)]);
     }
 
     #[test]
@@ -403,7 +469,7 @@ mod tests {
         let shares = [(0, 10), (1, 1000), (22, 100), (999, 1000), (5, 5), (5, 0)].map(|(p, t)| percent(p, t));
         assert_eq!(shares, ["0%", "< 1%", "22%", "> 99%", "100%", "0%"]);
         let lengths = [0, 1, MINUTE, 84 * MINUTE, 26 * HOUR].map(length);
-        assert_eq!(lengths, ["0 min", "< 1 min", "1 min", "1 h 24 min", "26 h 0 min"]);
+        assert_eq!(lengths, ["0 min", "1 s", "1 min", "1 h 24 min", "26 h 0 min"]);
         assert_eq!([1, 2].map(visits), ["1 visit", "2 visits"]);
     }
 

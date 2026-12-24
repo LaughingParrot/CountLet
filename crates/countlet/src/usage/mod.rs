@@ -3,6 +3,7 @@
 pub mod browsers;
 pub mod figures;
 pub mod nights;
+pub mod raw;
 pub mod store;
 mod watch;
 mod watcher;
@@ -26,6 +27,7 @@ use std::{
     time::Duration,
 };
 use figures::{Figures, Reach};
+use raw::{Part, Table};
 use store::{Details, KnownApp};
 
 /// The user is waiting while CountLet closes.
@@ -66,6 +68,12 @@ pub enum Report {
     HasNights(bool),
     /// Whether deleting worked.
     Deleted(bool),
+    /// Whether time was saved for this part of a website.
+    HasAddress(String, bool),
+    /// Some rows as they are saved.
+    Rows(Table, Part),
+    /// Whether a table could be written to the file that the user chose.
+    Written(bool),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,13 +94,26 @@ pub enum Ask {
     ForgetDetails(Details),
     ForgetOlder(Keep),
     DeleteAll,
+    HasAddress(String),
+    /// The time stays with the website.
+    ForgetAddress(String),
+    /// The table, the first row and how many.
+    Rows(Table, i64, i64),
+    DeleteRow(Table, i64),
+    Write(Table, PathBuf),
 }
 
 impl Ask {
     fn deletes(&self) -> bool {
         matches!(
             self,
-            Ask::ForgetNames(..) | Ask::ForgetDetails(_) | Ask::ForgetOlder(_) | Ask::ForgetNights | Ask::DeleteAll
+            Ask::ForgetNames(..)
+                | Ask::ForgetDetails(_)
+                | Ask::ForgetOlder(_)
+                | Ask::ForgetNights
+                | Ask::ForgetAddress(_)
+                | Ask::DeleteRow(..)
+                | Ask::DeleteAll
         )
     }
 }

@@ -3,7 +3,7 @@
 pub use crate::win::sqlite::Fault;
 use crate::win::sqlite::{Db, Value};
 use countlet_core::{
-    browser::Shown,
+    browser::{host, Shown},
     settings::UsageSettings,
     report::{Span, Stay},
     rules::Kind,
@@ -121,7 +121,7 @@ struct Known {
 
 pub struct Store {
     path: PathBuf,
-    db: Db,
+    pub(super) db: Db,
     known: Known,
     /// Deleted text may still be in the files, because another program was reading them.
     unclean: bool,
@@ -221,7 +221,7 @@ impl Store {
     }
 
     /// Several questions about the same moment, whatever is written meanwhile.
-    fn at_once<T>(&self, ask: impl FnOnce() -> Result<T, Fault>) -> Result<T, Fault> {
+    pub(super) fn at_once<T>(&self, ask: impl FnOnce() -> Result<T, Fault>) -> Result<T, Fault> {
         transaction(&self.db, "BEGIN", ask)
     }
 
@@ -296,10 +296,31 @@ impl Store {
         self.forget("DELETE FROM detail WHERE text IN (SELECT id FROM text WHERE kind = ?1)", &[Value::Text(kind)])
     }
 
-    /// The names of all saved sites.
+    /// The names of all saved sites, without their parts.
     pub fn sites(&self) -> Result<Vec<String>, Fault> {
-        let sql = "SELECT text FROM text WHERE kind = 'site' ORDER BY text";
-        self.db.rows(sql, &[], |r| r.text(0).unwrap_or_default())
+        let sql = "SELECT text FROM text WHERE kind = 'site'";
+        let mut all = self.db.rows(sql, &[], |r| host(&r.text(0).unwrap_or_default()).to_owned())?;
+        all.sort();
+        all.dedup();
+        Ok(all)
+    }
+
+    /// Whether time was saved for this part of a site.
+    pub fn has_address(&self, address: &str) -> Result<bool, Fault> {
+        let name = [Value::Text(address)];
+        Ok(self.db.number("SELECT 1 FROM text WHERE kind = 'site' AND text = ?1", &name)?.is_some())
+    }
+
+    /// Forgets the part. Its time stays with the site.
+    pub fn forget_address(&mut self, address: &str) -> Result<(), Fault> {
+        remove(&damaged(&self.path))?;
+        let names = [Value::Text(host(address)), Value::Text(address)];
+        self.db.run("INSERT INTO text (kind, text) VALUES ('site', ?1) ON CONFLICT DO NOTHING", &names[..1])?;
+        self.forget(
+            "UPDATE detail SET text = (SELECT id FROM text WHERE kind = 'site' AND text = ?1) \
+             WHERE text = (SELECT id FROM text WHERE kind = 'site' AND text = ?2)",
+            &names,
+        )
     }
 
     /// The nights that the user corrected, by their dates such as 20261223.
@@ -332,7 +353,7 @@ impl Store {
         Ok(self.db.number("SELECT 1 FROM text WHERE kind = ?1 LIMIT 1", &kind)?.is_some())
     }
 
-    fn forget(&mut self, sql: &str, values: &[Value]) -> Result<(), Fault> {
+    pub(super) fn forget(&mut self, sql: &str, values: &[Value]) -> Result<(), Fault> {
         self.forget_all(&[sql], values)
     }
 
@@ -373,6 +394,21 @@ impl Store {
     /// Everything between two times. A period that began earlier or ends later comes as a whole.
     pub fn read(&self, from: i64, to: i64) -> Result<Rows, Fault> {
         self.at_once(|| self.read_now(from, to))
+    }
+
+    /// The same as if these were written already. Nothing of it reaches the disk, so it can be asked every second.
+    pub fn preview(
+        &self,
+        (runs, periods, details): (&[RunInfo], &[Period], &[Detail]),
+        from: i64,
+        to: i64,
+    ) -> Result<Rows, Fault> {
+        self.db.run("BEGIN IMMEDIATE", &[])?;
+        let mut known = self.known.clone();
+        let rows = known.write(&self.db, runs, periods, details).and_then(|()| self.read_now(from, to));
+        // SQLite may have ended it already after a fault.
+        let undone = self.db.run("ROLLBACK", &[]);
+        rows.and_then(|rows| undone.map(|()| rows))
     }
 
     fn read_now(&self, from: i64, to: i64) -> Result<Rows, Fault> {
@@ -1002,6 +1038,53 @@ mod tests {
         drop(s);
         let bytes = fs::read(&path).unwrap();
         assert!(!bytes.windows(11).any(|w| w == b"secret-name"), "no trace in the file");
+        fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_part_is_forgotten_and_its_time_stays_with_the_site() {
+        let path = folder("parts");
+        let mut s = filled(&path);
+        let parts = [detail(4, 1, 1000, 2000, "v.org/shorts"), detail(5, 1, 2000, 3000, "v.org/live"), detail(6, 1, 3000, 4000, "u.org")];
+        s.write(&[run(1, "a.exe")], &[period(1, 0, 9000, Some(1), Ended::Quit)], &parts, &[]).unwrap();
+        assert_eq!(s.sites().unwrap(), ["other.txt", "secret-name.pdf", "u.org", "v.org"], "the parts are not listed");
+        assert!(s.has_address("v.org/shorts").unwrap() && !s.has_address("v.org").unwrap());
+        s.forget_address("v.org/shorts").unwrap();
+        assert!(!s.has_address("v.org/shorts").unwrap() && s.has_address("v.org/live").unwrap());
+        assert_eq!((count(&s, "detail"), s.has_address("v.org").unwrap()), (5, true));
+        s.forget_address("never.org/seen").unwrap();
+        assert!(!s.has_address("never.org").unwrap(), "nothing new stays behind");
+        s.forget_named(Kind::Sites, |n| Rules::new(Kind::Sites, "v.org").matches(n)).unwrap();
+        assert!(!s.has_address("v.org/live").unwrap(), "the parts go with their site");
+        assert!(!files_contain(&path, "v.org/shorts"));
+        fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn a_preview_shows_what_is_not_written_and_writes_nothing() {
+        let path = folder("preview");
+        let mut s = filled(&path);
+        s.write(&[run(3, "c.exe")], &[period(8, 8000, 9000, Some(3), Ended::Unfinished)], &[], &[]).unwrap();
+        let before = (count(&s, "focus"), count(&s, "app"), fs::metadata(path.with_extension("db-wal")).unwrap().len());
+        let runs = [run(9, "new.exe")];
+        let periods = [period(8, 8000, 12_000, Some(3), Ended::Switched), period(9, 12_000, 14_000, Some(9), Ended::Unfinished)];
+        let details = [detail(10, 9, 12_000, 13_000, "late.org")];
+        for _ in 0..3 {
+            let rows = s.preview((&runs, &periods, &details), 0, 20_000).unwrap();
+            assert_eq!(rows.spans.last().map(|s| (s.start, s.stop)), Some((12_000, 14_000)));
+            assert_eq!(rows.spans[rows.spans.len() - 2].stop, 12_000, "the same period, only longer");
+            assert_eq!(rows.sites.last(), Some(&Shown::Site("late.org".into())));
+        }
+        let after = (count(&s, "focus"), count(&s, "app"), fs::metadata(path.with_extension("db-wal")).unwrap().len());
+        assert_eq!(after, before, "not even the journal grows");
+        s.write(&runs, &periods, &details, &[]).unwrap();
+        assert_eq!((count(&s, "focus"), s.sites().unwrap().len()), (5, 3));
+        // Another program holds the database: an answer or a fault, but nothing stays half done.
+        let other = Db::open(&path).unwrap();
+        other.run("BEGIN IMMEDIATE", &[]).unwrap();
+        assert!(s.preview((&[], &[], &[]), 0, 1).is_err());
+        other.run("ROLLBACK", &[]).unwrap();
+        assert!(s.preview((&[], &[], &[]), 0, 1).is_ok());
         fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 

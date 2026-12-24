@@ -1,11 +1,14 @@
 //! The quick panel and the settings window. Each page takes care of itself; `App` lists them for `Dialogs`.
 
+pub mod addresses;
 pub mod care;
 pub mod clicks;
 pub mod clip;
+pub mod data;
 pub mod dialogs;
 pub mod failures;
 pub mod help;
+pub mod lines;
 pub mod looks;
 pub mod picking;
 pub mod places;
@@ -19,6 +22,7 @@ pub mod timer;
 pub mod usage;
 
 use crate::{parts::views::Views, usage::Report, win::clock, Live};
+use countlet_core::status::until_text;
 use slint::{ModelRc, SharedString, VecModel};
 
 /// The two windows that show pages.
@@ -56,6 +60,26 @@ fn pause_until(choice: i32) -> Option<i64> {
     }
 }
 
+/// The longest pause of one's own, a minute short of a day, so that its end is one time of the clock.
+const LONGEST_PAUSE: i64 = 24 * HOUR - 60_000;
+
+/// How long a pause of so many hours and minutes lasts. Nothing for none.
+fn pause_length((h, m): (i32, i32)) -> Option<i64> {
+    let ms = (i64::from(h.max(0)) * 60 + i64::from(m.max(0))) * 60_000;
+    (ms > 0).then_some(ms.min(LONGEST_PAUSE))
+}
+
+/// "Until 7:45 PM", or what to do.
+fn pause_end(h: i32, m: i32) -> SharedString {
+    let end = pause_length((h, m)).map(|ms| until_text(ms as u64 / 1000, clock::secs_of_day()));
+    end.map_or("Enter how long to pause".into(), |t| t.replacen('u', "U", 1).into())
+}
+
+/// Connects what pages with a pause of any length share.
+fn connect_pauses(l: &Live<'_>) {
+    l.on_pause_end(pause_end);
+}
+
 /// What was typed in the boxes as seconds.
 fn typed_secs((h, m, s): (i32, i32, i32)) -> u32 {
     let part = |n: i32, unit: u32| n.max(0) as u32 * unit;
@@ -70,4 +94,20 @@ fn boxes(secs: u32) -> (i32, i32, i32) {
 
 fn strings(all: impl IntoIterator<Item = String>) -> ModelRc<SharedString> {
     ModelRc::new(VecModel::from(all.into_iter().map(Into::into).collect::<Vec<SharedString>>()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pause_of_any_length_up_to_a_day() {
+        assert_eq!(pause_length((0, 0)), None);
+        assert_eq!(pause_length((-5, -1)), None);
+        assert_eq!(pause_length((1, 30)), Some(HOUR * 3 / 2));
+        assert_eq!(pause_length((0, 90)), Some(HOUR * 3 / 2));
+        assert_eq!((pause_length((24, 0)), pause_length((i32::MAX, i32::MAX))), (Some(LONGEST_PAUSE), Some(LONGEST_PAUSE)));
+        assert_eq!(pause_end(0, 0), "Enter how long to pause");
+        assert!(pause_end(2, 0).starts_with("Until "));
+    }
 }

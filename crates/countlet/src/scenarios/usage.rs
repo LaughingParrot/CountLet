@@ -57,7 +57,7 @@ fn look(d: &Desk) {
     d.open_settings();
     d.live(|l| l.invoke_list_apps());
     d.live(|l| l.invoke_list_sites());
-    d.live(|l| l.invoke_look_at_usage());
+    d.live(|l| l.invoke_look_at_rings());
     d.until("the figures are there", || d.live(|l| l.get_usage_total()) != "–");
     d.until("the apps are known", || d.app().tracking.known.apps.borrow().iter().any(|r| r.recorded));
 }
@@ -169,7 +169,7 @@ scenario!(any_program_can_send_anything_as_a_browser, closed |d| {
     d.use_real_clock();
     d.open();
     d.open_settings();
-    d.live(|l| l.invoke_look_at_usage());
+    d.live(|l| l.invoke_look_at_rings());
     d.until("it records", || data(d).exists());
     let page = 0x436F_756E;
     let send = |kind: usize, text: &[u8]| {
@@ -244,12 +244,185 @@ scenario!(the_ring_stands_still_under_the_mouse, closed |d| {
     d.live(|l| l.invoke_hold_usage(true));
     let mut store = Store::open(&data(d)).unwrap();
     store.forget_older(i64::MAX).unwrap();
-    d.live(|l| l.invoke_look_at_usage());
+    d.live(|l| l.invoke_look_at_rings());
     std::thread::sleep(Duration::from_millis(200));
     d.run(SECOND);
     assert_eq!(total(d), "1 h 0 min");
     d.live(|l| l.invoke_hold_usage(false));
     d.until("it is up to date", || is_empty(d));
+});
+
+/// The names in the report with how far they are moved in.
+fn lines(d: &Desk) -> Vec<String> {
+    let line = |r: crate::ReportRow| format!("{}{} {}", "- ".repeat(r.level as usize), r.name, r.time);
+    d.live(|l| l.get_report_rows()).iter().map(line).collect()
+}
+
+scenario!(private_windows_are_apps_and_browsers_open_to_their_websites, closed |d| {
+    seed(d, &[
+        ("chrome", 0, 20, Some("v.org")), ("chrome", 20, 10, Some("")), ("notes", 30, 5, None),
+        ("chrome", 40, 15, Some("v.org/shorts")), ("chrome", 60, 5, None),
+    ]);
+    d.prepare(|s| (s.usage.sites, s.usage.private) = (true, true));
+    d.open();
+    look(d);
+    d.live(|l| l.invoke_look_at_report());
+    d.until("the report is there", || !rows(d).is_empty());
+    assert_eq!(lines(d), ["CHROME 40 min", "Incognito (Chrome) 10 min", "NOTES 5 min"]);
+    d.live(|l| l.invoke_turn_report_line(0));
+    assert_eq!(lines(d)[..3], ["CHROME 40 min", "- v.org 35 min", "- No website 5 min"]);
+    d.live(|l| l.invoke_turn_report_line(1));
+    assert_eq!(lines(d)[2..4], ["- - /shorts 15 min", "- - Other pages 20 min"]);
+    d.draw();
+    // It stays open while new figures come, and what nothing is in cannot be opened.
+    d.live(|l| l.invoke_look_at_report());
+    d.live(|l| l.invoke_turn_report_line(5));
+    for wrong in [-1, 99, i32::MAX] {
+        d.live(|l| l.invoke_turn_report_line(wrong));
+    }
+    std::thread::sleep(Duration::from_millis(100));
+    d.run(SECOND);
+    assert_eq!(lines(d).len(), 7);
+    d.live(|l| l.invoke_choose_report_sites(true));
+    assert_eq!(lines(d), ["v.org 35 min"], "a private window is no website");
+    d.live(|l| l.invoke_choose_report_sites(false));
+    d.live(|l| l.invoke_turn_report_line(0));
+    assert_eq!(lines(d).len(), 3);
+});
+
+scenario!(a_slice_of_the_ring_opens_the_report_there, closed |d| {
+    seed(d, &[("a", 10, 60, None), ("web", 70, 30, Some("shop.example"))]);
+    d.open();
+    look(d);
+    d.live(|l| l.invoke_choose_report_week(true));
+    d.live(|l| l.invoke_choose_report_sites(true));
+    let turn = d.live(|l| l.get_marked_turn());
+    d.live(|l| l.invoke_open_report(1));
+    assert_eq!((d.page(), lines(d)), (6, vec!["A 1 h 0 min".into(), "WEB 30 min".into(), "- shop.example 30 min".into()]));
+    assert_eq!(d.live(|l| (l.get_report_marked(), l.get_marked_turn() - turn)), (1, 1));
+    assert!(!d.live(|l| l.get_report_week() || l.get_report_sites()));
+    d.draw();
+    d.run(3 * SECOND);
+    assert_eq!(d.live(|l| l.get_report_marked()), -1, "marked only for a moment");
+    for wrong in [-1, 77, i32::MIN] {
+        d.live(|l| l.invoke_open_report(wrong));
+        assert_eq!(d.live(|l| (l.get_report_marked(), l.get_marked_turn() - turn)), (-1, 1));
+    }
+});
+
+scenario!(the_figures_follow_while_they_are_in_view, closed |d| {
+    seed(d, &[("a", 0, 10, None)]);
+    d.open();
+    look(d);
+    let mut store = Store::open(&data(d)).unwrap();
+    store.forget_older(i64::MAX).unwrap();
+    d.live(|l| l.invoke_look_at_rings());
+    d.until("they are up to date", || is_empty(d));
+    drop(store);
+    // Nobody can see them, so nothing is read.
+    d.win.settings_minimised.set(true);
+    fs::remove_file(data(d)).unwrap();
+    seed(d, &[("a", 0, 7, None)]);
+    d.live(|l| l.invoke_look_at_rings());
+    std::thread::sleep(Duration::from_millis(150));
+    d.run(SECOND);
+    assert!(is_empty(d));
+    d.win.settings_minimised.set(false);
+    d.live(|l| l.invoke_look_at_rings());
+    d.until("they are up to date again", || total(d) == "7 min");
+});
+
+scenario!(a_pause_of_any_length, |d| {
+    d.use_real_clock();
+    d.open_settings();
+    d.live(|l| l.invoke_set_usage(true));
+    d.live(|l| l.invoke_pause_usage_for(0, 0));
+    assert_eq!(d.kept().usage.paused_until, None, "no time, no pause");
+    assert!(d.live(|l| l.invoke_pause_end(3, 20)).starts_with("Until "));
+    d.live(|l| l.invoke_pause_usage_for(3, 20));
+    assert!(d.live(|l| l.get_usage_paused()).starts_with("Paused until "));
+    d.run(3 * HOUR + 19 * MINUTE);
+    assert!(d.kept().usage.paused_until.is_some());
+    d.run(2 * MINUTE);
+    assert_eq!(d.kept().usage.paused_until, None);
+    d.live(|l| l.invoke_pause_care_for(0, 5));
+    assert!(d.live(|l| l.get_care_paused()).starts_with("Paused until "));
+    d.draw();
+});
+
+// ---- The saved data as it is ----
+
+scenario!(the_saved_data_can_be_read_saved_and_deleted, closed |d| {
+    let all: Vec<Seed> = (0..60).map(|i| ("web", i * 2, 1, (i == 59).then_some("shop.example"))).collect();
+    seed(d, &all);
+    d.open();
+    look(d);
+    let shown = |d: &Desk| d.live(|l| (l.get_data_rows().row_count(), l.get_data_place().to_string()));
+    d.live(|l| l.invoke_open_data(0));
+    d.until("the rows are there", || shown(d).0 == 50);
+    assert_eq!((shown(d).1.as_str(), d.live(|l| (l.get_data_back(), l.get_data_on()))), ("1 to 50 of 60", (false, true)));
+    d.live(|l| l.invoke_go_in_data(1));
+    d.until("the older ones are there", || shown(d) == (10, "51 to 60 of 60".into()));
+    assert_eq!(d.live(|l| (l.get_data_back(), l.get_data_on())), (true, false));
+    d.draw();
+    // One entry goes only after a yes.
+    d.live(|l| l.invoke_delete_data(99));
+    assert_eq!(d.question(), "");
+    d.live(|l| l.invoke_delete_data(3));
+    d.answer(0);
+    d.live(|l| l.invoke_delete_data(3));
+    assert_eq!(d.question(), "Delete this entry?");
+    d.answer(1);
+    d.until("it is gone", || shown(d) == (9, "51 to 59 of 59".into()));
+    // Another table, and a file for a spreadsheet.
+    d.live(|l| l.invoke_open_data(2));
+    d.until("the names are there", || shown(d) == (1, "1 to 1 of 1".into()));
+    let cells = d.live(|l| l.get_data_rows()).row_data(0).unwrap().cells;
+    assert_eq!(cells.iter().skip(1).collect::<Vec<_>>(), ["site", "shop.example"]);
+    d.live(|l| l.invoke_save_data());
+    assert_eq!(d.win.chooses.get(), 1);
+    let file = d.local().join("my table.csv");
+    d.news(News::PlaceChosen(file.clone()));
+    d.until("it says so", || d.said() == "Table saved");
+    assert!(fs::read_to_string(&file).unwrap().ends_with(",site,shop.example\r\n"));
+    d.news(News::PlaceChosen(d.local().join("no such folder\\x.csv")));
+    d.until("it says so", || d.said().starts_with("Couldn't save the table"));
+    // Closed, it holds nothing, and an answer that comes late changes nothing.
+    d.live(|l| l.invoke_go_in_data(0));
+    d.live(|l| l.invoke_close_data());
+    std::thread::sleep(Duration::from_millis(100));
+    d.run(SECOND);
+    assert_eq!(shown(d).0, 0);
+    d.news(News::PlaceChosen(file));
+    d.live(|l| l.invoke_open_data(-5));
+    d.live(|l| l.invoke_open_data(700));
+});
+
+scenario!(chosen_addresses_are_counted_until_they_are_removed, closed |d| {
+    seed(d, &[("web", 0, 20, Some("v.org/shorts")), ("web", 20, 10, Some("v.org"))]);
+    d.prepare(|s| s.usage.sites = true);
+    d.open();
+    look(d);
+    let add = |text: &str| d.live(|l| l.invoke_track_address(text.into()));
+    assert!(!add("v.org").is_empty() && !add("not an address").is_empty());
+    assert_eq!(add("https://V.org/Shorts/?a=b#c"), "");
+    assert!(!add("v.org/shorts/").is_empty(), "not twice");
+    assert_eq!(add("w.org/a/b"), "");
+    assert_eq!(d.kept().usage.addresses.into_iter().collect::<Vec<_>>(), ["v.org/shorts", "w.org/a/b"]);
+    assert_eq!(d.live(|l| l.get_addresses()).row_count(), 2);
+    d.draw();
+    // Nothing was saved for the second one, so there is nothing to ask.
+    d.live(|l| l.invoke_untrack_address(1));
+    d.live(|l| l.invoke_untrack_address(1));
+    d.live(|l| l.invoke_untrack_address(-1));
+    d.live(|l| l.invoke_untrack_address(0));
+    d.until("it asks", || !d.question().is_empty());
+    assert_eq!(d.question(), "Delete the saved address?");
+    d.answer(1);
+    let saved = || Store::open(&data(d)).unwrap().has_address("v.org/shorts").unwrap();
+    d.until("it is forgotten", || !saved());
+    d.live(|l| l.invoke_look_at_rings());
+    d.until("its time stays", || total(d) == "30 min");
 });
 
 // ---- Exclusions ----
@@ -276,7 +449,7 @@ scenario!(earlier_data_of_an_excluded_app_is_hidden_and_deleted_on_request, clos
         d.live(|l| l.invoke_list_apps());
         false
     });
-    d.live(|l| l.invoke_look_at_usage());
+    d.live(|l| l.invoke_look_at_rings());
     d.until("the figures are there", || total(d) == "30 min");
     assert_eq!(d.question(), "");
 });
@@ -459,7 +632,7 @@ scenario!(a_damaged_database_is_set_aside_and_recording_goes_on, closed |d| {
     d.open();
     d.run(5 * SECOND);
     d.open_settings();
-    d.live(|l| l.invoke_look_at_usage());
+    d.live(|l| l.invoke_look_at_rings());
     d.until("a new one is there", || fs::read(data(d)).is_ok_and(|b| b.len() > 100 && b[100] != 0xAB));
     d.run(5 * SECOND);
     assert_eq!(d.card_name(), countlet_core::health::Problem::UsageDamaged.title());
@@ -476,7 +649,7 @@ scenario!(a_database_of_a_later_version_is_left_alone, closed |d| {
     d.open();
     d.run(5 * SECOND);
     d.open_settings();
-    d.live(|l| l.invoke_look_at_usage());
+    d.live(|l| l.invoke_look_at_rings());
     d.until("it says so", || d.live(|l| l.get_usage_trouble()).contains("newer version"));
     assert_eq!(d.live(|l| l.get_usage_empty()), "Couldn't load your usage");
     d.close();

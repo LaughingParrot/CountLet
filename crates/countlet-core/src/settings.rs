@@ -158,7 +158,9 @@ pub struct UsageSettings {
     pub hidden_sites: Rules,
     /// Save the sites that a browser with the extension shows.
     pub sites: bool,
-    /// Save that a private or unknown browser window was in front.
+    /// Parts of sites whose time is counted by itself, such as `video.example/shorts`.
+    pub addresses: BTreeSet<String>,
+    /// Save that a private browser window was in front.
     pub private: bool,
     pub ai: AiSettings,
     /// How earlier versions kept what is never recorded.
@@ -187,6 +189,7 @@ impl Default for UsageSettings {
             hidden_apps: Rules::new(Kind::Apps, ""),
             hidden_sites: Rules::new(Kind::Sites, ""),
             sites: false,
+            addresses: BTreeSet::new(),
             private: false,
             ai: AiSettings::default(),
             excepted: BTreeSet::new(),
@@ -196,6 +199,9 @@ impl Default for UsageSettings {
 }
 
 impl UsageSettings {
+    /// The browser extension looks through them at each page.
+    pub const MOST_ADDRESSES: usize = 50;
+
     pub fn is_excepted(&self, exe: &str) -> bool {
         self.hidden_apps.matches(exe)
     }
@@ -237,6 +243,10 @@ impl UsageSettings {
     fn repair(&mut self) {
         self.away_mins = self.away_mins.clamp(1, MAX_AWAY_MINS);
         self.keep = self.keep.repaired();
+        self.addresses.retain(|a| a.contains('/') && browser::typed_address(a).as_ref() == Some(a));
+        while self.addresses.len() > Self::MOST_ADDRESSES {
+            self.addresses.pop_last();
+        }
         // What is not saved cannot be shared, and saving it again must not share it silently.
         self.ai.sites &= self.sites;
         self.ai.private &= self.private;

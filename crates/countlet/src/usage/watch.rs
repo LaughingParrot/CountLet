@@ -4,6 +4,7 @@ use super::{
     nights::last_nights,
     browsers::{Browsers, Now as Showing, SETTLE_MS},
     figures::{Figures, Reach},
+    raw::{Part, Table},
     store::{delete_all, Details, Fault, KnownApp, Rows, Store},
     watcher::{App, Now, Presence, Watcher},
     AppRow, Ask, Order, Report,
@@ -12,22 +13,24 @@ use crate::diag;
 use crate::win::{
     audible::is_audible,
     bars, clock,
+    group::{self, Sign},
     hush::{self, Hush, Scene},
     link, mic,
     program::{behind, each_window, owner, Program, Seen},
     window,
 };
 use countlet_core::{
-    browser::{is_within, Message, Shown, State, Wishes},
+    browser::{host, is_within, Message, Shown, State, Wishes},
     care::{cover_of, Care, Cover, Moment, REST},
     health::Problem,
     report,
+    rules::Kind,
     settings::{HealthSettings, Keep, UsageSettings},
     usage::{Ended, Stamp},
 };
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeMap, HashMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
     ffi::c_void,
     path::{Path, PathBuf},
     sync::{
@@ -531,10 +534,15 @@ impl<T: Fn(Report)> Thread<T> {
         // The taskbar or a menu of Windows may cover the browser for a moment.
         let settled = asked && matches!(behind(unsafe { GetForegroundWindow() }), Seen::App(p) if Some(&p.exe) == exe.as_ref());
         let front = window::whole_app(self.front);
+        // Looked at only with the user's consent.
+        let sign = match exe.as_deref().filter(|_| self.watcher.settings().private) {
+            Some(exe) => group::sign(front, exe),
+            None => Sign::default(),
+        };
         if let Some(exe) = exe.as_deref().filter(|_| window::whole_app(unsafe { GetForegroundWindow() }) == front) {
-            self.browsers.is_shown_in(front.0 as isize, exe);
+            self.browsers.is_shown_in(front.0 as isize, exe, &sign);
         }
-        match self.browsers.now(exe.as_deref(), settled, now().at) {
+        match self.browsers.now(exe.as_deref(), &sign, settled, now().at) {
             Showing::Known(shown, since) => self.watcher.shows(shown, since),
             // Once is enough: a change of window starts it again.
             Showing::Unsure if asked => {}
@@ -634,7 +642,9 @@ impl<T: Fn(Report)> Thread<T> {
     /// The parts of websites that the user has named.
     fn parts(&self) -> Vec<String> {
         let limits = self.health.limits.iter().filter(|l| self.health.on && l.site && l.name.contains('/'));
-        limits.map(|l| l.name.clone()).collect()
+        let tracked = self.watcher.settings().addresses.iter();
+        let all: BTreeSet<_> = limits.map(|l| l.name.clone()).chain(tracked.cloned()).collect();
+        all.into_iter().collect()
     }
 
     /// Nothing is covered any more, whatever is in front.
@@ -861,11 +871,38 @@ impl<T: Fn(Report)> Thread<T> {
         Ok(())
     }
 
+    /// What was recorded up to this moment. Nothing if it cannot be read, which is told then.
+    fn recent(&mut self, reach: Reach) -> Option<Rows> {
+        if self.store.is_none() {
+            let done = self.try_save(last_input());
+            self.report(done);
+        }
+        let store = self.store.as_ref()?;
+        let days = reach.days();
+        let (from, to) = (days[0], days[days.len() - 1]);
+        let new = self.watcher.show_untold(now().at, last_input(), |r, p, d, _| store.preview((r, p, d), from, to));
+        // Another program may hold the database just now. Then the newest minute is missing.
+        match new.or_else(|f| if f.is_damage() { Err(f) } else { store.read(from, to) }) {
+            Ok(rows) => Some(rows),
+            Err(f) => {
+                self.report(Err(f));
+                None
+            }
+        }
+    }
+
     fn answer(&mut self, a: Ask) {
         if let Ask::Spent(limits) = &a {
             self.attend();
             let up = now().at.up;
             return (self.tell)(Report::Spent(limits.iter().map(|l| self.care.spent(l, up)).collect()));
+        }
+        if let Ask::Figures(reach, settings) = &a {
+            // Asked every second while the page is open, so nothing is written for it.
+            if let Some(rows) = self.recent(*reach) {
+                (self.tell)(figures(*reach, rows, settings));
+            }
+            return;
         }
         let deletes = a.deletes();
         if deletes {
@@ -937,9 +974,7 @@ fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
     match a {
         Ask::Figures(reach, settings) => {
             let days = reach.days();
-            let mut rows = store.read(days[0], days[days.len() - 1])?;
-            rows.hide(&settings);
-            return Ok(figures(reach, rows));
+            return Ok(figures(reach, store.read(days[0], days[days.len() - 1])?, &settings));
         }
         Ask::Apps => return Ok(Report::Apps(app_rows(store.apps()?))),
         Ask::Sites => return Ok(Report::Sites(store.sites()?)),
@@ -955,7 +990,17 @@ fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
         }
         Ask::HasNights => return Ok(Report::HasNights(!store.nights()?.is_empty())),
         Ask::ForgetNights => store.forget_nights()?,
+        Ask::HasAddress(a) => {
+            let has = store.has_address(&a)?;
+            return Ok(Report::HasAddress(a, has));
+        }
+        Ask::Rows(table, first, size) => return Ok(Report::Rows(table, store.part(table, first, size)?)),
+        Ask::Write(table, path) => return Ok(Report::Written(write(store, table, &path).is_ok())),
+        // A part of a website goes with it.
+        Ask::ForgetNames(Kind::Sites, names) => store.forget_named(Kind::Sites, |n| names.contains(host(n)))?,
         Ask::ForgetNames(kind, names) => store.forget_named(kind, |n| names.contains(n))?,
+        Ask::ForgetAddress(a) => store.forget_address(&a)?,
+        Ask::DeleteRow(table, id) => store.delete_row(table, id)?,
         Ask::ForgetDetails(d) => store.forget_details(&d)?,
         Ask::ForgetOlder(keep) => forget_older(store, keep)?,
         Ask::DeleteAll => {}
@@ -963,7 +1008,20 @@ fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
     Ok(Report::Deleted(true))
 }
 
-fn figures(reach: Reach, rows: Rows) -> Report {
+/// A half written file would look like all of it.
+fn write(store: &Store, table: Table, path: &Path) -> std::io::Result<()> {
+    let new = path.with_extension("csv.new");
+    let mut file = std::io::BufWriter::new(std::fs::File::create(&new)?);
+    let done = store.write_csv(table, &mut file).and_then(|()| file.into_inner()?.sync_all());
+    let done = done.and_then(|()| std::fs::rename(&new, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
+    done
+}
+
+fn figures(reach: Reach, mut rows: Rows, settings: &UsageSettings) -> Report {
+    rows.hide(settings);
     Report::Figures(Box::new(Figures::new(reach, &reach.days(), rows)))
 }
 
@@ -972,13 +1030,16 @@ pub fn answer_alone(path: &Path, a: Ask) -> Report {
     let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
     let deletes = a.deletes();
     let nothing = |a: &Ask| match a {
-        Ask::Figures(reach, _) => figures(*reach, Rows::default()),
+        Ask::Figures(reach, settings) => figures(*reach, Rows::default(), settings),
         Ask::Apps => Report::Apps(app_rows(Vec::new())),
         Ask::Sites => Report::Sites(Vec::new()),
         Ask::Has(d) => Report::Has(d.clone(), false),
         Ask::Spent(limits) => Report::Spent(vec![0; limits.len()]),
         Ask::Nights(_) | Ask::CorrectNight(..) => Report::Nights(Vec::new()),
         Ask::HasNights => Report::HasNights(false),
+        Ask::HasAddress(a) => Report::HasAddress(a.clone(), false),
+        Ask::Rows(table, ..) => Report::Rows(*table, Part::default()),
+        Ask::Write(..) => Report::Written(false),
         _ => Report::Deleted(true),
     };
     let report = if a == Ask::DeleteAll {

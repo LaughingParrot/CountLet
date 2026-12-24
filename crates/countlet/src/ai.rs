@@ -170,6 +170,8 @@ fn answer(u: &UsageSettings, data: &Path, tool: &str, given: &Map<String, Value>
         Default::default()
     };
     rows.hide(u);
+    // The parts of websites that the user has named are for CountLet only.
+    rows.sites.iter_mut().for_each(|s| *s = s.whole());
     let shared: Vec<bool> = rows.sites.iter().map(|s| u.shares(s)).collect();
     rows.stays.retain(|s| shared[s.site]);
 
@@ -268,7 +270,7 @@ fn summary(days: &[i64], rows: &Rows) -> Value {
             let mut app = json!({ "app": a.app.name, "minutes": minutes(a.ms), "visits": a.visits });
             if !a.sites.is_empty() {
                 let site = |s: &crate::usage::figures::SiteTime| {
-                    json!({ "site": site_text(&s.site), "minutes": minutes(s.ms), "visits": s.visits })
+                    json!({ "site": s.name, "minutes": minutes(s.ms), "visits": s.visits })
                 };
                 app["websites"] = a.sites.iter().map(site).collect();
             }

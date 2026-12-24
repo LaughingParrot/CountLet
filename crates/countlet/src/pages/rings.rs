@@ -1,6 +1,9 @@
 //! The rings of today and the usage report.
 
-use super::{Page, Place};
+use super::{
+    lines::{self, Line, Opened, OTHER},
+    Page, Place,
+};
 use crate::{
     lists::put_all,
     parts::views::Views,
@@ -13,20 +16,19 @@ use crate::{
     win::clock::{self, text_at},
     Live, ReportBlock, ReportDay, ReportMark, ReportRow, SiteLine, UsageSlice,
 };
-use countlet_core::{
-    browser::Shown,
-    report::{length, percent, slice_at, slices, visits, Colours, TOP},
-};
-use slint::{Model, ModelRc, VecModel};
+use countlet_core::report::{length, percent, slice_at, slices, visits, Colours, TOP};
+use slint::{Model, ModelRc, Timer, TimerMode, VecModel};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
+    time::{Duration, Instant},
 };
 
-/// The colours after those of the apps.
-const OTHER: i32 = TOP as i32;
 const NOT_RECORDED: i32 = OTHER + 1;
-const MOST_ROWS: usize = 30;
+/// An app that was chosen in a ring is marked for so long.
+const MARKED: Duration = Duration::from_secs(2);
+/// The next question waits for the answer to the last one, but not for ever.
+const PATIENCE: Duration = Duration::from_secs(10);
 const TOP_SITES: usize = 3;
 const REPORT_PAGE: i32 = 6;
 const DAYS: [&str; 7] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
@@ -42,6 +44,15 @@ pub struct RingsPage {
     held: Cell<bool>,
     week: Cell<bool>,
     sites: Cell<bool>,
+    opened: RefCell<Opened>,
+    /// The keys of the lines in the list.
+    keys: RefCell<Vec<String>>,
+    /// The line that was chosen in a ring, and how often that has happened.
+    marked: RefCell<Option<String>>,
+    turn: Cell<i32>,
+    unmark: Timer,
+    /// Since when an answer is awaited.
+    asked: Cell<Option<Instant>>,
     slices: Rc<VecModel<UsageSlice>>,
     rows: Rc<VecModel<ReportRow>>,
     blocks: Rc<VecModel<ReportBlock>>,
@@ -49,21 +60,15 @@ pub struct RingsPage {
     days: Rc<VecModel<ReportDay>>,
 }
 
-fn site_name(s: &Shown) -> &str {
-    match s {
-        Shown::Site(n) => n,
-        Shown::Private => "Private or unknown",
-    }
-}
-
 fn site_lines(sites: &[SiteTime]) -> ModelRc<SiteLine> {
-    let line = |s: &SiteTime| SiteLine { name: site_name(&s.site).into(), time: length(s.ms).into() };
+    let line = |s: &SiteTime| SiteLine { name: s.name.as_str().into(), time: length(s.ms).into() };
     ModelRc::new(VecModel::from(sites.iter().take(TOP_SITES).map(line).collect::<Vec<_>>()))
 }
 
 /// The colours of the first apps.
 fn colours(colours: &mut Colours, apps: &[AppTime]) -> Vec<i32> {
-    let names: Vec<_> = apps.iter().take(TOP).map(|a| a.app.exe.as_str()).collect();
+    let names: Vec<_> = apps.iter().take(TOP).map(|a| a.key()).collect();
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
     colours.of(&names).into_iter().map(|c| c as i32).collect()
 }
 
@@ -117,28 +122,19 @@ fn slice_rows(f: &Figures, inks: &[i32]) -> Vec<UsageSlice> {
     rows
 }
 
-fn report_rows(f: &Figures, sites: bool, inks: &[i32]) -> Vec<ReportRow> {
-    let ink = |i: usize| if sites { 0 } else { inks.get(i).copied().unwrap_or(OTHER) };
-    let all: Vec<(&str, i64, u32)> = if sites {
-        f.sites.iter().map(|s| (site_name(&s.site), s.ms, s.visits)).collect()
-    } else {
-        f.apps.iter().map(|a| (a.app.name.as_str(), a.ms, a.visits)).collect()
+fn report_rows(all: &[Line]) -> Vec<ReportRow> {
+    let longest = all.iter().filter(|l| l.level == 0).map(|l| l.ms).max().unwrap_or(0).max(1);
+    let row = |l: &Line| ReportRow {
+        name: l.name.as_str().into(),
+        colour: l.colour,
+        time: length(l.ms).into(),
+        visits: l.visits.map(visits).unwrap_or_default().into(),
+        part: (l.ms as f32 / longest as f32).min(1.0),
+        level: l.level,
+        opens: l.opens,
+        open: l.open,
     };
-    let longest = all.first().map_or(1, |r| r.1.max(1));
-    let (first, rest) = all.split_at(if all.len() > MOST_ROWS { MOST_ROWS - 1 } else { all.len() });
-    let row = |name: &str, colour, ms: i64, n| ReportRow {
-        name: name.into(),
-        colour,
-        time: length(ms).into(),
-        visits: visits(n).into(),
-        part: (ms as f32 / longest as f32).min(1.0),
-    };
-    let mut rows: Vec<_> = first.iter().enumerate().map(|(i, r)| row(r.0, ink(i), r.1, r.2)).collect();
-    if !rest.is_empty() {
-        let name = format!("{} others", rest.len());
-        rows.push(row(&name, OTHER, rest.iter().map(|r| r.1).sum(), rest.iter().map(|r| r.2).sum()));
-    }
-    rows
+    all.iter().map(row).collect()
 }
 
 fn blocks(f: &Figures, inks: &[i32]) -> Vec<ReportBlock> {
@@ -182,6 +178,12 @@ impl RingsPage {
             held: Cell::new(false),
             week: Cell::new(false),
             sites: Cell::new(false),
+            opened: RefCell::default(),
+            keys: RefCell::default(),
+            marked: RefCell::default(),
+            turn: Cell::new(0),
+            unmark: Timer::default(),
+            asked: Cell::new(None),
             slices: Rc::default(),
             rows: Rc::default(),
             blocks: Rc::default(),
@@ -204,6 +206,45 @@ impl RingsPage {
         if self.week.get() {
             self.tracking.ask_figures(Reach::Week);
         }
+    }
+
+    /// Asked again and again while a window shows it. Costs nothing while nobody can see it.
+    fn refresh(&self, reach: Reach) {
+        let waits = self.asked.get().is_some_and(|t| t.elapsed() < PATIENCE);
+        if !waits && !self.views.hidden() {
+            self.asked.set(Some(Instant::now()));
+            self.tracking.ask_figures(reach);
+        }
+    }
+
+    fn turn_line(&self, i: i32) {
+        let key = usize::try_from(i).ok().and_then(|i| self.keys.borrow().get(i).cloned());
+        if let Some(key) = key {
+            self.opened.borrow_mut().turn(&key);
+            self.views.fill();
+        }
+    }
+
+    /// Opens the report at the app of a slice, or as it was left.
+    fn open_at(&self, slice: i32) {
+        let found = {
+            let today = self.today.borrow();
+            let slice = usize::try_from(slice).ok();
+            today.as_ref().zip(slice).and_then(|(f, i)| lines::reveal(f, i, &mut self.opened.borrow_mut()))
+        };
+        if let Some(key) = found {
+            self.week.set(false);
+            self.sites.set(false);
+            self.report.replace(self.today.borrow().clone());
+            self.marked.replace(Some(key));
+            self.turn.set(self.turn.get().wrapping_add(1));
+            self.unmark.start(TimerMode::SingleShot, MARKED, self.me.call(|p| {
+                p.marked.take();
+                p.views.fill();
+            }));
+        }
+        self.views.open_page(REPORT_PAGE);
+        self.views.fill();
     }
 
     fn hold(&self, on: bool) {
@@ -238,8 +279,10 @@ impl Page for RingsPage {
             let all: Vec<_> = rows.iter().map(place).collect();
             slice_at(&all, x, y, inner, outer).map_or(-1, |i| i as i32)
         });
-        l.on_open_report(self.me.call(|p| p.views.open_page(REPORT_PAGE)));
-        l.on_look_at_report(self.me.call(|p| p.tracking.ask_figures(p.reach())));
+        l.on_open_report(self.me.link(RingsPage::open_at));
+        l.on_look_at_report(self.me.call(|p| p.refresh(p.reach())));
+        l.on_look_at_rings(self.me.call(|p| p.refresh(Reach::Today)));
+        l.on_turn_report_line(self.me.link(RingsPage::turn_line));
         l.on_choose_report_week(self.me.link(RingsPage::choose_week));
         l.on_choose_report_sites(self.me.link(|p, sites| {
             p.sites.set(sites);
@@ -253,7 +296,13 @@ impl Page for RingsPage {
         if !self.held.get() {
             let today = self.today.borrow();
             let f = today.as_ref().filter(|_| !trouble);
-            let rows = f.map_or(Vec::new(), |f| slice_rows(f, &colours(&mut self.colours.borrow_mut(), &f.apps)));
+            let mut rows = f.map_or(Vec::new(), |f| slice_rows(f, &colours(&mut self.colours.borrow_mut(), &f.apps)));
+            for (new, old) in rows.iter_mut().zip(self.slices.iter()) {
+                // The same lines in a new list would be drawn again.
+                if new.sites.iter().eq(old.sites.iter()) {
+                    new.sites = old.sites;
+                }
+            }
             put_all(&self.slices, rows);
             let (total, count) = f.map_or(("–".into(), "–".into()), |f| (length(f.ms), f.visits.to_string()));
             let empty = if trouble { cannot } else if f.is_some() { "No usage recorded today" } else { "" };
@@ -280,7 +329,11 @@ impl Page for RingsPage {
             });
         };
         let inks = colours(&mut self.colours.borrow_mut(), &f.apps);
-        put_all(&self.rows, report_rows(f, self.sites.get(), &inks));
+        let opened = self.opened.borrow();
+        let all = if self.sites.get() { lines::sites(f, &opened) } else { lines::apps(f, &inks, &opened) };
+        let marked = self.marked.borrow().as_ref().and_then(|key| all.iter().position(|l| l.key == *key));
+        put_all(&self.rows, report_rows(&all));
+        self.keys.replace(all.into_iter().map(|l| l.key).collect());
         put_all(&self.blocks, blocks(f, &inks));
         put_all(&self.marks, marks(f));
         put_all(&self.days, days(f));
@@ -298,12 +351,15 @@ impl Page for RingsPage {
             l.set_report_longest(length(f.longest).into());
             l.set_report_empty(empty.into());
             l.set_report_no_sites("No websites recorded.".into());
+            l.set_report_marked(marked.map_or(-1, |i| i as i32));
+            l.set_marked_turn(self.turn.get());
         });
     }
 
     fn news(&self, r: &Report) {
         match r {
             Report::Figures(f) => {
+                self.asked.set(None);
                 if f.reach == self.reach() {
                     self.report.replace(Some(Figures::clone(f)));
                 }
@@ -333,7 +389,17 @@ pub fn show_example(l: &Live<'_>, f: &Figures, sites: bool) {
     l.set_usage_slices(ModelRc::new(VecModel::from(slice_rows(f, &inks))));
     l.set_usage_total(length(f.ms).into());
     l.set_usage_visits(f.visits.to_string().into());
-    l.set_report_rows(ModelRc::new(VecModel::from(report_rows(f, sites, &inks))));
+    let mut opened = Opened::default();
+    let all = if sites {
+        lines::sites(f, &opened)
+    } else {
+        // The first browser is open.
+        let browser = f.apps.iter().position(|a| !a.sites.is_empty());
+        browser.and_then(|i| lines::reveal(f, i, &mut opened));
+        lines::apps(f, &inks, &opened)
+    };
+    l.set_report_rows(ModelRc::new(VecModel::from(report_rows(&all))));
+    l.set_report_marked(-1);
     l.set_report_blocks(ModelRc::new(VecModel::from(blocks(f, &inks))));
     l.set_report_marks(ModelRc::new(VecModel::from(marks(f))));
     l.set_report_time(length(f.ms).into());
@@ -353,6 +419,7 @@ mod tests {
             ms: minutes * 60_000,
             visits: *visits,
             sites: Vec::new(),
+            private: false,
         };
         let apps: Vec<_> = apps.iter().map(app).collect();
         Figures {
@@ -376,16 +443,6 @@ mod tests {
         let six = figures(&[("a", 9, 1), ("b", 8, 5), ("c", 7, 1), ("d", 6, 1), ("e", 5, 1), ("f", 3, 1)]);
         assert_eq!(slice_rows(&six, &[0, 1, 2, 3, 4])[5].name, "f");
         assert!(slice_rows(&figures(&[]), &[]).is_empty());
-    }
-
-    #[test]
-    fn long_lists_end_with_the_others() {
-        let names: Vec<String> = (0..40).map(|i| format!("app{i}")).collect();
-        let apps: Vec<_> = names.iter().map(|n| (n.as_str(), 2, 1)).collect();
-        let rows = report_rows(&figures(&apps), false, &[0, 1, 2, 3, 4]);
-        assert_eq!((rows.len(), rows[29].name.as_str(), rows[29].time.as_str()), (30, "11 others", "22 min"));
-        assert_eq!((rows[4].colour, rows[5].colour, rows[29].part), (4, OTHER, 1.0));
-        assert!(report_rows(&figures(&apps), true, &[]).is_empty(), "no websites");
     }
 
     #[test]

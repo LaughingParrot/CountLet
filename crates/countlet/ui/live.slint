@@ -10,7 +10,13 @@ export struct UsageSlice {
     name: string, colour: int, time: string, visits: string, share: string, visit-share: string,
     from: float, length: float, visits-from: float, visits-length: float, sites: [SiteLine],
 }
-export struct ReportRow { name: string, colour: int, time: string, visits: string, part: float }
+// A line of the report. One with a higher level belongs to the line above it.
+export struct ReportRow {
+    name: string, colour: int, time: string, visits: string, part: float, level: int, opens: bool, open: bool,
+}
+// Places are parts of the width.
+export struct DataColumn { name: string, from: float, width: float }
+export struct DataRow { cells: [string] }
 export struct ReportBlock { from: float, to: float, colour: int, text: string }
 export struct ReportMark { from: float, text: string }
 export struct ReportDay { name: string, part: float, text: string }
@@ -189,6 +195,23 @@ export global Live {
     in property <[ReportBlock]> report-blocks;
     in property <[ReportMark]> report-marks;
     in property <[ReportDay]> report-days;
+    // The line that was chosen in a ring, or -1. The turn counts up each time.
+    in property <int> report-marked: -1;
+    in property <int> marked-turn;
+
+    // The parts of websites that are counted by themselves.
+    in property <[string]> addresses;
+    in property <string> addresses-text;
+
+    // The saved data as it is.
+    in property <[string]> data-tables;
+    in property <int> data-table;
+    in property <string> data-about;
+    in property <[DataColumn]> data-columns;
+    in property <[DataRow]> data-rows;
+    in property <string> data-place;
+    in property <bool> data-back;
+    in property <bool> data-on;
 
     // Position.
     in property <bool> snap-title;
@@ -234,14 +257,28 @@ export global Live {
     callback undo();
 
     callback set-usage(bool);
-    // Asks for fresh figures.
     callback look-at-usage();
+    // Asks for fresh figures of today.
+    callback look-at-rings();
     callback pause-usage(int);
+    callback pause-usage-for(int, int);
+    // When a pause of so many hours and minutes would end, in words.
+    pure callback pause-end(int, int) -> string;
     // Keeps the rings as they are while the mouse is on them.
     callback hold-usage(bool);
     // The slice at a place, seen from the middle of the ring, or -1.
     pure callback slice-under(bool, float, float, float, float) -> int;
-    callback open-report();
+    // The slice that was clicked, or -1.
+    callback open-report(int);
+    callback turn-report-line(int);
+    // Gives why the address cannot be counted, or nothing.
+    callback track-address(string) -> string;
+    callback untrack-address(int);
+    callback open-data(int);
+    callback close-data();
+    callback go-in-data(int);
+    callback delete-data(int);
+    callback save-data();
     callback look-at-report();
     callback choose-report-week(bool);
     callback choose-report-sites(bool);
@@ -292,6 +329,7 @@ export global Live {
     // Apps or websites, the place in the list, the length, and whether it opens the pause screen.
     callback add-limit(int, int, int, bool);
     callback pause-care(int);
+    callback pause-care-for(int, int);
     callback set-care-full(bool);
     callback set-care-calls(bool);
     callback look-at-nights();

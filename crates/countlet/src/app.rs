@@ -3,7 +3,8 @@
 use crate::{
     announcer::Announcer,
     pages::{
-        care::CarePage, clicks::ClicksPage, clip::Clip, dialogs::Dialogs, failures::Failures, help::HelpPage,
+        addresses::AddressesPage, care::CarePage, clicks::ClicksPage, clip::Clip, data::DataPage, dialogs::Dialogs,
+        failures::Failures, help::HelpPage,
         looks::LooksPage, picking::Picking, places::PlacesPage, questions::Questions, rings::RingsPage, rules::RulesPage,
         shortcuts::ShortcutsPage, sleep::SleepPage, sound::SoundPage, timer::TimerPage, usage::UsagePage, Page,
     },
@@ -52,6 +53,7 @@ pub struct App {
     sound_page: Rc<SoundPage>,
     shortcuts_page: Rc<ShortcutsPage>,
     picking: Rc<Picking>,
+    data: Rc<DataPage>,
 }
 
 impl App {
@@ -87,6 +89,7 @@ impl App {
         let picking = Picking::new(tracking.clone(), views.clone(), speaker.clone());
         let help =
             HelpPage::new(saved.clone(), questions.clone(), clip.clone(), views.clone(), speaker.clone());
+        let data = DataPage::new(tracking.clone(), questions.clone(), views.clone(), speaker.clone());
         let failures = Failures::new(stage.clone(), announcer.clone(), help.clone(), views.clone());
         let pages: Vec<Rc<dyn Page>> = vec![
             timer_page.clone(),
@@ -115,6 +118,8 @@ impl App {
             ),
             SleepPage::new(saved.clone(), tracking.clone(), questions.clone(), views.clone(), speaker),
             help,
+            AddressesPage::new(saved.clone(), tracking.clone(), questions.clone(), views.clone()),
+            data.clone(),
             questions,
             clip,
             picking.clone(),
@@ -141,6 +146,7 @@ impl App {
             sound_page,
             shortcuts_page,
             picking,
+            data,
         });
         app.connect();
         app.listen()?;
@@ -259,6 +265,7 @@ impl App {
             News::KeysLost => self.shortcuts_page.stop(),
             News::OwnSound(result) => self.sound_page.take_own(result),
             News::AppChosen(chosen) => self.picking.take_app(chosen),
+            News::PlaceChosen(path) => self.data.write(path),
             News::Usage(r) => self.usage_told(&r),
             News::Noted(a) => self.announcer.answered(a),
             News::Failure => self.failures.look(),

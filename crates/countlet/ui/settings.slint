@@ -10,6 +10,7 @@ import { UsageReport } from "report.slint";
 import { AiAccess } from "ai.slint";
 import { ConnectBrowser, UsageTracking } from "usage.slint";
 import { Exclusions } from "rules.slint";
+import { Addresses, SavedData } from "data.slint";
 import { AddLimit, CorrectNight, Reminders, Sleep } from "health.slint";
 import { Components, Document, Help, Report } from "help.slint";
 import { IconKind, WidgetFace, WidgetState } from "widget.slint";
@@ -368,6 +369,8 @@ export component SettingsWindow inherits Window {
     // 0 for the licences, 1 for the privacy policy, or -1.
     property <int> reading: -1;
     property <bool> connecting;
+    property <bool> addressing;
+    property <bool> viewing;
     init => { Theme.window-height = root.height; }
     changed height => { Theme.window-height = root.height; }
     changed about => { if (about) { back.focus(); } }
@@ -449,6 +452,9 @@ export component SettingsWindow inherits Window {
             width: view.width - 64px;
             init => { view.page-height = self.needed; }
             changed needed => { view.page-height = self.needed; }
+            view-data => { viewing = true; }
+            // Two lines above it stay in sight.
+            show(y) => { view.content-y = max(min(0px, view.height - view.content-height), min(0px, 84px - y)); }
         }
         if page == 9: Reminders {
             x: 32px;
@@ -471,6 +477,8 @@ export component SettingsWindow inherits Window {
             choose-apps => { rules-about = 0; excluding = 0; }
             choose-sites => { rules-about = 0; excluding = 1; }
             connect-browser => { connecting = true; }
+            choose-addresses => { addressing = true; }
+            view-data => { viewing = true; }
         }
     }
 
@@ -505,6 +513,8 @@ export component SettingsWindow inherits Window {
         done => { reading = -1; }
     }
     if Live.report-kind > 0: Report { }
+    if addressing: Addresses { done => { addressing = false; } }
+    if viewing: SavedData { done => { viewing = false; } }
     if connecting: ConnectBrowser { done => { connecting = false; } }
     if Live.question-title != "": Question {
         title: Live.question-title;

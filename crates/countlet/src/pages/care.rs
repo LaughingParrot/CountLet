@@ -1,7 +1,7 @@
 //! The page for reminders and limits.
 
 use super::{
-    boxes, pause_until, typed_secs,
+    boxes, pause_length, pause_until, typed_secs,
     questions::{Question, Questions},
     rules::{rules_text, RulesPage},
     strings, Page, Place,
@@ -215,6 +215,12 @@ impl CarePage {
 
     fn connect_quiet(&self, l: &Live<'_>) {
         l.on_pause_care(self.me.link(|p, how| p.tracking.change_care(|h| h.paused_until = pause_until(how))));
+        let f = self.me.link(|p, long| {
+            if let Some(ms) = pause_length(long) {
+                p.tracking.change_care(|h| h.paused_until = Some(clock::utc() + ms));
+            }
+        });
+        l.on_pause_care_for(move |h, m| f((h, m)));
         l.on_set_care_full(self.me.link(|p, on| p.tracking.change_care(|h| h.quiet_in_full = on)));
         l.on_set_care_calls(self.me.link(|p, on| p.tracking.change_care(|h| h.quiet_in_calls = on)));
         let f = self.me.link(|p, (which, text): (i32, SharedString)| p.save_rules(which, &text));

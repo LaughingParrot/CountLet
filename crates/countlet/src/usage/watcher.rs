@@ -317,6 +317,18 @@ impl Watcher {
         input: i64,
         write: impl FnOnce(&[RunInfo], &[Period], &[Detail], &[Break]) -> Result<(), Fault>,
     ) -> Result<(), Fault> {
+        self.show_untold(at, input, write)?;
+        self.forget_told();
+        Ok(())
+    }
+
+    /// Shows everything that is not written yet, up to this moment. It stays to be written.
+    pub fn show_untold<T>(
+        &mut self,
+        at: Stamp,
+        input: i64,
+        look: impl FnOnce(&[RunInfo], &[Period], &[Detail], &[Break]) -> T,
+    ) -> T {
         let (periods, details) = self.tracker.take(at, input.max(self.heard));
         self.periods.extend(periods.into_iter().map(|p| (p.key, p)));
         self.details.extend(details.into_iter().map(|d| (d.key, d)));
@@ -331,9 +343,7 @@ impl Watcher {
         let runs: Vec<_> = self.untold.iter().filter_map(|id| self.runs.get(id).cloned()).collect();
         let periods: Vec<_> = self.periods.values().cloned().collect();
         let details: Vec<_> = self.details.values().cloned().collect();
-        write(&runs, &periods, &details, &self.breaks)?;
-        self.forget_told();
-        Ok(())
+        look(&runs, &periods, &details, &self.breaks)
     }
 
     fn forget_told(&mut self) {

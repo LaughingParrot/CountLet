@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Live } from "live.slint";
-import { Label } from "controls.slint";
+import { Icon, Label, TextButton } from "controls.slint";
 import { Page } from "page.slint";
 
 component Segments inherits HorizontalLayout {
@@ -38,8 +38,21 @@ export component UsageReport inherits Page {
     detail: "See where your time went.";
     out property <length> needed: 330px + max(1, Live.report-rows.length) * 42px;
     property <string> pointed-text;
+    callback view-data();
+    // Brings a line into view.
+    callback show(length);
     init => { Live.look-at-report(); }
-    Timer { interval: 15s; running: true; triggered => { Live.look-at-report(); } }
+    // Seven days are more to read, and change less.
+    Timer { interval: Live.report-week ? 5s : 1s; running: true; triggered => { Live.look-at-report(); } }
+    property <int> turn: Live.marked-turn;
+    property <bool> wanted: Live.report-marked >= 0;
+    changed turn => { wanted = true; }
+    // Not before the page has its full height.
+    Timer {
+        interval: 30ms;
+        running: wanted && Live.report-marked >= 0;
+        triggered => { wanted = false; root.show(310px + Live.report-marked * 42px); }
+    }
 
     Rectangle {
         x: parent.width - self.width;
@@ -106,10 +119,21 @@ export component UsageReport inherits Page {
         }
     }
     Segments { x: -4px; y: 269px; width: self.preferred-width; choices: ["Apps", "Websites"]; current: Live.report-sites ? 1 : 0; chosen(i) => { Live.choose-report-sites(i == 1); } }
+    TextButton { x: parent.width - self.width; y: 268px; text: "View data"; clicked => { view-data(); } }
     for r[i] in Live.report-rows: Rectangle {
         y: 310px + i * 42px;
         height: 42px;
-        Label { x: 0px; y: 2px; width: parent.width - numbers.width - 16px; text: r.name; font-size: 13.5px; strong: true; overflow: elide; }
+        property <length> in: r.level * 22px + (r.level > 0 ? 18px : 0px);
+        // An app that was just chosen in a ring.
+        Rectangle { x: -10px; y: -3px; width: parent.width + 20px; height: 42px; border-radius: 6px; background: Live.report-marked == i ? Theme.picked : transparent; animate background { duration: 300ms; } }
+        if r.opens: Rectangle {
+            x: in - 4px;
+            y: 1px;
+            width: 20px;
+            height: 20px;
+            Icon { text: r.open ? "\u{E70D}" : "\u{E76C}"; font-size: 8px; color: line.has-hover ? Theme.text : Theme.text2; }
+        }
+        Label { x: in + (r.opens ? 18px : 0px); y: 2px; width: parent.width - self.x - numbers.width - 16px; text: r.name; font-size: r.level > 0 ? 13px : 13.5px; strong: r.level == 0; overflow: elide; }
         numbers := HorizontalLayout {
             x: parent.width - self.width;
             y: 3px;
@@ -120,11 +144,22 @@ export component UsageReport inherits Page {
             Label { text: r.visits; font-size: 12.5px; color: Theme.text2; }
         }
         Rectangle {
-            y: 25px;
-            height: 7px;
+            x: in;
+            y: r.level > 0 ? 26px : 25px;
+            width: parent.width - in;
+            height: r.level > 0 ? 5px : 7px;
             border-radius: 3.5px;
             background: Theme.box;
-            Rectangle { x: 0px; width: max(4px, parent.width * r.part); border-radius: min(3.5px, self.width / 2); background: Theme.app-ink(r.colour); }
+            Rectangle { x: 0px; width: max(4px, min(parent.width, root.width * r.part)); border-radius: min(3.5px, self.width / 2); background: Theme.app-ink(r.colour); opacity: r.level > 0 ? 0.6 : 1; }
+        }
+        line := TouchArea {
+            enabled: r.opens;
+            mouse-cursor: pointer;
+            accessible-role: button;
+            accessible-label: r.name;
+            accessible-expandable: r.opens;
+            accessible-expanded: r.open;
+            clicked => { Live.turn-report-line(i); }
         }
     }
     if Live.report-rows.length == 0: Label { x: 0px; y: 312px; text: Live.report-sites ? Live.report-no-sites : Live.report-empty; font-size: 13px; color: Theme.text2; }

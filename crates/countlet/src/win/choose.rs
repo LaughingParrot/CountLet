@@ -86,9 +86,23 @@ fn app_of(path: PathBuf) -> Result<KnownApp, &'static str> {
     Ok(KnownApp { name: name_of_file(&exe, &path), exe })
 }
 
-#[allow(dead_code)] // Stage C uses it.
-/// Asks for a place where a file can be saved. The answer is a path that the user has agreed to replace.
-pub fn place(owner: HWND, name: &str) -> Option<PathBuf> {
+/// Asks where a table can be saved. `News::PlaceChosen` brings it.
+pub fn place_for_table(owner: HWND, name: &str) -> bool {
+    pretend!(|d| {
+        d.chooses.set(d.chooses.get() + 1);
+        true
+    });
+    let (owner, name) = (owner.0 as usize, name.to_owned());
+    let work = move || {
+        if let Some(path) = place(HWND(owner as *mut _), &name) {
+            tell(News::PlaceChosen(path));
+        }
+    };
+    std::thread::Builder::new().spawn(work).is_ok()
+}
+
+/// Waits for the user. The answer is a path that they have agreed to replace.
+fn place(owner: HWND, name: &str) -> Option<PathBuf> {
     use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog};
     let _com = Com::start(COINIT_APARTMENTTHREADED);
     unsafe {
