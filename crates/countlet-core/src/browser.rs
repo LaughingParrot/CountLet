@@ -280,6 +280,12 @@ mod tests {
     }
 
     #[test]
+    fn browsers_have_their_full_names() {
+        assert_eq!(title("MSEdge.exe"), "Microsoft Edge");
+        assert_eq!(title("unknown.exe"), "unknown");
+    }
+
+    #[test]
     fn windows_shows_some_private_windows_by_itself() {
         for (exe, title, group, private) in [
             ("firefox.exe", "", "308046B0AF4A39CB;PrivateBrowsingAUMID", true),

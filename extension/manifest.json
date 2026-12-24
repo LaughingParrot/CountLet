@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "CountLet",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Shows your screen time by website in CountLet. Website names go only to CountLet on this computer.",
   "icons": {
     "16": "icon-16.png",
@@ -12,7 +12,9 @@
   "minimum_chrome_version": "110",
   "permissions": [
     "nativeMessaging",
-    "tabs"
+    "tabs",
+    "activeTab",
+    "scripting"
   ],
   "background": {
     "service_worker": "background.js"

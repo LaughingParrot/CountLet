@@ -5,7 +5,7 @@
 <style>
   :root { color-scheme: light dark; --text: #1c2028; --soft: #5e6572; --box: #ecedf1; --base: #f7f8fa; --on: #0d8c64; --off: #808794; }
   @media (prefers-color-scheme: dark) { :root { --text: #f2f3f5; --soft: #a9afbb; --box: #1a1c22; --base: #25272f; --on: #10b981; --off: #7d8492; } }
-  body { margin: 0; width: 290px; padding: 16px; box-sizing: border-box; background: var(--base); color: var(--text); font: 13px "Segoe UI", system-ui, sans-serif; }
+  body { margin: 0; width: 320px; padding: 16px; box-sizing: border-box; background: var(--base); color: var(--text); font: 13px "Segoe UI", system-ui, sans-serif; }
   h1 { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 15px; font-weight: 600; }
   h1 img { width: 20px; height: 20px; }
   #state { display: flex; gap: 9px; margin: 0; line-height: 18px; }
@@ -15,9 +15,40 @@
   dt { color: var(--soft); font-size: 12px; }
   dd { margin: 0 0 6px; }
   dd:last-child { margin: 0; }
+  [hidden] { display: none !important; }
+  #chat { margin: 14px 0 0; padding: 0; border: 0; }
+  #chat legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
+  #days { display: flex; padding: 3px; border-radius: 7px; background: var(--box); }
+  #days label { flex: 1; text-align: center; }
+  #days input { position: absolute; opacity: 0; }
+  #days span { display: block; padding: 4px 0; border-radius: 5px; color: var(--soft); cursor: pointer; }
+  #days :checked + span { background: var(--base); color: var(--text); font-weight: 600; }
+  #days :focus-visible + span, button:focus-visible { outline: 2px solid var(--on); outline-offset: 1px; }
+  #day { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 5px 8px; border: 1px solid var(--off); border-radius: 6px; background: var(--base); color: var(--text); font: inherit; }
+  #preview { max-height: 170px; margin: 8px 0 0; padding: 9px 11px; overflow: auto; border-radius: 8px; background: var(--box); font: 11.5px/17px "Segoe UI", system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #note { margin: 8px 0; min-height: 18px; color: var(--soft); font-size: 12px; line-height: 18px; }
+  #acts { display: flex; justify-content: flex-end; gap: 8px; }
+  button { padding: 6px 13px; border: 1px solid var(--off); border-radius: 6px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+  button#add { border-color: #0d8c64; background: #0d8c64; color: #fff; }
+  button:disabled { opacity: .45; cursor: default; }
 </style>
 <h1><img src="icon-48.png" alt="">CountLet</h1>
 <p id="state" role="status">Connecting…</p>
+<fieldset id="chat" hidden>
+  <legend id="to">Add usage</legend>
+  <div id="days">
+    <label><input type="radio" name="days" value="today" checked><span>Today</span></label>
+    <label><input type="radio" name="days" value="week"><span>Last 7 days</span></label>
+    <label><input type="radio" name="days" value="day"><span>One day</span></label>
+  </div>
+  <input type="date" id="day" aria-label="Day" hidden>
+  <pre id="preview" tabindex="0" aria-label="Text to add" hidden></pre>
+  <p id="note" role="status"></p>
+  <div id="acts">
+    <button id="copy" disabled>Copy</button>
+    <button id="add" disabled>Add to chat</button>
+  </div>
+</fieldset>
 <dl>
   <dt>Sends only</dt>
   <dd id="sends">Nothing</dd>
@@ -25,4 +56,5 @@
   <dd>Full address, searches, page contents</dd>
 </dl>
 <script src="popup.js"></script>
+<script src="chat.js"></script>
 </html>

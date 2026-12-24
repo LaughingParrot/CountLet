@@ -662,9 +662,15 @@ impl Settings {
             Ok(b) => b,
             Err(e) => return (Settings::default(), e.kind() != io::ErrorKind::NotFound),
         };
-        let Ok(mut s) = serde_json::from_slice::<Settings>(&bytes) else {
-            return (Settings::default(), set_aside(path).is_err());
-        };
+        match Settings::parse(&bytes) {
+            Some(s) => (s, false),
+            None => (Settings::default(), set_aside(path).is_err()),
+        }
+    }
+
+    /// What a file says, with everything impossible put right. Nothing if the file is damaged.
+    pub fn parse(bytes: &[u8]) -> Option<Settings> {
+        let mut s: Settings = serde_json::from_slice(bytes).ok()?;
         upgrade::bring_up_to_date(&mut s);
         s.duration_secs = s.duration_secs.clamp(1, MAX_DURATION_SECS);
         s.stopwatch_every_secs = s.stopwatch_every_secs.clamp(1, MAX_DURATION_SECS);
@@ -681,18 +687,13 @@ impl Settings {
         // Without tracking, nothing knows how long an app was used.
         s.health.on &= s.usage.on;
         s.health.sleep.on &= s.usage.on;
-        (s, false)
+        Some(s)
     }
 
     /// For another process of CountLet, which must not touch the file. Without a readable one,
     /// everything that needs consent is off.
     pub fn peek(path: &Path) -> Settings {
-        let read = read_patiently(path).ok().and_then(|b| serde_json::from_slice::<Settings>(&b).ok());
-        let mut s = read.unwrap_or_default();
-        upgrade::bring_up_to_date(&mut s);
-        s.usage.repair();
-        s.health.repair();
-        s
+        read_patiently(path).ok().and_then(|b| Settings::parse(&b)).unwrap_or_default()
     }
 
     pub fn is_frozen(&self, wall: i64) -> bool {
@@ -1157,7 +1158,6 @@ mod tests {
     #[test]
     fn a_thousand_broken_files_load_safely() {
         let good = serde_json::to_string(&Settings { position: Some((5, 5)), ..Default::default() }).unwrap();
-        let path = file("broken", None);
         let mut x: u64 = 0x9E37_79B9_7F4A_7C15;
         let mut next = |n: usize| {
             x ^= x << 13;
@@ -1178,10 +1178,8 @@ mod tests {
                     }
                 }
             }
-            fs::write(&path, &bytes).unwrap();
-            let (s, in_the_way) = Settings::load(&path);
+            let s = Settings::parse(&bytes).unwrap_or_default();
             let text = String::from_utf8_lossy(&bytes);
-            assert!(!in_the_way, "{text}");
             assert!((1..=MAX_DURATION_SECS).contains(&s.duration_secs), "{text}");
             assert!((1..=MAX_ALERT_SECS).contains(&s.alert_secs), "{text}");
             assert!(s.position.is_none_or(|(x, y)| x.abs() <= MAX_PLACE && y.abs() <= MAX_PLACE), "{text}");

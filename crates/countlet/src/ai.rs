@@ -1,4 +1,4 @@
-//! What an AI app can read when the user allows it. The AI app starts CountLet with `--mcp` and talks to it
+//! What an AI app, or the extension for a chat, can read when the user allows it. The AI app starts CountLet with `--mcp` and talks to it
 //! over its input and output. There is no window and no network, and the database is only read.
 
 use crate::{
@@ -11,6 +11,7 @@ use crate::{
 };
 use countlet_core::{
     browser::Shown,
+    chat,
     health::Problem,
     mcp::{date, Said, Server, Tool, LONGEST_LINE},
     report,
@@ -107,6 +108,18 @@ pub fn serve(settings: &Path, data: &Path) {
             }
         }
     }
+}
+
+/// The same as text for the message box of a chat, under the same switches.
+pub fn for_chat(settings: &Path, data: &Path, ask: &chat::Ask) -> String {
+    let u = Settings::peek(settings).usage;
+    chat::answer(if u.ai.on { chat_text(&u, data, ask) } else { Err(chat::Refused::Off) })
+}
+
+fn chat_text(u: &UsageSettings, data: &Path, ask: &chat::Ask) -> Result<String, chat::Refused> {
+    let days = [("from", &ask.from), ("to", &ask.to)].into_iter();
+    let given = days.filter_map(|(name, day)| Some((name.to_owned(), day.clone()?.into()))).collect();
+    answer(u, data, "usage_summary", &given).map(|s| chat::text(&s)).map_err(|_| chat::Refused::Unreadable)
 }
 
 /// One line. Of one that is much too long, only enough to refuse it.
@@ -392,6 +405,32 @@ mod tests {
 
     fn ask(u: &UsageSettings, path: &Path, tool: &str, given: Value) -> Said {
         answer(u, path, tool, given.as_object().unwrap())
+    }
+
+    #[test]
+    fn a_chat_gets_what_an_ai_app_may_see() {
+        let (path, _) = filled("chat");
+        let settings = path.with_file_name("settings.json");
+        let march = chat::Ask::parse(br#"{"is":"usage","from":"2026-03-10","to":"2026-03-10"}"#).unwrap();
+        let said = |u: UsageSettings, ask: &chat::Ask| {
+            Settings { usage: u, ..Default::default() }.save(&settings).unwrap();
+            serde_json::from_str::<Value>(&for_chat(&settings, &path, ask)).unwrap()["usage"].clone()
+        };
+        let mut u = open();
+        u.ai.on = false;
+        assert_eq!(said(u.clone(), &march), json!({ "off": true }));
+        u.ai.on = true;
+        let text = said(u.clone(), &march)["text"].as_str().unwrap().to_owned();
+        assert!(text.contains("- Editor: ") && text.contains("- Browser: 10 min, 1 visit"), "{text}");
+        assert!(!text.contains("a.org") && !text.contains("private window"));
+        u.ai.sites = true;
+        assert!(said(u.clone(), &march)["text"].as_str().unwrap().contains("  - a.org: 4 min"));
+        let ages = chat::Ask::parse(br#"{"is":"usage","from":"2020-01-01"}"#).unwrap();
+        assert_eq!(said(u.clone(), &ages), json!({ "failed": true }), "more days than anybody reads");
+        assert_eq!(last_read(&path), None, "a preview is no reading by an AI app");
+        fs::write(&path, [0xFF; 9000]).unwrap();
+        assert_eq!(said(u, &march), json!({ "failed": true }));
+        end(&path);
     }
 
     #[test]

@@ -2,6 +2,7 @@
 // Private windows is turned on in CountLet. If the user has named a part of a site in CountLet, such as
 // video.example/shorts, it also says when that part is shown. Nothing else of any address leaves the browser.
 // While CountLet's pause screen covers a site, it mutes the tabs of that site and no others.
+// For "Add to chat" it asks CountLet for the usage and hands it to the extension's own small window.
 "use strict";
 
 const api = globalThis.browser ?? globalThis.chrome;
@@ -19,6 +20,8 @@ let again = false;
 // The sites under a pause screen, and the parts of sites that the user has named.
 let quiet = [];
 let parts = [];
+// Those who asked for the usage, in the order in which CountLet answers.
+let waiting = [];
 // The windows for which CountLet knows a site, and what it was.
 const told = new Map();
 
@@ -34,6 +37,10 @@ function connect(now) {
   port = mine;
   mine.onMessage.addListener((m) => {
     if (port !== mine) return;
+    if (m?.usage) {
+      waiting.shift()?.(m.usage);
+      return;
+    }
     if (m?.look === true) {
       // A browser window has come to the front. The browser itself may notice that a little later.
       last = "";
@@ -58,6 +65,7 @@ function connect(now) {
     void api.runtime.lastError;
     if (port !== mine) return;
     port = null;
+    waiting.splice(0).forEach((answer) => answer({ failed: true }));
     state = OFF;
     last = "";
     told.clear();
@@ -66,6 +74,13 @@ function connect(now) {
     tellPopup();
   });
   mine.postMessage({ is: "ask" });
+}
+
+function askUsage(days, answer) {
+  connect(true);
+  if (!port) return answer({ failed: true });
+  waiting.push(answer);
+  port.postMessage({ is: "usage", from: days?.from, to: days?.to });
 }
 
 function addresses(list) {
@@ -176,7 +191,7 @@ async function look() {
 }
 
 function tellPopup() {
-  api.runtime.sendMessage({ connected: !!port, ...state }).catch(() => {});
+  api.runtime.sendMessage({ connected: !!port, ...state, parts: parts.length > 0 }).catch(() => {});
 }
 
 api.windows.onFocusChanged.addListener(look);
@@ -198,8 +213,14 @@ api.tabs.onUpdated.addListener((id, change, tab) => {
 });
 api.runtime.onStartup.addListener(() => connect(true));
 api.runtime.onInstalled.addListener(() => connect(true));
-api.runtime.onMessage.addListener((m, sender) => {
-  if (m !== "popup" || sender.id !== api.runtime.id) return;
+api.runtime.onMessage.addListener((m, sender, answer) => {
+  if (sender.id !== api.runtime.id) return;
+  if (m?.usage) {
+    askUsage(m.usage, answer);
+    // The answer comes later.
+    return true;
+  }
+  if (m !== "popup") return;
   connect(true);
   port?.postMessage({ is: "ask" });
   tellPopup();

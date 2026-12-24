@@ -235,5 +235,10 @@ fn a_browser_can_say_anything() {
         let (end, _) = p.start(&[&id]).talk(said);
         assert!(end.success(), "{said:?}");
     }
+    let ask = br#"{"is":"usage"}"#;
+    let said = [&(ask.len() as u32).to_le_bytes()[..], ask].concat();
+    let (end, answer) = p.start(&[&id]).talk(&said);
+    assert!(end.success());
+    assert_eq!(serde_json::from_slice::<serde_json::Value>(&answer[4..]).unwrap()["usage"]["off"], true, "not allowed");
     assert!(windows_of(HUB).is_empty(), "the app itself did not open");
 }

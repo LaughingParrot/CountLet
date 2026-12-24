@@ -12,7 +12,7 @@ function show(m) {
         : "Connected. Website tracking is off in CountLet";
   const sends = !m.connected || !on
     ? "Nothing"
-    : [m.sites && "The website, such as example.com", m.private && "Whether a private window is in use"].filter(Boolean).join(". ");
+    : [m.sites && `The website, such as example.com${m.parts ? ", and the parts of websites that you named" : ""}`, m.private && "Whether a private window is in use"].filter(Boolean).join(". ");
   document.getElementById("state").textContent = text;
   document.getElementById("state").className = m.connected && on ? "on" : "";
   document.getElementById("sends").textContent = sends;

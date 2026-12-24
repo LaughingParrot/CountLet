@@ -66,7 +66,7 @@ fn main() {
     if countlet_core::browser::is_call(&args) {
         note_crashes_beside();
         // The extension sees by itself that the link is gone.
-        if let Err(e) = win::link::relay() {
+        if let Err(e) = win::link::relay(|ask| ai::for_chat(&settings_path(), &usage_path(), ask)) {
             diag::failed(Problem::LinkRelay, e.code().0);
         }
         return;

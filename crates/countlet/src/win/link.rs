@@ -1,8 +1,10 @@
 //! The link to the browser extension. The browser starts CountLet once more as a small relay, which has
-//! no window to see and opens no network connection. It passes on the site, and nothing else.
+//! no window to see and opens no network connection. It passes on the site, and gives the extension the usage for a
+//! chat when the user asks for it there.
 
 use super::program;
 use countlet_core::{
+    chat,
     browser::{manifest, Message, Page, State, Wishes, HOST, LONGEST_MESSAGE},
     replace_file,
 };
@@ -300,8 +302,8 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, w: WPARAM, l: L
     unsafe { DefWindowProcW(window, message, w, l) }
 }
 
-/// Runs until the browser closes the link.
-pub fn relay() -> Result<()> {
+/// Runs until the browser closes the link. `usage` answers the extension when the user wants to add it to a chat.
+pub fn relay(usage: impl Fn(&chat::Ask) -> String) -> Result<()> {
     let window = unsafe {
         let instance = GetModuleHandleW(None)?.into();
         let class =
@@ -329,7 +331,12 @@ pub fn relay() -> Result<()> {
     let mut m = MSG::default();
     while unsafe { GetMessageW(&mut m, None, 0, 0) }.0 > 0 && !STOP.get() {
         let goes_on = match m.message {
-            FROM_BROWSER => news.try_iter().all(|said: Option<Vec<u8>>| said.is_some_and(|s| r.heard(s))),
+            FROM_BROWSER => news.try_iter().all(|said: Option<Vec<u8>>| {
+                said.is_some_and(|s| match chat::Ask::parse(&s) {
+                    Some(ask) => write(&mut io::stdout().lock(), &usage(&ask)).is_ok(),
+                    None => r.heard(s),
+                })
+            }),
             LOOK_AGAIN => r.look_again(),
             WM_TIMER if m.wParam.0 == ALIVE => r.is_alive(),
             WM_TIMER => {
@@ -430,6 +437,8 @@ fn register_in(root: &str, folder: &Path, on: bool) -> io::Result<()> {
 const SCRIPT: &str = include_str!("../../../../extension/background.js");
 const POPUP: &str = include_str!("../../../../extension/popup.html");
 const POPUP_SCRIPT: &str = include_str!("../../../../extension/popup.js");
+const CHAT_SCRIPT: &str = include_str!("../../../../extension/chat.js");
+const INSERT_SCRIPT: &str = include_str!("../../../../extension/insert.js");
 const ICONS: [(&str, &[u8]); 3] = [
     ("icon-16.png", include_bytes!("../../../../extension/icon-16.png")),
     ("icon-48.png", include_bytes!("../../../../extension/icon-48.png")),
@@ -459,7 +468,14 @@ pub fn write_extension(folder: &Path, firefox: bool) -> io::Result<PathBuf> {
     } else {
         include_str!("../../../../extension/manifest.json")
     };
-    let texts = [("background.js", SCRIPT), ("popup.html", POPUP), ("popup.js", POPUP_SCRIPT), ("manifest.json", manifest)];
+    let texts = [
+        ("background.js", SCRIPT),
+        ("popup.html", POPUP),
+        ("popup.js", POPUP_SCRIPT),
+        ("chat.js", CHAT_SCRIPT),
+        ("insert.js", INSERT_SCRIPT),
+        ("manifest.json", manifest),
+    ];
     for (name, bytes) in texts.map(|(n, t)| (n, t.as_bytes())).into_iter().chain(ICONS) {
         let file = to.join(name);
         if fs::read(&file).ok().as_deref() != Some(bytes) {

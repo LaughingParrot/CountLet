@@ -5,6 +5,7 @@ pub mod away;
 mod breaks;
 pub mod browser;
 pub mod care;
+pub mod chat;
 pub mod clicks;
 pub mod engine;
 pub mod focus;

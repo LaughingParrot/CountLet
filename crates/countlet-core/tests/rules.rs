@@ -366,7 +366,11 @@ fn a_cut_off_settings_file_never_crashes() {
         s.save(&path).unwrap();
         fs::read(&path).unwrap()
     };
-    for end in (0..whole.len() - 1).step_by(9) {
+    let last = whole.len() - 1;
+    for end in 0..last {
+        assert_eq!(Settings::parse(&whole[..end]), None, "cut at {end}");
+    }
+    for end in [0, 1, last / 2, last] {
         fs::write(&path, &whole[..end]).unwrap();
         assert_eq!(Settings::load(&path), (Settings::default(), false), "cut at {end}");
         assert!(!path.exists(), "the damaged file is set aside");

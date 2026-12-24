@@ -1,6 +1,7 @@
 """Packs the browser extension for each kind of browser: dist/CountLet-Extension-Chrome.zip and -Firefox.zip.
 
-The same files always give the same bytes, so anybody can compare a release with this repository."""
+The files inside are those of this repository, with the same times and line ends everywhere, so anybody can compare a
+release with it. The zips themselves may differ in their packing if another version of Python makes them."""
 import json, pathlib, sys, zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
