@@ -19,6 +19,7 @@ pub mod report;
 pub mod rules;
 pub mod settings;
 pub mod status;
+pub mod upgrade;
 pub mod usage;
 
 use std::{fs, io, io::Write, path::Path};

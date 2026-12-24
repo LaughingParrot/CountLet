@@ -1,6 +1,6 @@
 //! What each click on the widget does.
 
-use super::{timer::mode_at, Page, Place};
+use super::{strings, timer::mode_at, Page, Place};
 use crate::{
     lists::{at, put},
     parts::{saved::Saved, views::Views},
@@ -8,10 +8,10 @@ use crate::{
     ClickCell, ClickRow, Live,
 };
 use countlet_core::{
-    clicks::{Click, ClickAction, ClickSetup, ClickTable, Column, Keep},
+    clicks::{Click, ClickSetup, ClickTable, Column, Keep},
     engine::Mode,
 };
-use slint::{Timer, TimerMode, VecModel};
+use slint::{ModelRc, Timer, TimerMode, VecModel};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -60,7 +60,7 @@ impl ClicksPage {
         cells.resize_with(Click::ALL.len(), Rc::default);
         for (i, click) in Click::ALL.into_iter().enumerate() {
             for (j, col) in Column::ALL.into_iter().enumerate() {
-                let action = table.cell(click, col) as i32;
+                let action = col.actions().iter().position(|a| *a == table.cell(click, col)).map_or(-1, |i| i as i32);
                 put(&cells[i], j, ClickCell { action, is_changed: table.is_changed(click, col) });
             }
             let is_changed = Column::ALL.iter().any(|c| table.is_changed(click, *c));
@@ -121,9 +121,11 @@ impl ClicksPage {
 impl Page for ClicksPage {
     fn connect(&self, l: &Live<'_>) {
         l.set_clicks(self.rows.clone().into());
+        let names = |col: Column| strings(col.actions().iter().map(|a| a.name().to_owned()));
+        l.set_click_choices(ModelRc::new(VecModel::from(Column::ALL.map(names).to_vec())));
         let f = self.me.link(|p, (r, c, action): (i32, i32, i32)| {
-            let choice = (at(&Click::ALL, r), at(&Column::ALL, c), at(&ClickAction::ALL, action));
-            let (Some(click), Some(col), Some(action)) = choice else { return };
+            let (Some(click), Some(col)) = (at(&Click::ALL, r), at(&Column::ALL, c)) else { return };
+            let Some(action) = at(col.actions(), action) else { return };
             let mode = p.mode();
             p.saved.settings().borrow_mut().clicks.table_mut(mode).set(click, col, action);
             p.undo.take();

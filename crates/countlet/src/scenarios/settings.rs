@@ -23,7 +23,7 @@ scenario!(each_switch_changes_its_own_setting_only, |d| {
     d.live(|l| l.invoke_set_snap_title(true));
     let mut wanted = d.kept();
     type Step = (fn(&Live), fn(&mut Settings));
-    let steps: [Step; 16] = [
+    let steps: [Step; 18] = [
         (|l| l.invoke_choose_shape(1), |s| s.shape = Shape::Disc),
         (|l| l.invoke_choose_shape(1), |_| {}),
         (|l| l.invoke_choose_shape(0), |s| s.shape = Shape::Pill),
@@ -39,6 +39,8 @@ scenario!(each_switch_changes_its_own_setting_only, |d| {
         (|l| l.invoke_set_move_away(false), |s| s.away.on = false),
         (|l| l.invoke_set_when_floating(1), |s| s.away.floating = WhenFloating::FadeAndMove),
         (|l| l.invoke_set_when_full(1), |s| (s.away.full, s.away.asked) = (WhenFull::Notify, true)),
+        (|l| l.invoke_set_when_full(2), |s| s.away.full = WhenFull::Normal),
+        (|l| l.invoke_set_when_full(1), |s| s.away.full = WhenFull::Notify),
         (|l| l.invoke_set_notify_failures(false), |s| s.diagnostics.notify = false),
     ];
     for (i, (use_it, change)) in steps.into_iter().enumerate() {
@@ -79,14 +81,9 @@ scenario!(one_window_at_a_time_and_none_left_behind, |d| {
         app.dialogs.open_settings();
         assert!(app.views.settings.borrow().is_some());
         d.run(SECOND);
-        assert!(d.win.concealed.get(), "the widget makes way");
         d.close_settings();
-        assert!(app.views.settings.borrow().is_none() && !d.win.concealed.get());
+        assert!(app.views.settings.borrow().is_none());
     }
-    d.news(News::TrayRightClick);
-    d.win.settings_minimised.set(true);
-    d.app().stage.show_or_hide();
-    assert!(!d.win.concealed.get(), "a running time stays in sight while the window is minimised");
 });
 
 scenario!(every_page_can_be_drawn_in_both_themes, |d| {
@@ -230,13 +227,18 @@ scenario!(a_shortcut_that_another_app_has, closed |d| {
 
 // ---- Clicks ----
 
+/// Where an action is in the list of the state Ready.
+fn place(a: ClickAction) -> i32 {
+    Column::Ready.actions().iter().position(|b| *b == a).unwrap() as i32
+}
+
 fn cell(s: &ClickSetup, m: Mode) -> ClickAction {
     s.table(m).cell(Click::Shift, Column::Ready)
 }
 
 scenario!(clicks_can_be_changed_taken_back_and_reset, |d| {
     d.open_settings();
-    let to_shape = |l: &Live| l.invoke_choose_click(Click::Shift as i32, Column::Ready as i32, ClickAction::SwitchShape as i32);
+    let to_shape = |l: &Live| l.invoke_choose_click(Click::Shift as i32, Column::Ready as i32, place(ClickAction::SwitchShape));
     assert_eq!(cell(&after(d, to_shape).clicks, Mode::Timer), ClickAction::SwitchShape);
     d.click((false, true));
     assert_eq!(d.kept().shape, Shape::Disc);
@@ -250,7 +252,7 @@ scenario!(clicks_can_be_changed_taken_back_and_reset, |d| {
     d.live(|l| l.invoke_undo());
     assert_eq!(d.kept().clicks, ClickSetup::default());
     // Places that no table has.
-    for (r, c, a) in [(-1, 0, 0), (4, 0, 0), (0, 3, 0), (0, 0, 8), (i32::MIN, i32::MAX, -1)] {
+    for (r, c, a) in [(-1, 0, 0), (4, 0, 0), (0, 3, 0), (0, 0, 6), (0, 2, 4), (i32::MIN, i32::MAX, -1)] {
         d.live(|l| l.invoke_choose_click(r, c, a));
     }
     d.live(|l| l.invoke_reset_row(4));
@@ -259,7 +261,7 @@ scenario!(clicks_can_be_changed_taken_back_and_reset, |d| {
 
 scenario!(clicks_for_each_mode_and_back_to_one_setup, |d| {
     d.open_settings();
-    let choose = |a: ClickAction| move |l: &Live| l.invoke_choose_click(Click::Shift as i32, Column::Ready as i32, a as i32);
+    let choose = |a: ClickAction| move |l: &Live| l.invoke_choose_click(Click::Shift as i32, Column::Ready as i32, place(a));
     d.live(|l| l.invoke_choose_per_mode(true));
     d.live(choose(ClickAction::Start));
     d.live(|l| l.invoke_choose_tab(1));

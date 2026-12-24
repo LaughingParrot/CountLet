@@ -5,7 +5,7 @@ import { Live } from "live.slint";
 export component Overlay inherits FocusScope {
     callback done();
     // A question on top of this takes the keyboard, and does not give it back by itself.
-    property <bool> covered: Live.usage-title != "";
+    property <bool> covered: Live.question-title != "";
     // With a field to type in, `focus-field` gives the keyboard to that one instead.
     in property <bool> has-field;
     callback focus-field();

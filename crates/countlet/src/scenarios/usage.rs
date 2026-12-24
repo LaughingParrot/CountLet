@@ -339,7 +339,7 @@ scenario!(websites_are_saved_only_after_a_yes_and_offered_for_deletion, closed |
     let u = d.kept().usage;
     assert!(!u.sites && !u.ai.sites, "it is not shared silently next time");
     d.until("it offers to delete", || !d.question().is_empty());
-    assert_eq!((d.question().as_str(), d.live(|l| l.get_usage_second())), ("Delete saved websites?", "Keep".into()));
+    assert_eq!((d.question().as_str(), d.live(|l| l.get_question_second())), ("Delete saved websites?", "Keep".into()));
     d.answer(1);
     d.until("they are gone", || d.app().tracking.known.sites.borrow().is_empty());
     d.until("the time of the browser stays", || total(d) == "30 min");

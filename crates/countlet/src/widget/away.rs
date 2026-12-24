@@ -70,16 +70,21 @@ impl Away {
         f(&mut self.stage.saved.settings().borrow_mut().away);
     }
 
-    /// Runs only while the switch is on.
+    /// Runs only while there is something to stay out of.
     pub fn sync(&self) {
-        if self.read(|s| s.on) {
+        let (beside, full) = self.read(|s| (s.on, s.minds_full_screen()));
+        if beside || full {
             if !self.look.running() {
                 self.look.start(TimerMode::Repeated, LOOK, self.me.call(Away::look_around));
             }
         } else {
             self.look.stop();
+        }
+        if !beside {
             self.stage.sight.is_beside.set(false);
             self.beside.take();
+        }
+        if !full {
             self.announcer.close_card();
             if self.stage.sight.leave().is_some() {
                 self.leave_full_screen();
@@ -90,9 +95,7 @@ impl Away {
     }
 
     pub fn front_changed(&self) {
-        if self.read(|s| s.on) {
-            self.look_for_full_screen();
-        }
+        self.look_for_full_screen();
     }
 
     fn look_around(&self) {
@@ -110,6 +113,9 @@ impl Away {
     }
 
     fn look_beside(&self) {
+        if !self.read(|s| s.on) {
+            return;
+        }
         let stage = &self.stage;
         let floats = self.may_move() && !stage.is_hidden();
         let now = clock::now();
@@ -183,6 +189,10 @@ impl Away {
     // ---- Full screen ----
 
     fn look_for_full_screen(&self) {
+        let full = self.read(|s| s.full);
+        if full == WhenFull::Normal {
+            return;
+        }
         let sight = &self.stage.sight;
         let known = sight.full(|f| window::is_minimised(f.window));
         if can_wait(window::ours_in_front(), known) || self.stage.grip.is_moving() {
@@ -190,7 +200,9 @@ impl Away {
         }
         let r = self.stage.body.shape();
         let found = window::screen_at((r.x + r.w / 2, r.y + r.h / 2))
-            .and_then(|s| bars::fills(s.all).map(|h| (h, s.all)));
+            .and_then(|s| bars::fills(s.all).map(|h| (h, s.all)))
+            // In a title bar that is still to be seen it covers nothing.
+            .filter(|(h, _)| full != WhenFull::Faint || !self.snap.stays_in_full_screen(h.0 as isize));
         if sight.full(|f| (f.window, f.screen)) == found.map(|(h, s)| (h.0 as isize, s)) {
             return self.ask_about_full_screen();
         }
@@ -203,6 +215,7 @@ impl Away {
                 self.enter_full_screen(Full { window: h.0 as isize, app, screen, since: Instant::now() });
             }
             None => {
+                self.snap.full_screen_is_over();
                 sight.leave();
                 self.announcer.close_card();
                 self.leave_full_screen();
@@ -304,7 +317,8 @@ impl Away {
     pub fn set_when_full(&self, w: WhenFull) {
         // Whoever finds the setting needs no question.
         self.write(|s| (s.full, s.asked) = (w, true));
-        self.stage.show_or_hide();
+        self.snap.sync();
+        self.sync();
         self.stage.saved.changed();
     }
 }

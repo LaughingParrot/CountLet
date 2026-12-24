@@ -1,10 +1,10 @@
 //! Checks whole rules from the design over every combination, not single examples.
 
 use countlet_core::{
-    clicks::{hover_icon, Click, ClickAction, ClickTable, HoverIcon},
+    clicks::{hover_icon, Click, ClickAction, ClickTable, Column, HoverIcon},
     engine::{Action, Engine, Event, Mode, Refused, State},
     format::time_text,
-    geometry::{anchor_for, fit, keep_visible, message_spot, nearest, panel_spot, Rect},
+    geometry::{anchor_for, fit, is_on_button, keep_visible, message_spot, nearest, panel_spot, Rect},
     hotkey::Hotkey,
     settings::{Settings, Shape, Theme},
 };
@@ -237,8 +237,8 @@ fn default_clicks_do_what_the_design_says() {
         Some(e.view(ms(100_000)).state)
     };
     for (click, want) in [
-        (Click::Plain, [Some(Running), Some(Running), Some(Running), Some(Running)]),
-        (Click::Shift, [None, Some(Paused), Some(Running), None]),
+        (Click::Plain, [Some(Running), Some(Paused), Some(Running), Some(Running)]),
+        (Click::Shift, [None, Some(Running), Some(Running), Some(Ready)]),
         (Click::Ctrl, [None, Some(Ready), Some(Ready), Some(Ready)]),
         (Click::CtrlShift, [None; 4]),
     ] {
@@ -246,22 +246,29 @@ fn default_clicks_do_what_the_design_says() {
     }
 }
 
-/// "When there is nothing to do, the hover icon is grey."
+/// "Only what makes sense can be chosen", so no choice is ever refused, and only "No action" is grey.
 #[test]
-fn the_icon_is_grey_exactly_when_the_click_would_be_refused() {
+fn no_action_that_can_be_chosen_is_refused() {
     for state in STATES {
-        for (click_action, action) in [
-            (ClickAction::Start, Action::Start),
-            (ClickAction::Resume, Action::Resume),
-            (ClickAction::Pause, Action::Pause),
-            (ClickAction::Restart, Action::Restart),
-            (ClickAction::Stop, Action::Stop),
-        ] {
-            let refused = engine_in(Mode::Timer, state).apply(action, ms(100_000)).is_err();
-            for click in Click::ALL {
-                let icon = hover_icon(click_action, click, state);
-                let grey = matches!(icon, HoverIcon::GreyDot | HoverIcon::GreyPause | HoverIcon::GreyStop);
-                assert_eq!(grey, refused, "{click_action:?} while {state:?} shows {icon:?}");
+        for a in Column::from(state).actions() {
+            let action = match a {
+                ClickAction::Start => Action::Start,
+                ClickAction::Resume => Action::Resume,
+                ClickAction::Pause => Action::Pause,
+                ClickAction::Restart => Action::Restart,
+                ClickAction::Stop => Action::Stop,
+                _ => continue,
+            };
+            for mode in [Mode::Timer, Mode::Stopwatch] {
+                if mode == Mode::Timer || state != State::TimeUp {
+                    assert!(engine_in(mode, state).apply(action, ms(100_000)).is_ok(), "{a:?} while {state:?}");
+                }
+            }
+        }
+        for click in Click::ALL {
+            for a in Column::from(state).actions() {
+                let grey = matches!(hover_icon(*a, click, state), HoverIcon::GreyDot | HoverIcon::GreyStop);
+                assert_eq!(grey, *a == ClickAction::NoAction, "{a:?} while {state:?}");
             }
         }
     }
@@ -388,4 +395,19 @@ fn wrong_or_unknown_settings() {
     // Settings from a newer version are ignored, the rest is kept.
     fs::write(&path, r#"{"snap_to_taskbar":true,"duration_secs":60}"#).unwrap();
     assert_eq!(Settings::load(&path).0.duration_secs, 60);
+}
+
+/// "The button is active only near the dot": the free right end of the pill, and the inside of the ring.
+#[test]
+fn the_button_is_a_small_part_of_the_widget_at_every_scale() {
+    for (at, h) in [((0, 0), 27), ((-1900, 300), 44), ((50, -900), 66), ((7, 9), 132)] {
+        let pill = Rect::new(at.0, at.1, h * 5 / 2, h);
+        let disc = Rect::new(at.0, at.1, h, h);
+        let on = |r: Rect, disc| (r.x - 3..r.x + r.w + 3).flat_map(|x| (r.y - 3..r.y + r.h + 3).map(move |y| (x, y))).filter(|p| is_on_button(r, disc, *p)).count() as f32;
+        assert_eq!(on(pill, false), (h * h) as f32, "one square at the right end");
+        assert!(is_on_button(pill, false, (pill.x + pill.w - 1, pill.y)) && !is_on_button(pill, false, (pill.x + pill.w - h - 1, pill.y + 1)));
+        let inside = std::f32::consts::PI * (15.0 / 44.0 * h as f32).powi(2);
+        assert!((on(disc, true) / inside - 1.0).abs() < 0.08, "a circle within the ring");
+        assert!(is_on_button(disc, true, (disc.x + h / 2, disc.y + h / 2)) && !is_on_button(disc, true, (disc.x + 2, disc.y + h / 2)));
+    }
 }

@@ -1,6 +1,6 @@
 //! The user's choices, and the file that keeps them.
 
-use crate::{browser::{self, Shown}, clicks::ClickSetup, engine::Mode, geometry::Anchor, hotkey::Hotkey, nights::Schedule, rules::{self, Kind, Rules}};
+use crate::{browser::{self, Shown}, clicks::ClickSetup, engine::Mode, geometry::Anchor, hotkey::Hotkey, nights::Schedule, rules::{self, Kind, Rules}, upgrade};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, BTreeSet}, fs, io, path::Path, thread, time::Duration};
 
@@ -467,6 +467,8 @@ pub enum WhenFloating {
 pub enum WhenFull {
     Faint,
     Notify,
+    /// As everywhere else.
+    Normal,
 }
 
 /// Staying out of the way.
@@ -498,6 +500,15 @@ impl Default for AwaySettings {
 impl AwaySettings {
     const MOST_SPOTS: usize = 200;
 
+    /// Whether something happens in full screen. This does not depend on `on`, which is about work beside the widget.
+    pub fn minds_full_screen(&self) -> bool {
+        self.full != WhenFull::Normal
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.on || self.minds_full_screen()
+    }
+
     pub fn remember(&mut self, app: &str, spot: (i32, i32)) {
         let app = app.to_lowercase();
         if self.spots.len() >= Self::MOST_SPOTS && !self.spots.contains_key(&app) {
@@ -522,6 +533,9 @@ impl AwaySettings {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
+    /// Which version of the file this is, see `upgrade`. Files of 1.0.1 and earlier have none.
+    #[serde(default)]
+    pub version: u32,
     pub mode: Mode,
     pub duration_secs: u32,
     /// The stopwatch alerts, and its ring is full, each time it has run this long.
@@ -549,6 +563,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            version: upgrade::NOW,
             mode: Mode::Timer,
             duration_secs: 25 * 60,
             stopwatch_every_secs: 60,
@@ -582,6 +597,7 @@ impl Settings {
         let Ok(mut s) = serde_json::from_slice::<Settings>(&bytes) else {
             return (Settings::default(), set_aside(path).is_err());
         };
+        upgrade::bring_up_to_date(&mut s);
         s.duration_secs = s.duration_secs.clamp(1, MAX_DURATION_SECS);
         s.stopwatch_every_secs = s.stopwatch_every_secs.clamp(1, MAX_DURATION_SECS);
         s.alert_secs = s.alert_secs.clamp(1, MAX_ALERT_SECS);
@@ -605,6 +621,7 @@ impl Settings {
     pub fn peek(path: &Path) -> Settings {
         let read = read_patiently(path).ok().and_then(|b| serde_json::from_slice::<Settings>(&b).ok());
         let mut s = read.unwrap_or_default();
+        upgrade::bring_up_to_date(&mut s);
         s.usage.repair();
         s.health.repair();
         s

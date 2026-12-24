@@ -4,6 +4,7 @@
 
 mod aim;
 pub mod away;
+mod full_bar;
 pub mod hand;
 mod room;
 mod seat;

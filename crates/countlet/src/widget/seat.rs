@@ -53,7 +53,7 @@ pub fn frame_of(id: isize, taskbar: bool) -> Option<Rect> {
     if taskbar {
         window::bounds(h)
     } else {
-        window::frame(h).filter(|_| bars::is_suitable(h))
+        window::frame(h).filter(|f| bars::is_suitable(h) || bars::is_open_app(h) && bars::is_whole_screen(*f))
     }
 }
 

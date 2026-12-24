@@ -111,8 +111,14 @@ impl Hand {
         self.stage.hovered.get() || self.face_hovered.get()
     }
 
+    /// The mouse is where a click does something.
+    fn is_on_button(&self) -> bool {
+        let stage = &self.stage;
+        geometry::is_on_button(stage.body.shape(), stage.is_disc(), window::cursor())
+    }
+
     fn show_icon(&self, v: &View) {
-        let icon = if self.is_over() {
+        let icon = if self.face_hovered.get() || self.stage.hovered.get() && self.is_on_button() {
             let click = held_click();
             let action = self.stage.saved.settings().borrow().clicks.table(self.mode()).get(click, v.state);
             hover_icon(action, click, v.state).into()
@@ -178,6 +184,9 @@ impl Hand {
 
     fn run(&self, a: ClickAction, click: Click) {
         let timing = &self.stage.timing;
+        if a != ClickAction::NoAction && window::animations() {
+            self.stage.body.ui.invoke_act(hover_icon(a, click, timing.state()).into());
+        }
         match a {
             ClickAction::Start => timing.act(Action::Start),
             ClickAction::Resume => timing.act(Action::Resume),
@@ -257,8 +266,8 @@ impl Hand {
         }
         match self.stage.grip.release() {
             Some(Released::Move) => self.end_move(),
-            Some(Released::Click) => self.click(),
-            None => {}
+            Some(Released::Click) if self.is_on_button() => self.click(),
+            Some(Released::Click) | None => {}
         }
     }
 
@@ -286,7 +295,6 @@ impl From<HoverIcon> for IconKind {
             HoverIcon::Stop => IconKind::Stop,
             HoverIcon::Gear => IconKind::Gear,
             HoverIcon::Shape => IconKind::Shape,
-            HoverIcon::GreyPause => IconKind::GreyPause,
             HoverIcon::GreyStop => IconKind::GreyStop,
             HoverIcon::GreyDot => IconKind::GreyDot,
         }

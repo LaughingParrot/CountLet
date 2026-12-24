@@ -52,6 +52,21 @@ impl Rect {
     }
 }
 
+/// Whether a point is on the button of the widget: the free right end of the pill, or the inside of the ring.
+/// `shape` is the visible shape. Everywhere else it can only be dragged.
+pub fn is_on_button(shape: Rect, disc: bool, (x, y): (i32, i32)) -> bool {
+    if !disc {
+        let end = Rect { x: shape.x + shape.w - shape.h, w: shape.h, ..shape };
+        return end.contains((x, y), 0);
+    }
+    /// The inner edge of the ring, compared with the height.
+    const INSIDE: f32 = 15.0 / 44.0;
+    // In halves of a pixel, so that the middle of an even size is exact.
+    let (dx, dy) = (2 * x + 1 - 2 * shape.x - shape.w, 2 * y + 1 - 2 * shape.y - shape.h);
+    let far = 2.0 * INSIDE * shape.h as f32;
+    ((dx * dx + dy * dy) as f32) <= far * far
+}
+
 /// The area that holds the widget's centre, or the closest one.
 pub fn nearest(widget: Rect, areas: &[Rect]) -> Option<Rect> {
     areas.iter().copied().min_by_key(|a| widget.distance(*a))

@@ -232,6 +232,17 @@ pub fn is_suitable(window: HWND) -> bool {
         && f.w as f32 >= LEAST_WIDTH * scale_at((f.x + f.w / 2, f.y))
 }
 
+/// A window of another program that can be seen. In full screen it may have lost its title bar and still draw one.
+pub fn is_open_app(window: HWND) -> bool {
+    pretend!(|d| d.is_other(window) && d.is_open(window));
+    let seen = unsafe { IsWindowVisible(window).as_bool() && !IsIconic(window).as_bool() } && !is_cloaked(window);
+    seen && owner(window).is_some_and(|pid| pid != std::process::id())
+}
+
+pub fn is_whole_screen(f: Rect) -> bool {
+    screen_at((f.x + f.w / 2, f.y + f.h / 2)).is_some_and(|s| f == s.all)
+}
+
 /// All top windows, the front one first.
 fn each_window(mut stop_at: impl FnMut(HWND) -> bool) -> Option<HWND> {
     unsafe extern "system" fn each(h: HWND, state: LPARAM) -> BOOL {
@@ -347,10 +358,13 @@ fn hidden_rows(f: Rect) -> i32 {
 /// Looks only at the thin strip at the top of the window, which is forgotten at once.
 fn read_title(window: HWND) -> Option<Bar> {
     const DRAWN_BY_WINDOWS: u32 = 2;
-    if unsafe { IsHungAppWindow(window) }.as_bool() || !is_suitable(window) {
+    if unsafe { IsHungAppWindow(window) }.as_bool() {
         return None;
     }
     let (whole, f) = (bounds(window)?, frame(window)?);
+    if !is_suitable(window) && !(is_open_app(window) && is_whole_screen(f)) {
+        return None;
+    }
     let scale = scale_at((f.x + f.w / 2, f.y));
     let hidden = hidden_rows(f);
     let first = f.y - whole.y + hidden;

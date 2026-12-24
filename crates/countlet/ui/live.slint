@@ -59,6 +59,8 @@ export global Live {
     in property <[ShortcutRow]> shortcuts;
     in property <int> recording: -1;
     in property <[ClickRow]> clicks;
+    // For each state, the actions that make sense in it.
+    in property <[[string]]> click-choices;
     in property <bool> per-mode;
     in property <int> click-tab;
     in property <string> undo-text;
@@ -139,12 +141,12 @@ export global Live {
     in property <string> night-difference;
     in property <string> night-late;
 
-    // A question about usage data, unless the title is empty.
-    in property <string> usage-title;
-    in property <string> usage-detail;
-    in property <string> usage-first;
-    in property <string> usage-second;
-    in property <string> usage-back: "Cancel";
+    // A question over the open window, unless the title is empty.
+    in property <string> question-title;
+    in property <string> question-detail;
+    in property <string> question-first;
+    in property <string> question-second;
+    in property <string> question-back: "Cancel";
 
     // Help and feedback.
     in property <string> version;
@@ -192,14 +194,12 @@ export global Live {
     in property <int> when-floating;
     in property <int> when-full;
 
-    in property <bool> ask-mode;
     in property <bool> ask-keep;
 
     callback toggle-run();
     callback restart();
     callback stop();
     callback choose-mode(int);
-    callback answer-mode(bool);
     callback type-duration(int, int, int);
     callback end-duration();
     callback choose-shape(int);
@@ -295,5 +295,5 @@ export global Live {
     callback use-estimate(int);
     callback open-usage-folder();
     callback delete-usage();
-    callback answer-usage(int);
+    callback answer-question(int);
 }

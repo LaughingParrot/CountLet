@@ -42,7 +42,7 @@ export component PanelWindow inherits Window {
     height: foot + 52px;
     default-font-family: Theme.font;
     init => { Theme.window-height = self.height; keys.focus(); }
-    property <bool> asking: Live.ask-mode;
+    property <bool> asking: Live.question-title != "";
     changed asking => { if (!asking) { keys.focus(); } }
     changed height => { Theme.window-height = self.height; }
 
@@ -130,11 +130,13 @@ export component PanelWindow inherits Window {
             }
         }
     }
-    if Live.ask-mode: Question {
-        title: Live.stopwatch ? "Stop the current stopwatch?" : "Stop the current timer?";
-        detail: "Switching the mode ends it.";
-        first: "Stop and switch";
-        answered(i) => { Live.answer-mode(i == 1); }
+    if Live.question-title != "": Question {
+        title: Live.question-title;
+        detail: Live.question-detail;
+        first: Live.question-first;
+        second: Live.question-second;
+        back: Live.question-back;
+        answered(i) => { Live.answer-question(i); }
     }
 }
 

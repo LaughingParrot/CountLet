@@ -33,7 +33,11 @@ impl Page for PlacesPage {
             p.away.set_when_floating(if i == 1 { WhenFloating::FadeAndMove } else { WhenFloating::Fade });
         }));
         l.on_set_when_full(self.me.link(|p, i| {
-            p.away.set_when_full(if i == 1 { WhenFull::Notify } else { WhenFull::Faint });
+            p.away.set_when_full(match i {
+                1 => WhenFull::Notify,
+                2 => WhenFull::Normal,
+                _ => WhenFull::Faint,
+            });
         }));
     }
 

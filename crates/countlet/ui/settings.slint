@@ -239,10 +239,8 @@ component Position inherits Page {
         y: 495px;
         name: "In full screen";
         detail: "During games, videos and presentations";
-        sub: true;
         last: true;
-        enabled: Live.move-away;
-        DropDown { x: parent.width - self.width; choices: ["Show faintly", "Notify only"]; current: Live.when-full; enabled: Live.move-away; chosen(i) => { Live.set-when-full(i); } }
+        DropDown { x: parent.width - self.width; choices: ["Show faintly", "Notify only", "Show normally"]; current: Live.when-full; chosen(i) => { Live.set-when-full(i); } }
     }
 }
 
@@ -308,7 +306,7 @@ component Clicks inherits Page {
             y: 7px;
             width: 130px;
             marked: c.is-changed;
-            choices: ["Start", "Resume", "Pause", "Restart", "Stop", "Switch shape", "Settings", "No action"];
+            choices: Live.click-choices[j];
             current: c.action;
             chosen(a) => { Live.choose-click(i, j, a); }
         }
@@ -488,12 +486,6 @@ export component SettingsWindow inherits Window {
         undo-label := Label { x: 16px; text: Live.undo-text; font-size: 13px; }
         TextButton { x: parent.width - self.width - 6px; text: "Undo"; clicked => { Live.undo(); } }
     }
-    if Live.ask-mode: Question {
-        title: Live.stopwatch ? "Stop the current stopwatch?" : "Stop the current timer?";
-        detail: "Switching the mode ends it.";
-        first: "Stop and switch";
-        answered(i) => { Live.answer-mode(i == 1); }
-    }
     if Live.ask-keep: Question {
         title: "Which profile should be shared?";
         detail: "The Timer and Stopwatch profiles are different.";
@@ -514,13 +506,13 @@ export component SettingsWindow inherits Window {
     }
     if Live.report-kind > 0: Report { }
     if connecting: ConnectBrowser { done => { connecting = false; } }
-    if Live.usage-title != "": Question {
-        title: Live.usage-title;
-        detail: Live.usage-detail;
-        first: Live.usage-first;
-        second: Live.usage-second;
-        back: Live.usage-back;
-        answered(i) => { Live.answer-usage(i); }
+    if Live.question-title != "": Question {
+        title: Live.question-title;
+        detail: Live.question-detail;
+        first: Live.question-first;
+        second: Live.question-second;
+        back: Live.question-back;
+        answered(i) => { Live.answer-question(i); }
     }
     if about: Rectangle {
         background: #00000088;

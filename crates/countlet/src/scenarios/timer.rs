@@ -41,14 +41,14 @@ scenario!(a_timer_runs_to_its_end_and_rings_once, |d| {
 scenario!(a_pause_stops_the_time_however_long_it_is, |d| {
     d.click(PLAIN);
     d.run(5 * MINUTE);
-    d.click(SHIFT);
+    d.click(PLAIN);
     d.run(26 * HOUR);
     assert_eq!((d.state(), d.secs()), (State::Paused, 20 * 60));
     d.click(PLAIN);
     d.run(MINUTE);
     assert_eq!((d.state(), d.secs()), (State::Running, 19 * 60));
-    // A plain click on a running timer starts it over.
-    d.click(PLAIN);
+    // With Shift it starts over.
+    d.click(SHIFT);
     assert_eq!(d.secs(), 25 * 60);
     d.click(CTRL);
     assert_eq!((d.state(), d.secs(), d.win.rung.get()), (State::Ready, 25 * 60, 0));
@@ -155,19 +155,19 @@ scenario!(a_stopwatch_can_run_for_days, closed |d| {
 scenario!(a_change_of_mode_asks_only_if_something_would_end, |d| {
     d.open_settings();
     d.live(|l| l.invoke_choose_mode(1));
-    assert_eq!((d.app().timing.mode(), d.live(|l| l.get_ask_mode())), (Mode::Stopwatch, false));
+    assert_eq!((d.app().timing.mode(), d.question()), (Mode::Stopwatch, String::new()));
     d.live(|l| l.invoke_toggle_run());
     d.live(|l| l.invoke_choose_mode(1));
-    assert!(!d.live(|l| l.get_ask_mode()), "it is this mode already");
+    assert_eq!(d.question(), "", "it is this mode already");
     d.live(|l| l.invoke_choose_mode(0));
-    assert_eq!((d.live(|l| l.get_ask_mode()), d.app().timing.mode()), (true, Mode::Stopwatch));
-    d.live(|l| l.invoke_answer_mode(false));
+    assert_eq!((d.question(), d.app().timing.mode()), ("Stop the current stopwatch?".into(), Mode::Stopwatch));
+    d.answer(0);
     assert_eq!((d.state(), d.app().timing.mode()), (State::Running, Mode::Stopwatch));
     d.live(|l| l.invoke_choose_mode(0));
-    d.live(|l| l.invoke_answer_mode(true));
+    d.answer(1);
     assert_eq!((d.state(), d.app().timing.mode(), d.kept().mode), (State::Ready, Mode::Timer, Mode::Timer));
     // An answer without a question.
-    d.live(|l| l.invoke_answer_mode(true));
+    d.answer(1);
     assert_eq!(d.app().timing.mode(), Mode::Timer);
 });
 
@@ -177,8 +177,8 @@ scenario!(a_question_about_the_mode_ends_with_its_window, |d| {
     d.live(|l| l.invoke_choose_mode(1));
     d.close_settings();
     d.open_settings();
-    assert!(!d.live(|l| l.get_ask_mode()));
-    d.live(|l| l.invoke_answer_mode(true));
+    assert_eq!(d.question(), "");
+    d.answer(1);
     assert_eq!((d.state(), d.app().timing.mode()), (State::Running, Mode::Timer));
 });
 
@@ -203,15 +203,105 @@ scenario!(any_length_that_can_be_typed_is_usable, |d| {
     assert_eq!(d.kept().duration_secs, 5490);
 });
 
-scenario!(a_new_length_counts_from_the_next_run, |d| {
+/// The boxes of the duration.
+fn boxes(d: &Desk) -> (i32, i32, i32) {
+    d.live(|l| (l.get_hours(), l.get_minutes(), l.get_seconds()))
+}
+
+/// Types a duration and leaves the boxes.
+fn enter(d: &Desk, (h, m, s): (i32, i32, i32)) {
+    d.live(|l| l.invoke_type_duration(h, m, s));
+    d.live(|l| l.invoke_end_duration());
+}
+
+scenario!(another_length_while_a_timer_runs_asks_first, |d| {
+    for paused in [false, true] {
+        d.open_settings();
+        enter(d, (0, 25, 0));
+        d.live(|l| l.invoke_toggle_run());
+        d.run(MINUTE);
+        if paused {
+            d.live(|l| l.invoke_toggle_run());
+        }
+        let was = (d.state(), d.secs());
+        d.live(|l| l.invoke_type_duration(0, 1, 0));
+        assert_eq!(d.question(), "", "not at each digit");
+        assert_eq!((d.state(), d.secs(), boxes(d)), (was.0, was.1, (0, 1, 0)));
+        d.live(|l| l.invoke_end_duration());
+        assert_eq!((d.question(), boxes(d)), ("Stop the current timer?".into(), (0, 1, 0)));
+        d.answer(0);
+        assert_eq!((d.state(), d.secs(), boxes(d), d.question()), (was.0, was.1, (0, 25, 0), "".into()));
+        assert_eq!(d.kept().duration_secs, 25 * 60);
+        enter(d, (0, 1, 0));
+        d.answer(1);
+        assert_eq!((d.state(), d.secs(), boxes(d)), (State::Ready, 60, (0, 1, 0)));
+        assert_eq!(d.kept().duration_secs, 60);
+        d.close_settings();
+    }
+});
+
+scenario!(the_same_length_needs_no_question, |d| {
     d.open_settings();
     d.live(|l| l.invoke_toggle_run());
-    d.live(|l| l.invoke_type_duration(0, 1, 0));
-    assert_eq!(d.secs(), 25 * 60);
+    enter(d, (0, 24, 60));
+    assert_eq!((d.question(), d.state(), boxes(d)), ("".into(), State::Running, (0, 25, 0)));
+    d.live(|l| l.invoke_end_duration());
+    assert_eq!(d.question(), "", "the boxes were left without typing");
+});
+
+scenario!(a_question_about_the_length_ends_with_its_timer_and_its_window, closed |d| {
+    d.prepare(|s| s.duration_secs = 60);
+    d.open();
+    d.click(PLAIN);
+    d.click(BOTH);
+    enter(d, (0, 2, 0));
+    assert_eq!(d.question(), "Stop the current timer?", "in the quick panel too");
+    d.draw();
+    d.run(61 * SECOND);
+    assert_eq!((d.question(), d.state(), boxes(d)), ("".into(), State::TimeUp, (0, 1, 0)));
+    d.run(3 * SECOND);
+    // Nothing runs any more, so the next change acts at once.
+    enter(d, (0, 2, 0));
+    assert_eq!((d.question(), d.secs()), ("".into(), 120));
+    d.click(PLAIN);
+    enter(d, (0, 3, 0));
+    d.open_settings();
+    assert_eq!((d.question(), boxes(d), d.state()), ("".into(), (0, 2, 0), State::Running));
+    d.answer(1);
+    assert_eq!(d.state(), State::Running);
+});
+
+scenario!(the_stopwatch_takes_another_interval_at_once, closed |d| {
+    d.prepare(|s| s.mode = Mode::Stopwatch);
+    d.open();
+    d.open_settings();
+    d.live(|l| l.invoke_toggle_run());
+    enter(d, (0, 0, 10));
+    assert_eq!((d.question(), d.state(), d.kept().stopwatch_every_secs), ("".into(), State::Running, 10));
+});
+
+scenario!(only_the_button_of_the_widget_reacts_to_a_click, |d| {
+    for disc in [false, true] {
+        let r = d.app().stage.body.shape();
+        let middle = r.y + r.h / 2;
+        // The time of the pill, or the ring of the disc.
+        for at in [(r.x + 2, middle), (r.x + r.w / 2, r.y + 1)].into_iter().chain((!disc).then_some((r.x + r.w / 3, middle))) {
+            d.click_at(at, PLAIN);
+            assert_eq!((d.state(), d.said()), (State::Ready, String::new()), "{at:?}");
+        }
+        d.click(PLAIN);
+        assert_eq!(d.state(), State::Running);
+        d.click(CTRL);
+        d.app().hand.switch_shape();
+    }
+});
+
+scenario!(the_status_names_the_length_that_was_set, |d| {
+    d.open_settings();
+    d.live(|l| l.invoke_toggle_run());
     assert_eq!(d.live(|l| l.get_detail()), "Timer running, set to 25 minutes. Ends at 10:25 AM");
-    d.live(|l| l.invoke_restart());
-    assert_eq!(d.secs(), 60);
     d.live(|l| l.invoke_stop());
+    enter(d, (0, 1, 0));
     assert_eq!(d.live(|l| (l.get_title(), l.get_detail())), ("Ready to start".into(), "Timer set to 1 minute".into()));
 });
 
@@ -260,9 +350,12 @@ scenario!(the_icon_follows_the_keys_that_are_held, |d| {
     let app = d.app();
     let ui = &app.stage.body.ui;
     let r = app.stage.body.shape();
-    d.win.mouse.set((r.x + r.w / 2, r.y + r.h / 2));
+    d.win.mouse.set((r.x + r.w / 3, r.y + r.h / 2));
     ui.invoke_hovered(true);
-    let icons = [(PLAIN, IconKind::Play), (SHIFT, IconKind::GreyPause), (CTRL, IconKind::GreyStop), (BOTH, IconKind::Gear)];
+    d.run(2 * MOMENT);
+    assert_eq!(ui.get_action(), IconKind::Dot, "nothing would happen here");
+    d.win.mouse.set((r.x + r.w - r.h / 2, r.y + r.h / 2));
+    let icons = [(PLAIN, IconKind::Play), (SHIFT, IconKind::GreyDot), (CTRL, IconKind::GreyStop), (BOTH, IconKind::Gear)];
     for (keys, icon) in icons {
         d.win.keys.set(keys);
         d.run(2 * MOMENT);

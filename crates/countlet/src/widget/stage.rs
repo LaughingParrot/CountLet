@@ -87,7 +87,7 @@ impl Stage {
         self.hovered.get() || self.grip.is_moving() || v.state == State::TimeUp || v.alerting
     }
 
-    fn is_disc(&self) -> bool {
+    pub fn is_disc(&self) -> bool {
         self.wants_disc() || self.seat.must_be_disc()
     }
 
@@ -114,7 +114,7 @@ impl Stage {
         self.body.ui.invoke_nudge();
         self.nudges.set(self.nudges.get().wrapping_add(1));
         self.show_face();
-        self.say(text);
+        self.show_message(text, self.body.shape());
     }
 
     // ---- In sight or not ----
@@ -123,10 +123,9 @@ impl Stage {
         self.hidden.get()
     }
 
-    /// The widget makes way for the open settings window, and returns to its place afterwards.
-    /// It also returns while that window is minimised, so that a running time is never out of sight.
+    /// CountLet's own windows are no reason to hide: the widget stays as it is beside and above them.
     pub fn show_or_hide(&self) {
-        let hide = self.views.settings_in_view().is_some() || self.seat.is_tucked() || self.is_hidden_by_full_screen();
+        let hide = self.seat.is_tucked() || self.is_hidden_by_full_screen();
         let Some(h) = self.body.handle() else { return };
         if self.hidden.replace(hide) != hide {
             window::conceal(h, hide);
@@ -238,15 +237,23 @@ impl Stage {
     }
 }
 
+impl Stage {
+    /// Where the user looks: near the bottom of the settings window while they use that, or else at the widget.
+    pub fn where_to_speak(&self) -> Rect {
+        let settings = self.views.settings_in_view().filter(|_| window::ours_in_front()).and_then(window::bounds);
+        settings.map_or(self.body.shape(), |s| Rect::new(s.x, s.y + s.h - self.body.px(56.0), s.w, 0))
+    }
+
+    fn show_message(&self, text: &str, beside: Rect) {
+        // Over a film or a game nothing may pop up.
+        if !self.sight.is_full() {
+            self.message.show(text, self.is_dark(), beside, self.body.scale());
+        }
+    }
+}
+
 impl Speaker for Stage {
     fn say(&self, text: &str) {
-        // Over a film or a game nothing may pop up.
-        if self.sight.is_full() {
-            return;
-        }
-        // Beside the widget, or near the bottom of the settings window while that hides the widget.
-        let settings = self.views.settings_in_view().and_then(window::bounds);
-        let beside = settings.map_or(self.body.shape(), |s| Rect::new(s.x, s.y + s.h - self.body.px(56.0), s.w, 0));
-        self.message.show(text, self.is_dark(), beside, self.body.scale());
+        self.show_message(text, self.where_to_speak());
     }
 }

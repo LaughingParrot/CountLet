@@ -298,8 +298,14 @@ impl Desk {
         self.settle();
     }
 
-    /// A click on the widget with these keys.
-    pub fn click(&self, (ctrl, shift): (bool, bool)) {
+    /// A click on the button of the widget with these keys.
+    pub fn click(&self, keys: (bool, bool)) {
+        let r = self.app().stage.body.shape();
+        self.click_at((r.x + r.w - r.h / 2, r.y + r.h / 2), keys);
+    }
+
+    pub fn click_at(&self, at: (i32, i32), (ctrl, shift): (bool, bool)) {
+        self.win.mouse.set(at);
         self.win.keys.set((ctrl, shift));
         let ui = &self.app().stage.body.ui;
         ui.invoke_pressed();
@@ -407,12 +413,12 @@ impl Desk {
 
     /// The question at the top of a page.
     pub fn question(&self) -> String {
-        self.live(|l| l.get_usage_title().to_string())
+        self.live(|l| l.get_question_title().to_string())
     }
 
     /// 1 is the main answer, 2 the other one and 0 the way back.
     pub fn answer(&self, n: i32) {
-        self.live(|l| l.invoke_answer_usage(n));
+        self.live(|l| l.invoke_answer_question(n));
     }
 
     /// The settings as the file has them, once they are saved. Without any change there is no file.

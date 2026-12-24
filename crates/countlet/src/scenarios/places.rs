@@ -6,7 +6,7 @@ use crate::{
     win::{hub::News, window::Screen},
 };
 use countlet_core::{
-    engine::State,
+    engine::{Action, State},
     gaps::Bar,
     geometry::{Anchor, Rect},
     settings::{Place, Shape, WhenFloating, WhenFull},
@@ -61,7 +61,7 @@ scenario!(it_cannot_be_dragged_off_the_screen, |d| {
 scenario!(a_shaky_click_is_no_move, |d| {
     let before = shape(d);
     d.drag((3, -3));
-    assert_eq!((shape(d).x, shape(d).y, d.state()), (before.x, before.y, State::Running));
+    assert_eq!((shape(d).x, shape(d).y, d.state()), (before.x, before.y, State::Ready));
 });
 
 scenario!(a_drag_whose_end_windows_never_told, |d| {
@@ -219,6 +219,97 @@ scenario!(a_window_that_never_shows_its_bar, |d| {
     assert!(sits(d), "now it does");
 });
 
+scenario!(another_shape_acts_at_once_in_a_title_bar, |d| {
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    let pill = shape(d);
+    let is_disc = |d: &Desk| shape(d).w == shape(d).h;
+    for switch in [|d: &Desk| d.app().hand.switch_shape(), |d: &Desk| d.live(|l| l.invoke_choose_shape(1 - l.get_shape()))] {
+        d.open_settings();
+        switch(d);
+        d.run(SECOND);
+        assert!(sits(d) && is_disc(d), "{:?}", shape(d));
+        switch(d);
+        d.run(SECOND);
+        assert_eq!((sits(d), shape(d)), (true, pill), "without waiting for anything else");
+        d.close_settings();
+    }
+    // Room for a disc only: the pill comes as soon as there is room.
+    d.win.show_other(WINDOW, bar(&[(500, 545)]));
+    d.run(4 * SECOND);
+    d.app().hand.switch_shape();
+    d.app().hand.switch_shape();
+    d.run(SECOND);
+    assert!(sits(d) && is_disc(d));
+    d.win.show_other(WINDOW, bar(&[(300, 1000)]));
+    d.run(4 * SECOND);
+    assert!(sits(d) && !is_disc(d));
+});
+
+// ---- Beside the settings window ----
+
+/// Opens, uses, covers, minimises and closes the settings window. The widget must not care.
+fn settings_come_and_go(d: &Desk) {
+    let look = |d: &Desk| (shape(d), d.app().stage.body.ui.get_disc(), sits(d), d.win.concealed.get());
+    let before = look(d);
+    assert!(!before.3);
+    d.open_settings();
+    d.run(5 * SECOND);
+    assert_eq!(look(d), before, "open");
+    d.app().views.open_page(3);
+    d.click((false, false));
+    assert_eq!(d.state(), State::Running, "it still works");
+    d.click((false, true));
+    d.app().timing.act(Action::Stop);
+    assert_eq!(d.state(), State::Ready);
+    d.win.settings_minimised.set(true);
+    d.run(5 * SECOND);
+    assert_eq!(look(d), before, "minimised");
+    d.win.settings_minimised.set(false);
+    d.run(5 * SECOND);
+    d.close_settings();
+    d.run(5 * SECOND);
+    assert_eq!(look(d), before, "closed");
+}
+
+scenario!(the_settings_window_changes_nothing_about_the_widget, |d| {
+    settings_come_and_go(d);
+    d.app().hand.switch_shape();
+    settings_come_and_go(d);
+    // Even where the settings window will be.
+    let r = shape(d);
+    d.drag((900 - r.x, 400 - r.y));
+    settings_come_and_go(d);
+});
+
+scenario!(the_settings_window_leaves_it_in_its_title_bar, |d| {
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    assert!(sits(d));
+    settings_come_and_go(d);
+    d.app().hand.switch_shape();
+    d.run(SECOND);
+    settings_come_and_go(d);
+});
+
+scenario!(the_settings_window_leaves_it_in_the_taskbar, |d| {
+    d.win.taskbar.replace(taskbar(&[(900, 1500)]));
+    let r = shape(d);
+    d.drag((1200 - r.x, 1056 - r.y - r.h / 2));
+    d.run(SECOND);
+    assert!(sits(d));
+    settings_come_and_go(d);
+});
+
+scenario!(what_is_said_appears_where_the_user_is, |d| {
+    let app = d.app();
+    let own = shape(d);
+    assert_eq!(app.stage.where_to_speak(), own);
+    d.open_settings();
+    let bottom = app.stage.where_to_speak();
+    assert!(bottom.y > 700 && bottom.x == 530, "at the settings window: {bottom:?}");
+    d.win.show_other(WINDOW, None);
+    assert_eq!(app.stage.where_to_speak(), own, "the settings window is behind another one");
+});
+
 // ---- The taskbar ----
 
 fn taskbar(free: &[(i32, i32)]) -> Option<Bar> {
@@ -355,10 +446,56 @@ scenario!(each_film_has_its_own_place_for_the_widget, |d| {
     assert_eq!(shape(d), there);
 });
 
-scenario!(turning_it_off_ends_everything_about_full_screen, |d| {
+scenario!(full_screen_has_a_choice_of_its_own, |d| {
+    d.app().away.turn(false);
+    front(d, FILM, None);
+    assert!(d.app().stage.sight.is_full(), "the other switch is about work beside the widget");
+    d.win.mouse.set((shape(d).x - 20, shape(d).y + 10));
+    d.win.other.take();
+    d.run(3 * SECOND);
+    assert!(!d.app().stage.body.ui.get_faint(), "and that one is off");
+    d.app().away.set_when_full(WhenFull::Notify);
+    front(d, FILM, None);
+    d.click((false, false));
+    d.run(SECOND);
+    assert!(d.win.concealed.get());
+});
+
+scenario!(an_editor_in_full_screen_keeps_it_in_its_title_bar, |d| {
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    assert!(sits(d));
+    let wide = |free: &[(i32, i32)], height| Some(Bar { width: 1920, top: 0, height, free: free.to_vec(), dark: true });
+    front(d, FILM, wide(&[(300, 1700)], 32));
+    d.run(4 * SECOND);
+    assert!(sits(d) && !d.app().stage.sight.is_full());
+    assert!(is_inside(shape(d), Rect::new(300, 0, 1400, 32)), "{:?}", shape(d));
+    // Its bar goes away, too, and comes back with the window.
+    d.win.show_other(FILM, None);
+    d.run(4 * SECOND);
+    assert!(!sits(d) && d.app().stage.sight.is_full());
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    d.run(SECOND);
+    assert!(sits(d) && !d.app().stage.sight.is_full());
+    // No room there, or something else at the top: as over every film.
+    for full in [wide(&[], 32), wide(&[(300, 1700)], 60)] {
+        front(d, FILM, full);
+        d.run(4 * SECOND);
+        assert!(!sits(d) && d.app().stage.sight.is_full());
+        front(d, WINDOW, bar(&[(300, 1000)]));
+        d.run(SECOND);
+        assert!(sits(d));
+    }
+    // Notify only is stronger.
+    d.app().away.set_when_full(WhenFull::Notify);
+    front(d, FILM, wide(&[(300, 1700)], 32));
+    d.run(4 * SECOND);
+    assert!(!sits(d) && d.app().stage.sight.is_full());
+});
+
+scenario!(showing_it_normally_ends_everything_about_full_screen, |d| {
     d.click((false, false));
     front(d, FILM, None);
-    d.app().away.turn(false);
+    d.app().away.set_when_full(WhenFull::Normal);
     d.run(SECOND);
     assert!(!d.app().stage.sight.is_full() && d.card().is_none() && !d.win.concealed.get());
     front(d, FILM, None);

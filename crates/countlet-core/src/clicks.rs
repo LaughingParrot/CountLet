@@ -32,17 +32,6 @@ pub enum ClickAction {
 }
 
 impl ClickAction {
-    pub const ALL: [ClickAction; 8] = [
-        ClickAction::Start,
-        ClickAction::Resume,
-        ClickAction::Pause,
-        ClickAction::Restart,
-        ClickAction::Stop,
-        ClickAction::SwitchShape,
-        ClickAction::Settings,
-        ClickAction::NoAction,
-    ];
-
     pub fn name(self) -> &'static str {
         match self {
             ClickAction::Start => "Start",
@@ -65,7 +54,6 @@ pub enum HoverIcon {
     Stop,
     Gear,
     Shape,
-    GreyPause,
     GreyStop,
     GreyDot,
 }
@@ -100,6 +88,26 @@ impl Click {
 
 impl Column {
     pub const ALL: [Column; 3] = [Column::Running, Column::Paused, Column::Ready];
+
+    /// What makes sense in this state. Nothing else can be chosen.
+    pub fn actions(self) -> &'static [ClickAction] {
+        use ClickAction::*;
+        match self {
+            Column::Running => &[Pause, Restart, Stop, SwitchShape, Settings, NoAction],
+            Column::Paused => &[Resume, Restart, Stop, SwitchShape, Settings, NoAction],
+            Column::Ready => &[Start, SwitchShape, Settings, NoAction],
+        }
+    }
+
+    /// The nearest sensible action. Earlier versions let every action be chosen everywhere.
+    fn sensible(self, a: ClickAction) -> ClickAction {
+        match (self, a) {
+            (Column::Paused, ClickAction::Start) => ClickAction::Resume,
+            (Column::Ready, ClickAction::Restart) => ClickAction::Start,
+            (col, a) if col.actions().contains(&a) => a,
+            _ => ClickAction::NoAction,
+        }
+    }
 }
 
 impl From<State> for Column {
@@ -120,6 +128,17 @@ impl ClickTable {
     const DEFAULT: ClickTable = {
         use ClickAction::*;
         ClickTable([
+            [Pause, Resume, Start],
+            [Restart, Restart, NoAction],
+            [Stop, Stop, NoAction],
+            [Settings, Settings, Settings],
+        ])
+    };
+
+    /// The defaults up to version 1.0.1.
+    const FIRST: ClickTable = {
+        use ClickAction::*;
+        ClickTable([
             [Restart, Resume, Start],
             [Pause, Restart, NoAction],
             [Stop, Stop, NoAction],
@@ -127,14 +146,28 @@ impl ClickTable {
         ])
     };
 
+    /// A table of an earlier version: an untouched one follows the new defaults, and a changed one stays the user's.
+    fn upgraded(self) -> ClickTable {
+        if self == Self::FIRST {
+            return Self::DEFAULT;
+        }
+        let mut t = self;
+        for c in Click::ALL {
+            for col in Column::ALL {
+                t.set(c, col, col.sensible(t.cell(c, col)));
+            }
+        }
+        t
+    }
+
     pub fn cell(&self, c: Click, col: Column) -> ClickAction {
         self.0[c as usize][col as usize]
     }
 
-    /// Ctrl + click also ends the alert, unless the user chose something else for it.
+    /// A click without an action still ends the alert.
     pub fn get(&self, c: Click, s: State) -> ClickAction {
         match self.cell(c, s.into()) {
-            ClickAction::NoAction if c == Click::Ctrl && s == State::TimeUp => ClickAction::Stop,
+            ClickAction::NoAction if s == State::TimeUp => ClickAction::Stop,
             a => a,
         }
     }
@@ -176,6 +209,12 @@ impl ClickSetup {
         }
     }
 
+    pub fn upgrade(&mut self) {
+        for t in [&mut self.all, &mut self.timer, &mut self.stopwatch] {
+            *t = t.upgraded();
+        }
+    }
+
     /// The setup that an edit for this mode changes.
     pub fn table_mut(&mut self, m: Mode) -> &mut ClickTable {
         match (self.per_mode, m) {
@@ -207,23 +246,15 @@ impl ClickSetup {
 }
 
 pub fn hover_icon(a: ClickAction, c: Click, s: State) -> HoverIcon {
-    let ready = Column::from(s) == Column::Ready;
     match a {
-        ClickAction::Start | ClickAction::Resume if s == State::Running => HoverIcon::GreyDot,
-        ClickAction::Resume if ready => HoverIcon::GreyDot,
         ClickAction::Start | ClickAction::Resume => HoverIcon::Play,
         ClickAction::Restart => HoverIcon::Restart,
-        ClickAction::Pause if s == State::Running => HoverIcon::Pause,
-        ClickAction::Pause => HoverIcon::GreyPause,
-        ClickAction::Stop if s == State::Ready => HoverIcon::GreyStop,
+        ClickAction::Pause => HoverIcon::Pause,
         ClickAction::Stop => HoverIcon::Stop,
         ClickAction::SwitchShape => HoverIcon::Shape,
         ClickAction::Settings => HoverIcon::Gear,
-        ClickAction::NoAction => match c {
-            Click::Shift if ready => HoverIcon::GreyPause,
-            Click::Ctrl if ready => HoverIcon::GreyStop,
-            _ => HoverIcon::GreyDot,
-        },
+        ClickAction::NoAction if c == Click::Ctrl && s == State::Ready => HoverIcon::GreyStop,
+        ClickAction::NoAction => HoverIcon::GreyDot,
     }
 }
 
@@ -257,14 +288,14 @@ mod tests {
     fn defaults() {
         let t = ClickTable::default();
         for (click, want) in [
-            (Click::Plain, [A::Restart, A::Resume, A::Start]),
-            (Click::Shift, [A::Pause, A::Restart, A::NoAction]),
+            (Click::Plain, [A::Pause, A::Resume, A::Start]),
+            (Click::Shift, [A::Restart, A::Restart, A::NoAction]),
             (Click::Ctrl, [A::Stop, A::Stop, A::NoAction]),
             (Click::CtrlShift, [A::Settings, A::Settings, A::Settings]),
         ] {
             let got = [S::Running, S::Paused, S::Ready].map(|s| t.get(click, s));
             assert_eq!(got, want, "{click:?}");
-            let time_up = if click == Click::Ctrl { A::Stop } else { want[2] };
+            let time_up = if want[2] == A::NoAction { A::Stop } else { want[2] };
             assert_eq!(t.get(click, S::TimeUp), time_up);
         }
     }
@@ -301,21 +332,23 @@ mod tests {
 
     #[test]
     fn icons() {
-        assert_eq!(hover_icon(A::NoAction, Click::Shift, S::Ready), HoverIcon::GreyPause);
+        assert_eq!(hover_icon(A::NoAction, Click::Shift, S::Ready), HoverIcon::GreyDot);
         assert_eq!(hover_icon(A::NoAction, Click::Ctrl, S::Ready), HoverIcon::GreyStop);
         assert_eq!(hover_icon(A::NoAction, Click::Plain, S::Ready), HoverIcon::GreyDot);
         assert_eq!(hover_icon(A::NoAction, Click::Shift, S::Running), HoverIcon::GreyDot);
         assert_eq!(hover_icon(A::Start, Click::Plain, S::Ready), HoverIcon::Play);
         assert_eq!(hover_icon(A::Resume, Click::Plain, S::Paused), HoverIcon::Play);
         assert_eq!(hover_icon(A::Pause, Click::Shift, S::Running), HoverIcon::Pause);
-        assert_eq!(hover_icon(A::Pause, Click::Plain, S::Ready), HoverIcon::GreyPause);
-        assert_eq!(hover_icon(A::Stop, Click::Plain, S::Ready), HoverIcon::GreyStop);
         assert_eq!(hover_icon(A::Stop, Click::Ctrl, S::TimeUp), HoverIcon::Stop);
     }
 
     #[test]
-    fn a_chosen_ctrl_click_wins_over_ending_the_alert() {
+    fn any_click_without_an_action_ends_the_alert_and_a_chosen_one_wins() {
         let mut t = ClickTable::default();
+        for c in Click::ALL {
+            t.set(c, Column::Ready, A::NoAction);
+            assert_eq!((t.get(c, S::TimeUp), t.get(c, S::Ready)), (A::Stop, A::NoAction));
+        }
         t.set(Click::Ctrl, Column::Ready, A::Start);
         assert_eq!(t.get(Click::Ctrl, S::TimeUp), A::Start);
     }
@@ -323,7 +356,7 @@ mod tests {
     #[test]
     fn row_reset() {
         let mut t = ClickTable::default();
-        t.set(Click::Plain, Column::Running, A::Pause);
+        t.set(Click::Plain, Column::Running, A::Restart);
         t.set(Click::Ctrl, Column::Ready, A::Start);
         assert!(t.is_changed(Click::Plain, Column::Running));
         assert!(!t.is_changed(Click::Plain, Column::Paused));
@@ -350,18 +383,54 @@ mod tests {
     #[test]
     fn edits_reach_the_setup_in_use() {
         let mut c = ClickSetup::default();
-        c.table_mut(Mode::Stopwatch).set(Click::Plain, Column::Ready, A::Stop);
-        assert_eq!(c.table(Mode::Timer).cell(Click::Plain, Column::Ready), A::Stop);
+        c.table_mut(Mode::Stopwatch).set(Click::Plain, Column::Ready, A::Settings);
+        assert_eq!(c.table(Mode::Timer).cell(Click::Plain, Column::Ready), A::Settings);
         c.use_per_mode();
-        c.table_mut(Mode::Stopwatch).set(Click::Plain, Column::Ready, A::Pause);
-        assert_eq!(c.table(Mode::Timer).cell(Click::Plain, Column::Ready), A::Stop);
-        assert_eq!(c.table(Mode::Stopwatch).cell(Click::Plain, Column::Ready), A::Pause);
+        c.table_mut(Mode::Stopwatch).set(Click::Plain, Column::Ready, A::SwitchShape);
+        assert_eq!(c.table(Mode::Timer).cell(Click::Plain, Column::Ready), A::Settings);
+        assert_eq!(c.table(Mode::Stopwatch).cell(Click::Plain, Column::Ready), A::SwitchShape);
     }
 
     #[test]
-    fn every_action_has_its_own_name() {
-        let names: std::collections::BTreeSet<_> = ClickAction::ALL.iter().map(|a| a.name()).collect();
-        assert_eq!(names.len(), 8);
+    fn only_what_makes_sense_can_be_chosen_and_every_default_is_among_it() {
+        for col in Column::ALL {
+            let names: std::collections::BTreeSet<_> = col.actions().iter().map(|a| a.name()).collect();
+            assert_eq!(names.len(), col.actions().len(), "each has its own name");
+            assert!([A::SwitchShape, A::Settings, A::NoAction].iter().all(|a| col.actions().contains(a)));
+            for c in Click::ALL {
+                assert!(col.actions().contains(&ClickTable::DEFAULT.cell(c, col)), "{c:?} {col:?}");
+            }
+        }
+        assert!(!Column::Ready.actions().contains(&A::Stop) && !Column::Running.actions().contains(&A::Start));
+    }
+
+    #[test]
+    fn old_tables_keep_what_was_chosen_and_lose_what_makes_no_sense() {
+        assert_eq!(ClickTable::FIRST.upgraded(), ClickTable::DEFAULT);
+        assert_eq!(ClickTable::DEFAULT.upgraded(), ClickTable::DEFAULT);
+        let every = [A::Start, A::Resume, A::Pause, A::Restart, A::Stop, A::SwitchShape, A::Settings, A::NoAction];
+        for a in every {
+            let mut t = ClickTable::FIRST;
+            for col in Column::ALL {
+                t.set(Click::Shift, col, a);
+            }
+            let new = t.upgraded();
+            for col in Column::ALL {
+                let got = new.cell(Click::Shift, col);
+                assert!(col.actions().contains(&got));
+                assert!(got == a || !col.actions().contains(&a), "{a:?} was fine");
+            }
+            assert_eq!(new.cell(Click::Plain, Column::Running), A::Restart, "the rest of a changed table stays");
+        }
+        let mut t = ClickTable::FIRST;
+        t.set(Click::Shift, Column::Paused, A::Start);
+        t.set(Click::Shift, Column::Ready, A::Restart);
+        let new = t.upgraded();
+        assert_eq!((new.cell(Click::Shift, Column::Paused), new.cell(Click::Shift, Column::Ready)), (A::Resume, A::Start));
+    }
+
+    #[test]
+    fn no_action_has_a_name() {
         assert_eq!(ClickAction::NoAction.name(), "No action");
     }
 }

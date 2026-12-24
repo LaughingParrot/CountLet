@@ -2,6 +2,7 @@
 
 use super::{
     aim::Aim,
+    full_bar::{is_same_bar, FullBars, Known},
     room,
     seat::{frame_of, hwnd, Sitting},
     stage::{right_middle, Stage},
@@ -12,6 +13,7 @@ use crate::{
     signal::Me,
     win::{
         bars::{self, Found, Look, Reader},
+        clock,
         follow::{Front, Watch},
         window,
     },
@@ -62,6 +64,7 @@ pub struct Snap {
     /// Full screen has ended, and it waits far away from where it belongs.
     astray: Cell<bool>,
     aim: Aim,
+    full_bars: FullBars,
 }
 
 impl Snap {
@@ -80,6 +83,7 @@ impl Snap {
             check: Timer::default(),
             astray: Cell::new(false),
             aim: Aim::default(),
+            full_bars: FullBars::default(),
         })
     }
 
@@ -105,9 +109,56 @@ impl Snap {
         self.seek(0);
     }
 
+    fn can_sit_in(&self, h: HWND) -> bool {
+        bars::is_suitable(h) || self.full_bars.is_shown(h.0 as isize) && bars::is_open_app(h)
+    }
+
+    /// Whether the widget keeps its seat although this window fills the screen, because its title bar is still there.
+    pub fn stays_in_full_screen(&self, window: isize) -> bool {
+        self.full_bars.is_about(Some(window));
+        if self.place_now() != Place::TitleBar {
+            return false;
+        }
+        let now = clock::now();
+        match self.full_bars.known(window, now) {
+            Known::Shown | Known::Asked => true,
+            Known::Without => false,
+            // Only the bar it sits in is read again. Reading one could disturb a game.
+            Known::Nothing if self.stage.seat.is_in(window) => {
+                self.full_bars.ask(window, now);
+                self.ask_bar(window, Why::Switch(TRIES), false);
+                true
+            }
+            Known::Nothing => false,
+        }
+    }
+
+    pub fn full_screen_is_over(&self) {
+        self.full_bars.is_about(None);
+    }
+
+    /// The window fills the screen, and this is what is at its top now. Gives whether the widget can go on sitting there.
+    fn look_at_full_bar(&self, window: isize, look: &Look) -> bool {
+        let (shown, asked) = (self.full_bars.is_shown(window), self.full_bars.is_asked(window));
+        if !shown && !asked {
+            return true;
+        }
+        let same = match look {
+            Look::Same => true,
+            Look::Unknown => false,
+            Look::Bar(b) => self.stage.seat.with(|s| s.window != window || is_same_bar(&s.bar, b)).unwrap_or(shown),
+        };
+        if !same {
+            self.full_bars.has_none(window);
+        } else if asked {
+            self.full_bars.has_one(window);
+        }
+        same
+    }
+
     /// Runs only what the settings need.
     pub fn sync(&self) {
-        let away = self.stage.saved.settings().borrow().away.on;
+        let away = self.stage.saved.settings().borrow().away.is_active();
         let (place, follow) = self.read(|s| (s.place, s.follow));
         let front = away || place == Place::Taskbar || follow && place == Place::TitleBar;
         {
@@ -180,7 +231,7 @@ impl Snap {
     fn look_at_front(&self) {
         let h = window::front_window();
         let id = h.0 as isize;
-        if self.stage.grip.is_moving() || self.place_now() != Place::TitleBar || self.stage.sight.is_full() || !bars::is_suitable(h) {
+        if self.stage.grip.is_moving() || self.place_now() != Place::TitleBar || self.stage.sight.is_full() || !self.can_sit_in(h) {
             return;
         }
         if self.stage.seat.is_in(id) {
@@ -257,7 +308,7 @@ impl Snap {
             (None, Place::Taskbar) => self.seek(TRIES),
             (None, Place::TitleBar) => {
                 let h = window::front_window();
-                if !bars::is_suitable(h) {
+                if !self.can_sit_in(h) {
                     return;
                 }
                 let known = h.0 as isize == self.no_room.get();
@@ -282,9 +333,17 @@ impl Snap {
         if held || self.place_now() == Place::Free || self.stage.sight.is_full() {
             return;
         }
+        if !self.look_at_full_bar(found.window, &found.bar) {
+            return;
+        }
         match (found.bar, why) {
             (Look::Same, _) => {}
-            (Look::Bar(bar), _) => self.sit_if_room(found.window, found.app, bar),
+            (Look::Bar(bar), _) => {
+                self.sit_if_room(found.window, found.app, bar);
+                if self.full_bars.is_shown(found.window) && !self.stage.seat.is_in(found.window) {
+                    self.full_bars.has_none(found.window);
+                }
+            }
             (Look::Unknown, Why::Switch(n)) if n < TRIES => {
                 let id = found.window;
                 self.settle_then(TRY_AGAIN, move |a| a.ask_bar(id, Why::Switch(n + 1), false));

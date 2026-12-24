@@ -76,7 +76,8 @@ impl App {
         // The pages.
         let questions = Questions::new(views.clone());
         let clip = Clip::new(views.clone(), speaker.clone());
-        let timer_page = TimerPage::new(sounds.clone(), stage.clone(), hand.clone(), views.clone());
+        let timer_page = 
+            TimerPage::new(sounds.clone(), stage.clone(), hand.clone(), questions.clone(), views.clone());
         let sound_page = SoundPage::new(saved.clone(), sounds, timing.clone(), views.clone(), speaker.clone());
         let shortcuts_page = ShortcutsPage::new(saved.clone(), shortcuts.clone(), views.clone());
         let rings = RingsPage::new(tracking.clone(), views.clone());

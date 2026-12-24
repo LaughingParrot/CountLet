@@ -1,6 +1,10 @@
 //! The timer: its length, its mode and its buttons.
 
-use super::{boxes, Page, Place};
+use super::{
+    boxes,
+    questions::{Question, Questions},
+    Page, Place,
+};
 use crate::{
     parts::{saved::Saved, sounds::Sounds, views::Views},
     signal::Me,
@@ -23,11 +27,12 @@ pub struct TimerPage {
     sounds: Rc<Sounds>,
     stage: Rc<Stage>,
     hand: Rc<Hand>,
+    questions: Rc<Questions>,
     views: Rc<Views>,
     /// Hours, minutes and seconds exactly as typed, until the user leaves the boxes.
     typed: Cell<Option<(i32, i32, i32)>>,
-    /// The mode to switch to once the user agrees to end the current run.
-    asked_mode: Cell<Option<Mode>>,
+    /// The question whether something may end the current run.
+    asked: Cell<Option<u32>>,
 }
 
 pub fn mode_at(i: i32) -> Mode {
@@ -38,8 +43,19 @@ pub fn mode_at(i: i32) -> Mode {
     }
 }
 
+fn typed_secs((h, m, s): (i32, i32, i32)) -> u32 {
+    let part = |n: i32| n.max(0) as u32;
+    duration_from_parts(part(h), part(m), part(s))
+}
+
 impl TimerPage {
-    pub fn new(sounds: Rc<Sounds>, stage: Rc<Stage>, hand: Rc<Hand>, views: Rc<Views>) -> Rc<Self> {
+    pub fn new(
+        sounds: Rc<Sounds>,
+        stage: Rc<Stage>,
+        hand: Rc<Hand>,
+        questions: Rc<Questions>,
+        views: Rc<Views>,
+    ) -> Rc<Self> {
         Rc::new_cyclic(|me| TimerPage {
             me: Me::new(me),
             saved: stage.saved.clone(),
@@ -47,14 +63,21 @@ impl TimerPage {
             sounds,
             stage,
             hand,
+            questions,
             views,
             typed: Cell::new(None),
-            asked_mode: Cell::new(None),
+            asked: Cell::new(None),
         })
     }
 
     /// The live status. Runs each time the widget changes.
     pub fn show(&self, v: &View) {
+        if !self.timing.is_under_way() {
+            // The run has ended by itself, so nobody has to agree to that.
+            if let Some(n) = self.asked.take() {
+                self.questions.withdraw(n);
+            }
+        }
         if !self.views.any_open() {
             return;
         }
@@ -72,18 +95,62 @@ impl TimerPage {
         if m == self.timing.mode() {
             return;
         }
-        if self.timing.is_under_way() {
-            self.asked_mode.set(Some(m));
-            self.views.fill();
-        } else {
-            self.timing.set_mode(m);
+        self.once_nothing_runs("Switching the mode ends it.", "Stop and switch", move |p| p.timing.set_mode(m));
+    }
+
+    /// Does it at once, or after the user has agreed that the current run ends.
+    fn once_nothing_runs(&self, why: &str, agree: &str, then: impl Fn(&TimerPage) + 'static) {
+        if !self.timing.is_under_way() {
+            return then(self);
         }
+        let title = match self.timing.mode() {
+            Mode::Timer => "Stop the current timer?",
+            Mode::Stopwatch => "Stop the current stopwatch?",
+        };
+        let answered = self.me.link(move |p: &TimerPage, yes| {
+            p.asked.set(None);
+            p.typed.set(None);
+            if yes {
+                p.timing.act(Action::Stop);
+                then(p);
+            }
+        });
+        self.asked.set(Some(self.questions.ask_either(Question::new(title, why, agree), answered)));
+    }
+
+    /// A running timer keeps its length until the user agrees to end it. A stopwatch loses nothing.
+    fn keeps_its_length(&self) -> bool {
+        self.timing.mode() == Mode::Timer && self.timing.is_under_way()
     }
 
     fn type_length(&self, (h, m, s): (i32, i32, i32)) {
         self.typed.set(Some((h, m, s)));
-        let part = |n: i32| n.max(0) as u32;
-        self.timing.set_length(duration_from_parts(part(h), part(m), part(s)));
+        if self.keeps_its_length() {
+            self.views.fill();
+        } else {
+            self.timing.set_length(typed_secs((h, m, s)));
+        }
+    }
+
+    /// The user has left the boxes, or pressed Enter.
+    fn end_typing(&self) {
+        let Some(typed) = self.typed.get().map(typed_secs) else { return };
+        let same = typed == self.length();
+        if !same && self.keeps_its_length() {
+            // The boxes show the new length while the question is open.
+            return self.once_nothing_runs("Changing the duration ends it.", "Stop and change", move |p| p.timing.set_length(typed));
+        }
+        self.typed.set(None);
+        if !same {
+            self.timing.set_length(typed);
+        }
+        self.views.fill();
+    }
+
+    /// The length that the user has set for this mode.
+    fn length(&self) -> u32 {
+        let s = self.saved.settings().borrow();
+        if self.timing.mode() == Mode::Stopwatch { s.stopwatch_every_secs } else { s.duration_secs }
     }
 }
 
@@ -93,18 +160,9 @@ impl Page for TimerPage {
         l.on_restart(self.me.call(|p| p.timing.act(Action::Restart)));
         l.on_stop(self.me.call(|p| p.timing.act(Action::Stop)));
         l.on_choose_mode(self.me.link(|p, i| p.choose_mode(mode_at(i))));
-        l.on_answer_mode(self.me.link(|p, yes| {
-            if let (Some(m), true) = (p.asked_mode.take(), yes) {
-                p.timing.set_mode(m);
-            }
-            p.views.fill();
-        }));
         let f = self.me.link(TimerPage::type_length);
         l.on_type_duration(move |h, m, s| f((h, m, s)));
-        l.on_end_duration(self.me.call(|p| {
-            p.typed.set(None);
-            p.views.fill();
-        }));
+        l.on_end_duration(self.me.call(TimerPage::end_typing));
         l.on_face_clicked(self.me.call(|p| {
             p.sounds.end_preview();
             p.hand.click();
@@ -116,17 +174,12 @@ impl Page for TimerPage {
         self.show(&self.timing.view());
         self.stage.show_face();
         let stopwatch = self.timing.mode() == Mode::Stopwatch;
-        let secs = {
-            let s = self.saved.settings().borrow();
-            if stopwatch { s.stopwatch_every_secs } else { s.duration_secs }
-        };
-        let (hr, min, sec) = self.typed.get().unwrap_or(boxes(secs));
+        let (hr, min, sec) = self.typed.get().unwrap_or(boxes(self.length()));
         views.each(|l| {
             l.set_stopwatch(stopwatch);
             l.set_hours(hr);
             l.set_minutes(min);
             l.set_seconds(sec);
-            l.set_ask_mode(self.asked_mode.get().is_some());
         });
     }
 
@@ -138,7 +191,7 @@ impl Page for TimerPage {
 
     fn leave(&self, at: Place) {
         self.typed.set(None);
-        self.asked_mode.set(None);
+        self.asked.set(None);
         if at == Place::Settings {
             self.hand.hover_face(false);
         }

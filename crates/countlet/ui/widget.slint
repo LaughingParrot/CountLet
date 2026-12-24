@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 
 export enum WidgetState { ready, running, paused, time-up }
-export enum IconKind { dot, play, pause, restart, stop, gear, shape, grey-pause, grey-stop, grey-dot }
+export enum IconKind { dot, play, pause, restart, stop, gear, shape, grey-stop, grey-dot }
 
 // One character. The old one slides up and out while the new one follows it.
 component Slot inherits Rectangle {
@@ -62,30 +62,47 @@ export component Circle inherits Stroke {
     commands: "M 2 12 A 10 10 0 1 1 22 12 A 10 10 0 1 1 2 12 Z";
 }
 
+component Spoke inherits Stroke {
+    in property <float> scale;
+    in property <float> from;
+    in property <float> to;
+    in property <angle> at;
+    size: 20.8px * scale;
+    stroke: Theme.blue;
+    stroke-width: 1.3px * scale;
+    MoveTo { x: 12 + from * cos(at); y: 12 + from * sin(at); }
+    LineTo { x: 12 + to * cos(at); y: 12 + to * sin(at); }
+}
+
 // The status dot, or the action a click would do.
 export component ActionIcon inherits Rectangle {
     in property <IconKind> kind;
     in property <color> dot;
     in property <float> scale: 1;
+    // From 0 to 1 while the action is done. Each one moves in its own way: start slides, pause gives way, stop shrinks,
+    // restart and the gear turn, and the shape is squeezed.
+    in property <float> p;
+    property <float> wave: sin(p * 180deg);
     width: 24px * scale;
     height: 24px * scale;
 
     if kind == IconKind.dot || kind == IconKind.stop || kind == IconKind.grey-dot: Circle {
-        across: 9.2px * scale;
+        across: 9.2px * scale * (kind == IconKind.stop ? 1 - 0.6 * wave : 1);
         fill: kind == IconKind.stop ? Theme.red : kind == IconKind.grey-dot ? Theme.ready : dot;
     }
     if kind == IconKind.play: Stroke {
+        x: (parent.width - self.width) / 2 + wave * 4px * scale;
         size: 19.2px * scale;
         commands: "M 7 5 L 19.5 12 L 7 19 Z";
         fill: Theme.blue;
     }
-    if kind == IconKind.pause || kind == IconKind.grey-pause: Rectangle {
+    if kind == IconKind.pause: Rectangle {
         for side in [-1, 1]: Rectangle {
-            x: parent.width / 2 + side * 3px * scale - 1.6px * scale;
+            x: parent.width / 2 + side * 3px * scale * (1 - 0.35 * wave) - 1.6px * scale;
             width: 3.2px * scale;
-            height: 11.2px * scale;
+            height: 11.2px * scale * (1 - 0.35 * wave);
             border-radius: 1px * scale;
-            background: kind == IconKind.pause ? Theme.amber : Theme.ready;
+            background: Theme.amber;
         }
     }
     if kind == IconKind.grey-stop: Circle {
@@ -94,26 +111,39 @@ export component ActionIcon inherits Rectangle {
         stroke-width: 1.6px * scale;
     }
     if kind == IconKind.restart: Rectangle {
+        property <angle> turn: p * 360deg;
+        pure function px(x: float, y: float) -> float { return 12 + x * cos(turn) - y * sin(turn); }
+        pure function py(x: float, y: float) -> float { return 12 + x * sin(turn) + y * cos(turn); }
         Stroke {
             size: 19.2px * scale;
-            commands: "M 18.108 9.777 A 6.5 6.5 0 1 1 13.129 5.599";
             stroke: Theme.violet;
             stroke-width: 1.8px * scale;
+            MoveTo { x: px(6.108, -2.223); y: py(6.108, -2.223); }
+            ArcTo { x: px(1.129, -6.401); y: py(1.129, -6.401); radius-x: 6.5; radius-y: 6.5; sweep: true; large-arc: true; }
         }
         Stroke {
             size: 19.2px * scale;
-            commands: "M 12.462 1.467 L 19.062 6.267 L 12.462 10.267 Z";
             fill: Theme.violet;
+            MoveTo { x: px(0.462, -10.533); y: py(0.462, -10.533); }
+            LineTo { x: px(7.062, -5.733); y: py(7.062, -5.733); }
+            LineTo { x: px(0.462, -1.733); y: py(0.462, -1.733); }
+            Close { }
         }
     }
-    if kind == IconKind.gear: Stroke {
-        size: 20.8px * scale;
-        commands: "M 18.30 12.00 L 20.70 12.00 M 17.46 15.15 L 19.53 16.35 M 15.15 17.46 L 16.35 19.53 M 12.00 18.30 L 12.00 20.70 M 8.85 17.46 L 7.65 19.53 M 6.54 15.15 L 4.47 16.35 M 5.70 12.00 L 3.30 12.00 M 6.54 8.85 L 4.47 7.65 M 8.85 6.54 L 7.65 4.47 M 12.00 5.70 L 12.00 3.30 M 15.15 6.54 L 16.35 4.47 M 17.46 8.85 L 19.53 7.65 M 18.3 12 A 6.3 6.3 0 1 1 5.7 12 A 6.3 6.3 0 1 1 18.3 12 M 13.85 12 A 1.85 1.85 0 1 1 10.15 12 A 1.85 1.85 0 1 1 13.85 12 M 10.00 12.00 L 5.80 12.00 M 13.00 13.73 L 15.10 17.37 M 13.00 10.27 L 15.10 6.63";
-        stroke: Theme.blue;
-        stroke-width: 1.3px * scale;
+    if kind == IconKind.gear: Rectangle {
+        property <angle> turn: p * 90deg;
+        // The rim and the hub look the same however far they have turned.
+        Stroke {
+            size: 20.8px * scale;
+            commands: "M 18.3 12 A 6.3 6.3 0 1 1 5.7 12 A 6.3 6.3 0 1 1 18.3 12 M 13.85 12 A 1.85 1.85 0 1 1 10.15 12 A 1.85 1.85 0 1 1 13.85 12";
+            stroke: Theme.blue;
+            stroke-width: 1.3px * scale;
+        }
+        for i in 8: Spoke { scale: root.scale; from: 6.3; to: 8.7; at: turn + i * 45deg; }
+        for i in 3: Spoke { scale: root.scale; from: 2; to: 6.2; at: turn + 60deg + i * 120deg; }
     }
     if kind == IconKind.shape: Rectangle {
-        width: 15px * scale;
+        width: 15px * scale * (1 - 0.4 * wave);
         height: 9px * scale;
         border-radius: 4.5px * scale;
         border-width: 1.6px * scale;
@@ -203,6 +233,18 @@ export component WidgetFace inherits Rectangle {
     public function nudge() {
         nudge-start = animation-tick();
         nudging = true;
+    }
+
+    // The action that was just done, shown for a moment before the icon of the next one.
+    property <bool> acting;
+    property <IconKind> done;
+    property <duration> act-start;
+    property <float> act-p: acting ? min(1, (animation-tick() - act-start) / 280ms) : 0;
+    changed act-p => { if (act-p >= 1) { acting = false; } }
+    public function act(kind: IconKind) {
+        done = kind;
+        act-start = animation-tick();
+        acting = true;
     }
 
     width: shape-w;
@@ -328,7 +370,8 @@ export component WidgetFace inherits Rectangle {
             x: parent.width - inset * k - self.width / 2;
             y: 10px * k;
             opacity: 1 - q;
-            kind: action;
+            kind: acting ? done : action;
+            p: act-p;
             dot: state-colour;
         }
     }
@@ -400,6 +443,7 @@ export component WidgetWindow inherits Window {
     out property <length> label-w: face.label-w;
     out property <length> unit-w: face.unit-w;
     public function nudge() { face.nudge(); }
+    public function act(kind: IconKind) { face.act(kind); }
 
     property <float> gone: away ? 1 : 0;
     animate gone { duration: 160ms; easing: ease-in-out; }
