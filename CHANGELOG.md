@@ -6,6 +6,7 @@
 - **Install updates automatically** on the General page installs it while no timer, break or focus runs and no window of CountLet is open. The download is checked first, and CountLet opens again by itself
 - **Check now** looks at once, also if everything else is off
 - TickLet has its usual size in the title bars of the Microsoft Store, File Explorer, PowerPoint and other apps with a tall bar. It was too small there and stuck to the top
+- TickLet can be dragged while Task Manager or another app with administrator rights is in front. It stopped halfway there
 - **Connect browsers** says that several can be connected together, and shows Firefox its own steps, with buttons for the right file. Its button led to the files for Chrome, which Firefox refuses
 - Pages of Settings that are longer than the window show it
 - Choose what the timer does when time is up: it stops, as before, or starts again by itself. You find it on the TickLet page

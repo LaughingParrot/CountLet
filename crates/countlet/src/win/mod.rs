@@ -42,6 +42,7 @@ pub mod own_sound;
 pub mod pretend;
 pub mod program;
 pub mod quiet;
+pub mod rights;
 pub mod single;
 pub mod sound;
 pub mod sqlite;

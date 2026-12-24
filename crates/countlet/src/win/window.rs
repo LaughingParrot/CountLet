@@ -240,8 +240,18 @@ pub fn button_held() -> bool {
     pretend!(|d| d.button.get());
     unsafe {
         let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
-        GetAsyncKeyState(button.0.into()) < 0
+        // Behind an app with more rights the first answer is always no. What our own messages told is still right
+        // then. It is not enough by itself, because a lock screen can swallow the release.
+        is_down(
+            GetAsyncKeyState(button.0.into()) < 0,
+            || !GetCapture().is_invalid() && GetKeyState(VK_LBUTTON.0.into()) < 0,
+            super::rights::is_shut_out,
+        )
     }
+}
+
+fn is_down(seen: bool, told: impl FnOnce() -> bool, shut_out: impl FnOnce() -> bool) -> bool {
+    seen || told() && shut_out()
 }
 
 /// Hides a window without closing it: it keeps its place and its contents, and clicks pass through.
@@ -527,6 +537,14 @@ mod tests {
         let path = explorer().unwrap();
         assert!(path.is_absolute() && path.is_file(), "{path:?}");
         assert_eq!(path.parent().unwrap().as_os_str().to_ascii_lowercase(), std::env::var_os("SystemRoot").unwrap().to_ascii_lowercase());
+    }
+
+    #[test]
+    fn a_button_is_still_held_when_windows_hides_it_behind_task_manager() {
+        assert!(is_down(true, || false, || false));
+        assert!(is_down(false, || true, || true), "an app with more rights is in front");
+        assert!(!is_down(false, || true, || false), "the release was lost");
+        assert!(!is_down(false, || false, || true), "released");
     }
 
     #[test]
