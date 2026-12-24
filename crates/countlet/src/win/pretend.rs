@@ -70,7 +70,7 @@ pub struct Desktop {
     /// How often the screen was looked at for a quiet place.
     pub sought: Cell<u32>,
     own: HWND,
-    others: HWND,
+    others: Cell<HWND>,
     pub bar: HWND,
 }
 
@@ -117,7 +117,7 @@ impl Desktop {
             notes_blocked: Cell::default(),
             sought: Cell::default(),
             own: hidden(),
-            others: hidden(),
+            others: Cell::new(hidden()),
             bar: hidden(),
         });
         HERE.set(Some(d.clone()));
@@ -139,7 +139,7 @@ impl Desktop {
 
     /// The window of the other app, whether it is there or not.
     pub fn others(&self) -> HWND {
-        self.others
+        self.others.get()
     }
 
     /// The other app is in front, with this frame.
@@ -147,8 +147,14 @@ impl Desktop {
         self.other.replace(Some(Other { frame, minimised: false, bar }));
     }
 
+    /// The other app closes, and one that was behind it is in front.
+    pub fn show_next(&self, frame: Rect, bar: Option<Bar>) {
+        self.others.set(hidden());
+        self.show_other(frame, bar);
+    }
+
     pub fn is_other(&self, h: HWND) -> bool {
-        h == self.others && self.other.borrow().is_some()
+        h == self.others.get() && self.other.borrow().is_some()
     }
 
     pub fn is_open(&self, h: HWND) -> bool {
@@ -160,19 +166,19 @@ impl Desktop {
     }
 
     pub fn is_minimised(&self, h: HWND) -> bool {
-        h == self.others && self.other.borrow().as_ref().is_some_and(|o| o.minimised)
+        h == self.others.get() && self.other.borrow().as_ref().is_some_and(|o| o.minimised)
     }
 
     /// The other app, if it can be seen.
     pub fn front(&self) -> Option<HWND> {
-        Some(self.others).filter(|h| self.is_open(*h))
+        Some(self.others.get()).filter(|h| self.is_open(*h))
     }
 
     pub fn frame(&self, h: HWND) -> Option<Rect> {
         match h == self.own {
             true => Some(Rect::new(530, 171, 860, 690)),
             false if h == self.bar => self.taskbar.borrow().as_ref().map(|_| TASKBAR),
-            false => self.other.borrow().as_ref().filter(|_| h == self.others).map(|o| o.frame),
+            false => self.other.borrow().as_ref().filter(|_| h == self.others.get()).map(|o| o.frame),
         }
     }
 

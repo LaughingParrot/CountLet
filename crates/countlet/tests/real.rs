@@ -178,7 +178,7 @@ fn a_killed_copy_is_noticed_and_nothing_is_lost() {
     let settings = p.folder.join("Roaming\\Countlet\\settings.json");
     fs::write(&settings, r#"{"duration_secs": 77, "usage": {"on": true}}"#).unwrap();
     let (mut app, hub) = p.open();
-    until("the database is there", || p.data().join("usage.db").exists().then_some(()));
+    // Nothing here may depend on the database. It is only written once somebody uses the computer.
     for id in 0..3 {
         post(hub, WM_HOTKEY, id);
     }

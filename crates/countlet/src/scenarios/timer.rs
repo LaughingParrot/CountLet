@@ -113,6 +113,17 @@ scenario!(silence_still_shows_that_time_is_up, closed |d| {
     assert_eq!((d.state(), d.win.rung.get()), (State::TimeUp, 0));
 });
 
+scenario!(an_open_menu_holds_up_the_timers_but_not_the_time, |d| {
+    d.click((false, false));
+    d.run(SECOND);
+    let before = digits(d);
+    // None of the usual timers comes to its turn meanwhile.
+    d.win.awake.set(d.win.awake.get() + 70 * SECOND);
+    assert_eq!(digits(d), before);
+    d.app().news(News::Overdue);
+    assert_eq!(digits(d), "23:49");
+});
+
 scenario!(the_stopwatch_rings_at_each_interval_and_keeps_its_result, closed |d| {
     d.prepare(|s| (s.mode, s.stopwatch_every_secs) = (Mode::Stopwatch, 90));
     d.open();

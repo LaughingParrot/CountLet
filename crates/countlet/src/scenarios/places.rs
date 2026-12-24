@@ -180,6 +180,17 @@ scenario!(its_window_closes_or_is_minimised, |d| {
     assert_eq!(shape(d), floating);
 });
 
+scenario!(when_its_window_closes_it_goes_to_the_next_one, |d| {
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    assert!(sits(d));
+    let closed = d.win.others().0 as isize;
+    d.win.show_next(Rect { x: 600, y: 200, ..WINDOW }, bar(&[(300, 1000)]));
+    // Only that it closed is told, not what is in front now.
+    d.news(News::Gone(closed));
+    d.run(SECOND);
+    assert!(sits(d) && is_inside(shape(d), Rect::new(900, 200, 700, 32)), "{:?}", shape(d));
+});
+
 scenario!(dropping_it_on_a_title_bar_and_taking_it_off, |d| {
     d.app().snap.set_title_bar(false);
     front(d, WINDOW, bar(&[(300, 1000)]));
