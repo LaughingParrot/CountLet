@@ -188,8 +188,12 @@ Written in Rust with [Slint](https://slint.dev). [How much it uses](docs/PERFORM
 
 ## License
 
-Copyright 2026 Rushil Dharwal. CountLet's own code, icon, pictures and documents are licensed under the [Apache License 2.0](LICENSE).
+Copyright 2026 Rushil Dharwal
 
-The finished program contains [Slint](https://slint.dev), used under the GNU General Public License 3.0, so the program as a whole is distributed under [that license](LICENSE-GPL). The other libraries keep their own licenses: see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+| What | License |
+|---|---|
+| CountLet's own code, icon, sounds, pictures and documents | [Apache License 2.0](LICENSE) |
+| The finished program, because it contains [Slint](https://slint.dev) | [GNU General Public License 3.0](LICENSE-GPL) |
+| The other libraries inside | [Their own licenses](THIRD-PARTY-NOTICES.txt) |
 
 Windows is a trademark of Microsoft. Other product names belong to their owners. CountLet is an independent project and is not connected with them. The pictures show made-up data.

@@ -29,7 +29,7 @@ use std::{
 pub const PRIVACY: &str = include_str!("../../../../PRIVACY.md");
 pub const LICENCES: &str = "CountLet\n\
 Copyright © 2026 Rushil Dharwal\n\n\
-CountLet’s own code, icon, pictures and documents are licensed under the Apache License, Version 2.0. You may use, \
+CountLet’s own code, icon, sounds, pictures and documents are licensed under the Apache License, Version 2.0. You may use, \
 change and share them, also commercially.\n\n\
 If you share them, keep the copyright notice, include the license and say what you changed:\n\
 https://www.apache.org/licenses/LICENSE-2.0\n\n\
