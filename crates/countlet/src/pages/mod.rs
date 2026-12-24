@@ -48,6 +48,11 @@ pub trait Page {
     /// The window is about to open.
     fn enter(&self, _: Place) {}
 
+    /// Whether the settings window has to stay for now, because this page has asked the user something first.
+    fn holds(&self) -> bool {
+        false
+    }
+
     /// The window has closed. What was half done ends here.
     fn leave(&self, _: Place) {}
 }

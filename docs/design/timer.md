@@ -107,11 +107,19 @@ Alert sounds come from `C:\Windows\Media`. The default is Windows Notify Calenda
 
 | Action | Default |
 |---|---|
-| Start / pause / resume | `Alt+Shift+Space` |
-| Stop | `Alt+Shift+Backspace` |
-| Restart, Switch Shape, Follow active window on/off | None. The user can add one |
+| Start / pause / resume | `Alt+1` |
+| Restart | `Alt+2` |
+| Stop | `Alt+3` |
+| Switch Shape | `Alt+4` |
+| Follow active window on/off | `Alt+5` |
 
-Changed on 24 December 2026: before, all five were set and needed four keys each. The defaults avoid Ctrl+Alt, which types signs on many keyboard layouts, Alt with a letter, which opens menus, the number pad, and the Windows key, which belongs to Windows. They were checked against VS Code, Antigravity, their extensions and PowerToys. They work in any app and can be changed or cleared. If another app already uses a combination, the row shows a warning and the old shortcut is kept.
+Chosen by the user on 25 December 2026, for one hand and all five actions. In VS Code, Alt with a number opens a tab, which it no longer does while CountLet has these. Whoever never changed the defaults before gets the new ones.
+
+- **Reset:** an arrow for each changed shortcut, and **Restore defaults** for all.
+- **Clash:** the same shortcut twice is shown on both rows with a yellow warning and is not saved. So is one that another app has. It is saved as soon as nothing is in the way, so two actions can exchange theirs.
+- **Leaving** the page or closing Settings then asks: change the shortcuts, or discard the edits.
+
+Changed on 24 December 2026: before, all five were set and needed four keys each. The defaults avoid Ctrl+Alt, which types signs on many keyboard layouts, Alt with a letter, which opens menus, the number pad, and the Windows key, which belongs to Windows. They were checked against VS Code, Antigravity, their extensions and PowerToys. They work in any app and can be changed or cleared.
 
 ## 7. Position
 
@@ -191,7 +199,7 @@ When Avoid covering your work is off, the widget stays fully visible everywhere,
 | Timer | General | Mode, Duration, Shape, Theme, Launch at startup (default Off) |
 | Timer | Alerts | Alert sound, Alert duration |
 | Widget | Position | Snap to title bar, Follow active window, Snap to taskbar, Avoid covering your work, When floating, In full screen |
-| Controls | Shortcuts | A shortcut for each of the five actions, two of them set at first |
+| Controls | Shortcuts | A shortcut for each of the five actions |
 | Controls | Click actions | The click table |
 | Usage | Usage tracking, Usage report, AI access | See the usage tracking design |
 

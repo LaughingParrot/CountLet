@@ -32,6 +32,5 @@ Approved on 2026-12-23.
 - The address of the project site is `feedback::SITE`. Without one, only copying is offered.
 
 ## Licence
-- Apache 2.0 for everything that belongs to CountLet (changed on 24 December 2026, so that SignPath Foundation can sign
-  releases). Slint is used under GPL 3.0, so the finished program is distributed under GPL 3.0. Other libraries keep their
-  own licences.
+- GPL 3.0 for everything that belongs to CountLet, with the terms in NOTICE (changed on 25 December 2026, before that
+  Apache 2.0). Slint is used under GPL 3.0 too. Other libraries keep their own licences.

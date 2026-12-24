@@ -250,6 +250,20 @@ export component CloseCross inherits Rectangle {
     touch := TouchArea { clicked => { root.clicked(); } }
 }
 
+// A key as it looks on a keyboard.
+export component KeyCap inherits Rectangle {
+    in property <string> text;
+    in property <bool> warned;
+    in property <bool> tight;
+    width: tight ? cap.preferred-width + 12px : max(30px, cap.preferred-width + 18px);
+    height: tight ? 22px : 26px;
+    border-radius: 4px;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: warned ? Theme.warn : Theme.field-edge;
+    cap := Label { text: root.text; font-size: tight ? 11.5px : 12px; strong: true; }
+}
+
 export component IconButton inherits Field {
     in property <string> glyph;
     in property <bool> enabled: true;

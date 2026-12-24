@@ -47,7 +47,6 @@ SignedUninstaller=yes
 Source: "{#Exe}"; DestDir: "{app}"; DestName: "CountLet.exe"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
-Source: "..\LICENSE-GPL"; DestDir: "{app}"; DestName: "LICENSE-GPL.txt"; Flags: ignoreversion
 Source: "..\NOTICE"; DestDir: "{app}"; DestName: "NOTICE.txt"; Flags: ignoreversion
 Source: "..\PRIVACY.md"; DestDir: "{app}"; DestName: "PRIVACY.txt"; Flags: ignoreversion
 Source: "..\crates\countlet\assets\countlet.png"; DestDir: "{app}"; DestName: "CountLet.png"; Flags: ignoreversion

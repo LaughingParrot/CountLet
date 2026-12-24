@@ -16,6 +16,7 @@ pub mod geometry;
 pub mod gray;
 pub mod health;
 pub mod hotkey;
+pub mod key_edits;
 pub mod log;
 pub mod mcp;
 pub mod nights;

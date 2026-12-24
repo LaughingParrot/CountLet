@@ -31,7 +31,7 @@ if [ "$step" != installer ]; then
   sign dist/CountLet.exe
 fi
 [ "$step" != program ] || exit 0
-cp THIRD-PARTY-NOTICES.txt LICENSE LICENSE-GPL NOTICE PRIVACY.md dist/
+cp THIRD-PARTY-NOTICES.txt LICENSE NOTICE PRIVACY.md dist/
 iscc="${ISCC:-$LOCALAPPDATA/Programs/Inno Setup 6/ISCC.exe}"
 set -- /Qp "/DVersion=$version" '/DExe=..\dist\CountLet.exe'
 if [ -n "$COUNTLET_SIGN" ]; then

@@ -20,7 +20,7 @@ install() { ./dist/CountLet-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART |
 install
 cmp dist/CountLet.exe "$app" || fail "another program was installed"
 [ -e "$menu" ] || fail "not in the Start menu"
-for file in LICENSE.txt LICENSE-GPL.txt NOTICE.txt PRIVACY.txt THIRD-PARTY-NOTICES.txt; do
+for file in LICENSE.txt NOTICE.txt PRIVACY.txt THIRD-PARTY-NOTICES.txt; do
     [ -s "$folder/$file" ] || fail "$file is missing"
 done
 runs && fail "a silent installation started the program"

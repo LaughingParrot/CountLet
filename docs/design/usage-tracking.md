@@ -171,8 +171,8 @@ Estimates until then: 5 to 10 MB per browser for the extension, 2 to 5 MB for ea
 ## 12. Changes for 1.1.0 (24 December 2026)
 
 - **Up to date:** ring, report and page ask again each second while they are in view, and not at all otherwise.
-- **Private windows** are apps of their own, named as the browser names them: "Incognito (Chrome)", "InPrivate (Edge)", "Private Window (Firefox)". Windows itself shows those of Edge (title) and Firefox (taskbar group). Both are looked at and forgotten. Chrome and Brave need the extension. "Private or unknown" is gone: what is unknown counts as the browser.
-- **Report:** a browser opens to its websites. A click in the ring opens that app there.
+- **Private windows** are apps of their own, named as the browser names them: "Incognito (Chrome)", "InPrivate (Edge)", "Private Window (Firefox)". Windows itself shows those of Edge (title) and Firefox (taskbar group). Both are looked at and forgotten. Chrome and Brave need the extension. "Private or unknown" is gone: what is unknown counts as the browser. The extension belongs to the profile whose windows it has told of. Before the first one, all windows of the browser are looked at: if they are of one profile, that is it.
+- **Report:** a browser opens to its websites. A click in the ring opens that app there. What is left of the browser's time is "New tab and other pages".
 - **Parts of a website:** the user can name addresses such as `video.example/shorts`. The extension compares them itself and sends only the named part. They are saved, but never shown to AI apps.
 - **View data:** every table and column as it is saved, 50 rows at a time, with a copy as CSV.
 - **Pause** also for a time of the user's own.

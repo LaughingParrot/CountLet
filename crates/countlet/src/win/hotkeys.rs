@@ -1,6 +1,6 @@
 //! Shortcuts that work in any app.
 
-use countlet_core::{hotkey::Hotkey, settings::Command};
+use countlet_core::{hotkey::Hotkey, key_edits::Keys, settings::Command};
 use std::collections::BTreeMap;
 use windows::Win32::{Foundation::HWND, UI::Input::KeyboardAndMouse::*};
 
@@ -49,26 +49,38 @@ impl Hotkeys {
         Hotkeys { window, active: BTreeMap::new(), next_id: 1 }
     }
 
-    /// Takes the new shortcut before giving up the old one, so a failure changes nothing.
     pub fn set(&mut self, c: Command, k: Option<Hotkey>) -> Result<(), Taken> {
-        let old = self.active.get(&c).copied();
-        if old.map(|o| o.1) == k && old.is_none_or(|o| o.2) {
-            return Ok(());
-        }
-        if let Some(k) = k {
+        if self.set_all(&Keys::from([(c, k)])).is_empty() { Ok(()) } else { Err(Taken) }
+    }
+
+    /// Changes all of these or none, so that two actions can exchange their shortcuts. Gives those that another
+    /// app has.
+    pub fn set_all(&mut self, new: &Keys) -> Vec<Command> {
+        let same = |a: Option<&(i32, Hotkey, bool)>, k| a.map(|a| a.1) == k && a.is_none_or(|a| a.2);
+        let new: Vec<_> = new.iter().map(|(c, k)| (*c, *k)).filter(|(c, k)| !same(self.active.get(c), *k)).collect();
+        let old: Vec<_> = new.iter().filter_map(|(c, _)| Some((*c, self.active.remove(c)?))).collect();
+        old.iter().filter(|(_, a)| a.2).for_each(|(_, a)| release(self.window, a.0));
+        let mut taken = Vec::new();
+        for (c, k) in new.iter().filter_map(|(c, k)| Some((*c, (*k)?))) {
             let id = self.next_id;
-            if !register(self.window, id, k) {
-                return Err(Taken);
-            }
             self.next_id += 1;
-            self.active.insert(c, (id, k, true));
-        } else {
-            self.active.remove(&c);
+            if register(self.window, id, k) {
+                self.active.insert(c, (id, k, true));
+            } else {
+                taken.push(c);
+            }
         }
-        if let Some((id, _, true)) = old {
-            release(self.window, id);
+        if !taken.is_empty() {
+            for (c, _) in &new {
+                if let Some((id, ..)) = self.active.remove(c) {
+                    release(self.window, id);
+                }
+            }
+            for (c, (id, k, on)) in old {
+                self.active.insert(c, (id, k, on && register(self.window, id, k)));
+            }
         }
-        Ok(())
+        taken
     }
 
     /// Lets the settings page receive the keys while a new shortcut is recorded.
@@ -172,6 +184,35 @@ mod tests {
         assert_eq!(mine.set(Command::Stop, Some(key(F10))), Ok(()));
         assert!(mine.is_active(Command::Stop));
         elsewhere(key(F10), |got| assert!(!got));
+    }
+
+    #[test]
+    fn two_actions_exchange_their_shortcuts_or_nothing_changes() {
+        const F6: u16 = 0x75;
+        const F7: u16 = 0x76;
+        const F8: u16 = 0x77;
+        let mut mine = Hotkeys::new(None);
+        let of = |m: &Hotkeys, c| m.active.get(&c).map(|a| (a.1.key, a.2));
+        assert!(mine.set_all(&Keys::from([(Command::StartPause, Some(key(F6))), (Command::Stop, Some(key(F7)))])).is_empty());
+        assert!(mine.set_all(&Keys::from([(Command::StartPause, Some(key(F7))), (Command::Stop, Some(key(F6)))])).is_empty());
+        assert_eq!((of(&mine, Command::StartPause), of(&mine, Command::Stop)), (Some((F7, true)), Some((F6, true))));
+
+        let (ready, wait_ready) = std::sync::mpsc::channel();
+        let (done, wait_done) = std::sync::mpsc::channel::<()>();
+        let other = std::thread::spawn(move || {
+            assert!(register(None, 99, key(F8)));
+            ready.send(()).unwrap();
+            let _ = wait_done.recv();
+        });
+        wait_ready.recv().unwrap();
+        let taken = mine.set_all(&Keys::from([(Command::StartPause, Some(key(F6))), (Command::Stop, Some(key(F8)))]));
+        assert_eq!(taken, [Command::Stop]);
+        assert_eq!((of(&mine, Command::StartPause), of(&mine, Command::Stop)), (Some((F7, true)), Some((F6, true))));
+        for k in [F6, F7] {
+            elsewhere(key(k), |got| assert!(!got, "both are still ours"));
+        }
+        done.send(()).unwrap();
+        other.join().unwrap();
     }
 
     #[test]

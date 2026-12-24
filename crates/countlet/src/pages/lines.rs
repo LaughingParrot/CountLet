@@ -65,7 +65,7 @@ pub fn apps(f: &Figures, inks: &[i32], opened: &Opened) -> Vec<Line> {
         if opens && open {
             websites(lines, &a.sites, ink, 1, &key, opened);
             let rest = a.ms - a.sites.iter().map(|s| s.ms).sum::<i64>();
-            lines.extend(remainder(format!("{key} rest"), "No website", rest, ink, 1));
+            lines.extend(remainder(format!("{key} rest"), "New tab and other pages", rest, ink, 1));
         }
     };
     let rest = |i: usize| (f.apps[i].ms, f.apps[i].visits);
@@ -194,7 +194,7 @@ mod tests {
         assert_eq!(plain(&apps(&f, &[2, 3], &o)), ["Chrome 40 +", "Notes 5"]);
         o.turn("app chrome.exe");
         let lines = apps(&f, &[2, 3], &o);
-        assert_eq!(plain(&lines), ["Chrome 40 +", "- v.org 20 +", "- w.org 15", "- No website 5", "Notes 5"]);
+        assert_eq!(plain(&lines), ["Chrome 40 +", "- v.org 20 +", "- w.org 15", "- New tab and other pages 5", "Notes 5"]);
         assert!(lines[..4].iter().all(|l| l.colour == 2) && lines[3].visits.is_none());
         o.turn(&lines[1].key);
         let lines = apps(&f, &[2, 3], &o);
@@ -224,7 +224,7 @@ mod tests {
         let many = figures(vec![("b".into(), 100, (0..15).map(|i| site(&format!("s{i}.org"), 2, &[])).collect())]);
         let key = reveal(&many, 0, &mut o).unwrap();
         let lines = apps(&many, &[], &o);
-        assert_eq!((lines.len(), plain(&lines)[10].as_str(), plain(&lines)[11].as_str()), (12, "- 6 others 12 +", "- No website 70"));
+        assert_eq!((lines.len(), plain(&lines)[10].as_str(), plain(&lines)[11].as_str()), (12, "- 6 others 12 +", "- New tab and other pages 70"));
         o.turn(&format!("{key} others"));
         assert_eq!(apps(&many, &[], &o).len(), 18);
         assert!(apps(&figures(vec![]), &[], &o).is_empty() && sites(&figures(vec![]), &o).is_empty());

@@ -93,6 +93,7 @@ export component Reminders inherits Page {
         y: 485px;
         name: "Apps without regular reminders";
         detail: Live.regular-text;
+        kept: 96px;
         sub: true;
         last: true;
         enabled: on && Live.regular-on;
@@ -102,6 +103,7 @@ export component Reminders inherits Page {
     for l[i] in Live.limits: Row {
         y: 576px + i * 63px;
         name: l.name;
+        kept: 302px;
         enabled: on;
         Rectangle {
             x: 0px;

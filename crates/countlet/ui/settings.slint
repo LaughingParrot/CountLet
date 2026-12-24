@@ -69,6 +69,7 @@ export component SettingsWindow inherits Window {
     height: fixed-height;
     default-font-family: Theme.font;
     property <bool> about;
+    property <PageName> wanted;
     // 0 for apps, 1 for websites, or -1.
     property <int> excluding: -1;
     property <int> rules-about;
@@ -86,7 +87,17 @@ export component SettingsWindow inherits Window {
     init => { Theme.window-height = root.height; }
     changed height => { Theme.window-height = root.height; }
     changed about => { if (about) { back.focus(); } }
-    changed page => { Live.hold-usage(false); Live.record(-1); view.content-y = 0px; }
+    changed page => {
+        if (page != PageName.shortcuts && Live.shortcuts-unsaved) {
+            // Back until the user has decided.
+            wanted = page;
+            page = PageName.shortcuts;
+            Live.leave-shortcuts(wanted);
+        }
+        Live.hold-usage(false);
+        Live.record(-1);
+        view.content-y = 0px;
+    }
 
     // Clicking an empty place ends typing.
     back := FocusScope {

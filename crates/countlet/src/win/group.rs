@@ -1,6 +1,7 @@
 //! What Windows shows of a browser window without the browser's help: whether it is a private one, and in which
 //! group of the taskbar it is. Each profile of a browser has a group of its own.
 
+use super::program;
 use countlet_core::browser::{is_browser, marks_private};
 use windows::{
     core::{BSTR, GUID},
@@ -33,6 +34,23 @@ pub fn sign(window: HWND, exe: &str) -> Sign {
     Sign { private: marks_private(exe, &title(window), &group), group }
 }
 
+/// The group of all windows of this browser, if they are of one profile. Installed web apps have others.
+pub fn only(exe: &str) -> Option<String> {
+    let mut all = Vec::new();
+    program::each_window(|_| true, |window, p| {
+        if p.exe.eq_ignore_ascii_case(exe) {
+            all.push(group(window).unwrap_or_default());
+        }
+    });
+    one_profile(all)
+}
+
+fn one_profile(mut groups: Vec<String>) -> Option<String> {
+    groups.retain(|g| !g.contains("_crx_"));
+    groups.dedup();
+    if groups.len() == 1 { groups.pop().filter(|g| !g.is_empty()) } else { None }
+}
+
 fn title(window: HWND) -> String {
     let mut text = [0; LONGEST_TITLE];
     let size = unsafe { GetWindowTextW(window, &mut text) };
@@ -55,6 +73,16 @@ mod tests {
             UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_POPUP},
         },
     };
+
+    #[test]
+    fn one_profile_is_known_by_its_windows() {
+        let of = |all: &[&str]| one_profile(all.iter().map(|g| (*g).to_owned()).collect());
+        assert_eq!(of(&["Chrome", "Chrome"]), Some("Chrome".into()));
+        assert_eq!(of(&["Chrome", "Chrome._crx_abc", "Chrome"]), Some("Chrome".into()));
+        for unsure in [&["Chrome", "Chrome.Profile2"][..], &["Chrome", ""], &[""], &[], &["A", "B", "A"]] {
+            assert_eq!(of(unsure), None, "{unsure:?}");
+        }
+    }
 
     fn hidden(title: PCWSTR, group: Option<&str>) -> HWND {
         unsafe {

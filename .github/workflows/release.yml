@@ -90,4 +90,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "CountLet ${GITHUB_REF_NAME#v}" --notes-file CHANGELOG.md \
             dist/CountLet-Setup.exe dist/CountLet.exe dist/SHA256SUMS.txt \
             dist/CountLet-Extension-Chrome.zip dist/CountLet-Extension-Firefox.zip \
-            dist/LICENSE dist/LICENSE-GPL dist/NOTICE dist/THIRD-PARTY-NOTICES.txt
+            dist/LICENSE dist/NOTICE dist/THIRD-PARTY-NOTICES.txt

@@ -86,7 +86,7 @@ def texts(package):
             chosen.append(f"Copyright (c) the authors of {package['name']}: {', '.join(package['authors']) or package['repository']}\n\n{MIT}")
         elif name == "GPL-3.0-only":
             # Some parts of Slint name this licence without its text. The text is the same for everyone.
-            chosen.append(read(os.path.join(ROOT, "LICENSE-GPL")))
+            chosen.append(read(os.path.join(ROOT, "LICENSE")))
         elif name == "BSL-1.0" and Boost:
             chosen.append(Boost[0])
         else:
@@ -128,7 +128,7 @@ def build():
     out = ["CountLet - third-party notices", "", "CountLet contains the software listed here. Each part belongs to its authors and is used under the licence",
            "shown with it. These licences do not cover CountLet's own code.", "",
            "The user interface is made with Slint (https://slint.dev), used under the GNU General Public License,",
-           "version 3. The program as a whole is therefore distributed under the terms of that license.", ""]
+           "version 3, like CountLet itself.", ""]
     for body, users in groups.items():
         out += [LINE, *users, "-" * 80, "", body, ""]
     out += [LINE, "The Rust standard library", "    https://www.rust-lang.org", "-" * 80, "", standard_library(), ""]

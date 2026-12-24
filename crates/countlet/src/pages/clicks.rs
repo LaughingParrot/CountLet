@@ -11,7 +11,7 @@ use countlet_core::{
     clicks::{Click, ClickSetup, ClickTable, Column, Keep},
     engine::Mode,
 };
-use slint::{ModelRc, Timer, TimerMode, VecModel};
+use slint::{ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -64,9 +64,7 @@ impl ClicksPage {
                 put(&cells[i], j, ClickCell { action, is_changed: table.is_changed(click, col) });
             }
             let is_changed = Column::ALL.iter().any(|c| table.is_changed(click, *c));
-            // The longest name takes two lines.
-            let name = if click == Click::CtrlShift { "Ctrl + Shift\n+ Click" } else { click.name() };
-            put(&self.rows, i, ClickRow { name: name.into(), cells: cells[i].clone().into(), is_changed });
+            put(&self.rows, i, ClickRow { name: click.name().into(), keys: keys(click), cells: cells[i].clone().into(), is_changed });
         }
     }
 
@@ -116,6 +114,11 @@ impl ClicksPage {
         }));
         self.saved.changed();
     }
+}
+
+/// Each key of the click by itself.
+pub fn keys(click: Click) -> ModelRc<SharedString> {
+    strings(click.name().split(" + ").map(str::to_owned))
 }
 
 impl Page for ClicksPage {

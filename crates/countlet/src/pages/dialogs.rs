@@ -218,9 +218,11 @@ impl Dialogs {
             }
         });
         let close = self.me.call(Dialogs::close_settings);
+        let views = self.views.clone();
         s.window().on_close_requested(move || {
             close();
-            CloseRequestResponse::HideWindow
+            let stays = views.settings.borrow().is_some();
+            if stays { CloseRequestResponse::KeepWindowShown } else { CloseRequestResponse::HideWindow }
         });
         let changed = Rc::new(self.me.call(|d| d.stage.show_or_hide()));
         s.window().on_winit_window_event(move |_, e| {
@@ -245,6 +247,9 @@ impl Dialogs {
     }
 
     fn close_settings(&self) {
+        if self.pages.iter().any(|p| p.holds()) {
+            return;
+        }
         if let Some(s) = self.views.settings.take() {
             parts::close(s);
             self.leave(Place::Settings);

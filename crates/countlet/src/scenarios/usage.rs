@@ -270,7 +270,7 @@ scenario!(private_windows_are_apps_and_browsers_open_to_their_websites, closed |
     d.until("the report is there", || !rows(d).is_empty());
     assert_eq!(lines(d), ["CHROME 40 min", "Incognito (Chrome) 10 min", "NOTES 5 min"]);
     d.live(|l| l.invoke_turn_report_line(0));
-    assert_eq!(lines(d)[..3], ["CHROME 40 min", "- v.org 35 min", "- No website 5 min"]);
+    assert_eq!(lines(d)[..3], ["CHROME 40 min", "- v.org 35 min", "- New tab and other pages 5 min"]);
     d.live(|l| l.invoke_turn_report_line(1));
     assert_eq!(lines(d)[2..4], ["- - /shorts 15 min", "- - Other pages 20 min"]);
     d.draw();

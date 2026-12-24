@@ -302,14 +302,14 @@ fn every_key_code_is_safe() {
 }
 
 #[test]
-fn default_shortcuts_keep_away_from_typing_and_the_number_pad() {
+fn default_shortcuts_type_nothing_and_keep_away_from_the_number_pad() {
     let s = Settings::default();
     let keys: Vec<Hotkey> = s.shortcuts.values().copied().flatten().collect();
     assert!(!keys.is_empty());
     for k in &keys {
         // Ctrl+Alt is AltGr, which types signs. Alt with a letter opens menus. The Windows key belongs to Windows.
         assert!(k.alt && !k.win && (!k.ctrl || k.shift), "{k:?}");
-        assert!(k.ctrl || !matches!(k.key, 0x30..=0x39 | 0x41..=0x5A), "{k:?}");
+        assert!(k.ctrl || !matches!(k.key, 0x41..=0x5A), "{k:?}");
         // Number pad keys, and the block they share codes with: Page Up to Down, Insert, Delete.
         assert!(!matches!(k.key, 0x21..=0x28 | 0x2D | 0x2E | 0x60..=0x6F), "{k:?}");
     }

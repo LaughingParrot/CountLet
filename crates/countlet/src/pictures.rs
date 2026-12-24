@@ -5,6 +5,7 @@ use crate::{
     pages::{
         care,
         failures::CRASH_CARD,
+        clicks::keys,
         help::{readable, LICENCES, PRIVACY},
         rings::show_example,
         rules::{both, draw},
@@ -499,14 +500,14 @@ fn show_running(l: &Live<'_>) {
         detail: c.detail().into(),
         keys: strings(usual.shortcuts[&c].map(|k| k.labels()).unwrap_or_default().into_iter().collect()),
         warning: "".into(),
+        is_changed: false,
     });
     l.set_shortcuts(ModelRc::new(VecModel::from(shortcuts.to_vec())));
     let clicks = ClickSetup::default();
     let table = clicks.table(Mode::Timer);
     let rows = Click::ALL.map(|c| {
         let cells = Column::ALL.map(|col| ClickCell { action: table.cell(c, col) as i32, is_changed: false });
-        let name = if c == Click::CtrlShift { "Ctrl + Shift\n+ Click" } else { c.name() };
-        ClickRow { name: name.into(), cells: ModelRc::new(VecModel::from(cells.to_vec())), is_changed: false }
+        ClickRow { name: c.name().into(), keys: keys(c), cells: ModelRc::new(VecModel::from(cells.to_vec())), is_changed: false }
     });
     l.set_clicks(ModelRc::new(VecModel::from(rows.to_vec())));
 }

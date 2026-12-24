@@ -1,6 +1,6 @@
 import { Glyph, Theme } from "theme.slint";
 import { Live, PageName } from "live.slint";
-import { DropDown, DurationBoxes, Icon, Label, Stepper, TextButton, Toggle } from "controls.slint";
+import { DropDown, DurationBoxes, Icon, KeyCap, Label, Stepper, TextButton, Toggle } from "controls.slint";
 import { Heading, Page, PageSwitch, Row } from "page.slint";
 import { WidgetFace } from "widget.slint";
 
@@ -176,7 +176,14 @@ export component Clicks inherits Page {
     for r[i] in Live.clicks: Rectangle {
         y: table + 26px + i * 50px;
         height: 50px;
-        Label { x: 0px; y: 22px - self.height / 2; text: r.name; font-size: 13.5px; strong: true; }
+        HorizontalLayout {
+            x: 0px;
+            y: 11px;
+            height: 22px;
+            spacing: 4px;
+            alignment: start;
+            for k in r.keys: KeyCap { text: k; tight: true; }
+        }
         if r.is-changed: Rectangle {
             x: parent.width - 436px;
             y: 8px;

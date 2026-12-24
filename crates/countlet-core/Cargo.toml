@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "CountLet's rules: time, clicks, settings and positions. No Windows code."
 authors = ["Rushil Dharwal"]
-license = "Apache-2.0"
+license = "GPL-3.0-only"
 repository = "https://github.com/LaughingParrot/CountLet"
 
 [dependencies]

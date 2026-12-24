@@ -2,14 +2,14 @@
 
 use crate::{
     alerts::Alert,
-    settings::{Settings, WhenFull},
+    settings::{second_shortcuts, Settings, WhenFull},
 };
 
 /// The version of the settings file that this CountLet writes.
-pub const NOW: u32 = 2;
+pub const NOW: u32 = 3;
 
 /// One step for each version, in order. A file of a later CountLet stays as it is.
-const STEPS: [fn(&mut Settings); NOW as usize] = [to_1, to_2];
+const STEPS: [fn(&mut Settings); NOW as usize] = [to_1, to_2, to_3];
 
 pub fn bring_up_to_date(s: &mut Settings) {
     for step in STEPS.iter().skip(s.version as usize) {
@@ -39,10 +39,20 @@ fn to_2(s: &mut Settings) {
     }
 }
 
+/// Up to 1.1.0 only two actions had a shortcut of their own. Whoever never changed them gets the new ones.
+fn to_3(s: &mut Settings) {
+    if s.shortcuts == second_shortcuts() {
+        s.shortcuts = Settings::default().shortcuts;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::clicks::{Click, ClickAction, ClickSetup, Column};
+    use crate::{
+        clicks::{Click, ClickAction, ClickSetup, Column},
+        settings::Command,
+    };
 
     /// A file as 1.0.1 wrote it, with these parts.
     fn old(json: &str) -> Settings {
@@ -95,6 +105,23 @@ mod tests {
         // A later file is never asked again.
         let s = Settings { version: 1, ..Default::default() };
         assert!(!serde_json::to_string(&s).unwrap().contains("alert_sound"));
+    }
+
+    #[test]
+    fn untouched_shortcuts_become_the_new_ones_and_chosen_ones_stay() {
+        let mut s = Settings { version: 2, shortcuts: second_shortcuts(), ..Settings::default() };
+        bring_up_to_date(&mut s);
+        assert_eq!(s.shortcuts, Settings::default().shortcuts);
+        let mut chosen = second_shortcuts();
+        chosen.insert(Command::Stop, None);
+        let mut s = Settings { version: 2, shortcuts: chosen.clone(), ..Settings::default() };
+        bring_up_to_date(&mut s);
+        assert_eq!(s.shortcuts, chosen);
+        // Whoever chooses the old ones now keeps them.
+        let mut s = Settings { shortcuts: second_shortcuts(), ..Settings::default() };
+        s.version = NOW;
+        bring_up_to_date(&mut s);
+        assert_eq!(s.shortcuts, second_shortcuts());
     }
 
     #[test]

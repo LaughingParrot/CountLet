@@ -127,10 +127,13 @@ Get-FileHash .\CountLet-Setup.exe
 
 | Shortcut, in any app | |
 |---|---|
-| <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Space</kbd> | Start, pause or resume |
-| <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>Backspace</kbd> | Stop |
+| <kbd>Alt</kbd> + <kbd>1</kbd> | Start, pause or resume |
+| <kbd>Alt</kbd> + <kbd>2</kbd> | Restart |
+| <kbd>Alt</kbd> + <kbd>3</kbd> | Stop |
+| <kbd>Alt</kbd> + <kbd>4</kbd> | Switch between pill and disc |
+| <kbd>Alt</kbd> + <kbd>5</kbd> | Follow active window on or off |
 
-You can change or clear both on the **Shortcuts** page, and add your own for Restart, Switch shape and Follow active window.
+You can change, clear or reset each of them on the **Shortcuts** page.
 
 Drag TickLet to move it. Click the CountLet icon next to the clock for the quick panel, or right-click it for a menu with the most useful pages, **Freeze CountLet** and **Quit**.
 
@@ -190,10 +193,8 @@ Written in Rust with [Slint](https://slint.dev). [How much it uses](docs/PERFORM
 
 Copyright 2026 Rushil Dharwal
 
-| What | License |
-|---|---|
-| CountLet's own code, icon, sounds, pictures and documents | [Apache License 2.0](LICENSE) |
-| The finished program, because it contains [Slint](https://slint.dev) | [GNU General Public License 3.0](LICENSE-GPL) |
-| The other libraries inside | [Their own licenses](THIRD-PARTY-NOTICES.txt) |
+CountLet is licensed under the [GNU General Public License 3.0](LICENSE). You may use, share, change and sell it. If you share it or a version of your own, keep the copyright notice, show "Based on CountLet by Rushil Dharwal", and give everyone the source code under the same license. [NOTICE](NOTICE) has the exact terms.
+
+The libraries inside, such as [Slint](https://slint.dev), keep [their own licenses](THIRD-PARTY-NOTICES.txt). Version 1.1.0 and earlier had CountLet's own code under the Apache License 2.0.
 
 Windows is a trademark of Microsoft. Other product names belong to their owners. CountLet is an independent project and is not connected with them. The pictures show made-up data.

@@ -47,16 +47,16 @@ impl Command {
         }
     }
 
-    /// Only what is wanted most often has one. The keys are large and in the same place on every keyboard. With
-    /// Alt+Shift they type nothing, and Windows, PowerToys, VS Code and its common extensions leave them free.
-    /// The user can add the others.
-    fn default_key(self) -> Option<Hotkey> {
+    /// Alt and a number, which one hand reaches.
+    pub fn default_key(self) -> Option<Hotkey> {
         let key = match self {
-            Command::StartPause => 0x20, // Space
-            Command::Stop => 0x08,       // Backspace
-            Command::Restart | Command::SwitchShape | Command::Follow => return None,
+            Command::StartPause => b'1',
+            Command::Restart => b'2',
+            Command::Stop => b'3',
+            Command::SwitchShape => b'4',
+            Command::Follow => b'5',
         };
-        Some(Hotkey { ctrl: false, alt: true, shift: true, win: false, key })
+        Some(Hotkey { ctrl: false, alt: true, shift: false, win: false, key: key.into() })
     }
 }
 
@@ -75,6 +75,23 @@ pub enum Recorded {
     Clear,
     Refuse(String),
     Accept(Hotkey),
+}
+
+impl Recorded {
+    /// What this key means while a shortcut is recorded.
+    pub fn of(h: Hotkey) -> Recorded {
+        const ESCAPE: u16 = 0x1B;
+        const BACKSPACE: u16 = 0x08;
+        let plain = !(h.ctrl || h.alt || h.shift || h.win);
+        match h.key {
+            0x10..=0x12 | 0x5B | 0x5C | 0xA0..=0xA5 => Recorded::Waiting,
+            ESCAPE if plain => Recorded::Cancel,
+            BACKSPACE if plain => Recorded::Clear,
+            _ if !(h.ctrl || h.alt || h.win) => Recorded::Refuse("Add Ctrl, Alt or Win".into()),
+            _ if !h.is_allowed() => Recorded::Refuse("This key can't be used".into()),
+            _ => Recorded::Accept(h),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -760,27 +777,12 @@ impl Settings {
     pub fn save(&self, path: &Path) -> io::Result<()> {
         crate::replace_file(path, serde_json::to_string_pretty(self)?.as_bytes())
     }
+}
 
-    pub fn record(&self, c: Command, h: Hotkey) -> Recorded {
-        const ESCAPE: u16 = 0x1B;
-        const BACKSPACE: u16 = 0x08;
-        let plain = !(h.ctrl || h.alt || h.shift || h.win);
-        match h.key {
-            0x10..=0x12 | 0x5B | 0x5C | 0xA0..=0xA5 => Recorded::Waiting,
-            ESCAPE if plain => Recorded::Cancel,
-            BACKSPACE if plain => Recorded::Clear,
-            _ if !(h.ctrl || h.alt || h.win) => Recorded::Refuse("Add Ctrl, Alt or Win".into()),
-            _ if !h.is_allowed() => Recorded::Refuse("This key can't be used".into()),
-            _ => match self.same_shortcut(h, c) {
-                Some(other) => Recorded::Refuse(format!("Already used for {}", other.name())),
-                None => Recorded::Accept(h),
-            },
-        }
-    }
-
-    pub fn same_shortcut(&self, h: Hotkey, except: Command) -> Option<Command> {
-        self.shortcuts.iter().find(|(c, k)| **c != except && **k == Some(h)).map(|(c, _)| *c)
-    }
+/// The defaults of 1.0 and 1.1: Alt+Shift with Space and Backspace, and none for the others.
+pub(crate) fn second_shortcuts() -> BTreeMap<Command, Option<Hotkey>> {
+    let key = |key| Some(Hotkey { ctrl: false, alt: true, shift: true, win: false, key });
+    Command::ALL.into_iter().zip([key(0x20), key(0x08), None, None, None]).collect()
 }
 
 /// Tells a missing value from one that says "nothing".
@@ -841,7 +843,7 @@ mod tests {
             (Some("<soft chime>"), 2, None)
         );
         let keys = Command::ALL.map(|c| s.shortcuts[&c].map(|k| k.labels().join("+")).unwrap_or_default());
-        assert_eq!(keys, ["Alt+Shift+Space", "Alt+Shift+Backspace", "", "", ""]);
+        assert_eq!(keys, ["Alt+1", "Alt+3", "Alt+2", "Alt+4", "Alt+5"]);
         assert!(Command::ALL.iter().filter_map(|c| c.default_key()).all(|k| k.is_allowed()));
     }
 
@@ -1222,18 +1224,9 @@ mod tests {
     }
 
     #[test]
-    fn finds_a_repeated_shortcut() {
-        let s = Settings::default();
-        let stop = s.shortcuts[&Command::Stop].unwrap();
-        assert_eq!(s.same_shortcut(stop, Command::Restart), Some(Command::Stop));
-        assert_eq!(s.same_shortcut(stop, Command::Stop), None);
-    }
-
-    #[test]
     fn recording_a_shortcut() {
-        let s = Settings::default();
         let key = |ctrl, key| Hotkey { ctrl, alt: false, shift: false, win: false, key };
-        let try_it = |h| s.record(Command::StartPause, h);
+        let try_it = Recorded::of;
         for held in [0x10, 0x11, 0x12, 0x5B, 0x5C] {
             assert_eq!(try_it(key(true, held)), Recorded::Waiting);
         }
@@ -1241,7 +1234,6 @@ mod tests {
         assert_eq!(try_it(key(false, 0x08)), Recorded::Clear);
         assert_eq!(try_it(key(false, 0x41)), Recorded::Refuse("Add Ctrl, Alt or Win".into()));
         assert_eq!(try_it(key(true, 0x14)), Recorded::Refuse("This key can't be used".into()));
-        assert_eq!(try_it(Command::Stop.default_key().unwrap()), Recorded::Refuse("Already used for Stop".into()));
         assert_eq!(try_it(key(true, 0x41)), Recorded::Accept(key(true, 0x41)));
         let own = Command::StartPause.default_key().unwrap();
         assert_eq!(try_it(own), Recorded::Accept(own));

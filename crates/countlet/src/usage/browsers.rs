@@ -133,6 +133,19 @@ impl Browsers {
         }
     }
 
+    /// Whether it is not known yet to which profile the only extension of `exe` belongs.
+    pub fn is_profile_unknown(&self, exe: &str) -> bool {
+        let mut mine = self.relays.iter().filter(|r| r.exe.eq_ignore_ascii_case(exe));
+        mine.next().is_some_and(|r| r.group.is_empty()) && mine.next().is_none()
+    }
+
+    /// All windows of `exe` are of this profile, so the extension is too.
+    pub fn is_only_profile(&mut self, exe: &str, group: String) {
+        if let Some(r) = self.relays.iter_mut().find(|r| r.exe.eq_ignore_ascii_case(exe)) {
+            r.group = group;
+        }
+    }
+
     /// Another tab is open now in a window that may be in the background.
     pub fn left(&mut self, relay: isize, number: u32) {
         self.tabs.retain(|t| (t.relay, t.number) != (relay, Some(number)));
@@ -288,6 +301,23 @@ mod tests {
             assert_eq!(b.now(Some("chrome.exe"), sign, false, at(20)), Now::Unsure);
             assert_eq!(b.now(Some("chrome.exe"), sign, true, at(30)), Now::Known(shown, at(20)));
         }
+    }
+
+    #[test]
+    fn a_private_window_counts_before_any_other_was_seen_if_there_is_only_one_profile() {
+        let mut b = Browsers::default();
+        assert!(!b.is_profile_unknown("chrome.exe"), "no extension");
+        b.heard(1, "chrome.exe", Some(elsewhere()));
+        b.now(Some("chrome.exe"), &plain(), false, at(1));
+        assert!(b.is_profile_unknown("Chrome.exe") && !b.is_profile_unknown("msedge.exe"));
+        b.is_only_profile("Chrome.exe", "Chrome".into());
+        assert!(!b.is_profile_unknown("chrome.exe"));
+        assert_eq!(b.now(Some("chrome.exe"), &plain(), true, at(9)), Now::Known(Some(Shown::Private), at(1)));
+        // Two extensions are two profiles, and nobody knows which is which.
+        let mut b = Browsers::default();
+        b.heard(1, "chrome.exe", Some(elsewhere()));
+        b.heard(2, "chrome.exe", Some(elsewhere()));
+        assert!(!b.is_profile_unknown("chrome.exe"));
     }
 
     #[test]

@@ -550,6 +550,11 @@ impl<T: Fn(Report)> Thread<T> {
         if let Some(exe) = exe.as_deref().filter(|_| window::whole_app(unsafe { GetForegroundWindow() }) == front) {
             self.browsers.is_shown_in(front.0 as isize, exe, &sign);
         }
+        if let Some(exe) = exe.as_deref().filter(|e| settled && !sign.group.is_empty() && self.browsers.is_profile_unknown(e)) {
+            if let Some(only) = group::only(exe) {
+                self.browsers.is_only_profile(exe, only);
+            }
+        }
         match self.browsers.now(exe.as_deref(), &sign, settled, now().at) {
             Showing::Known(shown, since) => self.watcher.shows(shown, since),
             // Once is enough: a change of window starts it again.

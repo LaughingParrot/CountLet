@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.1
+
+- New default shortcuts: Alt with 1 to start or pause, 2 to restart, 3 to stop, 4 to switch shape and 5 to follow the active window. You get them if you never changed yours
+- Each shortcut can be reset by itself, and all of them together
+- The same shortcut for two actions is shown with a yellow warning until you change one of them. CountLet asks before it discards one that is not saved
+- Click actions show their keys in full
+- An incognito window of Chrome or Brave is recognised from the start, also when no other window was used before
+- "No website" in the usage report is now "New tab and other pages", which is what it is
+- Texts no longer run under the buttons beside them
+- CountLet is now licensed under the GNU General Public License 3.0. Earlier versions keep the Apache License 2.0
+
 ## 1.1.0
 
 **TickLet**

@@ -1,18 +1,7 @@
 import { Theme } from "theme.slint";
 import { Live, ShortcutRow } from "live.slint";
-import { Label } from "controls.slint";
+import { Icon, KeyCap, Label, TextButton } from "controls.slint";
 import { Page, Row } from "page.slint";
-
-component KeyCap inherits Rectangle {
-    in property <string> text;
-    width: max(30px, cap.preferred-width + 18px);
-    height: 26px;
-    border-radius: 4px;
-    background: Theme.field;
-    border-width: 1px;
-    border-color: Theme.field-edge;
-    cap := Label { text: root.text; font-size: 12px; strong: true; }
-}
 
 // The keys of one shortcut. A click starts or ends recording a new one.
 export component ShortcutKeys inherits Rectangle {
@@ -32,9 +21,10 @@ export component ShortcutKeys inherits Rectangle {
         y: 6px;
         height: 26px;
         spacing: 5px;
+        if !recording && shortcut.warning != "": Icon { width: 20px; text: "\u{E7BA}"; font-size: 14px; color: Theme.warn; }
         if recording: Label { text: "  Press a shortcut  "; font-size: 13px; }
         if !recording && shortcut.keys.length == 0: Label { text: "  Add shortcut  "; font-size: 13px; color: Theme.text2; }
-        for k in recording ? [] : shortcut.keys: KeyCap { text: k; }
+        for k in recording ? [] : shortcut.keys: KeyCap { text: k; warned: shortcut.warning != ""; }
     }
     touch := TouchArea { mouse-cursor: pointer; clicked => { Live.record(recording ? -1 : index); } }
 }
@@ -45,9 +35,33 @@ export component Shortcuts inherits Page {
     for s[i] in Live.shortcuts: Row {
         y: 84px + i * 63px;
         name: s.name;
-        detail: s.warning != "" ? s.warning : Live.recording == i ? "Press Esc to cancel or Backspace to clear" : s.detail;
-        detail-ink: s.warning != "" ? Theme.danger : Theme.text2;
+        detail: Live.recording == i ? "Press Esc to cancel or Backspace to clear" : s.warning != "" ? s.warning : s.detail;
+        detail-ink: Live.recording != i && s.warning != "" ? Theme.warn : Theme.text2;
         last: i == Live.shortcuts.length - 1;
-        ShortcutKeys { x: parent.width - self.width; shortcut: s; index: i; }
+        ShortcutKeys { x: parent.width - self.width - 34px; shortcut: s; index: i; }
+        if s.is-changed: Rectangle {
+            x: parent.width - 28px;
+            width: 28px;
+            height: 28px;
+            border-radius: 5px;
+            background: back.has-hover ? Theme.picked : transparent;
+            accessible-role: button;
+            accessible-label: "Reset the shortcut for " + s.name;
+            Icon { text: "\u{E7A7}"; font-size: 13px; color: Theme.accent-text; }
+            back := TouchArea { mouse-cursor: pointer; clicked => { Live.reset-shortcut(i); } }
+        }
+    }
+    HorizontalLayout {
+        y: 84px + Live.shortcuts.length * 63px + 12px;
+        height: 30px;
+        alignment: end;
+        TextButton { text: "Restore defaults"; clicked => { Live.reset-shortcut(-1); } }
+    }
+    Label {
+        x: 0px;
+        y: 84px + Live.shortcuts.length * 63px + 27px - self.height / 2;
+        text: "Select the arrow to reset a shortcut.";
+        font-size: 12.5px;
+        color: Theme.text2;
     }
 }

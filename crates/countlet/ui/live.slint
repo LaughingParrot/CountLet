@@ -6,7 +6,7 @@ export enum PageName { general, alerts, shortcuts, ticklet, position, clicks, tr
 export struct AlertRow { name: string, note: string, way: int, way-name: string, sound: string, on: bool, ready: bool }
 // An entry of a list with a cross.
 export struct NamedRow { name: string, note: string }
-export struct ShortcutRow { name: string, detail: string, keys: [string], warning: string }
+export struct ShortcutRow { name: string, detail: string, keys: [string], warning: string, is-changed: bool }
 export struct AppEntry { name: string, file: string, excepted: bool }
 // 0 works, 1 is turned off, 2 needs attention.
 export struct ComponentRow { name: string, state: int, text: string }
@@ -34,7 +34,7 @@ export struct NightRow {
     from: float, length: float, uses: [NightPart], from-choice: int, to-choice: int,
 }
 export struct ClickCell { action: int, is-changed: bool }
-export struct ClickRow { name: string, cells: [ClickCell], is-changed: bool }
+export struct ClickRow { name: string, keys: [string], cells: [ClickCell], is-changed: bool }
 
 // Everything the panel and the settings window show and can ask for.
 export global Live {
@@ -101,6 +101,8 @@ export global Live {
 
     in property <[ShortcutRow]> shortcuts;
     in property <int> recording: -1;
+    // Some of them only on the page, because they cannot be saved.
+    in property <bool> shortcuts-unsaved;
     in property <[ClickRow]> clicks;
     // For each state, the actions that make sense in it.
     in property <[[string]]> click-choices;
@@ -326,6 +328,10 @@ export global Live {
     callback quit();
 
     callback record(int);
+    // -1 resets all of them.
+    callback reset-shortcut(int);
+    // The user wants to go to this page, but something is not saved.
+    callback leave-shortcuts(PageName);
     callback choose-click(int, int, int);
     callback reset-row(int);
     callback reset-clicks(int);

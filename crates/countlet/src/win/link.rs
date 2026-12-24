@@ -27,8 +27,9 @@ use windows::{
 };
 
 /// The window of the usage thread.
-pub const TRACKER: PCWSTR = w!("CountLetUsage");
-pub const CLASS: PCWSTR = w!("CountLetLink");
+pub const TRACKER: PCWSTR = if cfg!(test) { w!("CountLetUsageTest") } else { w!("CountLetUsage") };
+// Tests never meet the CountLet that the user has open, nor its browsers.
+pub const CLASS: PCWSTR = if cfg!(test) { w!("CountLetLinkTest") } else { w!("CountLetLink") };
 
 /// A page from a browser: the browser's file name, a line break, and what the extension sent.
 const PAGE: usize = 0x436F_756E;

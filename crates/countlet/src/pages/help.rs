@@ -29,14 +29,14 @@ use std::{
 pub const PRIVACY: &str = include_str!("../../../../PRIVACY.md");
 pub const LICENCES: &str = "CountLet\n\
 Copyright © 2026 Rushil Dharwal\n\n\
-CountLet’s own code, icon, sounds, pictures and documents are licensed under the Apache License, Version 2.0. You may use, \
-change and share them, also commercially.\n\n\
-If you share them, keep the copyright notice, include the license and say what you changed:\n\
-https://www.apache.org/licenses/LICENSE-2.0\n\n\
+CountLet is free software under the GNU General Public License, version 3. You may use, share, change and sell it.\n\n\
+If you share it or a version of your own, keep the copyright notice, show “Based on CountLet by Rushil Dharwal”, say \
+what you changed, and give everyone the source code under the same license:\n\
+https://www.gnu.org/licenses/gpl-3.0.html\n\n\
+The source code is on https://github.com/LaughingParrot/CountLet\n\n\
 CountLet comes without any warranty, as far as the law allows.\n\n\
 CountLet is built with libraries by other people. These keep their own licenses, which are in the third-party \
-notices. The interface is made with Slint, which is used under the GNU General Public License, version 3. This \
-program as a whole is therefore distributed under the terms of that license.";
+notices. The interface is made with Slint, which is used under the GNU General Public License, version 3.";
 
 /// The button that copies the report.
 const COPY_REPORT: i32 = 3;

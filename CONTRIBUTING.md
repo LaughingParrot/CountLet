@@ -66,4 +66,4 @@ After a library was added or updated, run `python installer/notices.py`, so its 
 - **Honest.** A failure is shown in plain words. Estimates are called estimates.
 - **Tested.** Rules belong in `countlet-core`, where they can be tested without Windows. A fix comes with a test that failed before.
 
-By contributing, you agree that your work is licensed under the [Apache License 2.0](LICENSE), like the rest of CountLet.
+By contributing, you agree that your work is licensed under the [GNU General Public License 3.0](LICENSE), with the terms in [NOTICE](NOTICE), like the rest of CountLet.

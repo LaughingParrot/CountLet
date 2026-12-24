@@ -99,7 +99,7 @@ impl App {
             views.clone(),
             speaker.clone(),
         );
-        let shortcuts_page = ShortcutsPage::new(saved.clone(), shortcuts.clone(), views.clone());
+        let shortcuts_page = ShortcutsPage::new(saved.clone(), shortcuts.clone(), views.clone(), questions.clone());
         let rings = RingsPage::new(tracking.clone(), views.clone());
         let rules =
             RulesPage::new(saved.clone(), tracking.clone(), questions.clone(), rings.clone(), views.clone());

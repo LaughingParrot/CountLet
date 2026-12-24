@@ -46,6 +46,7 @@ export component Help inherits Page {
         y: 323px;
         name: "Component status";
         detail: "     " + Live.health-text;
+        kept: 112px;
         Rectangle { x: 1px; y: 37px; width: 8px; height: 8px; border-radius: 4px; background: Live.health-ok ? Theme.green : Theme.amber; }
         TextButton { x: parent.width - self.width; y: 15px; text: "View details"; clicked => { view-status(); } }
     }

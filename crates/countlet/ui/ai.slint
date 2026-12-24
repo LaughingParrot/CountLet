@@ -20,7 +20,8 @@ export component AiAccess inherits Page {
     Row {
         y: 170px;
         name: "Connect an AI app";
-        detail: "For desktop AI apps that support MCP. They only read. In web chats, use the extension";
+        detail: "For desktop AI apps with MCP. In web chats, use the extension";
+        kept: 116px;
         enabled: Live.ai-on;
         last: true;
         TextButton { x: parent.width - self.width; y: 15px; width: 104px; text: Live.copied == 2 ? "Copied" : "Copy setup"; enabled: Live.ai-on; clicked => { Live.copy(2); } }

@@ -1,14 +1,14 @@
 //! The settings window: every control changes what it says, and nothing else.
 
 use super::desk::{scenario, Desk, PAGES, SECOND};
-use crate::{win::hub::News, Live};
+use crate::{win::hub::News, Live, PageName};
 use countlet_core::{
     clicks::{Click, ClickAction, ClickSetup, Column},
     engine::Mode,
     hotkey::Hotkey,
     settings::{Command, Settings, Shape, Theme, WhenFloating, WhenFull},
 };
-use slint::Model;
+use slint::{ComponentHandle, Model};
 use std::time::Duration;
 
 /// Uses a control and gives what is in the file afterwards.
@@ -136,23 +136,16 @@ fn row(d: &Desk, c: Command) -> (Vec<String>, String) {
 scenario!(recording_a_shortcut, |d| {
     let plain = |key: u16| Hotkey { ctrl: false, alt: false, shift: false, win: false, key };
     d.open_settings();
-    assert_eq!(row(d, Command::Restart).0, Vec::<String>::new());
+    assert_eq!(row(d, Command::Restart).0, ["Alt", "2"]);
     d.live(|l| l.invoke_record(Command::Restart as i32));
     assert_eq!(d.live(|l| l.get_recording()), Command::Restart as i32);
     press(d, plain(0x11));
     assert_eq!(d.live(|l| l.get_recording()), Command::Restart as i32, "only Ctrl so far");
     press(d, Hotkey::ctrl_alt(b'R'.into()));
     assert_eq!((d.live(|l| l.get_recording()), row(d, Command::Restart)), (-1, (vec!["Ctrl".into(), "Alt".into(), "R".into()], String::new())));
-    // Each reason to refuse one.
-    let refused = [
-        (plain(b'R'.into()), "Add Ctrl, Alt or Win"),
-        (Hotkey { alt: true, shift: true, ..plain(0x20) }, "Already used for Start / Pause"),
-    ];
-    for (key, why) in refused {
-        d.live(|l| l.invoke_record(Command::Restart as i32));
-        press(d, key);
-        assert_eq!(row(d, Command::Restart), (vec!["Ctrl".into(), "Alt".into(), "R".into()], why.into()));
-    }
+    d.live(|l| l.invoke_record(Command::Restart as i32));
+    press(d, plain(b'R'.into()));
+    assert_eq!(row(d, Command::Restart), (vec!["Ctrl".into(), "Alt".into(), "R".into()], "Add Ctrl, Alt or Win".into()));
     d.live(|l| l.invoke_record(Command::Restart as i32));
     press(d, plain(0x1B));
     assert_eq!(row(d, Command::Restart).1, "", "Esc leaves everything as it was");
@@ -176,12 +169,87 @@ scenario!(a_shortcut_that_another_app_has, closed |d| {
     assert!(d.log().contains("SHORTCUT-TAKEN"));
     d.live(|l| l.invoke_record(Command::Follow as i32));
     press(d, Hotkey::ctrl_alt(b'F'.into()));
-    assert_eq!(row(d, Command::Follow), (vec![], "In use by another app".into()));
+    assert_eq!(row(d, Command::Follow).1, "In use by another app. Not saved");
+    assert_eq!(d.kept().shortcuts[&Command::Follow], Command::Follow.default_key());
     // The other app has closed. Recording asks again for all of them.
     d.win.keys_taken.set(false);
     d.live(|l| l.invoke_record(Command::Follow as i32));
     press(d, Hotkey::ctrl_alt(b'F'.into()));
     assert_eq!((row(d, Command::Follow).1, d.kept().shortcuts[&Command::Follow]), (String::new(), Some(Hotkey::ctrl_alt(b'F'.into()))));
+});
+
+/// Records this shortcut for an action.
+fn give(d: &Desk, c: Command, k: Hotkey) {
+    d.live(|l| l.invoke_record(c as i32));
+    press(d, k);
+}
+
+/// Start / Pause gets the shortcut of Stop, which cannot be saved.
+fn clash(d: &Desk) {
+    d.open_settings();
+    d.live(|l| l.invoke_open_page(PageName::Shortcuts));
+    give(d, Command::StartPause, Command::Stop.default_key().unwrap());
+    let both = [row(d, Command::StartPause), row(d, Command::Stop)];
+    assert_eq!(both, [(vec!["Alt".into(), "3".into()], "Same as Stop. Not saved".into()), (vec!["Alt".into(), "3".into()], "Same as Start / Pause".into())]);
+    assert_eq!(d.kept().shortcuts, Settings::default().shortcuts);
+    assert!(d.live(|l| l.get_shortcuts_unsaved()));
+}
+
+scenario!(a_clash_is_shown_and_ends_when_either_is_changed, |d| {
+    clash(d);
+    give(d, Command::Stop, Command::StartPause.default_key().unwrap());
+    assert_eq!((row(d, Command::StartPause).1, row(d, Command::Stop).1), (String::new(), String::new()));
+    let kept = d.kept().shortcuts;
+    assert_eq!((kept[&Command::StartPause], kept[&Command::Stop]), (Command::Stop.default_key(), Command::StartPause.default_key()));
+    assert!(!d.live(|l| l.get_shortcuts_unsaved()));
+    // One reset clashes again. Resetting all ends that.
+    d.live(|l| l.invoke_reset_shortcut(Command::Stop as i32));
+    assert_eq!(row(d, Command::Stop).1, "Same as Start / Pause. Not saved");
+    d.live(|l| l.invoke_reset_shortcut(-1));
+    assert_eq!(d.kept().shortcuts, Settings::default().shortcuts);
+    let changed = |c: Command| d.live(|l| l.get_shortcuts().row_data(c as usize)).unwrap().is_changed;
+    assert!(!Command::ALL.into_iter().any(changed) && !d.live(|l| l.get_shortcuts_unsaved()));
+    d.live(|l| l.invoke_reset_shortcut(77));
+    give(d, Command::Follow, Hotkey::ctrl_alt(b'F'.into()));
+    assert!(changed(Command::Follow) && !changed(Command::Stop));
+    d.live(|l| l.invoke_reset_shortcut(Command::Follow as i32));
+    assert_eq!(d.kept().shortcuts, Settings::default().shortcuts);
+});
+
+scenario!(leaving_the_page_with_a_clash_asks_first, |d| {
+    clash(d);
+    for (answer, there, asked) in [(0, PageName::Shortcuts, true), (1, PageName::General, false)] {
+        d.live(|l| l.invoke_open_page(PageName::General));
+        d.settle();
+        assert_eq!(d.page(), PageName::Shortcuts, "it stays until the user has decided");
+        assert_eq!(d.question(), "Some shortcuts aren't saved");
+        d.live(|l| l.invoke_answer_question(answer));
+        d.settle();
+        assert_eq!((d.page(), d.live(|l| l.get_shortcuts_unsaved())), (there, asked));
+        assert_eq!(d.question(), "");
+    }
+    assert_eq!(row(d, Command::StartPause), (vec!["Alt".into(), "1".into()], String::new()));
+    assert_eq!(d.kept().shortcuts, Settings::default().shortcuts);
+});
+
+scenario!(closing_settings_with_a_clash_asks_first, |d| {
+    clash(d);
+    let dismiss = || {
+        let s = d.app().views.settings.borrow().as_ref().map(ComponentHandle::clone_strong);
+        s.unwrap().invoke_dismiss();
+        d.settle();
+    };
+    let is_open = || d.app().views.settings.borrow().is_some();
+    dismiss();
+    assert!(is_open());
+    d.live(|l| l.invoke_answer_question(0));
+    assert!(is_open() && d.live(|l| l.get_shortcuts_unsaved()));
+    dismiss();
+    let s = d.app().views.settings.borrow().as_ref().map(ComponentHandle::clone_strong).unwrap();
+    s.global::<Live>().invoke_answer_question(1);
+    d.settle();
+    assert!(!is_open());
+    assert_eq!(d.kept().shortcuts, Settings::default().shortcuts);
 });
 
 // ---- Clicks ----
