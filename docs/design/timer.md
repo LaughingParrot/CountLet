@@ -2,6 +2,8 @@
 
 Date: 2026-12-22. Status: approved by the user on 2026-12-22.
 
+**Since 1.1.0** the floating timer and stopwatch is called **TickLet**. Section 15 has everything that changed on 24 December 2026, and wins over the sections before it. "Widget" there means TickLet.
+
 CountLet is a small floating timer and stopwatch for Windows. It stays above other windows as a **pill** (numbers) or a **disc** (ring), and can sit in the empty part of a title bar or the taskbar.
 
 Pictures of the finished app are in `docs/images/`. Points marked **(my call)** were not discussed in detail and can be changed.
@@ -264,3 +266,30 @@ If the test shows that a feature cannot work well, building stops there and the 
 ## 14. Left to the builder
 
 Libraries, file layout, exact easing, pixel distances, fade strength, fallback sizes, installer tool, and the exact way each Windows check is made, as long as sections 10 and 11 hold.
+
+## 15. Changes for 1.1.0 (24 December 2026)
+
+Wished by the user, in a list of 31 points and one more. Details left open were settled by the builder.
+
+### TickLet
+- Has a switch. Off: nothing of it is on the screen, and no title bar is read. The timer still works from the quick panel, Settings and shortcuts, and its end is told by a sound and a card.
+- Stays exactly as it is while Settings is open. The status at the top of Settings holds a second, working one, for the same timer. It can be dragged only into the title bar of Settings. Let go anywhere else, it glides back in 0.2 s.
+- A new duration while a timer runs asks first: "Stop the current timer?". A new "Alert every" of the stopwatch acts at once.
+- The button acts only near the dot. Each action has its own short animation.
+- Clicks at first: click is Pause, Resume, Start. Shift is Restart. Ctrl is Stop. Ctrl + Shift opens the quick panel. Each column offers only actions that can do something there. Actions chosen earlier stay.
+- "In full screen" does not depend on "Avoid covering your work". New choice: "Show normally". An app that keeps its title bar in full screen keeps TickLet in it.
+
+### Alerts
+Every alert goes through one gate. For each one, the user chooses:
+- **Where:** in TickLet, as a small pill near the app, as a banner, or in the notification center of Windows. In TickLet: it grows to its free side for a moment, the time never moves, and afterwards it is exactly as before. Without room, or if TickLet is off or out of sight, the small pill is used.
+- **Sound:** ten of CountLet's own, made by its own code (`tones.rs`), the sounds of Windows, a file, or none. Heard at once when chosen.
+- How long it stays, and whether it may come during do not disturb. At first only "Time is up" may.
+
+Do not disturb: for a time, in full screen, during calls, in games, and in apps of a list. A game is known by the folder that its shop has made, or because Windows reports a game in full screen. The list of the user always wins.
+
+### Windows
+- **General** is for the whole app: the rings of today, tiles for what CountLet does, theme, start with Windows, freeze.
+- **Quick panel:** TickLet with its buttons, mode, duration, six tiles, today, and Settings, Shortcuts, Freeze.
+- **Right click on the icon next to the clock:** a menu. This replaces the earlier decision against one.
+- **Freeze** for a time: tracking, reminders, limits, focus and grayscale rest. A running timer goes on and is told. It survives a restart of CountLet.
+- The switch of a whole page is a card at its top and looks different from other switches.

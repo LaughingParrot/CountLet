@@ -6,7 +6,7 @@
 
 <p align="center">
   CountLet keeps a timer in view while you work, shows where your screen time goes,<br>
-  and helps you stop when you meant to. Free, open source and entirely on your computer.
+  helps you stay with what matters and stop when you meant to. Free, open source and entirely on your computer.
 </p>
 
 <p align="center">
@@ -21,13 +21,15 @@
   <a href="PRIVACY.md">Privacy</a>
 </p>
 
+Its floating timer and stopwatch is called **TickLet**: a small pill or disc that stays on top of what you do. Everything else works without it too.
+
 ## See it in action
 
 <img src="docs/images/demo.gif" alt="The pill counts down, is dragged into a title bar and out again, becomes a disc, is paused, and shows that time is up" width="100%">
 
 <p align="center">
-  <a href="docs/images/walkthrough.mp4"><img src="docs/images/walkthrough.png" alt="Watch the walkthrough of every page, 74 seconds, without sound" width="70%"></a><br>
-  <sub>Every page in 74 seconds, without sound</sub>
+  <a href="docs/images/walkthrough.mp4"><img src="docs/images/walkthrough.png" alt="Watch the walkthrough of every page, 84 seconds, without sound" width="70%"></a><br>
+  <sub>Every page in 84 seconds, without sound</sub>
 </p>
 
 ## Why CountLet
@@ -37,37 +39,57 @@
 | **Always in view, never in the way** | A small pill or disc that fits into the empty part of a title bar. It fades when it would cover your work or a film. |
 | **Honest about your time** | Time by app and by website, limits that you set, and an estimate of your sleep. No scores and no streaks. |
 | **Private by design** | No account, no advertising, no analytics. CountLet doesn't connect to the internet, and tracking is off until you turn it on. |
-| **Small** | One program of about 15 MB, with no browser engine inside. It installs without administrator rights. |
+| **Small** | One program of about 17 MB, with no browser engine inside. It installs without administrator rights. |
 
 ## Features
 
-### A timer you can always see
+### TickLet: a timer you can always see
 
 <img src="docs/images/widget.png" alt="The pill shows the time, the disc shows a ring. Both in dark, light and paused" width="100%">
 
 - **Timer or stopwatch**, as a pill with the time or a disc with a ring
 - **Snaps to title bars and the taskbar**, and follows the window you switch to
 - **Steps aside** when it covers your work or you watch something in full screen
-- **Global shortcuts, click actions and alert sounds** that you can change
+- **Global shortcuts and click actions** that you can change
+- **Not needed all the time?** Turn it off. The timer still works from the quick panel and with shortcuts
 
 <img src="docs/images/settings.png" alt="General settings in the dark theme and shortcuts in the light theme" width="100%">
+
+### Every alert in one place
+
+<img src="docs/images/alerts.png" alt="The Alerts page, and the choices for one alert" width="100%">
+
+- **Choose for each alert** how it appears: inside TickLet, as a small pill, as a banner, or in the Windows notification center
+- **Ten sounds made for CountLet**, the sounds of Windows, or a file of your own. You hear each one as you choose it
+- **Do not disturb** during calls, games and full screen, in the apps you name, or for a time you set
 
 ### See where your time went
 
 <img src="docs/images/usage.png" alt="Usage report by app and by website" width="100%">
 
 - **By app:** which one was in front, for how long, and how often you came back to it
-- **By website**, with the optional browser extension: the name only, never the address
+- **By website**, with the optional browser extension: the name only, never the full address. If you name a part of a website, such as `video.example/shorts`, that part is counted by itself
+- **Your data, readable:** look at every row that is saved, and save a copy that opens in Excel
 - **Never recorded:** window titles, file names, what you type or what is on your screen
 - **Yours to control:** exclude apps and websites, pause tracking, choose how long data is kept, or delete all of it
+
+### Stay with what matters
+
+<img src="docs/images/focus.png" alt="The Focus page and the TickLet page" width="100%">
+
+Name the apps and websites that you want to use, and for how long. CountLet reminds you when you have been elsewhere for too long, and tells you at the end how much of the time you stayed. Nothing is blocked.
 
 ### Breaks, limits and sleep
 
 <img src="docs/images/health.png" alt="Reminders and the sleep report" width="100%">
 
 - **Break and regular reminders** that wait for a good moment and stay quiet during calls and in full screen
-- **Daily limits** for an app or a website
-- **Sleep schedule** with a reminder at bedtime and an estimate of your last seven nights
+- **Daily limits** for an app, a website or a part of one
+- **Sleep schedule** with a reminder at bedtime, screens without colors at night, and an estimate of your last seven nights
+
+<img src="docs/images/break.png" alt="The break reminder, and the break that covers the screen with the time left" width="100%">
+
+A break can cover every screen, pause what plays and turn off its sound until the break is over. You can always postpone or skip it, and it never starts during a call. Windows has no way to pause a game: CountLet turns off its sound and covers it, and an online game goes on.
 
 ### A pause screen that respects you
 
@@ -77,7 +99,7 @@ When a limit is reached, CountLet can notify you or cover that app or website, a
 
 ### Ask your own AI app
 
-"Where did my afternoon go?" If you allow it, an AI app on your computer that supports MCP can read your usage data and answer. It can't change anything. This is off until you turn it on, and websites need a separate permission. Many AI apps work in the cloud, so what yours reads can leave your computer.
+"Where did my afternoon go?" If you allow it, an AI app on your computer that supports MCP can read your usage data and answer. It can't change anything. In a chat on claude.ai, ChatGPT or Gemini, the browser extension can put your usage into the message box: you see the text first, and you press Send. Both are off until you turn on AI access, and websites need a separate permission. Many AI apps work in the cloud, so what yours reads can leave your computer.
 
 ## Install
 
@@ -98,8 +120,8 @@ Get-FileHash .\CountLet-Setup.exe
 
 | | Running | Paused | Ready |
 |---|---|---|---|
-| Click | Restart | Resume | Start |
-| Shift + Click | Pause | Restart | No action |
+| Click | Pause | Resume | Start |
+| Shift + Click | Restart | Restart | No action |
 | Ctrl + Click | Stop | Stop | No action |
 | Ctrl + Shift + Click | Quick panel | Quick panel | Quick panel |
 
@@ -110,7 +132,7 @@ Get-FileHash .\CountLet-Setup.exe
 
 You can change or clear both on the **Shortcuts** page, and add your own for Restart, Switch shape and Follow active window.
 
-Drag CountLet to move it. Click its icon next to the clock for the quick panel, or right-click it for all settings.
+Drag TickLet to move it. Click the CountLet icon next to the clock for the quick panel, or right-click it for a menu with the most useful pages, **Freeze CountLet** and **Quit**.
 
 ## Questions
 
@@ -136,6 +158,18 @@ If an app at its limit doesn't react to Pause, CountLet mutes it and turns its s
 <summary><b>Can a website still play behind the pause screen?</b></summary>
 <br>
 The extension mutes its tabs, and other tabs play on. The video itself isn't paused.
+</details>
+
+<details>
+<summary><b>How do I stop everything for a while?</b></summary>
+<br>
+Choose <b>Freeze</b> in the quick panel, or in the menu of the icon next to the clock. Tracking, reminders, limits and focus rest until the time you choose. A running timer goes on.
+</details>
+
+<details>
+<summary><b>The screen is gray</b></summary>
+<br>
+That is <b>Grayscale at bedtime</b> on the Sleep page. It ends at your wake time, with <b>Not tonight</b>, or when CountLet closes. If you use a color filter of Windows yourself, CountLet leaves it alone.
 </details>
 
 <details>

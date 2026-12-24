@@ -9,7 +9,7 @@ use crate::{
 use countlet_core::{
     alerts::{Alert, Way},
     care::Notice,
-    engine::State,
+    engine::{Mode, State},
     geometry::Rect,
     settings::{Settings, OWN_SOUND},
     tones::Tone,
@@ -298,4 +298,31 @@ scenario!(the_extension_of_an_open_browser_has_stopped, closed |d| {
     connected(d, &[]);
     d.run(MINUTE);
     assert!(d.card().is_none(), "nobody needs it now");
+});
+
+scenario!(an_interval_of_the_stopwatch_can_be_told_elsewhere, closed |d| {
+    d.prepare(|s| {
+        (s.mode, s.stopwatch_every_secs) = (Mode::Stopwatch, 60);
+        s.alerts.of_mut(Alert::Interval).way = Way::Pill;
+    });
+    d.open();
+    d.click((false, false));
+    d.run(MINUTE + SECOND);
+    assert_eq!(pill(d).as_deref(), Some("Another 1 min on the stopwatch"));
+    assert_eq!(d.state(), State::Running);
+});
+
+scenario!(out_of_sight_an_interval_is_told_by_a_card, closed |d| {
+    d.prepare(|s| {
+        (s.mode, s.stopwatch_every_secs) = (Mode::Stopwatch, 60);
+        s.alerts.of_mut(Alert::Interval).way = Way::Banner;
+        s.ticklet = false;
+    });
+    d.open();
+    d.open_settings();
+    d.live(|l| l.invoke_toggle_run());
+    d.close_settings();
+    let rung = d.win.rung.get();
+    d.run(MINUTE + SECOND);
+    assert_eq!((d.card_name().as_str(), d.win.rung.get()), ("Another 1 min on the stopwatch", rung + 1));
 });

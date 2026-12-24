@@ -373,6 +373,21 @@ mod tests {
     }
 
     #[test]
+    fn the_last_scene_counts_and_the_end_gives_every_sound_back() {
+        let q = quiet("work", true);
+        let file = q.file.clone();
+        let (tell, scenes) = channel();
+        [covered(&[1]), covered(&[2])].into_iter().for_each(|s| tell.send(s).unwrap());
+        drop(tell);
+        work(q, &scenes);
+        assert!(!file.exists(), "nothing is left to give back");
+        // Nothing to do at all.
+        let (tell, scenes) = channel();
+        drop(tell);
+        work(quiet("idle", true), &scenes);
+    }
+
+    #[test]
     fn an_app_that_pauses_is_not_muted() {
         let mut q = quiet("pauses", false);
         assert_eq!(see(&mut q, covered(&[1])), Some(WHILE_COVERED));

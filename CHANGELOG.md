@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.1.0
+
+**TickLet**
+- The floating timer and stopwatch now has a name, TickLet, and pages of its own. You can turn it off and use the rest of CountLet
+- It stays on the desktop while Settings is open. Settings shows a second, working one, which can be dragged into the title bar of Settings
+- The pill and disc change at once, also in a title bar
+- Changing the duration of a running timer asks first
+- New first click actions: a click pauses, Shift + Click restarts. Actions you chose yourself stay
+- Its button reacts only near the dot, and each action has its own animation
+- **In full screen** is an option of its own, with **Show normally** as a new choice. It also stays in the title bar of apps that keep one in full screen
+
+**Alerts**
+- One page for every alert: how it appears, how it sounds, how long it stays, and whether it may disturb you
+- Ten new sounds. A sound is played as soon as you choose it
+- Do not disturb for games, for the apps you list, and for a time of your own
+
+**Usage**
+- The report is up to date while you look at it, and opens to the websites of each browser
+- Click an app in the ring to see it in the report
+- Private windows are listed as apps, such as "Incognito (Chrome)". Firefox and Edge need no extension for that. Time saved earlier as "private or unknown" is shown as private
+- Count a part of a website by itself, such as `video.example/shorts`
+- See the saved data row by row, and save a copy as CSV
+- Pause tracking for a time of your own
+
+**Health**
+- Focus: name what you want to use, and be reminded when you drift away
+- Breaks can cover every screen, pause what plays, and start by themselves. Their length and the time between them are yours to set
+- A break reminder that you ignore comes again
+- Limits for any app you browse to and any website you type, also for a part of one. A website keeps to its own limit and to that of the browser
+- The pause screen stays on its window when you use another app
+- The message about the time spent is smaller and can be moved, or appear inside TickLet
+- Grayscale at bedtime
+
+**Everywhere**
+- New General page and quick panel, and a menu on the icon next to the clock
+- Freeze CountLet for a while
+- The browser extension can add your usage to a chat on claude.ai, ChatGPT or Gemini. You see the text first and send it yourself
+
 ## 1.0.1
 
 - Do not disturb now also notices calls on newer versions of Windows 11

@@ -1,11 +1,12 @@
 """Makes the pictures in this folder from the real interface. Needs Python with Pillow.
 
     cargo test -p countlet pictures -- --ignored
+    cargo test -p countlet gallery -- --ignored
     python docs/images/make.py
     python docs/images/film.py
 
-The first command draws every page into target/pictures without opening a window. All data in them is made up.
-The third makes what moves.
+The first two draw every page into target/pictures without opening a window. All data in them is made up.
+The last one makes what moves.
 """
 
 import re
@@ -107,6 +108,14 @@ def pause():
     return g
 
 
+def rest(height=760):
+    g = paper(1600, height)
+    heading(g, "Time for a break", "Covers every screen and pauses what plays. You can always skip it.")
+    window(g, "card-break-dark", 70, 200, 420)
+    window(g, "rest", 530, 200, 960)
+    return g
+
+
 def shapes(height=420):
     g = paper(1600, height)
     heading(g, "Pill or disc", "Shows the time or a ring. Moves out of the way when you need the space.")
@@ -137,6 +146,9 @@ PAGES = {
     "usage": lambda: pair("See where your time went", "By app, and by website if you add the browser extension.", "web-report-dark-apps", "web-report-light-sites"),
     "health": lambda: pair("Breaks, limits and sleep", "Quiet reminders that wait for a good moment.", "health-reminders-dark", "health-sleep-light"),
     "pause": pause,
+    "alerts": lambda: pair("Every alert in one place", "How it appears, how it sounds, and when it may disturb you.", "app-alerts-dark", "app-alert-light"),
+    "focus": lambda: pair("Stay with what matters", "Name a few apps and websites. CountLet tells you when you drift away.", "app-focus-dark", "app-ticklet-light"),
+    "break": rest,
 }
 
 if __name__ == "__main__":

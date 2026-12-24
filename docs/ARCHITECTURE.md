@@ -9,9 +9,10 @@ CountLet is one program file. `crates/countlet-core` holds the rules and no Wind
 | `src/usage` | Records usage and keeps the database | The rules, `win` |
 | `src/parts` | One window or one job each, such as the message, the settings file or a pause screen | The rules, `win` |
 | `src/timing.rs` | The running timer or stopwatch and its alert | `parts` |
-| `src/widget` | The widget in layers: how it looks, moving, sitting in a bar, staying out of the way, the mouse | `parts`, `timing` |
-| `src/announcer.rs` | Notes and cards that may need an answer | `widget` |
+| `src/widget` | TickLet in layers: how it looks, moving, sitting in a bar, staying out of the way, the mouse | `parts`, `timing` |
+| `src/announcer.rs` | The one gate for every alert: whether it may be told now, where, and with which sound | `widget` |
 | `src/tracking.rs`, `reminders.rs` | Usage tracking as the interface sees it, and what reminders show | All above |
+| `src/rest.rs`, `gray.rs`, `browsers.rs` | The break that covers the screens, the screens without colors, and whether the browsers are connected | All above |
 | `src/pages` | One page of the windows each | All above |
 | `src/app.rs` | Makes the parts, connects them, and passes on news from Windows | Everything |
 
@@ -38,6 +39,7 @@ flowchart LR
   Usage --> Quiet
   Usage --> DB[("usage.db")]
   UI --> Settings[("settings.json")]
+  UI --> Calm["Calm thread<br>sound during a break"]
   Browser["Browser extension"] <--> Relay["CountLet.exe<br>as a relay"] <--> Usage
   AI["AI app"] <--> MCP["CountLet.exe --mcp"] -- read only --> DB
 ```
@@ -45,7 +47,8 @@ flowchart LR
 - **Interface thread.** Draws only what has changed. A running timer wakes once a second, and not at all while it waits.
 - **Usage thread.** Exists only while usage tracking is on. Windows tells it when another window comes to the front. It writes about once a minute.
 - **Quiet thread.** Starts with the first pause screen over an app. It pauses that app through Windows, and mutes it if it plays on.
-- **Relay.** The browser starts it for the extension. It passes on the name of the website, and which website to mute.
+- **Calm thread.** Exists only during a break that covers the screens. It pauses and mutes what plays, and brings it back.
+- **Relay.** The browser starts it for the extension. It passes on the name of the website, and which website to mute. When the user wants to add usage to a chat, it reads the database itself, like an AI app does and under the same switches, and gives the extension the text.
 - **MCP.** An AI app starts it. It ends with that app.
 
 ## How data is kept safe
@@ -69,6 +72,18 @@ Deleted data is overwritten (`secure_delete = ON`), so it can't be found in the 
 
 Each component reports whether it works. A failure is written to the diagnostic log with a number, shown under **Help and feedback**, and announced once. If CountLet crashes, it writes a short note, ends completely, and offers a report at the next start. Personal details are replaced in every report, and the user sees the text first.
 
+## How it is tested
+
+| Tests | What they check |
+|---|---|
+| In `countlet-core` | Every rule with its limits, damaged files and random input |
+| `src/scenarios` | The whole app, from a click to what is on the screen, with a pretended Windows and a clock that jumps. Hours take milliseconds, and no window opens |
+| Beside the code in `src/win` and `src/usage` | The database, files, sounds and the parts that only ask Windows |
+| `tests/real.rs` | The finished program: start, end, crash, and what browsers and AI apps start |
+| `tests/extension.rs` | The scripts of the browser extension, in Edge without a window |
+
+`cargo test --workspace` runs all of them. The tests that draw pictures are left out unless you ask for them.
+
 ## Design notes
 
-[Timer and widget](design/timer.md) · [Usage tracking](design/usage-tracking.md) · [Health](design/health.md) · [Support and exclusion rules](design/support-and-exclusions.md)
+[TickLet, windows and alerts](design/timer.md) · [Usage tracking](design/usage-tracking.md) · [Health](design/health.md) · [Support and exclusion rules](design/support-and-exclusions.md)

@@ -18,7 +18,7 @@ Approved on 2026-12-23.
 
 ## Failures
 - Twelve components. Each known failure has a code, a title and an explanation.
-- A card tells once per problem and run, never over a full-screen app, unless the user turned this off.
+- An alert tells once per problem and run, never over a full-screen app, unless the user turned this off. Since 1.1.0 the Alerts page decides how.
 
 ## Crashes
 - A fault in Rust code, a fault that Windows reports, and an end without closing are told apart.

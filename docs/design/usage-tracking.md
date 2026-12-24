@@ -2,6 +2,8 @@
 
 Status: approved by the user on 2026-12-23.
 
+Changed on 24 December 2026 for 1.1.0, see [section 12](#12-changes-for-110-24-december-2026). Where they differ, section 12 is right.
+
 ## 1. Purpose
 
 CountLet can show how time on the computer is spent: which app was in front, for how long, and how many times the user came to it. If the user wants, an AI app on the same computer can read this and suggest better screen habits.
@@ -165,3 +167,13 @@ Estimates until then: 5 to 10 MB per browser for the extension, 2 to 5 MB for ea
 - **Full timeline, private details optional:** chosen.
 - **Reading the browser's address bar:** nothing to install, but it can fail with any browser update and cannot reliably tell private windows. Not chosen.
 - **A browser extension for websites:** exact in and out times, with the browser's own permission. Chosen.
+
+## 12. Changes for 1.1.0 (24 December 2026)
+
+- **Up to date:** ring, report and page ask again each second while they are in view, and not at all otherwise.
+- **Private windows** are apps of their own, named as the browser names them: "Incognito (Chrome)", "InPrivate (Edge)", "Private Window (Firefox)". Windows itself shows those of Edge (title) and Firefox (taskbar group). Both are looked at and forgotten. Chrome and Brave need the extension. "Private or unknown" is gone: what is unknown counts as the browser.
+- **Report:** a browser opens to its websites. A click in the ring opens that app there.
+- **Parts of a website:** the user can name addresses such as `video.example/shorts`. The extension compares them itself and sends only the named part. They are saved, but never shown to AI apps.
+- **View data:** every table and column as it is saved, 50 rows at a time, with a copy as CSV.
+- **Pause** also for a time of the user's own.
+- **Add to chat:** on claude.ai, chatgpt.com and gemini.google.com the small window of the extension shows the usage of today, the last 7 days or one day as text, and puts it into the message box. The user presses Send. It asks for no lasting access to those websites (`activeTab`), reads no messages, and gets the same as an AI app under the same switches. An online relay for MCP was considered and dropped: nothing of CountLet goes online.

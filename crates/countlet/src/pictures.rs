@@ -208,6 +208,9 @@ const SCALE: f32 = 2.0;
 
 fn take_sharp(paper: &MinimalSoftwareWindow, name: &str, size: (u32, u32)) {
     let (w, h) = (size.0 * SCALE as u32, size.1 * SCALE as u32);
+    // The colours take a moment to change.
+    slint::platform::update_timers_and_animations();
+    std::thread::sleep(std::time::Duration::from_millis(400));
     slint::platform::update_timers_and_animations();
     paper.request_redraw();
     let mut pixels = vec![Rgb8Pixel::default(); (w * h) as usize];
@@ -238,7 +241,7 @@ fn pictures_of_websites_in_the_report() {
     let paper = sharp_paper();
     let s = SettingsWindow::new().unwrap();
     let l = s.global::<Live>();
-    l.set_usage_on(true);
+    show_running(&l);
     s.show().unwrap();
     resize(&paper, SIZE);
     s.set_page(PageName::Report);
@@ -259,11 +262,7 @@ fn pictures_of_websites_in_the_panel() {
     let paper = sharp_paper();
     let p = PanelWindow::new().unwrap();
     let l = p.global::<Live>();
-    l.set_usage_on(true);
-    l.set_title("Ready".into());
-    l.set_detail("25-minute timer".into());
-    l.set_minutes(25);
-    l.on_slice_under(|_, _, _, _, _| -1);
+    show_running(&l);
     p.set_ring(true);
     p.show().unwrap();
     resize(&paper, PANEL);
@@ -290,7 +289,7 @@ fn pictures_of_usage_tracking() {
     };
     let s = SettingsWindow::new().unwrap();
     let l = s.global::<Live>();
-    l.set_usage_on(true);
+    show_running(&l);
     l.set_save_sites(true);
     l.set_usage_today("Recorded today: 4 h 34 min, 11 visits".into());
     l.set_browsers("Google Chrome".into());
@@ -321,9 +320,9 @@ fn pictures_of_usage_tracking() {
         let name = |what: &str| format!("usage-{what}-{}", if dark { "dark" } else { "light" });
         s.set_page(PageName::Tracking);
         take_sharp(&paper, &name("page"), SIZE);
-        c(790.0, 280.0);
+        c(784.0, 299.0);
         take_sharp(&paper, &name("pause"), SIZE);
-        c(800.0, 480.0);
+        c(800.0, 516.0);
         take_sharp(&paper, &name("addresses"), SIZE);
         c(5.0, 5.0);
         s.set_page(PageName::General);
@@ -359,6 +358,7 @@ fn pictures_of_health() {
     let paper = sharp_paper();
     let s = SettingsWindow::new().unwrap();
     let l = s.global::<Live>();
+    show_running(&l);
     care::set_choices(&l);
     sleep::set_choices(&l);
     l.set_care_state("On. Uses your usage data on this computer".into());
@@ -402,8 +402,10 @@ fn pictures_of_health() {
         }
         l.set_care_on(true);
         l.set_sleep_on(true);
-        for (page, name, (x, y)) in [(PageName::Reminders, "add", (787.0, 620.0)), (PageName::Sleep, "correct", (400.0, 569.0)), (PageName::Reminders, "rules", (787.0, 403.0))] {
+        for (page, name, (x, y)) in [(PageName::Reminders, "add", (784.0, 577.0)), (PageName::Sleep, "correct", (410.0, 412.0)), (PageName::Reminders, "rules", (784.0, 361.0))] {
             s.set_page(page);
+            take_sharp(&paper, "unused", SIZE);
+            paper.dispatch_event(WindowEvent::PointerScrolled { position: LogicalPosition::new(500.0, 400.0), delta_x: 0.0, delta_y: -900.0 });
             take_sharp(&paper, "unused", SIZE);
             c.click(x, y);
             take_sharp(&paper, &format!("health-{name}-{look}"), SIZE);
@@ -490,6 +492,7 @@ fn show_running(l: &Live<'_>) {
     l.set_move_away(true);
     l.set_startup(true);
     l.on_slice_under(|_, _, _, _, _| -1);
+    l.set_focus_short("Study, 1 h".into());
     let usual = Settings::default();
     let shortcuts = Command::ALL.map(|c| ShortcutRow {
         name: c.name().into(),
@@ -531,8 +534,6 @@ fn pictures_in_use() {
             (PageName::Ai, "ai"),
         ] {
             s.set_page(page);
-            std::thread::sleep(std::time::Duration::from_millis(400));
-            slint::platform::update_timers_and_animations();
             take_sharp(&paper, &format!("use-{name}-{look}"), SIZE);
         }
     }
@@ -550,7 +551,6 @@ fn pictures_of_the_panel_in_use() {
     show_example(&p.global::<Live>(), &example_day(), false);
     for (look, dark) in [("dark", true), ("light", false)] {
         p.set_dark(dark);
-        std::thread::sleep(std::time::Duration::from_millis(400));
         take_sharp(&paper, &format!("use-panel-{look}"), (384, 464));
     }
 }

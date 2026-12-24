@@ -1159,6 +1159,40 @@ mod tests {
         assert!(rows.iter().all(|r| r.app.exe != "OpenWith.exe"));
     }
 
+    #[test]
+    fn a_focus_is_followed_until_its_end() {
+        let told = std::rc::Rc::new(RefCell::new(Vec::new()));
+        let said = told.clone();
+        let (_order, orders) = std::sync::mpsc::channel();
+        let mut t = Thread::new(HWND::default(), PathBuf::new(), move |r| said.borrow_mut().push(r), orders);
+        t.ready = true;
+        let to = |exe: &str| App { pid: 1, exe: exe.into(), opened: Some(1) };
+        let list = |mins| {
+            let mut l = FocusList { mins, away_secs: 0, ..Default::default() };
+            l.add(countlet_core::focus::Target { site: false, name: "a.exe".into(), title: "A".into() });
+            l
+        };
+        t.begin_focus(None);
+        assert!(told.take().is_empty(), "there was none");
+        t.begin_focus(Some(list(60)));
+        assert!(matches!(told.take()[..], [Report::Focus(Some(_))]));
+        let see = |t: &mut Thread<_>, exe: &str| {
+            t.watcher.front(&to(exe), || exe.into(), false, now().at);
+            t.attend();
+            std::thread::sleep(std::time::Duration::from_millis(3));
+            t.attend();
+        };
+        see(&mut t, "a.exe");
+        assert!(told.take().is_empty(), "nobody is reminded of what they do");
+        see(&mut t, "b.exe");
+        assert!(matches!(told.take().first(), Some(Report::FocusNotice(FocusNotice::Away { .. }, _))));
+        t.begin_focus(Some(list(0)));
+        told.take();
+        t.attend();
+        assert!(matches!(told.take()[..], [Report::FocusNotice(FocusNotice::Over { .. }, _), Report::Focus(None)]));
+        assert!(t.focus.is_none());
+    }
+
     /// Such as when CountLet opens with Windows: only the desktop is there, so there is nothing to write.
     #[test]
     fn earlier_use_counts_even_if_no_app_is_in_front_at_first() {

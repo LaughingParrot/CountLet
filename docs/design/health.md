@@ -2,6 +2,8 @@
 
 Status: approved on 23 December 2026 with a changed regular reminder, and built. The changes are worked in below.
 
+Changed on 24 December 2026 for 1.1.0, see [the last section](#changes-for-110). Where they differ, the last section is right.
+
 ## Goal
 Help the user notice long screen time and late nights, without interrupting them. Low footprint. No feature without a use or without evidence.
 
@@ -68,3 +70,16 @@ No polling. The usage tracker already knows every app change; one timer waits fo
 - Blocking apps for good, points, streaks, a sleep score: pressure without good evidence.
 - Color filter: Windows has Night light.
 - Camera or posture tracking: privacy and processor cost.
+
+## Changes for 1.1.0
+Wished by the user on 24 December 2026.
+
+- **Break reminder:** any time from 1 minute to 12 hours. It counts use from before CountLet was opened. Ignored, it comes again in under 2 minutes, then after the set time. "In 10 minutes" and the X are answers.
+- **Break that covers the screens** (on at first, can be turned off): on every monitor, with the time left, "Postpone by 5 minutes" and "Skip break". Esc skips. It has its own count, so the timer of the user goes on. What plays is paused, the rest is muted. At the end, what CountLet paused plays again and the sound is back, also after a crash at the next start. Windows cannot pause a game: it is covered and muted, never frozen. During a call nothing is covered or muted.
+- **Start breaks by themselves** (off at first): a card counts down 20 seconds and can say no.
+- **Focus:** a list with a name, a duration, a time after which to remind, and up to 30 apps and websites. Several lists. Less than 30 seconds back is only a look. Nobody at the computer: no reminder. It ends with "42 of 60 minutes". Nothing of it is saved.
+- **Limits:** for an app from the list or found by browsing, and for a typed address. `site.example` covers what is below it, `site.example/part` only that part. A website keeps to its own limit and to that of the browser, whichever comes first.
+- **Pause screen:** one for each window at its limit. It stays when another app comes to the front.
+- **Regular reminder:** smaller, says "Spent 1 h 8 min". It can be dragged, and keeps that place for this app until CountLet closes. Six places to choose from, or inside TickLet.
+- **Grayscale at bedtime** (off at first): with the Magnification API of Windows, never by changing the color filter setting of the user. If such a filter is on, nothing is done. It ends with CountLet, also after a crash. "Not tonight" lifts it for that night.
+- Color filter was left out before. The user wished for this one.
