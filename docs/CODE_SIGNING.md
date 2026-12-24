@@ -13,7 +13,7 @@
 Apart from the signature that Windows checks, GitHub signs a statement for both files that they were built from this repository. With the [GitHub CLI](https://cli.github.com) anyone can check a download:
 
 ```
-gh attestation verify Countlet-Setup.exe -R LaughingParrot/countlet
+gh attestation verify Countlet-Setup.exe -R LaughingParrot/CountLet
 ```
 
 This does not stop Windows from warning about an unknown publisher. Only the signature above does, in time.

@@ -91,7 +91,7 @@ scenario!(an_idea_is_opened_as_a_prepared_issue, |d| {
     d.live(|l| l.invoke_send_report("A blue pill & more?".into(), "".into()));
     let opened = d.win.opened.take();
     assert_eq!(opened.len(), 1);
-    assert!(opened[0].starts_with("https://github.com/LaughingParrot/countlet/issues/new?title=Idea"), "{opened:?}");
+    assert!(opened[0].starts_with("https://github.com/LaughingParrot/CountLet/issues/new?title=Idea"), "{opened:?}");
     assert!(opened[0].contains("A%20blue%20pill%20%26%20more%3F"), "{opened:?}");
     assert_eq!(d.live(|l| l.get_report_kind()), 0, "the sheet is closed");
 });

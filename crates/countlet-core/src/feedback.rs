@@ -8,7 +8,7 @@ use crate::{
 };
 
 /// Where new issues are made. Without an address, reports can only be copied.
-pub const SITE: Option<&str> = Some("https://github.com/LaughingParrot/countlet/issues/new");
+pub const SITE: Option<&str> = Some("https://github.com/LaughingParrot/CountLet/issues/new");
 /// Browsers and sites refuse much longer addresses.
 const LONGEST_ADDRESS: usize = 7000;
 const MOST_LINES: usize = 30;
