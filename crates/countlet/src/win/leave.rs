@@ -1,4 +1,4 @@
-//! What the installer asks of Countlet: to end every copy, and to take back what it set up in Windows.
+//! What the installer asks of CountLet: to end every copy, and to take back what it set up in Windows.
 
 use super::{hub, link, program, startup};
 use std::{
@@ -14,7 +14,7 @@ use windows::{
     },
 };
 
-/// Countlet saves within this time, also on a slow disk.
+/// CountLet saves within this time, also on a slow disk.
 const PATIENCE: Duration = Duration::from_secs(6);
 /// A copy whose window is gone may still be saving.
 const LAST_WRITE: Duration = Duration::from_secs(2);
@@ -30,7 +30,7 @@ fn close(class: PCWSTR) -> bool {
 }
 
 /// Ends all other copies, so that the program file can be replaced or deleted.
-/// `browser` is the folder where browsers find Countlet.
+/// `browser` is the folder where browsers find CountLet.
 pub fn end_others(browser: &Path) {
     // Otherwise a browser would start the link again at once.
     let _ = link::register(browser, false);
@@ -53,7 +53,7 @@ pub fn end_others(browser: &Path) {
     }
 }
 
-/// Before Countlet is removed. What the user made or recorded stays.
+/// Before CountLet is removed. What the user made or recorded stays.
 pub fn clean_up(browser: &Path) {
     end_others(browser);
     if startup::is_entered() {

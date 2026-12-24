@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { Label, TextButton } from "controls.slint";
 
-// A small card of Countlet in full screen: the one-time question, or that time is up. It never takes the keyboard.
+// A small card of CountLet in full screen: the one-time question, or that time is up. It never takes the keyboard.
 export component CardWindow inherits Window {
     in property <bool> dark <=> Theme.dark;
     in property <string> name;
@@ -10,7 +10,7 @@ export component CardWindow inherits Window {
     // The main button.
     in property <string> second;
     callback answered(int);
-    title: "Countlet note";
+    title: "CountLet note";
     no-frame: true;
     always-on-top: true;
     background: Theme.popup;
@@ -19,7 +19,7 @@ export component CardWindow inherits Window {
     height: detail == "" ? 128px : 170px;
     Rectangle { border-width: 1px; border-color: Theme.field-edge; }
     Image { x: 19px; y: 17px; width: 17px; height: 17px; source: @image-url("../assets/tray-32.png"); image-rendering: smooth; }
-    Label { x: 45px; y: 17px; text: "Countlet"; font-size: 13px; color: Theme.text2; }
+    Label { x: 45px; y: 17px; text: "CountLet"; font-size: 13px; color: Theme.text2; }
     Label { x: 19px; y: 44px; text: name; font-size: 16px; strong: true; }
     if detail != "": Label { x: 19px; y: 71px; width: parent.width - 38px; text: detail; font-size: 13px; color: Theme.text2; wrap: word-wrap; }
     HorizontalLayout {

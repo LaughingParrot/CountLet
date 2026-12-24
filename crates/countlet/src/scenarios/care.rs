@@ -66,7 +66,7 @@ scenario!(reminders_need_usage_tracking_and_ask_for_it, |d| {
     d.live(|l| l.invoke_pause_usage(0));
     d.win.notes_blocked.set(true);
     d.live(|l| l.invoke_look_at_care());
-    d.until("it is said", || d.live(|l| l.get_care_state()) == "Notifications for Countlet are turned off in Windows");
+    d.until("it is said", || d.live(|l| l.get_care_state()) == "Notifications for CountLet are turned off in Windows");
     d.live(|l| l.invoke_set_care(false));
     assert_eq!((d.kept().usage.on, d.live(|l| l.get_care_state())), (true, "Off".into()));
 });

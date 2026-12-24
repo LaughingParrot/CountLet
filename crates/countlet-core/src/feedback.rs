@@ -1,4 +1,4 @@
-//! Reports and ideas for the developer. Countlet sends nothing by itself: it opens a ready-made issue on the
+//! Reports and ideas for the developer. CountLet sends nothing by itself: it opens a ready-made issue on the
 //! project site, which the user submits there, or gives the text to copy.
 
 use crate::{
@@ -17,14 +17,14 @@ const LONGEST_REASON: usize = 1500;
 /// What the user wants to tell.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Subject {
-    /// Perhaps about something that Countlet has noticed.
+    /// Perhaps about something that CountLet has noticed.
     Problem(Option<Problem>),
     Crash(Crash),
     Idea,
     Join,
 }
 
-/// How Countlet ended the last time.
+/// How CountLet ended the last time.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Crash {
     pub version: String,
@@ -39,7 +39,7 @@ impl Crash {
         Crash { version: version.into(), at, why: "ended without closing, for an unknown reason".into() }
     }
 
-    /// As it is written while Countlet breaks down.
+    /// As it is written while CountLet breaks down.
     pub fn text(&self) -> String {
         format!("{}\n{}\n{}", self.version, self.at, self.why)
     }
@@ -68,7 +68,7 @@ pub fn asks_about(crash: &Crash, last: Option<&(String, i64)>, now: i64) -> bool
     last.is_none_or(|(mark, at)| *mark != crash.mark() || !(0..DAY).contains(&(now - at)))
 }
 
-/// About this copy of Countlet and this computer.
+/// About this copy of CountLet and this computer.
 #[derive(Debug, Clone)]
 pub struct Here<'a> {
     pub version: &'a str,
@@ -118,7 +118,7 @@ impl Subject {
                 }
             }
         }
-        rows.push(("Countlet", here.version.into()));
+        rows.push(("CountLet", here.version.into()));
         rows.push(("Windows", here.windows.into()));
         let mut text: String = rows.iter().map(|(name, value)| format!("{name:<11}{value}\n")).collect();
         let last = &log[log.len().saturating_sub(MOST_LINES)..];
@@ -227,13 +227,13 @@ mod tests {
             "Component  Usage tracking\n\
              Problem    USAGE-SAVE: the data could not be written\n\
              Seen       2 times since 14:41, error 10\n\
-             Countlet   0.1.0\n\
+             CountLet   0.1.0\n\
              Windows    11, build 26300\n\n\
              2026-12-23 14:41:01  0.1.0  OPENED\n\
              2026-12-23 14:41:02  USAGE-SAVE  the data could not be written, error 10"
         );
         assert!(r.removed.is_empty());
-        assert_eq!(whole("", &r.text, &known), r, "a report of Countlet has nothing to remove");
+        assert_eq!(whole("", &r.text, &known), r, "a report of CountLet has nothing to remove");
         let many: Vec<_> = (0..60).map(|i| entry(i, What::Opened)).collect();
         assert_eq!(Subject::Problem(None).report(&here, &health, &many).text.lines().count(), 2 + 1 + MOST_LINES);
         assert_eq!(Subject::Idea.report(&here, &health, &log), Report::default());
@@ -279,9 +279,9 @@ mod tests {
         let site = "https://site.example/o/countlet/issues/new";
         let a = address(site, &Subject::Idea, "Größer & mehr", "").unwrap();
         assert_eq!(a, format!("{site}?title=Idea%3A%20&body=Gr%C3%B6%C3%9Fer%20%26%20mehr"));
-        let report = format!("Countlet 1\n\nfirst{}\n{}", "x".repeat(3000), "last");
+        let report = format!("CountLet 1\n\nfirst{}\n{}", "x".repeat(3000), "last");
         let long = address(site, &Subject::Problem(None), &"y".repeat(3500), &format!("{report}{}", "z".repeat(1000))).unwrap();
-        assert!(long.len() <= LONGEST_ADDRESS && long.contains("Countlet%201") && !long.contains("first") && long.contains("last"));
+        assert!(long.len() <= LONGEST_ADDRESS && long.contains("CountLet%201") && !long.contains("first") && long.contains("last"));
         let huge_start = std::time::Instant::now();
         let huge = address(site, &Subject::Problem(None), &"é".repeat(50_000), &"é\n".repeat(20_000)).unwrap();
         assert!(huge.len() <= LONGEST_ADDRESS && huge_start.elapsed().as_secs() < 2);

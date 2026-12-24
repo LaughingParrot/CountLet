@@ -1,5 +1,5 @@
 name: Suggest an idea
-description: Something Countlet could do better
+description: Something CountLet could do better
 labels: [enhancement]
 body:
   - type: textarea
@@ -11,4 +11,4 @@ body:
   - type: textarea
     id: idea
     attributes:
-      label: How could Countlet help?
+      label: How could CountLet help?

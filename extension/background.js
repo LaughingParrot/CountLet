@@ -1,6 +1,6 @@
-// Tells Countlet, on this computer, which site is in front. It sends the site's name and nothing else,
-// and only while Websites or Private windows is turned on in Countlet.
-// While Countlet's pause screen covers a site, it mutes the tabs of that site and no others.
+// Tells CountLet, on this computer, which site is in front. It sends the site's name and nothing else,
+// and only while Websites or Private windows is turned on in CountLet.
+// While CountLet's pause screen covers a site, it mutes the tabs of that site and no others.
 "use strict";
 
 const api = globalThis.browser ?? globalThis.chrome;
@@ -76,7 +76,7 @@ function siteOf(address) {
   }
 }
 
-// Countlet says every site without its www.
+// CountLet says every site without its www.
 function bare(site) {
   return site.startsWith("www.") && site.indexOf(".", 4) > 0 ? site.slice(4) : site;
 }

@@ -26,14 +26,14 @@ use std::{
 };
 
 pub const PRIVACY: &str = include_str!("../../../../PRIVACY.md");
-pub const LICENCES: &str = "Countlet\n\
+pub const LICENCES: &str = "CountLet\n\
 Copyright © 2026 Rushil Dharwal\n\n\
-Countlet’s own code, icon, pictures and documents are licensed under the Apache License, Version 2.0. You may use, \
+CountLet’s own code, icon, pictures and documents are licensed under the Apache License, Version 2.0. You may use, \
 change and share them, also commercially.\n\n\
 If you share them, keep the copyright notice, include the license and say what you changed:\n\
 https://www.apache.org/licenses/LICENSE-2.0\n\n\
-Countlet comes without any warranty, as far as the law allows.\n\n\
-Countlet is built with libraries by other people. These keep their own licenses, which are in the third-party \
+CountLet comes without any warranty, as far as the law allows.\n\n\
+CountLet is built with libraries by other people. These keep their own licenses, which are in the third-party \
 notices. The interface is made with Slint, which is used under the GNU General Public License, version 3. This \
 program as a whole is therefore distributed under the terms of that license.";
 
@@ -194,7 +194,7 @@ impl HelpPage {
         l.on_open_notices(self.me.call(|p| {
             let file = std::env::current_exe().ok().map(|e| e.with_file_name("THIRD-PARTY-NOTICES.txt"));
             if !file.filter(|f| f.is_file()).is_some_and(|f| window::open(&f.to_string_lossy())) {
-                p.speaker.say("The notices file isn't beside Countlet");
+                p.speaker.say("The notices file isn't beside CountLet");
             }
         }));
     }
@@ -228,7 +228,7 @@ impl Page for HelpPage {
         let removed = self.removed.get();
         let subject = self.subject.borrow();
         let warning = if self.typed.borrow().is_empty() { "This log contained personal information" } else { "This text contained personal information" };
-        let gone = if removed.is_empty() { String::new() } else { format!("Countlet replaced {} with labels. Please check the text before you share it.", removed.text()) };
+        let gone = if removed.is_empty() { String::new() } else { format!("CountLet replaced {} with labels. Please check the text before you share it.", removed.text()) };
         views.each(|l| {
             l.set_health_ok(ok);
             l.set_health_text(summary.as_str().into());

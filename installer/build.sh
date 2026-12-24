@@ -1,7 +1,7 @@
 #!/bin/sh
-# Makes dist/Countlet.exe and dist/Countlet-Setup.exe. Needs Rust, Python and Inno Setup 6 (CONTRIBUTING.md).
+# Makes dist/CountLet.exe and dist/CountLet-Setup.exe. Needs Rust, Python and Inno Setup 6 (CONTRIBUTING.md).
 # To sign both, set COUNTLET_SIGN to what signtool needs to find the certificate, such as "/sha1 <thumbprint>" or "/f file.pfx".
-# With `program` it makes only the first, with `installer` only the second from the dist/Countlet.exe that is there.
+# With `program` it makes only the first, with `installer` only the second from the dist/CountLet.exe that is there.
 set -e
 step="${1:-all}"
 cd "$(dirname "$0")/.."
@@ -24,19 +24,19 @@ signtool="${SIGNTOOL:-$(ls -d "$kits"/10.*/x64/signtool.exe 2>/dev/null | tail -
 # With a time stamp, the signature stays valid after the certificate has run out.
 stamp="${COUNTLET_STAMP-/tr http://timestamp.digicert.com /td sha256}"
 sign() {
-  [ -z "$COUNTLET_SIGN" ] || MSYS_NO_PATHCONV=1 "$signtool" sign /q /fd sha256 $COUNTLET_SIGN $stamp /d Countlet "$1"
+  [ -z "$COUNTLET_SIGN" ] || MSYS_NO_PATHCONV=1 "$signtool" sign /q /fd sha256 $COUNTLET_SIGN $stamp /d CountLet "$1"
 }
 if [ "$step" != installer ]; then
-  cp target/release/countlet.exe dist/Countlet.exe
-  sign dist/Countlet.exe
+  cp target/release/countlet.exe dist/CountLet.exe
+  sign dist/CountLet.exe
 fi
 [ "$step" != program ] || exit 0
 cp THIRD-PARTY-NOTICES.txt LICENSE LICENSE-GPL NOTICE PRIVACY.md dist/
 iscc="${ISCC:-$LOCALAPPDATA/Programs/Inno Setup 6/ISCC.exe}"
-set -- /Qp "/DVersion=$version" '/DExe=..\dist\Countlet.exe'
+set -- /Qp "/DVersion=$version" '/DExe=..\dist\CountLet.exe'
 if [ -n "$COUNTLET_SIGN" ]; then
   # $q is a quotation mark and $f the file, for Inno Setup. The uninstaller is signed too.
-  set -- "$@" /DSigned "/Scountlet=\$q$(cygpath -w "$signtool")\$q sign /q /fd sha256 $COUNTLET_SIGN $stamp /d Countlet \$f"
+  set -- "$@" /DSigned "/Scountlet=\$q$(cygpath -w "$signtool")\$q sign /q /fd sha256 $COUNTLET_SIGN $stamp /d CountLet \$f"
 fi
 MSYS_NO_PATHCONV=1 "$iscc" "$@" installer/countlet.iss
-(cd dist && sha256sum Countlet.exe Countlet-Setup.exe > SHA256SUMS.txt)
+(cd dist && sha256sum CountLet.exe CountLet-Setup.exe > SHA256SUMS.txt)

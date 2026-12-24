@@ -1,4 +1,4 @@
-//! Makes all parts, connects them, and passes on what Windows tells. What Countlet does is in the parts.
+//! Makes all parts, connects them, and passes on what Windows tells. What CountLet does is in the parts.
 
 use crate::{
     announcer::Announcer,
@@ -151,7 +151,7 @@ impl App {
         }));
         self.hand.wants_panel.connect(self.me.link(|a, ()| a.dialogs.open_panel()));
         self.tray.clicked.connect(self.me.link(|a, ()| a.dialogs.open_panel()));
-        // Without its widget Countlet would go on unseen.
+        // Without its widget CountLet would go on unseen.
         self.stage.body.ui.window().on_close_requested(|| {
             let _ = slint::quit_event_loop();
             CloseRequestResponse::KeepWindowShown
@@ -177,7 +177,7 @@ impl App {
         Ok(())
     }
 
-    /// `last` is how Countlet ended before, if it crashed.
+    /// `last` is how CountLet ended before, if it crashed.
     pub fn start(&self, last: Option<Crash>) -> Result<(), slint::PlatformError> {
         self.show()?;
         self.tray.show()?;

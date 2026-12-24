@@ -53,7 +53,7 @@ pub struct Desktop {
     /// The sound that plays, until when, and how many were played so far.
     pub sound: RefCell<Option<(String, Duration)>>,
     pub rung: Cell<u32>,
-    /// Another program has every shortcut that Countlet asks for.
+    /// Another program has every shortcut that CountLet asks for.
     pub keys_taken: Cell<bool>,
     /// The latest of the small windows. They are gone once they have closed.
     pub card: RefCell<slint::Weak<CardWindow>>,
@@ -63,9 +63,9 @@ pub struct Desktop {
     pub chooses: Cell<u32>,
     /// What can be read of the taskbar. Nothing while Explorer does not run.
     pub taskbar: RefCell<Option<Bar>>,
-    /// The titles in the notification centre. Nothing if Countlet has no entry there.
+    /// The titles in the notification centre. Nothing if CountLet has no entry there.
     pub notes: RefCell<Option<Vec<String>>>,
-    /// The user has turned the notes of Countlet off in Windows.
+    /// The user has turned the notes of CountLet off in Windows.
     pub notes_blocked: Cell<bool>,
     /// How often the screen was looked at for a quiet place.
     pub sought: Cell<u32>,
@@ -132,7 +132,7 @@ impl Desktop {
         self.wall.get() + self.now().as_millis() as i64
     }
 
-    /// Every window of Countlet.
+    /// Every window of CountLet.
     pub fn own(&self) -> HWND {
         self.own
     }

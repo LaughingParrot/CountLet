@@ -1,4 +1,4 @@
-//! The Model Context Protocol, as far as Countlet needs it: an AI app sends one JSON message per line,
+//! The Model Context Protocol, as far as CountLet needs it: an AI app sends one JSON message per line,
 //! and may list and call tools that only read.
 
 use serde_json::{json, Map, Value};
@@ -82,7 +82,7 @@ impl Server {
                 };
                 json!({ "content": [{ "type": "text", "text": text }], "isError": failed })
             }
-            _ => return Some(fault(id, NO_SUCH_METHOD, "Countlet does not offer this")),
+            _ => return Some(fault(id, NO_SUCH_METHOD, "CountLet does not offer this")),
         };
         Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
     }
@@ -93,7 +93,7 @@ impl Server {
         json!({
             "protocolVersion": version,
             "capabilities": { "tools": {} },
-            "serverInfo": { "name": "countlet", "title": "Countlet", "version": self.version },
+            "serverInfo": { "name": "countlet", "title": "CountLet", "version": self.version },
             "instructions": self.about,
         })
     }
@@ -115,7 +115,7 @@ fn fault(id: &Value, code: i32, why: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": why } })
 }
 
-/// The entry that AI apps with a settings file want for Countlet.
+/// The entry that AI apps with a settings file want for CountLet.
 pub fn setup(exe: &str) -> String {
     let entry = json!({ "mcpServers": { "countlet": { "command": exe, "args": ["--mcp"] } } });
     serde_json::to_string_pretty(&entry).unwrap_or_default()
@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn the_setup_can_be_pasted() {
-        let v: Value = serde_json::from_str(&setup(r"C:\My Apps\Countlet.exe")).unwrap();
-        assert_eq!(v["mcpServers"]["countlet"], json!({ "command": r"C:\My Apps\Countlet.exe", "args": ["--mcp"] }));
+        let v: Value = serde_json::from_str(&setup(r"C:\My Apps\CountLet.exe")).unwrap();
+        assert_eq!(v["mcpServers"]["countlet"], json!({ "command": r"C:\My Apps\CountLet.exe", "args": ["--mcp"] }));
     }
 }

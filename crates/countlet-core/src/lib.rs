@@ -1,4 +1,4 @@
-//! The rules of Countlet, without any Windows code.
+//! The rules of CountLet, without any Windows code.
 
 pub mod away;
 pub mod browser;

@@ -31,7 +31,7 @@ component Row inherits Rectangle {
 export component PanelWindow inherits Window {
     in property <bool> dark <=> Theme.dark;
     callback dismiss();
-    title: "Countlet panel";
+    title: "CountLet panel";
     no-frame: true;
     always-on-top: true;
     background: Theme.base;
@@ -148,7 +148,7 @@ export component Tray inherits SystemTrayIcon {
         : size <= 20 ? @image-url("../assets/tray-20.png")
         : size <= 24 ? @image-url("../assets/tray-24.png")
         : size <= 28 ? @image-url("../assets/tray-28.png") : @image-url("../assets/tray-32.png");
-    in property <string> tip: "Countlet";
+    in property <string> tip: "CountLet";
     tooltip: tip;
     clicked => { open(); }
     Menu {

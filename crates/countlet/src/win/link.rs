@@ -1,4 +1,4 @@
-//! The link to the browser extension. The browser starts Countlet once more as a small relay, which has
+//! The link to the browser extension. The browser starts CountLet once more as a small relay, which has
 //! no window to see and opens no network connection. It passes on the site, and nothing else.
 
 use super::program;
@@ -25,8 +25,8 @@ use windows::{
 };
 
 /// The window of the usage thread.
-pub const TRACKER: PCWSTR = w!("CountletUsage");
-pub const CLASS: PCWSTR = w!("CountletLink");
+pub const TRACKER: PCWSTR = w!("CountLetUsage");
+pub const CLASS: PCWSTR = w!("CountLetLink");
 
 /// A page from a browser: the browser's file name, a line break, and what the extension sent.
 const PAGE: usize = 0x436F_756E;
@@ -41,7 +41,7 @@ const QUESTION: &str = r#"{"look":true}"#;
 const ANSWER_MS: u32 = 2000;
 const RETRY: usize = 1;
 const RETRY_MS: u32 = 3000;
-/// Looks whether Countlet is still there, as long as tabs are muted for it.
+/// Looks whether CountLet is still there, as long as tabs are muted for it.
 const ALIVE: usize = 2;
 const ALIVE_MS: u32 = 3000;
 const NOTHING: &[u8] = br#"{"is":"nothing"}"#;
@@ -72,7 +72,7 @@ pub fn read(w: WPARAM, l: LPARAM) -> Option<News> {
     Some(News { relay, said: Some((exe, Message::parse(&bytes[end + 1..])?)) })
 }
 
-/// Tells all relays that Countlet's settings have changed.
+/// Tells all relays that CountLet's settings have changed.
 pub fn tell_relays() {
     let mut last = None;
     while let Ok(relay) = unsafe { FindWindowExW(None, last, CLASS, None) } {
@@ -128,14 +128,14 @@ struct Relay {
     told: Option<State>,
     /// The page it last sent.
     page: Option<Vec<u8>>,
-    /// Countlet was too busy to answer, and is asked again. Holds whether the extension waits for the answer.
+    /// CountLet was too busy to answer, and is asked again. Holds whether the extension waits for the answer.
     owed: Option<bool>,
     /// The sites that are muted.
     hushed: Vec<isize>,
 }
 
 impl Relay {
-    /// Nothing while Countlet is too busy to answer.
+    /// Nothing while CountLet is too busy to answer.
     fn send(&self, kind: usize, data: &[u8]) -> Option<State> {
         let tracker = unsafe { FindWindowW(TRACKER, None) };
         let Ok(tracker) = tracker else {
@@ -231,7 +231,7 @@ impl Relay {
         write(&mut io::stdout().lock(), &text).is_ok()
     }
 
-    /// Countlet may have ended without a word. The extension gives the sound back when it hears that.
+    /// CountLet may have ended without a word. The extension gives the sound back when it hears that.
     fn is_alive(&mut self) -> bool {
         let gone = unsafe { FindWindowW(TRACKER, None) }.is_err();
         if gone {
@@ -345,7 +345,7 @@ pub fn relay() -> Result<()> {
     Ok(())
 }
 
-// ---- Making Countlet known to browsers ----
+// ---- Making CountLet known to browsers ----
 
 /// Where each browser keeps its own settings, and whether it is of the Firefox kind.
 const BROWSERS: [(&str, bool); 6] = [
@@ -376,7 +376,7 @@ fn value_of(key: &HSTRING) -> Option<String> {
     String::from_utf16(&text[..end]).ok()
 }
 
-/// Lets the extension in all browsers of this user reach Countlet, or takes that back.
+/// Lets the extension in all browsers of this user reach CountLet, or takes that back.
 pub fn register(folder: &Path, on: bool) -> io::Result<()> {
     register_in("Software", folder, on)
 }
@@ -397,7 +397,7 @@ fn register_in(root: &str, folder: &Path, on: bool) -> io::Result<()> {
         let key = HSTRING::from(format!("{root}\\{browser}\\NativeMessagingHosts\\{HOST}"));
         let file = HSTRING::from(files[usize::from(firefox)].as_path());
         if !on {
-            // Another copy of Countlet may have its own.
+            // Another copy of CountLet may have its own.
             if value_of(&key).is_some_and(|old| !old.eq_ignore_ascii_case(&file.to_string_lossy())) {
                 continue;
             }
@@ -528,7 +528,7 @@ mod tests {
 
     #[test]
     fn browsers_find_countlet_only_while_it_is_wanted() {
-        let root = format!("Software\\Countlet-link-test-{}", std::process::id());
+        let root = format!("Software\\CountLet-link-test-{}", std::process::id());
         let dir = std::env::temp_dir().join(format!("countlet-link-{}", std::process::id()));
         let make = HSTRING::from(format!("{root}\\Google\\Chrome"));
         unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &make, w!("x"), REG_SZ.0, Some([0u16; 1].as_ptr().cast()), 2) }.ok().unwrap();

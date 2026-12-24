@@ -1,8 +1,8 @@
-# Countlet: design
+# CountLet: design
 
 Date: 2026-12-22. Status: approved by the user on 2026-12-22.
 
-Countlet is a small floating timer and stopwatch for Windows. It stays above other windows as a **pill** (numbers) or a **disc** (ring), and can sit in the empty part of a title bar or the taskbar.
+CountLet is a small floating timer and stopwatch for Windows. It stays above other windows as a **pill** (numbers) or a **disc** (ring), and can sit in the empty part of a title bar or the taskbar.
 
 Pictures of the finished app are in `docs/images/`. Points marked **(my call)** were not discussed in detail and can be changed.
 
@@ -13,7 +13,7 @@ Pictures of the finished app are in `docs/images/`. Points marked **(my call)** 
 
 **Goals**
 - Start, pause, resume, restart and stop from the widget, from anywhere with shortcuts, or from the tray.
-- Smooth animation and a professional look that is Countlet's own, not a copy of Windows Settings.
+- Smooth animation and a professional look that is CountLet's own, not a copy of Windows Settings.
 - Very little processor and memory use.
 
 **Not included**
@@ -40,7 +40,7 @@ The user asked for Rust + Slint, and it remains the best fit. Slint's free licen
 
 - **Pill:** the time and a status dot.
 - **Disc:** a ring for the time left, with the status dot in the centre. The moving end of the ring goes clockwise from 12, like a clock hand: a timer empties behind it and a stopwatch fills.
-- **Icon:** a rounded square with the timer's ring at 65% left, which forms a C. The edge between its dark and white sides runs down from 12 and curves to the end of the ring, like an l: C and l for Countlet. Small sizes are drawn one by one.
+- **Icon:** a rounded square with the timer's ring at 65% left, which forms a C. The edge between its dark and white sides runs down from 12 and curves to the end of the ring, like an l: C and l for CountLet. Small sizes are drawn one by one.
 - Shape in settings, a click action or a shortcut switches between them.
 
 | Time | Shown as |
@@ -78,7 +78,7 @@ Rules:
 2. The disc's ring breaks into waves: `((•))`.
 3. The widget returns to Ready by itself. A click during the alert starts again. Stop, as a shortcut, a button or Ctrl + Click, ends the alert at once.
 
-Alert sounds come from `C:\Windows\Media`. The default is Windows Notify Calendar, a soft chime that plays once in the default 2 s. There is a preview button, a Choose file button beside it, and a None option. The user can also choose any sound file (WAV, MP3, M4A, FLAC, WMA and others Windows can play). Countlet keeps its own copy of the first 30 seconds, so the original can be moved or deleted. If a sound is missing, the default plays instead.
+Alert sounds come from `C:\Windows\Media`. The default is Windows Notify Calendar, a soft chime that plays once in the default 2 s. There is a preview button, a Choose file button beside it, and a None option. The user can also choose any sound file (WAV, MP3, M4A, FLAC, WMA and others Windows can play). CountLet keeps its own copy of the first 30 seconds, so the original can be moved or deleted. If a sound is missing, the default plays instead.
 
 ## 5. Clicks
 
@@ -120,7 +120,7 @@ Changed on 24 December 2026: before, all five were set and needed four keys each
 - The very first position is the active window's title bar if it fits, otherwise the top right **(my call)**.
 
 ### Snap to title bar (default On)
-To find free space in a window's title bar, Countlet:
+To find free space in a window's title bar, CountLet:
 1. looks at the pixels of the title bar for empty areas, and keeps nothing of the picture (changed on 2026-12-23: faster than UI Automation, works with more apps, and does not switch browsers into their slower accessibility mode);
 2. asks Windows where the window buttons are;
 3. finds the gaps, and uses the last spot chosen for that app or the nearest gap;
@@ -154,7 +154,7 @@ The main switch is **Avoid covering your work** (default On).
 
 ### When floating
 - **Fade only (default):** it goes faint while the user works right beside it. Hover restores it.
-- **Fade and move (optional, built last):** after several seconds of work right beside it, Countlet looks once for a clearly quiet, plain spot. It waits for a pause of about 2 s, then fades out and in at the new spot. It does not move while the mouse is near, moves at most once per window, and a drag by the user always wins.
+- **Fade and move (optional, built last):** after several seconds of work right beside it, CountLet looks once for a clearly quiet, plain spot. It waits for a pause of about 2 s, then fades out and in at the new spot. It does not move while the mouse is near, moves at most once per window, and a drag by the user always wins.
 
 Both use only the positions of the mouse and text cursor. Keys typed are never read.
 
@@ -170,9 +170,9 @@ With several monitors, these rules apply only when the full-screen app is on the
   - On leaving full screen, it returns to its snapped place.
 - **Notify only (timer):** it hides until the end, then plays its sound and shows its own card: "Time is up: 25 min timer", with **Start again**. It is not a Windows notification (changed on 2026-12-23), because Windows 11 silences those in full screen. It is therefore not kept in the notification centre. A stopwatch stays faint instead.
 
-**One-time message:** the first time a timer is running in full screen, Countlet asks "Only notify me when time is up?" with **Keep showing** and **Notify**. It closes after about 8 s if ignored, and is never shown again.
+**One-time message:** the first time a timer is running in full screen, CountLet asks "Only notify me when time is up?" with **Keep showing** and **Notify**. It closes after about 8 s if ignored, and is never shown again.
 
-**Known limit:** some older games take over the screen completely, and Countlet cannot appear above them. It will not inject itself into games.
+**Known limit:** some older games take over the screen completely, and CountLet cannot appear above them. It will not inject itself into games.
 
 When Avoid covering your work is off, the widget stays fully visible everywhere, including full screen.
 
@@ -195,13 +195,13 @@ When Avoid covering your work is off, the widget stays fully visible everywhere,
 
 - General and Alerts show the working widget: same time, clicks, hover icons and alert as on the desktop.
 - While this window is open the widget on the desktop is hidden, because everything it shows is already there. It returns to exactly the same place when the window is closed, and also while it is minimised, so a running time is never out of sight.
-- Changes apply at once; there is no Save button. Quit Countlet is at the bottom of the sidebar.
+- Changes apply at once; there is no Save button. Quit CountLet is at the bottom of the sidebar.
 - Sub-options are greyed out when their main switch is off, and keep their values.
 - Escape cancels every question and closes every list.
 
 **App:** installed for the current user without administrator rights **(my call)**, listed in the Start menu, and only one copy runs. Opening it again pulses the existing widget, or brings the settings window to the front while that is open **(my call)**. Windows 11 is the supported version **(my call)**.
 
-**Installer:** `Countlet-Setup.exe`, made with Inno Setup. Before replacing or removing the program it asks every running copy to save and end. Uninstalling takes back the entry for launch at startup and the entries for browsers, and asks whether to delete the settings and usage data too. No is the default, and a silent uninstall keeps them.
+**Installer:** `CountLet-Setup.exe`, made with Inno Setup. Before replacing or removing the program it asks every running copy to save and end. Uninstalling takes back the entry for launch at startup and the entries for browsers, and asks whether to delete the settings and usage data too. No is the default, and a silent uninstall keeps them.
 
 ## 10. Structure
 
@@ -213,12 +213,12 @@ Three parts with clear borders:
 
 Rules:
 - The widget never takes keyboard focus, and clicks on its transparent area go to the app below.
-- Questions to other apps run in the background with a time limit, so a slow app cannot freeze Countlet.
+- Questions to other apps run in the background with a time limit, so a slow app cannot freeze CountLet.
 - Settings are saved as one file in the user's app data folder. A damaged file is set aside and defaults are used **(my call)**.
 - Per-app spots store only the program name and position. Nothing leaves the computer.
 
 ### Off means off
-A feature that is switched off runs no checks, timers or Windows event listeners, and keeps no working memory. The Settings window's memory is released when it closes. Two things can remain: the feature's code in the program file, and shared Windows components already loaded, until Countlet restarts.
+A feature that is switched off runs no checks, timers or Windows event listeners, and keeps no working memory. The Settings window's memory is released when it closes. Two things can remain: the feature's code in the program file, and shared Windows components already loaded, until CountLet restarts.
 
 ## 11. Limits to meet
 
@@ -243,7 +243,7 @@ The screen is redrawn only when something visible changes. The quick panel and S
 - By hand: VS Code, Chrome, File Explorer, and SumatraPDF, which reports no title bar details and so must leave the widget where it is.
 - Two monitors, different display scales, unplugging a monitor, an auto-hidden taskbar, restarting Explorer, sleep and wake.
 - Full-screen video, a presentation and a borderless game.
-- Each feature turned off, Countlet restarted, and its processor and memory use compared with the basic app.
+- Each feature turned off, CountLet restarted, and its processor and memory use compared with the basic app.
 
 Already checked on this computer: UI Automation read the taskbar in 98 ms and found free space, and read VS Code's title bar in 72 ms. Chrome had no wide gap in its title bar.
 

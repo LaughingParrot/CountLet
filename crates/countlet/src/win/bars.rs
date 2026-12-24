@@ -1,4 +1,4 @@
-//! Reads the title bars of other apps, and the taskbar. A thread does it, so a slow app never holds up Countlet.
+//! Reads the title bars of other apps, and the taskbar. A thread does it, so a slow app never holds up CountLet.
 
 use super::{
     hub::{tell, News},
@@ -30,7 +30,7 @@ use windows::{
 
 /// A thread that has not answered for this long is left behind, and the next question gets a new one.
 const TOO_LONG: Duration = Duration::from_millis(1500);
-/// Threads that may be left behind before Countlet stops asking for a while.
+/// Threads that may be left behind before CountLet stops asking for a while.
 const MOST_LOST: u8 = 4;
 /// Narrower windows are dialogs and tools.
 const LEAST_WIDTH: f32 = 360.0;
@@ -58,7 +58,7 @@ pub enum Look {
 struct Question {
     ticket: u64,
     window: isize,
-    /// Only look closely if the screen changed outside this part, which Countlet itself covers.
+    /// Only look closely if the screen changed outside this part, which CountLet itself covers.
     unless_same: Option<Rect>,
 }
 
@@ -252,7 +252,7 @@ pub fn top_window() -> Option<HWND> {
     each_window(is_suitable)
 }
 
-/// The window the user sees at a point, without Countlet's own, if it is suitable.
+/// The window the user sees at a point, without CountLet's own, if it is suitable.
 pub fn window_at(point: (i32, i32)) -> Option<HWND> {
     pretend!(|d| d.front().filter(|h| d.frame(*h).is_some_and(|f| f.contains(point, 0))));
     each_window(|h| {

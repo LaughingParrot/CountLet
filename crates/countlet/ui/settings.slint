@@ -69,7 +69,7 @@ component WorkingWidget inherits Rectangle {
 
 component General inherits Page {
     title: "General";
-    detail: Live.stopwatch ? "Set up the stopwatch and choose how Countlet looks." : "Set up the timer and choose how Countlet looks.";
+    detail: Live.stopwatch ? "Set up the stopwatch and choose how CountLet looks." : "Set up the timer and choose how CountLet looks.";
     property <bool> rings: Live.usage-on;
     property <length> top: rings ? 240px : 180px;
     property <length> step: rings ? 60px : 63px;
@@ -123,7 +123,7 @@ component General inherits Page {
         y: top + 4 * step;
         height: step;
         name: "Launch at startup";
-        detail: "Open Countlet when you sign in to Windows";
+        detail: "Open CountLet when you sign in to Windows";
         last: true;
         Toggle { x: parent.width - self.width; on: Live.startup; switched(on) => { Live.set-startup(on); } }
     }
@@ -166,7 +166,7 @@ component Alerts inherits Page {
 
 component Position inherits Page {
     title: "Position";
-    detail: "Choose where Countlet stays and how it keeps out of your way.";
+    detail: "Choose where CountLet stays and how it keeps out of your way.";
     Rectangle {
         y: 84px;
         height: 86px;
@@ -218,19 +218,19 @@ component Position inherits Page {
     Row {
         y: 306px;
         name: "Snap to taskbar";
-        detail: "Use the free space in the taskbar when you drag Countlet there";
+        detail: "Use the free space in the taskbar when you drag CountLet there";
         Toggle { x: parent.width - self.width; on: Live.snap-taskbar; switched(on) => { Live.set-snap-taskbar(on); } }
     }
     Row {
         y: 369px;
         name: "Avoid covering your work";
-        detail: "Make room when Countlet is over what you're doing";
+        detail: "Make room when CountLet is over what you're doing";
         Toggle { x: parent.width - self.width; on: Live.move-away; switched(on) => { Live.set-move-away(on); } }
     }
     Row {
         y: 432px;
         name: "When floating";
-        detail: "What to do when Countlet covers your work";
+        detail: "What to do when CountLet covers your work";
         sub: true;
         enabled: Live.move-away;
         DropDown { x: parent.width - self.width; choices: ["Fade only", "Fade and move"]; current: Live.when-floating; enabled: Live.move-away; chosen(i) => { Live.set-when-floating(i); } }
@@ -326,7 +326,7 @@ component Clicks inherits Page {
     Label {
         x: 0px;
         y: foot + (Live.per-mode ? 62px : 27px) - self.height / 2;
-        text: Live.per-mode ? "Changed actions have a green outline. Select the arrow to reset a row." : "With \"No action\", Countlet pulses and shows a short message.";
+        text: Live.per-mode ? "Changed actions have a green outline. Select the arrow to reset a row." : "With \"No action\", CountLet pulses and shows a short message.";
         font-size: 12.5px;
         color: Theme.text2;
     }
@@ -349,7 +349,7 @@ export component SettingsWindow inherits Window {
     in property <bool> dark <=> Theme.dark;
     callback dismiss();
     callback minimise();
-    title: "Countlet settings";
+    title: "CountLet settings";
     icon: @image-url("../assets/countlet.png");
     no-frame: true;
     background: Theme.base;
@@ -389,7 +389,7 @@ export component SettingsWindow inherits Window {
         width: 232px;
         background: Theme.side;
         Image { x: 17px; y: 19px; width: 18px; height: 18px; source: @image-url("../assets/tray-32.png"); image-rendering: smooth; }
-        Label { x: 43px; y: 28px - self.height / 2; text: "Countlet"; font-size: 15px; strong: true; }
+        Label { x: 43px; y: 28px - self.height / 2; text: "CountLet"; font-size: 15px; strong: true; }
         menu := Flickable {
             // On a low window the entries move together, and scroll if that is not enough.
             property <length> step: root.height < 680px ? 33px : 35px;
@@ -417,7 +417,7 @@ export component SettingsWindow inherits Window {
             NavItem { y: 6 * menu.gap + 10 * menu.step - 8px; glyph: "\u{ED15}"; text: "Help and feedback"; current: page == 8; clicked => { page = 8; } }
         }
         Rectangle { x: 16px; y: parent.height - 64px; width: 200px; height: 1px; background: Theme.line; }
-        NavItem { y: parent.height - 50px; glyph: "\u{E7E8}"; text: "Quit Countlet"; ink: Theme.danger; clicked => { Live.quit(); } }
+        NavItem { y: parent.height - 50px; glyph: "\u{E7E8}"; text: "Quit CountLet"; ink: Theme.danger; clicked => { Live.quit(); } }
     }
 
     StatusBanner { x: 232px; y: 0px; width: parent.width - 232px; height: 100px; }

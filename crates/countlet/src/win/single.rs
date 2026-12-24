@@ -1,4 +1,4 @@
-//! Only one Countlet runs at a time.
+//! Only one CountLet runs at a time.
 
 use super::hub;
 use windows::{
@@ -10,11 +10,11 @@ use windows::{
     },
 };
 
-/// False when Countlet is already running; that copy is told, so it can show itself.
+/// False when CountLet is already running; that copy is told, so it can show itself.
 pub fn claim() -> bool {
     unsafe {
         // Windows frees it when the program ends, so the handle is left open on purpose.
-        let made = CreateMutexW(None, false, w!("Local\\Countlet.OnlyOne"));
+        let made = CreateMutexW(None, false, w!("Local\\CountLet.OnlyOne"));
         if made.is_err() || GetLastError() != ERROR_ALREADY_EXISTS {
             return true;
         }

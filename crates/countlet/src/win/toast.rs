@@ -1,5 +1,5 @@
 //! Notes in the notification centre of Windows. They need an entry in the registry that the installer makes.
-//! Without it, for example when Countlet is only copied to a folder, Countlet shows its own card.
+//! Without it, for example when CountLet is only copied to a folder, CountLet shows its own card.
 
 use super::hub::{tell, News};
 use std::cell::Cell;
@@ -19,8 +19,8 @@ use windows::{
 };
 
 /// Also in installer/countlet.iss.
-const APP: &str = "RushilDharwal.Countlet";
-const ENTRY: PCWSTR = w!("Software\\Classes\\AppUserModelId\\RushilDharwal.Countlet");
+const APP: &str = "RushilDharwal.CountLet";
+const ENTRY: PCWSTR = w!("Software\\Classes\\AppUserModelId\\RushilDharwal.CountLet");
 /// Windows tells this class which button was chosen. Also in installer/countlet.iss.
 const CLICKS: GUID = GUID::from_u128(0x6d2f1a54_93c7_4e0a_b1d8_5c7e2f90a3b6);
 /// So long a note stays in the notification centre. The tick of its clock is 100 nanoseconds.
@@ -51,13 +51,13 @@ pub struct Note<'a> {
     pub silent: bool,
 }
 
-/// Whether the installer has introduced Countlet to Windows.
+/// Whether the installer has introduced CountLet to Windows.
 pub fn is_ready() -> bool {
     pretend!(|d| d.notes.borrow().is_some());
     unsafe { RegGetValueW(HKEY_CURRENT_USER, ENTRY, w!("DisplayName"), RRF_RT_REG_SZ, None, None, None) }.is_ok()
 }
 
-/// The user has turned the notes of Countlet off in Windows.
+/// The user has turned the notes of CountLet off in Windows.
 pub fn is_blocked() -> bool {
     pretend!(|d| d.notes_blocked.get());
     let setting = || ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP))?.Setting();
@@ -110,7 +110,7 @@ pub fn show(n: &Note) -> Result<()> {
     ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP))?.Show(&toast)
 }
 
-/// Takes back every note. Their buttons would do nothing once Countlet is closed.
+/// Takes back every note. Their buttons would do nothing once CountLet is closed.
 pub fn clear() {
     if let Some(cookie) = LISTENING.take() {
         let _ = unsafe { CoRevokeClassObject(cookie) };
@@ -200,7 +200,7 @@ mod tests {
             CoInitializeEx(None, COINIT_MULTITHREADED).unwrap();
             listen().unwrap();
             let found: INotificationActivationCallback = CoCreateInstance(&CLICKS, None, CLSCTX_LOCAL_SERVER).unwrap();
-            found.Activate(w!("RushilDharwal.Countlet"), w!("limit:1"), &[]).unwrap();
+            found.Activate(w!("RushilDharwal.CountLet"), w!("limit:1"), &[]).unwrap();
             clear();
         })
         .join()

@@ -74,7 +74,7 @@ pub enum Rest {
 pub struct Break {
     pub kind: Rest,
     pub start: i64,
-    /// Nothing until it is over, or if Countlet ended before that.
+    /// Nothing until it is over, or if CountLet ended before that.
     pub stop: Option<i64>,
 }
 
@@ -110,7 +110,7 @@ pub struct Rows {
     pub stays: Vec<Stay>,
 }
 
-/// Which rows belong to what is in memory. Its numbers start again each time Countlet runs.
+/// Which rows belong to what is in memory. Its numbers start again each time CountLet runs.
 #[derive(Default, Clone)]
 struct Known {
     runs: HashMap<u64, (RunInfo, Option<i64>)>,
@@ -149,7 +149,7 @@ impl Store {
         let db = Db::open(path)?;
         let version = db.number("PRAGMA user_version", &[])?.unwrap_or(0);
         if !(0..=VERSION).contains(&version) {
-            return Err(Fault::new(-1, "made by another version of Countlet"));
+            return Err(Fault::new(-1, "made by another version of CountLet"));
         }
         if db.rows("PRAGMA quick_check(1)", &[], |r| r.text(0))? != [Some("ok".to_owned())] {
             return Err(Fault::new(11, "damaged"));
@@ -180,7 +180,7 @@ impl Store {
     pub fn only_read(path: &Path) -> Result<Store, Fault> {
         let db = Db::read_only(path)?;
         if db.number("PRAGMA user_version", &[])? != Some(VERSION) {
-            return Err(Fault::new(-1, "made by another version of Countlet"));
+            return Err(Fault::new(-1, "made by another version of CountLet"));
         }
         Ok(Store { path: path.into(), db, known: Known::default(), unclean: false })
     }
@@ -541,7 +541,7 @@ impl Known {
                 &app,
             )?;
             let app = db.number("SELECT id FROM app WHERE file = ?1", &app[..1])?;
-            // Countlet may have been closed and opened again while the program kept running.
+            // CountLet may have been closed and opened again while the program kept running.
             let known = [app.into(), Value::Int(r.opened)];
             *row = match db.number("SELECT id FROM run WHERE app = ?1 AND opened = ?2", &known)? {
                 None => Some(db.insert(

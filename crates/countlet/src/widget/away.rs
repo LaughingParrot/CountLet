@@ -259,7 +259,7 @@ impl Away {
         self.stage.saved.save();
         let texts = [
             "Only notify me when time is up?",
-            "Countlet will hide in full screen. You can change this in Settings.",
+            "CountLet will hide in full screen. You can change this in Settings.",
             "Keep showing",
             "Notify",
         ];
@@ -309,7 +309,7 @@ impl Away {
     }
 }
 
-/// Countlet's own panel over a film changes nothing, also if the film steps aside for it.
+/// CountLet's own panel over a film changes nothing, also if the film steps aside for it.
 /// `known` is whether the app that filled the screen is minimised now.
 fn can_wait(ours_in_front: bool, known: Option<bool>) -> bool {
     ours_in_front && known != Some(false)

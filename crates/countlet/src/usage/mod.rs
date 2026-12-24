@@ -28,7 +28,7 @@ use std::{
 use figures::{Figures, Reach};
 use store::{Details, KnownApp};
 
-/// The user is waiting while Countlet closes.
+/// The user is waiting while CountLet closes.
 const LAST_WRITE: Duration = Duration::from_secs(2);
 
 /// An app for the list from which exclusions are added.
@@ -211,7 +211,7 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
         });
     }
 
-    /// Countlet closes: writes what is left, and waits for it.
+    /// CountLet closes: writes what is left, and waits for it.
     pub fn end(&mut self, why: Ended) {
         if let Some(ended) = self.stop(why) {
             let _ = ended.recv_timeout(LAST_WRITE);

@@ -1,4 +1,4 @@
-//! The parts of Countlet, what can go wrong in them, and what the user is told about it.
+//! The parts of CountLet, what can go wrong in them, and what the user is told about it.
 
 use std::collections::BTreeMap;
 
@@ -55,7 +55,7 @@ impl Component {
 /// Where the user can do something about it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Remedy {
-    /// It is a fault of Countlet or of the computer.
+    /// It is a fault of CountLet or of the computer.
     Report,
     /// The page for shortcuts.
     Shortcuts,
@@ -63,7 +63,7 @@ pub enum Remedy {
     Usage,
 }
 
-/// Every failure that Countlet can notice by itself.
+/// Every failure that CountLet can notice by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Problem {
     Start,
@@ -133,26 +133,26 @@ impl Problem {
         use Remedy::*;
         let facts = |code, of, what, title, detail, remedy, tell_after| Facts { code, of, what, title, detail, remedy, tell_after };
         match self {
-            Problem::Start => facts("WIDGET-START", C::Widget, "Countlet could not start",
-                "Countlet couldn't start", "Try opening it again.", Report, 0),
+            Problem::Start => facts("WIDGET-START", C::Widget, "CountLet could not start",
+                "CountLet couldn't start", "Try opening it again.", Report, 0),
             Problem::TimerLate => facts("TIMER-LATE", C::Timer, "the display was updated much too late",
                 "The timer display fell behind", "The time itself is still correct.", Report, 0),
             Problem::TrayIcon => facts("TRAY-ICON", C::Tray, "clicks on the tray icon could not be received",
                 "The tray icon isn't responding", "You can still open Settings from the widget.", Report, 1),
             Problem::SoundPlay => facts("SOUND-PLAY", C::Sound, "the alert sound could not be played",
-                "The alert sound couldn't play", "Countlet still shows when time is up. Try another sound.", Report, 1),
+                "The alert sound couldn't play", "CountLet still shows when time is up. Try another sound.", Report, 1),
             Problem::ShortcutTaken => facts("SHORTCUT-TAKEN", C::Shortcuts, "another app uses the same shortcut",
                 "A shortcut isn't available", "Another app already uses it. Choose a different one.", Shortcuts, 0),
             Problem::ShortcutsStart => facts("SHORTCUT-START", C::Shortcuts, "shortcuts could not be set up",
                 "Shortcuts aren't working", TIMER_FINE, Report, 1),
             Problem::SnapStart => facts("SNAP-START", C::Snapping, "windows could not be watched",
-                "Snapping has stopped", "Countlet can't detect other windows. The timer still works normally.", Report, 1),
+                "Snapping has stopped", "CountLet can't detect other windows. The timer still works normally.", Report, 1),
             Problem::AwayStart => facts("AWAY-START", C::Away, "a free place could not be looked for",
-                "Countlet can't move out of the way", TIMER_FINE, Report, 0),
+                "CountLet can't move out of the way", TIMER_FINE, Report, 0),
             Problem::SettingsSave => facts("SETTINGS-SAVE", C::Settings, "the settings could not be written",
-                "Your settings couldn't be saved", "Your latest changes may be lost when Countlet closes.", Report, 1),
+                "Your settings couldn't be saved", "Your latest changes may be lost when CountLet closes.", Report, 1),
             Problem::SettingsDamaged => facts("SETTINGS-DAMAGED", C::Settings, "the settings file was damaged",
-                "Your settings were reset", "The settings file was damaged. Countlet kept a copy and restored the defaults.", Report, 1),
+                "Your settings were reset", "The settings file was damaged. CountLet kept a copy and restored the defaults.", Report, 1),
             Problem::RulesFaulty => facts("RULES-FAULTY", C::Usage, "an exclusion rule cannot be used",
                 "An exclusion rule isn't working", "Something you excluded may be recorded. Please correct the rule.", Usage, 1),
             Problem::UsageStart => facts("USAGE-START", C::Usage, "tracking could not start",
@@ -160,13 +160,13 @@ impl Problem {
             Problem::UsageSave => facts("USAGE-SAVE", C::Usage, "the data could not be written",
                 "Usage tracking has stopped", "Your usage data couldn't be saved. The timer still works normally.", Report, 3),
             Problem::UsageNewer => facts("USAGE-NEWER", C::Usage, "the data was made by a newer version",
-                "Usage tracking is paused", "Your usage data was created by a newer version of Countlet. Please update.", Report, 1),
+                "Usage tracking is paused", "Your usage data was created by a newer version of CountLet. Please update.", Report, 1),
             Problem::UsageDamaged => facts("USAGE-DAMAGED", C::Usage, "the database was damaged",
-                "Your usage data was damaged", "Countlet kept a copy and started a new record.", Report, 1),
+                "Your usage data was damaged", "CountLet kept a copy and started a new record.", Report, 1),
             Problem::UsageDelete => facts("USAGE-DELETE", C::Usage, "the data could not be deleted",
                 "Your usage data couldn't be deleted", "It is still on this computer. Please try again.", Report, 1),
-            Problem::LinkRegister => facts("LINK-REGISTER", C::Browsers, "browsers could not be told where Countlet is",
-                "Browsers can't connect to Countlet", "Websites aren't recorded for now. App tracking still works.", Report, 1),
+            Problem::LinkRegister => facts("LINK-REGISTER", C::Browsers, "browsers could not be told where CountLet is",
+                "Browsers can't connect to CountLet", "Websites aren't recorded for now. App tracking still works.", Report, 1),
             Problem::LinkExtension => facts("LINK-EXTENSION", C::Browsers, "the extension could not be written",
                 "The browser extension couldn't be prepared", "Websites aren't recorded for now. App tracking still works.", Report, 1),
             Problem::LinkRelay => facts("LINK-RELAY", C::Browsers, "the link to a browser broke",
@@ -219,7 +219,7 @@ pub struct Seen {
     told: bool,
 }
 
-/// What has failed since Countlet was opened.
+/// What has failed since CountLet was opened.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Health {
     seen: BTreeMap<Problem, Seen>,

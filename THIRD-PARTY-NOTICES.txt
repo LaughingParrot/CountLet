@@ -1,7 +1,7 @@
-Countlet - third-party notices
+CountLet - third-party notices
 
-Countlet contains the software listed here. Each part belongs to its authors and is used under the licence
-shown with it. These licences do not cover Countlet's own code.
+CountLet contains the software listed here. Each part belongs to its authors and is used under the licence
+shown with it. These licences do not cover CountLet's own code.
 
 The user interface is made with Slint (https://slint.dev), used under the GNU General Public License,
 version 3. The program as a whole is therefore distributed under the terms of that license.

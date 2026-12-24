@@ -1,4 +1,4 @@
-//! Tells the user something that may need an answer: in the notification centre of Windows, or on Countlet's own card.
+//! Tells the user something that may need an answer: in the notification centre of Windows, or on CountLet's own card.
 
 use crate::{
     parts::card::Card,
@@ -21,7 +21,7 @@ impl Announcer {
         Rc::new(Announcer { stage, card: Rc::default(), said: RefCell::default() })
     }
 
-    /// Uses the notification centre of Windows if Countlet is installed, or else its own card.
+    /// Uses the notification centre of Windows if CountLet is installed, or else its own card.
     /// `then` gets true for the last text, the main button.
     pub fn tell(&self, tag: &'static str, texts: [&str; 4], time: Duration, then: impl Fn(bool) + 'static) {
         let [title, text, first, main] = texts;

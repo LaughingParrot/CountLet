@@ -34,7 +34,7 @@ use windows::{
 
 /// Holds the name of the scenario in the process that runs it.
 const INSIDE: &str = "COUNTLET_SCENARIO";
-const REGISTRY: &str = "Software\\CountletTests";
+const REGISTRY: &str = "Software\\CountLetTests";
 /// Every scenario takes far less. After this long it stands still.
 const PATIENCE: Duration = Duration::from_secs(90);
 const FRAME: (u32, u32) = (860, 690);
@@ -179,12 +179,12 @@ impl Desk {
     }
 
     pub fn settings_file(&self) -> PathBuf {
-        self.folder.join("Roaming\\Countlet\\settings.json")
+        self.folder.join("Roaming\\CountLet\\settings.json")
     }
 
     /// For the database, the log and what browsers need.
     pub fn local(&self) -> PathBuf {
-        self.folder.join("Local\\Countlet")
+        self.folder.join("Local\\CountLet")
     }
 
     /// Settings that an earlier time has left.

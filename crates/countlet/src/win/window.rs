@@ -165,7 +165,7 @@ pub fn set_outline(h: HWND, shapes: &[(Rect, i32)]) {
     }
 }
 
-/// The window library asks for every raw mouse and keyboard event. Countlet uses none of them,
+/// The window library asks for every raw mouse and keyboard event. CountLet uses none of them,
 /// and they stop the shortcut recorder from working.
 pub fn ignore_raw_input() {
     let remove =
@@ -184,7 +184,7 @@ pub fn focus(h: HWND) {
     }
 }
 
-/// Whether the window in use belongs to Countlet.
+/// Whether the window in use belongs to CountLet.
 pub fn ours_in_front() -> bool {
     pretend!(|d| d.front().is_none());
     let mut id = 0;
@@ -325,10 +325,10 @@ pub fn in_front(h: HWND) -> bool {
     unsafe { GetForegroundWindow() == h }
 }
 
-/// Tells the user why Countlet stopped. There is no other place to show it.
+/// Tells the user why CountLet stopped. There is no other place to show it.
 pub fn report_failure(what: &str, why: &str) {
     let text = HSTRING::from(format!("{what}\n\n{why}"));
-    unsafe { MessageBoxW(None, &text, w!("Countlet"), MB_OK | MB_ICONERROR) };
+    unsafe { MessageBoxW(None, &text, w!("CountLet"), MB_OK | MB_ICONERROR) };
 }
 
 /// Shows a folder in File Explorer.
@@ -364,7 +364,7 @@ pub fn version() -> String {
     }
 }
 
-/// With its whole path. The name alone would also find a file that someone put beside Countlet.
+/// With its whole path. The name alone would also find a file that someone put beside CountLet.
 fn explorer() -> Option<std::path::PathBuf> {
     let mut text = [0u16; 260];
     let len = unsafe { GetSystemWindowsDirectoryW(Some(&mut text)) } as usize;

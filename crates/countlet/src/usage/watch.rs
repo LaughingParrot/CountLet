@@ -55,8 +55,8 @@ use windows::{
     },
 };
 
-pub const NOT_SAVED: &str = "Couldn't save your usage. Countlet will try again.";
-pub const NEWER: &str = "A newer version of Countlet created this usage data. Update Countlet to continue recording.";
+pub const NOT_SAVED: &str = "Couldn't save your usage. CountLet will try again.";
+pub const NEWER: &str = "A newer version of CountLet created this usage data. Update CountLet to continue recording.";
 pub const NOT_STARTED: &str = "Couldn't start usage tracking.";
 
 const CLASS: PCWSTR = link::TRACKER;
@@ -192,7 +192,7 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, w: WPARAM, l: L
             post(window.0 as isize, BROWSER, 0, 0);
             return LRESULT(STATE.get().number() as isize);
         }
-        // Countlet's other window ends the program.
+        // CountLet's other window ends the program.
         WM_CLOSE => {}
         _ => return DefWindowProcW(window, message, w, l),
     }
@@ -516,7 +516,7 @@ impl<T: Fn(Report)> Thread<T> {
             (self.tell)(Report::Browsers(self.browsers.names()));
             self.quiet_sites.retain(|(r, _)| *r != relay);
             if !gone {
-                // An earlier Countlet may have left tabs muted.
+                // An earlier CountLet may have left tabs muted.
                 link::hush_none(relay);
             }
         }
@@ -640,7 +640,7 @@ impl<T: Fn(Report)> Thread<T> {
         }
     }
 
-    /// Everything of today, also from before Countlet was opened.
+    /// Everything of today, also from before CountLet was opened.
     fn count_today(&mut self, t: Now) {
         self.save();
         if self.store.is_none() && self.path.exists() {
@@ -995,7 +995,7 @@ mod tests {
     use crate::usage::store::RunInfo;
     use countlet_core::{settings::Limit, usage::Period};
 
-    /// Such as when Countlet opens with Windows: only the desktop is there, so there is nothing to write.
+    /// Such as when CountLet opens with Windows: only the desktop is there, so there is nothing to write.
     #[test]
     fn earlier_use_counts_even_if_no_app_is_in_front_at_first() {
         let dir = std::env::temp_dir().join(format!("countlet-early-{}", std::process::id()));

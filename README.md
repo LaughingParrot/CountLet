@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="docs/images/hero.png" alt="Countlet: a small timer that stays in view, and an honest look at your screen time" width="100%">
+  <img src="docs/images/hero.png" alt="CountLet: a small timer that stays in view, and an honest look at your screen time" width="100%">
 </p>
 
 <h3 align="center">Know how long. Know where it went.</h3>
 
 <p align="center">
-  Countlet keeps a timer in view while you work, shows where your screen time goes,<br>
+  CountLet keeps a timer in view while you work, shows where your screen time goes,<br>
   and helps you stop when you meant to. Free, open source and entirely on your computer.
 </p>
 
@@ -30,13 +30,13 @@
   <sub>Every page in 74 seconds, without sound</sub>
 </p>
 
-## Why Countlet
+## Why CountLet
 
 | | |
 |---|---|
 | **Always in view, never in the way** | A small pill or disc that fits into the empty part of a title bar. It fades when it would cover your work or a film. |
 | **Honest about your time** | Time by app and by website, limits that you set, and an estimate of your sleep. No scores and no streaks. |
-| **Private by design** | No account, no advertising, no analytics. Countlet doesn't connect to the internet, and tracking is off until you turn it on. |
+| **Private by design** | No account, no advertising, no analytics. CountLet doesn't connect to the internet, and tracking is off until you turn it on. |
 | **Small** | One program of about 15 MB, with no browser engine inside. It installs without administrator rights. |
 
 ## Features
@@ -73,7 +73,7 @@
 
 <img src="docs/images/pause.png" alt="The pause screen over an app and over a website" width="100%">
 
-When a limit is reached, Countlet can notify you or cover that app or website, and make only that one quiet. Nothing is closed unless you choose it. Take 15 more minutes, or lift the limit for today if it is urgent.
+When a limit is reached, CountLet can notify you or cover that app or website, and make only that one quiet. Nothing is closed unless you choose it. Take 15 more minutes, or lift the limit for today if it is urgent.
 
 ### Ask your own AI app
 
@@ -81,18 +81,18 @@ When a limit is reached, Countlet can notify you or cover that app or website, a
 
 ## Install
 
-1. Download `Countlet-Setup.exe` from the [latest release](../../releases/latest).
-2. Open it. Countlet installs for your user account only.
+1. Download `CountLet-Setup.exe` from the [latest release](../../releases/latest).
+2. Open it. CountLet installs for your user account only.
 
-You need Windows 11 on a 64-bit Intel or AMD computer. To remove Countlet, open **Settings > Apps > Installed apps** in Windows and choose **Uninstall**.
+You need Windows 11 on a 64-bit Intel or AMD computer. To remove CountLet, open **Settings > Apps > Installed apps** in Windows and choose **Uninstall**.
 
 **Windows shows a warning?** Releases aren't [signed](docs/CODE_SIGNING.md) yet, so Windows may say that the publisher is unknown. Before you continue, check that your download is the real one. Its SHA-256 must match `SHA256SUMS.txt` in the release:
 
 ```powershell
-Get-FileHash .\Countlet-Setup.exe
+Get-FileHash .\CountLet-Setup.exe
 ```
 
-**Browser extension (optional).** In Countlet, open **Usage tracking**, turn on **Websites** and follow the steps shown there. It is tested with Chrome and Edge, and made for other browsers based on Chromium too. Firefox is experimental.
+**Browser extension (optional).** In CountLet, open **Usage tracking**, turn on **Websites** and follow the steps shown there. It is tested with Chrome and Edge, and made for other browsers based on Chromium too. Firefox is experimental.
 
 ## Controls
 
@@ -110,26 +110,26 @@ Get-FileHash .\Countlet-Setup.exe
 
 You can change or clear both on the **Shortcuts** page, and add your own for Restart, Switch shape and Follow active window.
 
-Drag Countlet to move it. Click its icon next to the clock for the quick panel, or right-click it for all settings.
+Drag CountLet to move it. Click its icon next to the clock for the quick panel, or right-click it for all settings.
 
 ## Questions
 
 <details>
 <summary><b>What does it cost?</b></summary>
 <br>
-Nothing. Countlet is free and open source, with no paid version and no advertising.
+Nothing. CountLet is free and open source, with no paid version and no advertising.
 </details>
 
 <details>
 <summary><b>Can anyone else see my usage?</b></summary>
 <br>
-Countlet sends it to nobody. It is stored on your computer without encryption, so other programs that run under your Windows account could read it. The <a href="PRIVACY.md">privacy policy</a> lists everything that is stored.
+CountLet sends it to nobody. It is stored on your computer without encryption, so other programs that run under your Windows account could read it. The <a href="PRIVACY.md">privacy policy</a> lists everything that is stored.
 </details>
 
 <details>
 <summary><b>An app stays silent after I used the pause screen</b></summary>
 <br>
-If an app at its limit doesn't react to Pause, Countlet mutes it and turns its sound on again afterwards. If that app closed by itself while it was muted, Windows remembers the mute. Open the app while Countlet is running, or right-click the speaker icon next to the clock, open the volume mixer and unmute the app there.
+If an app at its limit doesn't react to Pause, CountLet mutes it and turns its sound on again afterwards. If that app closed by itself while it was muted, Windows remembers the mute. Open the app while CountLet is running, or right-click the speaker icon next to the clock, open the volume mixer and unmute the app there.
 </details>
 
 <details>
@@ -141,21 +141,21 @@ The extension mutes its tabs, and other tabs play on. The video itself isn't pau
 <details>
 <summary><b>Where are my files?</b></summary>
 <br>
-Settings are in <code>%APPDATA%\Countlet</code>. Usage data and the diagnostic log are in <code>%LOCALAPPDATA%\Countlet</code>. The uninstaller asks whether to delete them.
+Settings are in <code>%APPDATA%\CountLet</code>. Usage data and the diagnostic log are in <code>%LOCALAPPDATA%\CountLet</code>. The uninstaller asks whether to delete them.
 </details>
 
 ## For developers
 
-Written in Rust with [Slint](https://slint.dev). [How much it uses](docs/PERFORMANCE.md) is measured on every release. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test Countlet, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) how it works and how it keeps your data safe. Please report security problems as described in [SECURITY.md](SECURITY.md).
+Written in Rust with [Slint](https://slint.dev). [How much it uses](docs/PERFORMANCE.md) is measured on every release. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test CountLet, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) how it works and how it keeps your data safe. Please report security problems as described in [SECURITY.md](SECURITY.md).
 
 ## Code signing policy
 
-[How releases are built, approved and signed](docs/CODE_SIGNING.md). Countlet will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. See also the [privacy policy](PRIVACY.md).
+[How releases are built, approved and signed](docs/CODE_SIGNING.md). CountLet will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. See also the [privacy policy](PRIVACY.md).
 
 ## License
 
-Copyright 2026 Rushil Dharwal. Countlet's own code, icon, pictures and documents are licensed under the [Apache License 2.0](LICENSE).
+Copyright 2026 Rushil Dharwal. CountLet's own code, icon, pictures and documents are licensed under the [Apache License 2.0](LICENSE).
 
 The finished program contains [Slint](https://slint.dev), used under the GNU General Public License 3.0, so the program as a whole is distributed under [that license](LICENSE-GPL). The other libraries keep their own licenses: see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
-Windows is a trademark of Microsoft. Other product names belong to their owners. Countlet is an independent project and is not connected with them. The pictures show made-up data.
+Windows is a trademark of Microsoft. Other product names belong to their owners. CountLet is an independent project and is not connected with them. The pictures show made-up data.

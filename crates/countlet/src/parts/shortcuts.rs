@@ -1,4 +1,4 @@
-//! The shortcuts: which ones Windows gave to Countlet, and recording a new one in the settings window.
+//! The shortcuts: which ones Windows gave to CountLet, and recording a new one in the settings window.
 
 use crate::{
     lists::put,

@@ -1,4 +1,4 @@
-# Contributing to Countlet
+# Contributing to CountLet
 
 Thank you for helping. For anything larger than a small fix, please open an issue first, so we can agree on the design before you spend time on it.
 
@@ -13,7 +13,7 @@ You need Windows 11 and:
 cargo run --release
 ```
 
-The program is `target\release\countlet.exe`. Quit any installed Countlet first: only one can run at a time.
+The program is `target\release\countlet.exe`. Quit any installed CountLet first: only one can run at a time.
 
 ## Test
 
@@ -26,7 +26,7 @@ This takes a few seconds and needs no mouse, no keyboard and no waiting. There a
 
 - **Rules**, beside the code they test, mostly in `countlet-core`.
 - **Scenarios** in `crates/countlet/src/scenarios`. Each one runs the whole app in a process of its own, with made-up time, screens and input, and with its own folders and registry. A week with the computer asleep takes less than a second. `desk.rs` has everything a scenario can do.
-- **The real program** in `crates/countlet/tests/real.rs`: how it starts and ends, and what browsers and AI apps start. These are left out while your own Countlet is open.
+- **The real program** in `crates/countlet/tests/real.rs`: how it starts and ends, and what browsers and AI apps start. These are left out while your own CountLet is open.
 
 A new feature or a fix gets a scenario if a user would notice it. In code that talks to Windows, `pretend!` gives the answer of the pretended Windows. It is not part of the finished program.
 
@@ -48,7 +48,7 @@ This also needs [Inno Setup 6](https://jrsoftware.org/isinfo.php), Python and Gi
 sh installer/build.sh
 ```
 
-It writes `Countlet.exe`, `Countlet-Setup.exe` and `SHA256SUMS.txt` to `dist`. To sign the program, the installer and the uninstaller, tell it how `signtool` finds your certificate:
+It writes `CountLet.exe`, `CountLet-Setup.exe` and `SHA256SUMS.txt` to `dist`. To sign the program, the installer and the uninstaller, tell it how `signtool` finds your certificate:
 
 ```
 COUNTLET_SIGN="/sha1 <thumbprint>" sh installer/build.sh
@@ -61,8 +61,8 @@ After a library was added or updated, run `python installer/notices.py`, so its 
 ## Principles
 
 - **Private.** No connection to the internet. Nothing is recorded unless the user turned it on. Window titles, file names and page addresses are never saved.
-- **Light.** Countlet waits for events instead of asking again and again. A timer that runs all the time needs a good reason.
+- **Light.** CountLet waits for events instead of asking again and again. A timer that runs all the time needs a good reason.
 - **Honest.** A failure is shown in plain words. Estimates are called estimates.
 - **Tested.** Rules belong in `countlet-core`, where they can be tested without Windows. A fix comes with a test that failed before.
 
-By contributing, you agree that your work is licensed under the [Apache License 2.0](LICENSE), like the rest of Countlet.
+By contributing, you agree that your work is licensed under the [Apache License 2.0](LICENSE), like the rest of CountLet.

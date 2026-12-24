@@ -1,4 +1,4 @@
-//! Opening Countlet when the user signs in, through their own `Run` list.
+//! Opening CountLet when the user signs in, through their own `Run` list.
 
 use crate::diag;
 use countlet_core::health::Problem;
@@ -14,9 +14,9 @@ use windows::{
 const RUN: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 /// Where Windows notes that the user switched an entry off in Task Manager.
 const APPROVED: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run");
-const NAME: PCWSTR = w!("Countlet");
+const NAME: PCWSTR = w!("CountLet");
 
-/// Whether Windows will open this copy of Countlet.
+/// Whether Windows will open this copy of CountLet.
 pub fn is_on() -> bool {
     std::env::current_exe().is_ok_and(|exe| is_on_in(RUN, APPROVED, &exe))
 }
@@ -30,7 +30,7 @@ pub fn set(on: bool) -> Result<()> {
     set_in(RUN, APPROVED, &std::env::current_exe()?, on)
 }
 
-/// After Countlet has been moved, the entry still names the old place. This corrects it.
+/// After CountLet has been moved, the entry still names the old place. This corrects it.
 pub fn repair() {
     if let Ok(exe) = std::env::current_exe() {
         repair_in(RUN, APPROVED, &exe);
@@ -90,10 +90,10 @@ mod tests {
 
     #[test]
     fn follows_the_registry() {
-        let base = format!("Software\\Countlet-test-{}", std::process::id());
+        let base = format!("Software\\CountLet-test-{}", std::process::id());
         let (run, approved) = (HSTRING::from(format!("{base}\\Run")), HSTRING::from(format!("{base}\\Approved")));
         let (r, a) = (PCWSTR(run.as_ptr()), PCWSTR(approved.as_ptr()));
-        let (here, moved) = (std::env::current_exe().unwrap(), PathBuf::from("C:\\gone\\Countlet.exe"));
+        let (here, moved) = (std::env::current_exe().unwrap(), PathBuf::from("C:\\gone\\CountLet.exe"));
         let is_on_in = |r, a| super::is_on_in(r, a, &here);
         let set_in = |r, a, on| super::set_in(r, a, &here, on);
         let before = is_on_in(r, a);

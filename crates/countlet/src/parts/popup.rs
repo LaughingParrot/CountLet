@@ -1,4 +1,4 @@
-//! What all windows of Countlet have in common when they open and close.
+//! What all windows of CountLet have in common when they open and close.
 
 use crate::win::window;
 use slint::{winit_030::WinitWindowAccessor, ComponentHandle, PhysicalPosition, Timer};

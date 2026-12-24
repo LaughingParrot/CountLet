@@ -21,9 +21,9 @@ use std::{
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 const LOG: &str = "countlet.log";
-/// Written while Countlet breaks down.
+/// Written while CountLet breaks down.
 pub const CRASH: &str = "crash.txt";
-/// There as long as Countlet is open.
+/// There as long as CountLet is open.
 const OPEN: &str = "open.txt";
 /// A failure that repeats is written each time at first, and then only now and then.
 const ALWAYS: u32 = 5;
@@ -56,7 +56,7 @@ impl Diag {
     fn write(&self, what: What) {
         let e = Entry { time: time_text(clock::utc()), version: VERSION.into(), what };
         let _ = fs::create_dir_all(&self.folder);
-        // One piece, because other processes of Countlet write here too.
+        // One piece, because other processes of CountLet write here too.
         let file = fs::OpenOptions::new().create(true).append(true).open(self.folder.join(LOG));
         let _ = file.and_then(|mut f| f.write_all(format!("{e}\r\n").as_bytes()));
     }
@@ -76,7 +76,7 @@ impl Diag {
         Ok(())
     }
 
-    /// What is known about the last time, if Countlet crashed then. `booted` is when Windows was started.
+    /// What is known about the last time, if CountLet crashed then. `booted` is when Windows was started.
     fn last_end(&self, booted: i64) -> Option<Crash> {
         let read = |name| fs::read(self.folder.join(name)).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
         let open = read(OPEN);
@@ -89,7 +89,7 @@ impl Diag {
         }
         let last = Crash::parse(&open?);
         self.write(What::NotClosed);
-        // The computer lost power, or was reset. That says nothing about Countlet.
+        // The computer lost power, or was reset. That says nothing about CountLet.
         last.filter(|c| c.at > booted)
     }
 
@@ -111,7 +111,7 @@ impl Diag {
         tell
     }
 
-    /// What other processes of Countlet, for AI apps and browsers, have written.
+    /// What other processes of CountLet, for AI apps and browsers, have written.
     fn hear_others(&mut self) {
         let entries = self.entries();
         for p in [Problem::AiRead, Problem::LinkRelay] {
@@ -147,7 +147,7 @@ pub fn start_beside(folder: &Path) {
     *STATE.lock().unwrap_or_else(PoisonError::into_inner) = Some(Diag::new(folder));
 }
 
-/// Countlet closes as it should.
+/// CountLet closes as it should.
 pub fn end() {
     with(|d| {
         d.write(What::Closed);

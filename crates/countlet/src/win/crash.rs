@@ -1,4 +1,4 @@
-//! Writes a short note when Countlet breaks down, for the next start, and ends it at once. A broken
+//! Writes a short note when CountLet breaks down, for the next start, and ends it at once. A broken
 //! program must not stay on screen, so a copy of its own tells the user.
 
 use super::clock;
@@ -30,7 +30,7 @@ use windows::{
 
 /// Starts the copy that tells the user.
 pub const TELL: &str = "--closed-unexpectedly";
-/// How a broken Countlet ends.
+/// How a broken CountLet ends.
 const BROKEN: u32 = 70;
 
 /// Made in good time, because a broken program cannot ask for memory.
@@ -44,11 +44,11 @@ static TOLD: AtomicBool = AtomicBool::new(false);
 pub fn tell_user() {
     let Ok(exe) = std::env::current_exe() else { return };
     let file: Vec<u16> = exe.as_os_str().encode_wide().chain([0]).collect();
-    let command = format!("Countlet {TELL}\0").encode_utf16().collect();
+    let command = format!("CountLet {TELL}\0").encode_utf16().collect();
     let _ = TELLER.set((file, command));
 }
 
-/// Ends this process now. Its windows go with it, and Countlet can be opened again.
+/// Ends this process now. Its windows go with it, and CountLet can be opened again.
 fn end_now() -> ! {
     unsafe {
         if TOLD.swap(true, Ordering::Relaxed) {

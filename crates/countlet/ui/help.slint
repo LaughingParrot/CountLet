@@ -39,7 +39,7 @@ export component Help inherits Page {
     Row {
         y: 168px;
         name: "Suggest an idea";
-        detail: "Tell us what would make Countlet better";
+        detail: "Tell us what would make CountLet better";
         TextButton { x: parent.width - self.width; y: 15px; text: "Suggest"; clicked => { Live.start-report(2); } }
     }
     Row {
@@ -224,7 +224,7 @@ export component Report inherits Rectangle {
                 y: 104px + warning;
                 width: parent.width - 48px;
                 height: technical ? 70px : 150px;
-                hint: Live.report-kind == 1 ? "For example: I had just turned on usage tracking" : Live.report-kind == 2 ? "What should Countlet do, and how would it help you?" : "Your skills, and the part you would like to work on";
+                hint: Live.report-kind == 1 ? "For example: I had just turned on usage tracking" : Live.report-kind == 2 ? "What should CountLet do, and how would it help you?" : "Your skills, and the part you would like to work on";
                 edited => { is-changed = true; }
             }
             Label { x: 24px; y: 184px + warning; visible: technical; text: "Report"; font-size: 13px; strong: true; }

@@ -1,4 +1,4 @@
-//! How the parts of Countlet reach each other without knowing each other.
+//! How the parts of CountLet reach each other without knowing each other.
 
 use std::{
     cell::RefCell,

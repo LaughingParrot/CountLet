@@ -600,7 +600,7 @@ impl Settings {
         (s, false)
     }
 
-    /// For another process of Countlet, which must not touch the file. Without a readable one,
+    /// For another process of CountLet, which must not touch the file. Without a readable one,
     /// everything that needs consent is off.
     pub fn peek(path: &Path) -> Settings {
         let read = read_patiently(path).ok().and_then(|b| serde_json::from_slice::<Settings>(&b).ok());
@@ -971,7 +971,7 @@ mod tests {
         assert_eq!(own("{}").own_sound, None);
     }
 
-    /// No file, however broken, may stop Countlet from starting or give values it cannot use.
+    /// No file, however broken, may stop CountLet from starting or give values it cannot use.
     #[test]
     fn a_thousand_broken_files_load_safely() {
         let good = serde_json::to_string(&Settings { position: Some((5, 5)), ..Default::default() }).unwrap();

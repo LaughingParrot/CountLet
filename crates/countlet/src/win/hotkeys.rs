@@ -11,7 +11,7 @@ pub struct Taken;
 /// Presses arrive at the given window as `WM_HOTKEY` with an id for [`Hotkeys::command`].
 pub struct Hotkeys {
     window: Option<HWND>,
-    /// The id, the keys, and whether Windows really gave them to Countlet.
+    /// The id, the keys, and whether Windows really gave them to CountLet.
     active: BTreeMap<Command, (i32, Hotkey, bool)>,
     next_id: i32,
 }

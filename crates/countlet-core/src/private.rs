@@ -27,7 +27,7 @@ pub struct Removed {
     pub numbers: u32,
 }
 
-/// Endings of files that Countlet itself is made of. Such names say nothing about the user.
+/// Endings of files that CountLet itself is made of. Such names say nothing about the user.
 const OWN_ENDS: [&str; 9] = ["rs", "slint", "db", "json", "wav", "log", "dll", "txt", "js"];
 const OWN_FILES: [&str; 8] = [
     "countlet.exe", "usage.db", "settings.json", "countlet.log", "crash.txt", "own-sound.wav", "manifest.json", "countlet-setup.exe",
@@ -200,10 +200,10 @@ mod tests {
             (r"no file C:\Users\maria\My Docs\plan b.txt", "no file [folder removed]"),
             (r#"open "C:\Users\maria\Q3 (new), final.txt" now"#, r#"open "[folder removed]" now"#),
             (r"open 'c:\\Users\\maria\\Q3, final.txt' now", "open '[folder removed]' now"),
-            (r"C:\Users\maria\AppData\Local\Countlet\usage.db: denied", r"[folder removed]\usage.db: denied"),
+            (r"C:\Users\maria\AppData\Local\CountLet\usage.db: denied", r"[folder removed]\usage.db: denied"),
             (r"at D:/work/secret, then", "at [folder removed], then"),
             (r"\\server\share\x and more", "[folder removed]"),
-            (r"%APPDATA%\Countlet", "[folder removed]"),
+            (r"%APPDATA%\CountLet", "[folder removed]"),
             ("Hi, I am MARIA on desk-77", "Hi, I am [name removed] on [name removed]"),
             ("maria2000 and Al, but also Always", "[name removed]2000 and [name removed], but also Always"),
             ("write to maria.x@mail.example.", "write to [email removed]."),
@@ -237,7 +237,7 @@ mod tests {
             r"crates\countlet\src\app.rs:120:9: index out of bounds",
             "fault C0000005 at countlet.exe+1A2B3C",
             "2026-12-23 14:41:07  0.1.0  USAGE-SAVE  failed  10",
-            "Countlet 0.1.0, Windows 11, build 26300",
+            "CountLet 0.1.0, Windows 11, build 26300",
             "2026-12-23 14:41:07  0.1.0  SETTINGS-SAVE  failed  -2147024891",
             "panicked at core::slice::index: index 12 of std::vec::Vec, 0x800706BA",
             "about 1234567890 ms on 2026-12-23 at 14 h",

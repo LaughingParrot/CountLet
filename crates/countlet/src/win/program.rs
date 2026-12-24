@@ -32,7 +32,7 @@ use windows::{
     },
 };
 
-/// Names Countlet gives to things that are not programs of their own.
+/// Names CountLet gives to things that are not programs of their own.
 pub const DESKTOP: &str = "desktop";
 const UNKNOWN: &str = "unknown";
 const LONGEST_NAME: usize = 80;
@@ -236,7 +236,7 @@ pub struct Listed {
     pub parent: u32,
 }
 
-/// Every running program, including those Windows does not let Countlet open.
+/// Every running program, including those Windows does not let CountLet open.
 pub fn all() -> HashMap<u32, Listed> {
     let mut found = HashMap::new();
     unsafe {

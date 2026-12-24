@@ -1,5 +1,5 @@
 //! The pause screen: a cover over an app or website at its limit. It lies directly above that window, so other apps,
-//! the dialogs of the app and Countlet's own windows stay free.
+//! the dialogs of the app and CountLet's own windows stay free.
 
 use super::popup;
 use crate::{

@@ -138,7 +138,7 @@ fn crash(d: &Desk, why: &str) {
     write(&d.local().join("Logs").join(diag::CRASH), Crash { version: "1.0.0".into(), at: d.win.utc(), why: why.into() }.text());
 }
 
-const CARD: &str = "Countlet closed unexpectedly";
+const CARD: &str = "CountLet closed unexpectedly";
 
 scenario!(a_crash_is_asked_about_once_a_day, closed |d| {
     crash(d, "src/a.rs:1:2: index 7 is out of range (thread main)");

@@ -21,14 +21,14 @@ const FIRST_LOOK: Duration = Duration::from_secs(4);
 /// While something fills the screen, or another card is open.
 const LATER: Duration = Duration::from_secs(30);
 const FAILURE_TIME: Duration = Duration::from_secs(20);
-/// Countlet may open while nobody is at the computer.
+/// CountLet may open while nobody is at the computer.
 const CRASH_TIME: Duration = Duration::from_secs(600);
 const HELP_PAGE: i32 = 8;
 const SHORTCUTS_PAGE: i32 = 2;
 const USAGE_PAGE: i32 = 4;
 
 pub const CRASH_CARD: [&str; 4] = [
-    "Countlet closed unexpectedly",
+    "CountLet closed unexpectedly",
     "A crash report is ready. Would you like to send it to the developer?",
     "Don't send",
     "Review report",
@@ -66,7 +66,7 @@ impl Failures {
         })
     }
 
-    /// After Countlet has opened. `last` is how it ended before, if it crashed.
+    /// After CountLet has opened. `last` is how it ended before, if it crashed.
     pub fn start(&self, last: Option<Crash>) {
         if let Some(c) = last {
             let now = clock::utc();

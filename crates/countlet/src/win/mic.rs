@@ -49,7 +49,7 @@ impl Drop for Key {
     }
 }
 
-/// Which app it is stays unknown to the rest of Countlet.
+/// Which app it is stays unknown to the rest of CountLet.
 pub fn is_in_use() -> bool {
     in_use_below(HKEY_CURRENT_USER, APPS)
 }
@@ -70,7 +70,7 @@ mod tests {
 
     #[test]
     fn a_microphone_in_use_is_found() {
-        let name = format!("Software\\CountletTest-mic-{}", std::process::id());
+        let name = format!("Software\\CountLetTest-mic-{}", std::process::id());
         let root = HSTRING::from(&name);
         let set = |app: &str, start: u64, stop: u64| {
             let key = HSTRING::from(format!("{name}\\{app}"));

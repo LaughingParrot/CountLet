@@ -169,7 +169,7 @@ impl SleepPage {
         if self.is_on() || self.views.settings_in_view().is_none() {
             return;
         }
-        let detail = "Countlet no longer looks at your nights. You can also delete the times you entered.";
+        let detail = "CountLet no longer looks at your nights. You can also delete the times you entered.";
         let q = Question::new("Delete the nights you corrected?", detail, "Delete").or("Keep");
         self.questions.ask(q, self.me.call(|p| p.tracking.ask(Ask::ForgetNights)));
     }
@@ -218,7 +218,7 @@ impl Page for SleepPage {
         let plan = h.sleep.schedule();
         let sleep = length(i64::from(plan.length()) * 60_000);
         let sleep = match (h.sleep.on, plan.length() < 7 * 60) {
-            (false, _) => "Off. Countlet doesn't look at your nights".into(),
+            (false, _) => "Off. CountLet doesn't look at your nights".into(),
             (true, true) => format!("{sleep}. Most adults need 7 hours or more"),
             (true, false) => format!("{sleep} between bedtime and wake time"),
         };

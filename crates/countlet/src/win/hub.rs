@@ -25,13 +25,13 @@ pub enum News {
     Overdue,
     /// A right click on the tray icon.
     TrayRightClick,
-    /// Someone opened Countlet again.
+    /// Someone opened CountLet again.
     OpenedAgain,
     /// A key pressed while recording a shortcut.
     Key(Hotkey),
     /// The name of the file the user chose, nothing if they cancelled, or why it cannot be used.
     OwnSound(Result<Option<String>, &'static str>),
-    /// The user signs out or Windows shuts down. Given at once, because Countlet ends right after it.
+    /// The user signs out or Windows shuts down. Given at once, because CountLet ends right after it.
     Ending,
     /// Something failed that the user should know about.
     Failure,
@@ -55,7 +55,7 @@ pub enum News {
     Bar(super::bars::Found),
 }
 
-pub const CLASS: PCWSTR = w!("CountletHub");
+pub const CLASS: PCWSTR = w!("CountLetHub");
 pub const OPENED_AGAIN: u32 = WM_APP + 1;
 
 type Listener = Rc<dyn Fn(News)>;
@@ -111,7 +111,7 @@ pub fn tell(news: News) {
     });
 }
 
-/// Draws whatever has changed in Countlet's windows, without waiting for the event loop.
+/// Draws whatever has changed in CountLet's windows, without waiting for the event loop.
 fn draw_all() {
     unsafe extern "system" fn draw(h: HWND, _: LPARAM) -> BOOL {
         unsafe {
@@ -151,7 +151,7 @@ unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
             draw_all();
             let _ = slint::invoke_from_event_loop(|| {});
         }
-        // Sent to every window by programs that want Countlet to end, such as an installer.
+        // Sent to every window by programs that want CountLet to end, such as an installer.
         WM_CLOSE => {
             let _ = slint::quit_event_loop();
         }

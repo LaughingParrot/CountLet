@@ -1,4 +1,4 @@
-"""Writes THIRD-PARTY-NOTICES.txt: the licences of everything that is inside Countlet.exe and its installer.
+"""Writes THIRD-PARTY-NOTICES.txt: the licences of everything that is inside CountLet.exe and its installer.
 
 Run it after a library is added or updated:  python installer/notices.py
 With --check it changes nothing and fails if the file is out of date. Needs Rust and Inno Setup 6.
@@ -105,7 +105,7 @@ def standard_library():
     page = re.sub(r"(?i)<(/p|/h\d|/li|/pre|br|/summary|/div)[^>]*>", "\n", page)
     page = html.unescape(re.sub(r"<[^>]+>", "", page))
     text = re.sub(r"\n\s*\n\s*\n+", "\n\n", "\n".join(line.rstrip() for line in page.splitlines())).strip()
-    # It lists the libraries for every system. Only those that Rust has for Windows can be in Countlet.
+    # It lists the libraries for every system. Only those that Rust has for Windows can be in CountLet.
     own, *others = text.split("\U0001F4E6 ")
     here = {re.sub(r"^lib(.*)-[0-9a-f]+\.rlib$", r"\1", f) for f in os.listdir(os.path.join(root, "lib", "rustlib", TARGET, "lib"))}
     kept = [o.strip() for o in others if re.sub(r"-\d+\.\d+.*", "", o.split()[0]).replace("-", "_") in here]
@@ -125,8 +125,8 @@ def build():
         names, bodies = texts(p)
         for body in bodies:
             groups.setdefault(body, []).append(f"{p['name']} {p['version']}  ({' and '.join(names)})\n    {p['repository'] or 'https://crates.io/crates/' + p['name']}")
-    out = ["Countlet - third-party notices", "", "Countlet contains the software listed here. Each part belongs to its authors and is used under the licence",
-           "shown with it. These licences do not cover Countlet's own code.", "",
+    out = ["CountLet - third-party notices", "", "CountLet contains the software listed here. Each part belongs to its authors and is used under the licence",
+           "shown with it. These licences do not cover CountLet's own code.", "",
            "The user interface is made with Slint (https://slint.dev), used under the GNU General Public License,",
            "version 3. The program as a whole is therefore distributed under the terms of that license.", ""]
     for body, users in groups.items():

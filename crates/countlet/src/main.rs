@@ -46,12 +46,12 @@ fn settings_in(folder: Option<PathBuf>) -> PathBuf {
     countlet_folder(folder).join("settings.json")
 }
 
-/// Without a usable folder, for example an empty one, files must not land wherever Countlet was started.
+/// Without a usable folder, for example an empty one, files must not land wherever CountLet was started.
 fn countlet_folder(base: Option<PathBuf>) -> PathBuf {
-    base.filter(|f| f.is_absolute()).unwrap_or_else(std::env::temp_dir).join("Countlet")
+    base.filter(|f| f.is_absolute()).unwrap_or_else(std::env::temp_dir).join("CountLet")
 }
 
-/// Libraries that Windows loads later on also come only from its own folder, not from beside Countlet.
+/// Libraries that Windows loads later on also come only from its own folder, not from beside CountLet.
 fn trust_only_windows() {
     use windows::Win32::System::LibraryLoader::{SetDefaultDllDirectories, LOAD_LIBRARY_SEARCH_SYSTEM32, LOAD_LIBRARY_SEARCH_USER_DIRS};
     let _ = unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_USER_DIRS) };
@@ -75,7 +75,7 @@ fn main() {
     }
     if args.first().is_some_and(|a| a == win::crash::TELL) {
         let next = "When you open it again, you can review and send a crash report.";
-        return win::window::report_failure("Countlet closed unexpectedly.", next);
+        return win::window::report_failure("CountLet closed unexpectedly.", next);
     }
     // For the installer.
     let browser = usage_path().with_file_name("Browser");
@@ -94,7 +94,7 @@ fn main() {
     report_crashes();
     if let Err(e) = run(last) {
         diag::failed(Problem::Start, 0);
-        win::window::report_failure("Countlet couldn't start.", &e.to_string());
+        win::window::report_failure("CountLet couldn't start.", &e.to_string());
     }
     diag::end();
 }
@@ -135,7 +135,7 @@ mod tests {
 
     #[test]
     fn settings_never_depend_on_the_current_folder() {
-        assert_eq!(settings_in(Some("C:\\data".into())), PathBuf::from("C:\\data\\Countlet\\settings.json"));
+        assert_eq!(settings_in(Some("C:\\data".into())), PathBuf::from("C:\\data\\CountLet\\settings.json"));
         for bad in [None, Some(""), Some("data"), Some("\\data")] {
             let path = settings_in(bad.map(PathBuf::from));
             assert!(path.starts_with(std::env::temp_dir()), "{bad:?} gave {path:?}");

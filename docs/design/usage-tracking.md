@@ -4,7 +4,7 @@ Status: approved by the user on 2026-12-23.
 
 ## 1. Purpose
 
-Countlet can show how time on the computer is spent: which app was in front, for how long, and how many times the user came to it. If the user wants, an AI app on the same computer can read this and suggest better screen habits.
+CountLet can show how time on the computer is spent: which app was in front, for how long, and how many times the user came to it. If the user wants, an AI app on the same computer can read this and suggest better screen habits.
 
 **Goals:** an exact timeline, almost no cost while running, and every kind of private detail left to the user's choice.
 
@@ -25,9 +25,9 @@ Countlet can show how time on the computer is spent: which app was in front, for
 |---|---|
 | App name | The program's file name and its display name, such as `chrome.exe` and Google Chrome. Never its folder, which can contain the Windows user name |
 | Opened and closed | The program's start and end, only for apps that came to the front at least once. Background programs are never recorded. An app that stays in the tray after its window is closed counts as open until it ends |
-| Each time in front | From, until, and why it ended: switched, closed, away, locked, sleep, paused, tracking turned off, Countlet closed |
+| Each time in front | From, until, and why it ended: switched, closed, away, locked, sleep, paused, tracking turned off, CountLet closed |
 | Away time | No mouse or keyboard for 5 minutes (can be changed), counted from the last input. Not while the app in front plays sound, so watching a video is not away. The return is noticed within 10 seconds |
-| Lock and sleep | When the computer was locked and unlocked, and when it went to sleep and woke up. No app gets time in between. If Countlet ended meanwhile, the end is not known |
+| Lock and sleep | When the computer was locked and unlocked, and when it went to sleep and woke up. No app gets time in between. If CountLet ended meanwhile, the end is not known |
 
 **Visits** is how many times the user came to an app. Visits, returns and the time between them are worked out from this, not saved twice, and there is no option for them. Mouse clicks are never counted. Coming back to the same app after being away, locked or asleep, or after a pause, is not a new visit.
 
@@ -35,7 +35,7 @@ Moving between two windows of the same app is not a visit. The taskbar, the Star
 
 ### Inside an app: only through extensions
 
-Decided on 2026-12-23: Countlet itself records apps, not what is open in them. It never reads window titles or looks for documents. Files, pages and sites are the work of extensions made for one program each. The browser extension is the first. Others, such as one for a PDF reader, can follow.
+Decided on 2026-12-23: CountLet itself records apps, not what is open in them. It never reads window titles or looks for documents. Files, pages and sites are the work of extensions made for one program each. The browser extension is the first. Others, such as one for a PDF reader, can follow.
 
 ### Optional details
 
@@ -47,7 +47,7 @@ Each has its own switch. All are off at first, and turning one on shows its warn
 | Private windows | That a private or unknown browser window was in front, and for how long. **Never its site**, even when Websites is on | "This records that you used private browsing, and when." |
 
 Rules:
-- If Countlet cannot tell whether a browser window is private, it saves it as "private or unknown", without a site. That is decided after the extension has not seen the window for 1 second, and counts from the moment the window came to the front.
+- If CountLet cannot tell whether a browser window is private, it saves it as "private or unknown", without a site. That is decided after the extension has not seen the window for 1 second, and counts from the moment the window came to the front.
 - Turning an option off stops it at once and offers to delete what it saved.
 - Never saved, with no option for it: mouse clicks, typing, passwords, clipboard, screen pictures, the contents of pages, files or messages.
 
@@ -62,11 +62,11 @@ Rules:
 
 ## 4. Data
 
-- SQLite, one file in `%LOCALAPPDATA%\Countlet`, using the copy included in Windows (`winsqlite3.dll`). Measured: this adds about 15 KB to the program, against 1.7 MB for building SQLite in, and it is loaded only when tracking is used.
+- SQLite, one file in `%LOCALAPPDATA%\CountLet`, using the copy included in Windows (`winsqlite3.dll`). Measured: this adds about 15 KB to the program, against 1.7 MB for building SQLite in, and it is loaded only when tracking is used.
 - Kept in memory and written about once a minute, and at pause, lock, sleep and quit. A crash loses at most the last minute.
 - **Keep data for:** the user types any number of days, months or years, or chooses forever. One year at first. Older rows are deleted automatically. A shorter time asks first, because it deletes data at once.
 - **Delete all data** empties and removes the file. Deleted rows are overwritten in the file, not only marked as free. An SSD or a backup may still hold older copies.
-- Names of excepted apps are kept in the settings file, because Countlet must recognise them. They are never in the database.
+- Names of excepted apps are kept in the settings file, because CountLet must recognise them. They are never in the database.
 - Not encrypted. Any program running as the same Windows user could read it, and could usually also get the key. The page says this plainly.
 
 | Table | Columns |
@@ -83,7 +83,7 @@ Measured with made-up data: 500 switches a day take 4 MB a year and 2,000 take 1
 ## 5. AI access
 
 - A separate switch, **off** at first, with this warning: "Most AI apps run in the cloud. What the AI reads leaves this computer."
-- Works through MCP: the AI app starts `Countlet.exe --mcp`, which has no window, opens no network port, and ends with the AI app.
+- Works through MCP: the AI app starts `CountLet.exe --mcp`, which has no window, opens no network port, and ends with the AI app.
 - The AI can read the full timeline and change nothing: the database is opened read-only.
 - **Optional details are shared only if the user also ticks them for the AI**, one by one. Saving websites does not by itself show them to the AI.
 - For screen-time guidance it also offers ready answers: time per app and per day, longest stretch without a break, use late at night, and number of visits per hour. These are facts from the timeline. Advice comes from the AI and is not medical advice.
@@ -126,17 +126,17 @@ The rings are read on the usage thread and refreshed only while they are visible
 
 A small extension for Chrome, Edge, Brave and other Chromium browsers, and one for Firefox. The user installs it only if they want Websites.
 
-- It tells Countlet the site of the tab in front, through the browser's own link to programs on the same computer (native messaging). It opens no network connection.
+- It tells CountLet the site of the tab in front, through the browser's own link to programs on the same computer (native messaging). It opens no network connection.
 - **In:** the site's tab is the active tab of the browser window in front. **Out:** another site, another tab, leaving the browser, away, lock, sleep or closing. Tabs in the background are not counted.
 - For each site this gives every in and out time, and from them the **total time** and the **number of visits** to it. Moving between pages of the same site is not a visit. Coming back from another site or app is.
 - The browser shows its own permission question. It may say that the extension can read browsing history, because browsers have no smaller permission for knowing the site.
-- The browser starts `Countlet.exe` once more as a link without a window. It hands the site to the running Countlet by a window message. If Countlet is not running, the link waits.
-- Countlet asks the extension each time a browser window comes to the front, because browsers do not always report that. An earlier answer is never used for another window.
-- Browsers can start Countlet only while Websites or Private windows is on. Otherwise its entry in the browser's part of the registry is removed.
+- The browser starts `CountLet.exe` once more as a link without a window. It hands the site to the running CountLet by a window message. If CountLet is not running, the link waits.
+- CountLet asks the extension each time a browser window comes to the front, because browsers do not always report that. An earlier answer is never used for another window.
+- Browsers can start CountLet only while Websites or Private windows is on. Otherwise its entry in the browser's part of the registry is removed.
 - Only the site is passed on. The extension drops the rest of the address before sending anything.
 - Browsers keep extensions out of private windows unless the user allows them. Without that, the time is saved as "private or unknown".
-- Without the extension Countlet saves only the browser's name, as for any other app.
-- Installing: for now loaded by hand from a folder that Countlet writes ("Load unpacked" in Chromium browsers). The browser stores review extensions, and Chrome asks a one-time developer fee. Firefox forgets an extension loaded by hand when it closes, until Mozilla has signed it.
+- Without the extension CountLet saves only the browser's name, as for any other app.
+- Installing: for now loaded by hand from a folder that CountLet writes ("Load unpacked" in Chromium browsers). The browser stores review extensions, and Chrome asks a one-time developer fee. Firefox forgets an extension loaded by hand when it closes, until Mozilla has signed it.
 
 ## 8. How it works
 

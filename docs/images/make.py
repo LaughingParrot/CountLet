@@ -82,7 +82,7 @@ def hero():
     g = paper(1600, 900)
     icon = Image.open(ROOT / "crates/countlet/assets/countlet.png").convert("RGBA").resize((104, 104), Image.LANCZOS)
     g.paste(icon, (90, 176), icon)
-    write(g, 90, 300, "Countlet", 92, strong=True)
+    write(g, 90, 300, "CountLet", 92, strong=True)
     write(g, 94, 424, "A small timer that stays in view,", 34)
     write(g, 94, 468, "and an honest look at your screen time.", 34)
     write(g, 94, 538, "Windows 11  ·  No account  ·  No internet connection", 23, SOFT)

@@ -9,7 +9,7 @@ Help the user notice long screen time and late nights, without interrupting them
 | Setting | At first | Behaviour |
 |---|---|---|
 | Health reminders | Off | Turns on usage tracking, after telling the user |
-| Break reminder | Off, 50 min | Counts use without a break. 5 minutes away starts it over. "Start break" runs a 5-minute Countlet timer, unless a timer is running already; "In 10 minutes" repeats it |
+| Break reminder | Off, 50 min | Counts use without a break. 5 minutes away starts it over. "Start break" runs a 5-minute CountLet timer, unless a timer is running already; "In 10 minutes" repeats it |
 | Regular reminder | Off, 30 min | 5 seconds to 12 hours. Each time this much is spent in one app today, a pill like the widget opens in the middle near the top of that app, says "Spent 20 minutes", then "Spent 40 minutes", and leaves after about 3 seconds. It names no app, makes no sound and lets clicks through. A browser counts as one app. The allow list uses the exclusion rule editor |
 | Time limits | None | Per app or website and day. One notice at the limit, "15 more minutes" gives another, "Unlimited for today" lifts it until midnight. Or a pause screen instead, see below. Never closes anything by itself |
 | Do not disturb | Full screen and calls on | Also: for 1 hour, until tomorrow, quiet apps (rules) |
@@ -20,13 +20,13 @@ A call means that an app uses the microphone. Windows keeps that in the registry
 
 ### Pause screen
 Approved and built on 24 December 2026. Picture: `docs/images/pause.png`. Chosen for each limit, "Notify me" is the usual one.
-- Covers the window of the app below its title bar, or the page of a website below the tabs. Lies directly above that window: other apps, dialogs of the app and Countlet's own windows stay free. It is there only while the app or website is in front, and moves with it.
+- Covers the window of the app below its title bar, or the page of a website below the tabs. Lies directly above that window: other apps, dialogs of the app and CountLet's own windows stay free. It is there only while the app or website is in front, and moves with it.
 - "15 more minutes" of use, then it comes back. "Close app" asks the app to close as its own button does. "Unlimited for today" is saved in the settings, so it also holds after a restart; "Restore limit" on the page takes it back.
 - The first time it waits for a pause like a notice, at most 3 minutes. After that it is there at once.
 - Do not disturb holds it back, and lifts it within a minute when a call begins.
 - It takes no keyboard. The app goes on below: keys reach it, and its time counts.
 - What the covered app plays is paused, and nothing else. Windows tells which app plays. It is looked at every 2 seconds while the pause screen is up.
-- An app that plays on is muted. It stays muted while the user is in another app, and gets its sound back when it may be used again, when it is closed with "Close app", when Countlet closes, and after a crash at the next start. An app closed in another way while muted is unmuted the next time it is used with Countlet open. What the user has muted stays muted.
+- An app that plays on is muted. It stays muted while the user is in another app, and gets its sound back when it may be used again, when it is closed with "Close app", when CountLet closes, and after a crash at the next start. An app closed in another way while muted is unmuted the next time it is used with CountLet open. What the user has muted stays muted.
 - Websites are controlled only through the browser extension (1.1.0), never through Windows (decided 24 December 2026). It mutes the tabs of that website that make sound, at once. Pausing them would need permission to change the page.
 - Paused media stays paused until the user plays it.
 - A browser related to Chrome tells where its page is. For others a usual height of tabs is assumed.
@@ -44,9 +44,9 @@ One table in the usage database, `night`, with only the nights that the user cor
 Turning usage tracking off turns reminders and the sleep schedule off too.
 
 ## Notifications
-Rule: what is still useful later goes to the Windows notification center, what matters only now is shown by Countlet.
-- Windows: limits, reminders, bedtime, a finished timer that was missed in full screen, a failed component, a crash report. Silent. Windows keeps them for up to 12 hours, and Countlet removes them when it closes.
-- Countlet: the regular reminder, timer finished, full-screen question, short confirmations, questions before deleting.
+Rule: what is still useful later goes to the Windows notification center, what matters only now is shown by CountLet.
+- Windows: limits, reminders, bedtime, a finished timer that was missed in full screen, a failed component, a crash report. Silent. Windows keeps them for up to 12 hours, and CountLet removes them when it closes.
+- CountLet: the regular reminder, timer finished, full-screen question, short confirmations, questions before deleting.
 Needs an app ID in the registry of the user, which the installer makes. Without it (portable use), the present card is used.
 
 ## Footprint

@@ -6,7 +6,7 @@ Please don't open a public issue. On the page of this repository, choose **Secur
 
 Only the latest release gets fixes.
 
-## What Countlet does to stay safe
+## What CountLet does to stay safe
 
 - It opens no network connection and no port. The browser extension and AI apps reach it only through programs on the same computer.
 - It needs no administrator rights and installs for one user.

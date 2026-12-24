@@ -77,7 +77,7 @@ fn allow(which: &Details) -> Question {
     match which {
         Details::Private => Question::new(
             "Track private browsing time?",
-            "Countlet records when a private window is in use, but never which website.",
+            "CountLet records when a private window is in use, but never which website.",
             "Track",
         ),
         Details::Sites => Question::new(
@@ -94,7 +94,7 @@ fn delete_details(which: &Details) -> Question {
         Details::Sites => ("Delete saved websites?", "websites"),
         Details::Private => ("Delete saved private browsing time?", "private browsing time"),
     };
-    let detail = format!("Countlet no longer saves {what}. You can also delete what it saved before.");
+    let detail = format!("CountLet no longer saves {what}. You can also delete what it saved before.");
     Question::new(title, &detail, "Delete").or("Keep")
 }
 
@@ -179,7 +179,7 @@ impl UsagePage {
 
     fn connect_details(&self, l: &Live<'_>) {
         // Shown without the user name, for whoever shares a picture of this window. Copying gives the real path.
-        l.set_extension_folder(r"%LOCALAPPDATA%\Countlet\Browser\Extension".into());
+        l.set_extension_folder(r"%LOCALAPPDATA%\CountLet\Browser\Extension".into());
         l.on_set_save_sites(self.me.link(|p, on| p.save_details(Details::Sites, on)));
         l.on_set_save_private(self.me.link(|p, on| p.save_details(Details::Private, on)));
         l.on_look_for_browsers(self.me.call(|p| {

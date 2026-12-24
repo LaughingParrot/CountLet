@@ -6,14 +6,14 @@
 
 ## What is signed
 
-`Countlet.exe` and `Countlet-Setup.exe`, and nothing else. Both are built from a version tag of this repository by [GitHub Actions](../.github/workflows/release.yml), never on somebody's own computer. Countlet contains no closed-source components.
+`CountLet.exe` and `CountLet-Setup.exe`, and nothing else. Both are built from a version tag of this repository by [GitHub Actions](../.github/workflows/release.yml), never on somebody's own computer. CountLet contains no closed-source components.
 
 ## Proof of origin
 
 Apart from the signature that Windows checks, GitHub signs a statement for both files that they were built from this repository. With the [GitHub CLI](https://cli.github.com) anyone can check a download:
 
 ```
-gh attestation verify Countlet-Setup.exe -R LaughingParrot/CountLet
+gh attestation verify CountLet-Setup.exe -R LaughingParrot/CountLet
 ```
 
 This does not stop Windows from warning about an unknown publisher. Only the signature above does, in time.
@@ -35,4 +35,4 @@ This program will not transfer any information to other networked systems unless
 
 ## Report a misuse
 
-If a file is signed as Countlet and you doubt that it comes from here, please report it as described in [SECURITY.md](../SECURITY.md).
+If a file is signed as CountLet and you doubt that it comes from here, please report it as described in [SECURITY.md](../SECURITY.md).

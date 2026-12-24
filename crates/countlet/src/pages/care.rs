@@ -44,7 +44,7 @@ pub struct CarePage {
     /// Today's milliseconds for each limit.
     spent: RefCell<Vec<i64>>,
     rows: Rc<VecModel<LimitRow>>,
-    /// The notes of Countlet are turned off in Windows.
+    /// The notes of CountLet are turned off in Windows.
     blocked: Cell<bool>,
 }
 
@@ -244,7 +244,7 @@ impl Page for CarePage {
             false if s.usage.on => "Off",
             false => "Off. Usage tracking turns on with this",
             true if s.usage.is_paused(now) => "Paused together with usage tracking",
-            true if self.blocked.get() => "Notifications for Countlet are turned off in Windows",
+            true if self.blocked.get() => "Notifications for CountLet are turned off in Windows",
             true => "On. Uses your usage data on this computer",
         };
         let left = h.paused_until.map_or(0, |until| (until - now).max(0)) as u64;

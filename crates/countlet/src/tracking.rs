@@ -53,7 +53,7 @@ pub struct Tracking {
     speaker: Rc<dyn Speaker>,
     /// Runs when a pause may be over.
     pause_end: Timer,
-    /// Whether browsers were told where Countlet is.
+    /// Whether browsers were told where CountLet is.
     linked: Cell<Option<bool>>,
 }
 
@@ -91,9 +91,9 @@ impl Tracking {
         self.usage.borrow_mut().set(&u, now);
         self.usage.borrow().care(&health);
         self.tray.set_tip(match (u.on, u.is_paused(now)) {
-            (false, _) => "Countlet",
-            (true, true) => "Countlet: usage tracking paused",
-            (true, false) => "Countlet: tracking usage",
+            (false, _) => "CountLet",
+            (true, true) => "CountLet: usage tracking paused",
+            (true, false) => "CountLet: tracking usage",
         });
         self.link_browsers(u.needs_browsers());
         match u.paused_until.filter(|_| u.on) {
@@ -174,7 +174,7 @@ impl Tracking {
         self.usage.borrow().closes_covered();
     }
 
-    /// Writes what is left, before Countlet ends.
+    /// Writes what is left, before CountLet ends.
     pub fn end(&self) {
         self.usage.borrow_mut().end(Ended::Quit);
     }
@@ -189,7 +189,7 @@ impl Tracking {
         self.folder().map(|f| f.join("Browser"))
     }
 
-    /// Lets the extension reach Countlet only while the user wants to save something from it.
+    /// Lets the extension reach CountLet only while the user wants to save something from it.
     fn link_browsers(&self, on: bool) {
         if self.linked.replace(Some(on)) == Some(on) {
             return;
@@ -201,7 +201,7 @@ impl Tracking {
             let done = link::register(&folder, on);
             if on && diag::check(Problem::LinkRegister, done).is_none() {
                 self.linked.set(None);
-                self.speaker.say("Couldn't connect Countlet to your browsers");
+                self.speaker.say("Couldn't connect CountLet to your browsers");
             }
         }
     }

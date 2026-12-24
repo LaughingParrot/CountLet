@@ -4,7 +4,7 @@ labels: [bug]
 body:
   - type: markdown
     attributes:
-      value: Anyone can read this. Please leave out names, addresses and other personal details. **Help and feedback** in Countlet can write a report for you and removes such details.
+      value: Anyone can read this. Please leave out names, addresses and other personal details. **Help and feedback** in CountLet can write a report for you and removes such details.
   - type: textarea
     id: what
     attributes:
@@ -17,6 +17,6 @@ body:
   - type: textarea
     id: report
     attributes:
-      label: Report from Countlet
-      description: "Help and feedback > Report a problem. It includes the versions of Countlet and Windows."
+      label: Report from CountLet
+      description: "Help and feedback > Report a problem. It includes the versions of CountLet and Windows."
       render: text

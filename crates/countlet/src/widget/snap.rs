@@ -502,7 +502,7 @@ impl Snap {
         self.write(|s| s.follow = on);
         self.sync();
         if on {
-            // While Countlet's own window is in front, the one behind it counts.
+            // While CountLet's own window is in front, the one behind it counts.
             if window::ours_in_front() && self.place_now() == Place::TitleBar {
                 self.seek(0);
             } else {

@@ -63,7 +63,7 @@ export component Exclusions inherits Rectangle {
             width: 560px;
             height: min(root.height - 40px, 600px);
             Label { x: 24px; y: 20px; text: about == 1 ? "Apps without regular reminders" : about == 2 ? "Quiet apps" : "Exclusions"; font-size: 19px; strong: true; }
-            Label { x: 24px; y: 50px; text: about == 1 ? "The regular reminder never appears for these apps." : about == 2 ? "Countlet shows no health reminders while one of these is in front." : "Countlet never records anything that matches these rules."; font-size: 13px; color: Theme.text2; }
+            Label { x: 24px; y: 50px; text: about == 1 ? "The regular reminder never appears for these apps." : about == 2 ? "CountLet shows no health reminders while one of these is in front." : "CountLet never records anything that matches these rules."; font-size: 13px; color: Theme.text2; }
 
             if about == 0: Rectangle {
                 x: 24px;
@@ -216,7 +216,7 @@ export component Exclusions inherits Rectangle {
                 { rule: "notes.exe", meaning: "One app, by its file name" },
                 { rule: "*game*", meaning: "Any name that contains “game”. The * stands for any text" },
                 { rule: "/^chat[0-9]/", meaning: "A regular expression, for exact control" },
-                { rule: "! text", meaning: "A note for yourself. Countlet ignores it" },
+                { rule: "! text", meaning: "A note for yourself. CountLet ignores it" },
             ]: HelpLine { x: 24px; y: 48px + i * 48px; width: parent.width - 48px; rule: h.rule; meaning: h.meaning; last: i == 4; }
             TextButton { x: parent.width - self.width - 24px; y: parent.height - 46px; text: "Close"; main: true; clicked => { helping = false; } }
         }

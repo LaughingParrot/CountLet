@@ -51,7 +51,7 @@ impl fmt::Display for Entry {
 }
 
 impl Entry {
-    /// Nothing if the line is not exactly one that Countlet writes.
+    /// Nothing if the line is not exactly one that CountLet writes.
     pub fn parse(line: &str) -> Option<Entry> {
         let time = line.get(..19)?;
         let shape = |(i, c): (usize, char)| match i {

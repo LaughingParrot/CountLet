@@ -1,7 +1,7 @@
 //! The finished program as Windows runs it: its start and its ends, one copy at a time, and what browsers and
 //! AI apps start. Everything inside the app is tested without a desktop in `src/scenarios`.
 //!
-//! The program gets folders of its own. While a Countlet of the user is open, these tests are left out,
+//! The program gets folders of its own. While a CountLet of the user is open, these tests are left out,
 //! because they would talk to that one.
 
 use std::{
@@ -22,7 +22,7 @@ use windows::{
     },
 };
 
-const HUB: PCWSTR = w!("CountletHub");
+const HUB: PCWSTR = w!("CountLetHub");
 const PATIENCE: Duration = Duration::from_secs(20);
 
 static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
@@ -56,17 +56,17 @@ struct Place {
 }
 
 impl Place {
-    /// Nothing if the user's own Countlet is open.
+    /// Nothing if the user's own CountLet is open.
     fn new(name: &str) -> Option<Place> {
         let turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
-        if !windows_of(HUB).is_empty() || !windows_of(w!("CountletLink")).is_empty() {
-            eprintln!("left out, because Countlet is open");
+        if !windows_of(HUB).is_empty() || !windows_of(w!("CountLetLink")).is_empty() {
+            eprintln!("left out, because CountLet is open");
             return None;
         }
         let folder = std::env::temp_dir().join(format!("countlet real {} {name}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(folder.join("Roaming\\Countlet")).unwrap();
-        fs::create_dir_all(folder.join("Local\\Countlet")).unwrap();
+        fs::create_dir_all(folder.join("Roaming\\CountLet")).unwrap();
+        fs::create_dir_all(folder.join("Local\\CountLet")).unwrap();
         Some(Place { folder, _turn: turn })
     }
 
@@ -91,7 +91,7 @@ impl Place {
     }
 
     fn data(&self) -> PathBuf {
-        self.folder.join("Local\\Countlet")
+        self.folder.join("Local\\CountLet")
     }
 
     /// The kinds of the entries in the log.
@@ -175,7 +175,7 @@ fn one_copy_runs_and_each_way_to_end_it_is_a_clean_one() {
 #[test]
 fn a_killed_copy_is_noticed_and_nothing_is_lost() {
     let Some(p) = Place::new("killed") else { return };
-    let settings = p.folder.join("Roaming\\Countlet\\settings.json");
+    let settings = p.folder.join("Roaming\\CountLet\\settings.json");
     fs::write(&settings, r#"{"duration_secs": 77, "usage": {"on": true}}"#).unwrap();
     let (mut app, hub) = p.open();
     // Nothing here may depend on the database. It is only written once somebody uses the computer.
@@ -195,7 +195,7 @@ fn a_killed_copy_is_noticed_and_nothing_is_lost() {
 #[test]
 fn it_opens_whatever_its_files_hold() {
     let Some(p) = Place::new("damaged") else { return };
-    let settings = p.folder.join("Roaming\\Countlet\\settings.json");
+    let settings = p.folder.join("Roaming\\CountLet\\settings.json");
     fs::write(&settings, [0xFF; 3000]).unwrap();
     fs::write(p.data().join("usage.db"), [0xFF; 9000]).unwrap();
     // A folder where a file should be.

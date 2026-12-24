@@ -1,8 +1,8 @@
-//! What the browser extension and Countlet tell each other. Only the site ever passes, never an address.
+//! What the browser extension and CountLet tell each other. Only the site ever passes, never an address.
 
 use serde::{Deserialize, Serialize};
 
-/// The name under which browsers find Countlet.
+/// The name under which browsers find CountLet.
 pub const HOST: &str = "com.countlet.host";
 /// Follows from the key in the extension's manifest.
 pub const CHROMIUM_ID: &str = "ngoadgaeicjpgflofdgdfhkpfbeoempe";
@@ -15,7 +15,7 @@ const LONGEST_SITE: usize = 253;
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Shown {
     Site(String),
-    /// A private window, or one of which Countlet cannot tell.
+    /// A private window, or one of which CountLet cannot tell.
     Private,
 }
 
@@ -38,7 +38,7 @@ pub enum Message {
 /// What the extension may send.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 pub struct State {
-    /// Countlet is open.
+    /// CountLet is open.
     pub running: bool,
     pub sites: bool,
     pub private: bool,
@@ -85,7 +85,7 @@ impl Message {
     }
 }
 
-/// The name of a site as Countlet saves it, or nothing if the text is no plain site name.
+/// The name of a site as CountLet saves it, or nothing if the text is no plain site name.
 pub fn site(text: &str) -> Option<String> {
     let text = text.trim().trim_end_matches('.').to_lowercase();
     let short = text.strip_prefix("www.").filter(|rest| rest.contains('.')).unwrap_or(&text);
@@ -124,14 +124,14 @@ pub fn is_call(args: &[String]) -> bool {
     }
 }
 
-/// The file that tells browsers where Countlet is and which extension may start it.
+/// The file that tells browsers where CountLet is and which extension may start it.
 pub fn manifest(exe: &str, firefox: bool) -> String {
     let (key, id) = if firefox {
         ("allowed_extensions", FIREFOX_ID.to_owned())
     } else {
         ("allowed_origins", format!("chrome-extension://{CHROMIUM_ID}/"))
     };
-    serde_json::json!({ "name": HOST, "description": "Countlet usage tracking", "path": exe, "type": "stdio", key: [id] })
+    serde_json::json!({ "name": HOST, "description": "CountLet usage tracking", "path": exe, "type": "stdio", key: [id] })
         .to_string()
 }
 
@@ -214,8 +214,8 @@ mod tests {
         for no in [&[][..], &["--mcp"], &["chrome-extension://other/"], &["C:\\x.json", "other@x"]] {
             assert!(!call(no), "{no:?}");
         }
-        let m: serde_json::Value = serde_json::from_str(&manifest(r"C:\a b\Countlet.exe", false)).unwrap();
-        assert_eq!((m["path"].as_str(), m["type"].as_str()), (Some(r"C:\a b\Countlet.exe"), Some("stdio")));
+        let m: serde_json::Value = serde_json::from_str(&manifest(r"C:\a b\CountLet.exe", false)).unwrap();
+        assert_eq!((m["path"].as_str(), m["type"].as_str()), (Some(r"C:\a b\CountLet.exe"), Some("stdio")));
         assert_eq!(m["allowed_origins"][0], format!("chrome-extension://{CHROMIUM_ID}/"));
         assert!(manifest("x", true).contains(r#""allowed_extensions":["countlet@countlet.app"]"#));
     }

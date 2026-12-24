@@ -138,5 +138,5 @@ scenario!(a_question_ends_with_its_window, |d| {
     d.live(|l| l.invoke_open_log());
     assert_eq!(d.win.opened.take(), [d.local().join("Logs").display().to_string()]);
     d.live(|l| l.invoke_open_notices());
-    assert_eq!(d.said(), "The notices file isn't beside Countlet");
+    assert_eq!(d.said(), "The notices file isn't beside CountLet");
 });

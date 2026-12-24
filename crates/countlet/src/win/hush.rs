@@ -1,5 +1,5 @@
 //! Keeps an app at its limit quiet: pauses what it plays, and mutes it if it goes on.
-//! Windows remembers a muted app even after Countlet has ended, so the names of these apps are kept in a file
+//! Windows remembers a muted app even after CountLet has ended, so the names of these apps are kept in a file
 //! until their sound is back.
 
 use super::{
@@ -210,7 +210,7 @@ impl Sound for Windows {
         let lives = |s: &IAudioSessionControl2| unsafe { s.GetProcessId() }.is_ok_and(|pid| programs.contains_key(&pid));
         let mut there: Vec<_> = held.into_iter().filter(lives).collect();
         if there.is_empty() {
-            // The app was started again, or Countlet was.
+            // The app was started again, or CountLet was.
             there = sessions_of(exe).unwrap_or_default();
         }
         there.iter().filter(|s| set_mute(s, false)).count() > 0

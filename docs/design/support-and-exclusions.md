@@ -8,12 +8,12 @@ Approved on 2026-12-23.
   expression. `! text`: a note. Capitals never matter. `||shop.example^` is read as `shop.example`.
 - A faulty line is marked with its reason, and nothing can be saved until it is fixed. A rule that matches everything
   needs a confirmation.
-- What was recorded earlier and matches is hidden at once. Countlet asks whether to delete it.
+- What was recorded earlier and matches is hidden at once. CountLet asks whether to delete it.
 - Earlier exceptions become rules by themselves.
 - Rules are never written to the log, a report or an answer to an AI app. They are in `settings.json`, unencrypted.
 
 ## Log
-- `%LOCALAPPDATA%\Countlet\Logs\countlet.log`: time, version, component, code, number. The code comes from a fixed list,
+- `%LOCALAPPDATA%\CountLet\Logs\countlet.log`: time, version, component, code, number. The code comes from a fixed list,
   so no app, website, window title or path can get in. 14 days, under 1 MB. Never sent by itself.
 
 ## Failures
@@ -27,11 +27,11 @@ Approved on 2026-12-23.
 
 ## Reports
 - The user sees and can edit the whole text. User name, computer name, folders, email addresses, websites, other apps
-  and network addresses are removed, also from what the user types, and Countlet says what it removed.
-- Countlet itself sends nothing. It opens a ready-made issue on the project site, or copies the text.
+  and network addresses are removed, also from what the user types, and CountLet says what it removed.
+- CountLet itself sends nothing. It opens a ready-made issue on the project site, or copies the text.
 - The address of the project site is `feedback::SITE`. Without one, only copying is offered.
 
 ## Licence
-- Apache 2.0 for everything that belongs to Countlet (changed on 24 December 2026, so that SignPath Foundation can sign
+- Apache 2.0 for everything that belongs to CountLet (changed on 24 December 2026, so that SignPath Foundation can sign
   releases). Slint is used under GPL 3.0, so the finished program is distributed under GPL 3.0. Other libraries keep their
   own licences.
