@@ -8,7 +8,7 @@ use crate::{
         addresses::AddressesPage, alerts::AlertsPage, care::CarePage, clicks::ClicksPage, clip::Clip, data::DataPage, dialogs::Dialogs,
         failures::Failures, focus::FocusPage, freeze::FreezePage, help::HelpPage,
         looks::LooksPage, picking::Picking, places::PlacesPage, questions::Questions, quiet::QuietPage, rings::RingsPage, rules::RulesPage,
-        shortcuts::ShortcutsPage, sleep::SleepPage, timer::TimerPage, usage::UsagePage, Page,
+        shortcuts::ShortcutsPage, sleep::SleepPage, timer::TimerPage, updates::UpdatesPage, usage::UsagePage, Page,
     },
     parts::{
         body::Body, message::Speaker, saved::Saved, shortcuts::Shortcuts, sounds::Sounds, tray_icon::TrayIcon,
@@ -19,6 +19,7 @@ use crate::{
     signal::Me,
     timing::{Timing, Told},
     tracking::Tracking,
+    updates::Updates,
     usage::Report,
     widget::{away::Away, hand::Hand, snap::Snap, stage::Stage, travel::Travel},
     win::{
@@ -52,6 +53,7 @@ pub struct App {
     rest: Rc<Rest>,
     gray: Rc<GrayScreen>,
     browsers: Rc<BrowserWatch>,
+    updates: Rc<Updates>,
     dialogs: Rc<Dialogs>,
     failures: Rc<Failures>,
     // The pages that Windows has news for.
@@ -79,12 +81,14 @@ impl App {
         let hand = Hand::new(stage.clone(), snap.clone(), away.clone(), views.clone());
 
         // Usage tracking, and what comes from it.
+        let beside = usage_path.clone();
         let tracking = Tracking::new(usage_path, saved.clone(), tray.clone(), speaker.clone());
         let rest = Rest::new(stage.clone(), announcer.clone(), tracking.clone());
         let gray = GrayScreen::new(saved.clone());
         let reminders =
             Reminders::new(stage.clone(), announcer.clone(), tracking.clone(), rest.clone(), gray.clone());
         let browsers = BrowserWatch::new(saved.clone(), tracking.clone(), announcer.clone(), views.clone());
+        let updates = Updates::new(stage.clone(), announcer.clone(), rest.clone(), views.clone(), &beside);
 
         // The pages.
         let questions = Questions::new(views.clone());
@@ -110,6 +114,7 @@ impl App {
         let failures = Failures::new(stage.clone(), announcer.clone(), help.clone(), views.clone());
         let pages: Vec<Rc<dyn Page>> = vec![
             timer_page.clone(),
+            UpdatesPage::new(saved.clone(), updates.clone()),
             LooksPage::new(stage.clone(), hand.clone(), views.clone()),
             alerts_page.clone(),
             QuietPage::new(saved.clone(), tracking.clone()),
@@ -170,6 +175,7 @@ impl App {
             rest,
             gray,
             browsers,
+            updates,
             dialogs,
             failures,
             timer_page,
@@ -235,6 +241,7 @@ impl App {
         self.gray.sync();
         self.rest.repair();
         self.failures.start(last);
+        self.updates.start();
         Ok(())
     }
 
@@ -308,6 +315,8 @@ impl App {
             },
             News::Key(k) => self.shortcuts_page.key_pressed(k),
             News::KeysLost => self.shortcuts_page.stop(),
+            News::Release(r) => self.updates.take_release(r),
+            News::Installer(file) => self.updates.take_installer(file),
             News::LeaveBreak => self.rest.skip(),
             News::OwnSound(result) => self.alerts_page.take_own(result),
             News::AppChosen(chosen) => self.picking.take_app(chosen),
@@ -352,6 +361,7 @@ impl App {
             return;
         }
         self.browsers.take(r);
+        self.updates.take(r);
         self.tracking.known.take(r);
         self.dialogs.pages().iter().for_each(|p| p.news(r));
         self.views.fill();
@@ -401,7 +411,7 @@ mod tests {
         &["parts"],
         &["timing.rs"],
         &["widget", "announcer.rs"],
-        &["tracking.rs", "reminders.rs", "rest.rs", "gray.rs", "browsers.rs"],
+        &["tracking.rs", "reminders.rs", "rest.rs", "gray.rs", "browsers.rs", "updates.rs"],
         &["pages"],
     ];
 

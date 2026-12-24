@@ -551,8 +551,17 @@ scenario!(browsers_can_reach_countlet_only_while_it_is_wanted, |d| {
     assert!(d.live(|l| l.get_browsers()).contains(", "));
     d.live(|l| l.invoke_copy(1));
     assert_eq!(d.win.clipboard.take(), Some(extension.display().to_string()));
-    d.live(|l| l.invoke_open_extension_folder());
+    d.live(|l| l.invoke_open_extension_folder(false));
     assert_eq!(d.win.opened.take(), [extension.display().to_string()]);
+    // Firefox refuses the one for Chrome, so it has its own.
+    let own = d.local().join("Browser\\Firefox extension");
+    d.live(|l| l.invoke_copy(4));
+    let file = d.win.clipboard.take().unwrap();
+    assert_eq!(file, own.join("manifest.json").display().to_string());
+    let manifest: serde_json::Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    assert!(manifest["background"]["scripts"].is_array() && manifest["background"]["service_worker"].is_null());
+    d.live(|l| l.invoke_open_extension_folder(true));
+    assert_eq!(d.win.opened.take(), [own.display().to_string()]);
     d.live(|l| l.invoke_set_usage(false));
     assert!(!link.exists());
     assert_eq!(d.live(|l| l.get_browsers()), "");

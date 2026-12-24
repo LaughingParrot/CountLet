@@ -68,6 +68,8 @@ export global Live {
     in property <int> shape;
     in property <int> theme;
     in property <int> alert-secs;
+    // What the timer does when time is up: 0 stops, 1 starts again.
+    in property <int> time-up;
     // TickLet is on the screen.
     in property <bool> ticklet;
     // Where TickLet sits in the title bar of the settings window, in hundredths from the left, or -1.
@@ -114,6 +116,14 @@ export global Live {
     in property <string> undo-text;
 
     // Usage tracking.
+    // New versions.
+    in property <bool> update-look;
+    in property <bool> update-install;
+    // This copy can be replaced by the installer.
+    in property <bool> update-installs;
+    in property <string> update-text;
+    in property <string> update-button: "Check now";
+    in property <bool> update-ready: true;
     in property <bool> usage-on;
     in property <string> usage-paused;
     in property <string> usage-today;
@@ -145,6 +155,7 @@ export global Live {
     // The browsers whose extension is connected.
     in property <string> browsers;
     in property <string> extension-folder;
+    in property <string> firefox-file;
     // Which text was just copied, or 0.
     in property <int> copied;
     in property <int> keep-count;
@@ -323,7 +334,11 @@ export global Live {
     callback choose-pill-place(int);
     callback face-clicked();
     callback face-hovered(bool);
+    callback set-update-look(bool);
+    callback set-update-install(bool);
+    callback press-update();
     callback set-alert(int);
+    callback choose-time-up(int);
     callback set-startup(bool);
     callback set-snap-title(bool);
     callback set-follow(bool);
@@ -393,7 +408,8 @@ export global Live {
     // Puts a website into the list. Gives why it is none, or nothing.
     callback name-site(string) -> string;
     callback look-for-browsers();
-    callback open-extension-folder();
+    // Whether it is the one for Firefox.
+    callback open-extension-folder(bool);
     callback copy(int);
     callback set-keep(int, int);
     callback look-at-health();

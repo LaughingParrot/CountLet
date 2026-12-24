@@ -407,6 +407,14 @@ impl Desk {
         self.settle();
     }
 
+    /// The mouse wheel over the page of the window that was opened last, to its end.
+    pub fn scroll_down(&self) {
+        let p = self.papers.0.borrow().iter().rev().find_map(Weak::upgrade).expect("a window is open");
+        let position = slint::LogicalPosition::new(500.0, 400.0);
+        p.dispatch_event(slint::platform::WindowEvent::PointerScrolled { position, delta_x: 0.0, delta_y: -5000.0 });
+        self.settle();
+    }
+
     /// Keeps what the window that was opened last looks like, twice as large.
     pub fn picture(&self, name: &str, (w, h): (u32, u32)) {
         let p = self.papers.0.borrow().iter().rev().find_map(Weak::upgrade).expect("a window is open");

@@ -40,6 +40,17 @@ fn every_page() {
             d.app().views.open_page(page);
             take(d, &format!("{page:?}").to_lowercase(), (860, 690), |_| {});
         }
+        // Their lower ends.
+        for page in [crate::PageName::General, crate::PageName::Ticklet, crate::PageName::Alerts] {
+            d.app().views.open_page(page);
+            d.settle();
+            d.scroll_down();
+            take(d, &format!("{page:?}-below").to_lowercase(), (860, 690), |_| {});
+        }
+        let connect = |on| d.app().views.settings.borrow().as_ref().unwrap().set_connecting(on);
+        connect(true);
+        take(d, "connect", (860, 690), |_| {});
+        connect(false);
         d.app().views.open_page(crate::PageName::Alerts);
         d.live(|l| l.invoke_open_alert(0));
         take(d, "alert", (860, 690), |_| {});

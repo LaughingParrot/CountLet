@@ -38,7 +38,7 @@ Its floating timer and stopwatch is called **TickLet**: a small pill or disc tha
 |---|---|
 | **Always in view, never in the way** | A small pill or disc that fits into the empty part of a title bar. It fades when it would cover your work or a film. |
 | **Honest about your time** | Time by app and by website, limits that you set, and an estimate of your sleep. No scores and no streaks. |
-| **Private by design** | No account, no advertising, no analytics. CountLet doesn't connect to the internet, and tracking is off until you turn it on. |
+| **Private by design** | No account, no advertising, no analytics. CountLet stays offline unless you let it look for updates, and tracking is off until you turn it on. |
 | **Small** | One program of about 17 MB, with no browser engine inside. It installs without administrator rights. |
 
 ## Features
@@ -47,7 +47,7 @@ Its floating timer and stopwatch is called **TickLet**: a small pill or disc tha
 
 <img src="docs/images/widget.png" alt="The pill shows the time, the disc shows a ring. Both in dark, light and paused" width="100%">
 
-- **Timer or stopwatch**, as a pill with the time or a disc with a ring
+- **Timer or stopwatch**, as a pill with the time or a disc with a ring. A timer can start again by itself when time is up
 - **Snaps to title bars and the taskbar**, and follows the window you switch to
 - **Steps aside** when it covers your work or you watch something in full screen
 - **Global shortcuts and click actions** that you can change

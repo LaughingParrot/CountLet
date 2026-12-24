@@ -15,7 +15,7 @@ runs() { tasklist /FI "IMAGENAME eq CountLet.exe" /NH | grep -qi countlet; }
 soon() { for _ in $(seq 50); do "$@" && return 0; sleep 0.2; done; return 1; }
 stopped() { ! runs; }
 removed() { [ ! -e "$app" ] && [ ! -e "$menu" ]; }
-install() { ./dist/CountLet-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART || fail "the installer ended with $?"; }
+install() { ./dist/CountLet-Setup.exe /VERYSILENT /SUPPRESSMSGBOXES /NORESTART "$@" || fail "the installer ended with $?"; }
 
 install
 cmp dist/CountLet.exe "$app" || fail "another program was installed"
@@ -32,6 +32,12 @@ runs || fail "the installed program ended by itself"
 
 install
 soon stopped || fail "the old program still runs after an update"
+
+# As CountLet does it by itself.
+install /OPENAFTER=1
+soon runs || fail "CountLet is not open again after its own update"
+sleep 3
+runs || fail "the updated program ended by itself"
 
 "$folder/unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES || fail "the removal ended with $?"
 soon removed || fail "something stays after the removal"

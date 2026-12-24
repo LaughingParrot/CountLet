@@ -85,6 +85,20 @@ begin
   Result := '';
 end;
 
+{ CountLet has started this update by itself, and ends for it. It opens again in any case, with the new version or the old one. }
+procedure DeinitializeSetup();
+var
+  Code: Integer;
+begin
+  if ExpandConstant('{param:OPENAFTER|0}') <> '1' then
+    Exit;
+  try
+    Exec(ExpandConstant('{app}\CountLet.exe'), '', '', SW_SHOWNORMAL, ewNoWait, Code);
+  except
+    Log('CountLet could not be opened again.');
+  end;
+end;
+
 { Where CountLet itself keeps its files. }
 function OwnFolder(Variable: String): String;
 begin

@@ -49,6 +49,7 @@ fn note(a: Alert, s: &Settings) -> String {
         Alert::Bedtime => "During your sleep time".into(),
         Alert::Failure => "A crash or a problem".into(),
         Alert::Browser => "The extension has stopped".into(),
+        Alert::Update => "CountLet can be updated".into(),
     }
 }
 
@@ -58,6 +59,7 @@ fn missing(a: Alert, s: &Settings) -> Option<&'static str> {
         Alert::Break | Alert::Spent | Alert::Limit if !s.health.on => Some("Turn on Health reminders first"),
         Alert::Bedtime if !s.health.sleep.on => Some("Turn on the sleep schedule first"),
         Alert::Browser if !s.usage.needs_browsers() => Some("Turn on website tracking first"),
+        Alert::Update if !s.updates.look => Some("Turn on updates on the General page first"),
         _ => None,
     }
 }
@@ -95,6 +97,7 @@ fn example(a: Alert, s: &Settings) -> Telling {
         }
         Alert::Failure => plain("This is only a test", "CountLet tells you here when something doesn't work.", "OK"),
         Alert::Browser => plain("The extension in your browser has stopped", "This is only a test.", "OK"),
+        Alert::Update => plain("A new version is available", "This is only a test.", "OK"),
     }
 }
 

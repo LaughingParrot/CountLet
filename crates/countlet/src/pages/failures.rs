@@ -7,7 +7,7 @@ use crate::{
     parts::{saved::Saved, views::Views},
     signal::Me,
     widget::stage::Stage,
-    win::{bars, clock, window},
+    win::clock,
     PageName,
 };
 use countlet_core::{
@@ -97,13 +97,8 @@ impl Failures {
         }
     }
 
-    /// Also while the switch for moving away is off.
-    fn screen_is_full(&self) -> bool {
-        self.stage.sight.is_full() || window::screen_at((0, 0)).is_some_and(|s| bars::fills(s.all).is_some())
-    }
-
     fn tell_next(&self) {
-        if self.announcer.has_card() || self.screen_is_full() || self.announcer.is_held(Alert::Failure) {
+        if self.announcer.has_card() || self.stage.screen_is_full() || self.announcer.is_held(Alert::Failure) {
             return self.tell_later(LATER);
         }
         let Some(note) = self.notes.borrow_mut().pop_front() else { return };

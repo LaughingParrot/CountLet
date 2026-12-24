@@ -28,6 +28,7 @@ fn after(d: &Desk, f: impl FnOnce(&Live)) -> Settings {
 /// Everything that an alert could need is on.
 fn all_on(s: &mut Settings) {
     (s.usage.on, s.usage.sites, s.health.on, s.health.sleep.on) = (true, true, true, true);
+    s.updates.look = true;
     Alert::ALL.into_iter().for_each(|a| s.turn_alert(a, true));
 }
 

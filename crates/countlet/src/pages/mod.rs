@@ -22,6 +22,7 @@ pub mod rules;
 pub mod shortcuts;
 pub mod sleep;
 pub mod timer;
+pub mod updates;
 pub mod usage;
 
 use crate::{parts::views::Views, usage::Report, win::clock, Live};

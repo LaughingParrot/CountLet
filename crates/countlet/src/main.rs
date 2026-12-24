@@ -19,6 +19,7 @@ mod rest;
 mod signal;
 mod timing;
 mod tracking;
+mod updates;
 mod usage;
 mod widget;
 slint::include_modules!();

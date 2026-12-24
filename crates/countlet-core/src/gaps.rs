@@ -83,20 +83,40 @@ pub fn title_bar(pixels: &[u32], width: usize, scale: f32, buttons: Option<i32>)
     if parts.is_empty() || parts == [(0, all)] {
         return None;
     }
-    // The bar ends where the parts under the gaps change.
+    // The bar ends where most of a gap changes. A few columns are only a text or a picture that begins lower.
     let ends = |&(a, b): &(i32, i32)| {
-        let same = |y: &usize| (a as usize..b as usize).step_by(4).all(|x| alike(pixels[y * width + x], pixels[(y - 1) * width + x]));
+        let columns = (a as usize..b as usize).step_by(4);
+        let same = |y: &usize| {
+            let changed = columns.clone().filter(|x| !alike(pixels[y * width + x], pixels[(y - 1) * width + x])).count();
+            2 * changed < columns.len()
+        };
         least + (least..rows).take_while(same).count()
     };
     let wide = parts.iter().filter(|(a, b)| b - a >= px(24.0) as i32);
     let height = match wide.map(ends).min()? {
         // Its colour goes on below, so only the buttons can tell.
-        end if end == rows => (buttons.unwrap_or(0) as usize).max(px(USUAL)).min(rows),
+        end if end == rows => match close_button(pixels, width, px) {
+            Some(middle) => (2 * middle + 1).clamp(least, rows),
+            None => (buttons.unwrap_or(0) as usize).max(px(USUAL)).min(rows),
+        },
         end => end,
     };
+    // What begins lower takes its place too. If then nothing is left, the upper part has to do.
+    let whole = plain_parts(&pixels[edge * width..(height - 1) * width], width);
+    let (parts, height) = if whole.iter().any(|(a, b)| b - a >= px(24.0) as i32) { (whole, height) } else { (parts, least) };
     let free = without(&parts, (all - px(BUTTONS) as i32, all));
     let dark = is_dark(&pixels[..least * width], width, &free);
     Some(Bar { width: all, top: 0, height: height as i32, free, dark })
+}
+
+/// The row in the middle of the cross that closes the window.
+fn close_button(pixels: &[u32], width: usize, px: impl Fn(f32) -> usize) -> Option<usize> {
+    let columns = width.checked_sub(px(34.0))?..width.checked_sub(px(12.0))?;
+    let rows = pixels.len() / width;
+    let drawn = |y: &usize| columns.clone().any(|x| !alike(pixels[y * width + x], pixels[y * width + x + 1]));
+    let first = (px(3.0)..rows).find(drawn)?;
+    let high = (first..rows).take_while(drawn).count();
+    (px(6.0)..=px(16.0)).contains(&high).then_some(first + high / 2)
 }
 
 /// Height of the widget in a bar, not larger than `wish`. Everything is in the same unit.
@@ -267,6 +287,33 @@ mod tests {
         assert_eq!(title_bar(&window(60), 400, 1.0, Some(900)).unwrap().height, 60);
         // At 150 % the same buttons take more pixels.
         assert_eq!(title_bar(&window(60), 400, 1.5, None).unwrap().free, [(0, 10), (50, 190)]);
+    }
+
+    /// As in the Microsoft Store: the title begins below the rows that are looked at first.
+    #[test]
+    fn a_text_that_begins_lower_is_not_the_end_of_the_bar() {
+        let mut p = window(48);
+        let cross = |p: &mut Vec<u32>, middle: usize| {
+            for i in 0..10 {
+                (p[(middle - 5 + i) * 400 + 372 + i], p[(middle - 5 + i) * 400 + 381 - i]) = (0xF0_F0F0, 0xF0_F0F0);
+            }
+        };
+        for y in 22..34 {
+            for x in (70..130).step_by(3) {
+                p[y * 400 + x] = 0xF0_F0F0;
+            }
+        }
+        let bar = title_bar(&p, 400, 1.0, None).unwrap();
+        assert_eq!((bar.height, height_in(bar.height as f32, 27.0)), (48, 27.0));
+        assert_eq!(bar.free.last(), Some(&(128, 260)));
+        assert!(!bar.free.iter().any(|(a, b)| *a < 70 && *b > 74), "the text is not free: {:?}", bar.free);
+        // Without an end, the middle of the cross is the middle of the bar.
+        let mut p = vec![0x20_2020; 400 * 60];
+        cross(&mut p, 20);
+        assert_eq!(title_bar(&p, 400, 1.0, None).unwrap().height, 41);
+        let mut p = vec![0x20_2020; 400 * 60];
+        cross(&mut p, 15);
+        assert_eq!(title_bar(&p, 400, 1.0, Some(30)).unwrap().height, 31);
     }
 
     /// Protected windows, and windows that have not drawn yet, give one colour.

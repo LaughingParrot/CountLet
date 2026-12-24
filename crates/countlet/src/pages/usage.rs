@@ -26,6 +26,7 @@ use std::{cell::RefCell, rc::Rc};
 const UNITS: [Unit; 3] = [Unit::Days, Unit::Months, Unit::Years];
 /// The buttons that copy something.
 const COPY_FOLDER: i32 = 1;
+const COPY_FIREFOX: i32 = 4;
 const COPY_SETUP: i32 = 2;
 
 pub struct UsagePage {
@@ -171,14 +172,15 @@ impl UsagePage {
     fn connect_details(&self, l: &Live<'_>) {
         // Shown without the user name, for whoever shares a picture of this window. Copying gives the real path.
         l.set_extension_folder(r"%LOCALAPPDATA%\CountLet\Browser\Extension".into());
+        l.set_firefox_file(r"%LOCALAPPDATA%\CountLet\Browser\Firefox extension\manifest.json".into());
         l.on_set_save_sites(self.me.link(|p, on| p.save_details(Details::Sites, on)));
         l.on_set_save_private(self.me.link(|p, on| p.save_details(Details::Private, on)));
         l.on_look_for_browsers(self.me.call(|p| {
-            if p.tracking.write_extension().is_none() {
+            if p.tracking.write_extension(false).is_none() {
                 p.speaker.say("Couldn't save the browser extension");
             }
         }));
-        l.on_open_extension_folder(self.me.call(|p| match p.tracking.write_extension() {
+        l.on_open_extension_folder(self.me.link(|p, firefox| match p.tracking.write_extension(firefox) {
             Some(folder) => window::open_folder(&folder),
             None => p.speaker.say("Couldn't open the folder"),
         }));
@@ -190,6 +192,11 @@ impl UsagePage {
             COPY_FOLDER => {
                 let folder = p.tracking.browser_folder().map(|f| f.join("Extension")).unwrap_or_default();
                 p.clip.copy(COPY_FOLDER, &folder.to_string_lossy());
+            }
+            COPY_FIREFOX => {
+                // Firefox asks for a file, and its window takes a whole path.
+                let file = p.tracking.browser_folder().map(|f| f.join("Firefox extension").join("manifest.json"));
+                p.clip.copy(COPY_FIREFOX, &file.unwrap_or_default().to_string_lossy());
             }
             _ => {}
         }));

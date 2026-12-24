@@ -7,6 +7,9 @@ import { WidgetFace } from "widget.slint";
 export component TickLet inherits Page {
     title: "TickLet";
     detail: "Your floating timer and stopwatch.";
+    // A stopwatch goes on by itself, so it has no choice there.
+    property <length> choice: Live.stopwatch ? 0px : 63px;
+    out property <length> needed: 588px + choice;
     PageSwitch {
         y: 84px;
         glyph: Glyph.ticklet;
@@ -48,14 +51,20 @@ export component TickLet inherits Page {
         DropDown { x: parent.width - self.width; choices: ["Pill", "Disc"]; current: Live.shape; chosen(i) => { Live.choose-shape(i); } }
     }
     Heading { y: 421px; text: Live.stopwatch ? "AT EACH INTERVAL" : "WHEN TIME IS UP"; }
-    Row {
+    if !Live.stopwatch: Row {
         y: 438px;
+        name: "The timer";
+        detail: "Stops and waits for you, or starts again by itself";
+        DropDown { x: parent.width - self.width; choices: ["Stops", "Restarts"]; current: Live.time-up; chosen(i) => { Live.choose-time-up(i); } }
+    }
+    Row {
+        y: 438px + choice;
         name: "TickLet pulses for";
         detail: "It glows, and its sound repeats, until this is over";
         Stepper { x: parent.width - self.width; value: Live.alert-secs; minimum: 1; maximum: 30; unit: "sec"; changed-to(n) => { Live.set-alert(n); } }
     }
     Row {
-        y: 501px;
+        y: 501px + choice;
         name: "Sound and notification";
         detail: "Set for all of CountLet on the Alerts page";
         last: true;

@@ -48,7 +48,7 @@ export component Alerts inherits Page {
     title: "Alerts";
     detail: "Every notification in one place. Select a row to change it.";
     pure function group(i: int) -> int { return i < 2 ? 0 : i < 7 ? 1 : 2; }
-    property <length> rest: 124px + 9 * 46px + 2 * 26px + 20px;
+    property <length> rest: 124px + 10 * 46px + 2 * 26px + 20px;
     property <length> box: 58px + max(1, Live.quiet.length) * 33px;
     property <length> end: rest + 17px + 4 * 63px + 8px + box + 20px;
     out property <length> needed: end + 223px;
@@ -59,7 +59,7 @@ export component Alerts inherits Page {
     for a[i] in Live.alerts: AlertLine {
         y: 124px + i * 46px + group(i) * 26px;
         alert: a;
-        last: i == 1 || i == 6 || i == 8;
+        last: i == 1 || i == 6 || i == 9;
         clicked => { Live.open-alert(i); }
         switched(on) => { Live.turn-alert(i, on); }
     }

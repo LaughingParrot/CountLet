@@ -3,7 +3,7 @@
 use super::desk::{scenario, Desk, HOUR, MINUTE, SECOND};
 use crate::{win::hub::News, IconKind};
 use countlet_core::{
-    alerts::Alert,
+    alerts::{Alert, Way},
     engine::{Mode, State},
     settings::{Command, Settings},
 };
@@ -37,6 +37,53 @@ scenario!(a_timer_runs_to_its_end_and_rings_once, |d| {
     assert_eq!((d.state(), digits(d), d.win.heard()), (State::Ready, "25:00".into(), None));
     d.run(HOUR);
     assert_eq!(d.win.rung.get(), 1);
+});
+
+scenario!(a_timer_that_restarts_goes_on_until_it_is_stopped, |d| {
+    d.open_settings();
+    assert_eq!(d.live(|l| l.get_time_up()), 0, "it stops, unless the user wants it otherwise");
+    d.live(|l| l.invoke_type_duration(0, 1, 0));
+    d.live(|l| l.invoke_end_duration());
+    d.live(|l| l.invoke_choose_time_up(1));
+    d.close_settings();
+    d.click(PLAIN);
+    for round in 1..=3 {
+        d.run(MINUTE + MOMENT);
+        assert_eq!((d.state(), d.win.rung.get()), (State::TimeUp, round));
+        d.run(2 * SECOND);
+        assert_eq!((d.state(), d.secs(), d.win.heard()), (State::Running, 60, None));
+    }
+    d.click(CTRL);
+    d.run(HOUR);
+    assert_eq!((d.state(), d.win.rung.get()), (State::Ready, 3));
+    // Also the next time CountLet opens.
+    d.kept();
+    d.close();
+    d.open();
+    d.click(PLAIN);
+    d.run(MINUTE + 3 * SECOND);
+    assert_eq!(d.state(), State::Running);
+});
+
+scenario!(the_card_of_a_timer_that_restarts_can_stop_it, closed |d| {
+    d.prepare(|s| {
+        (s.duration_secs, s.restarts) = (60, true);
+        s.alerts.of_mut(Alert::TimeUp).way = Way::Banner;
+    });
+    d.open();
+    d.click(PLAIN);
+    d.run(MINUTE + 5 * SECOND);
+    assert_eq!((d.state(), d.card_name()), (State::Running, "Time is up: 1 min timer".into()));
+    d.answer_card(true);
+    assert_eq!(d.state(), State::Ready);
+});
+
+scenario!(a_break_that_the_timer_counts_is_not_repeated, closed |d| {
+    d.prepare(|s| s.restarts = true);
+    d.open();
+    assert!(d.app().timing.start_break(5 * MINUTE));
+    d.run(5 * MINUTE + 5 * SECOND);
+    assert_eq!((d.state(), d.secs()), (State::Ready, 25 * 60));
 });
 
 scenario!(a_pause_stops_the_time_however_long_it_is, |d| {

@@ -403,7 +403,7 @@ fn buttons(window: HWND) -> Option<i32> {
 fn sum_of_strip(window: HWND, cover: Rect) -> u64 {
     let Some(f) = frame(window) else { return 0 };
     let hidden = hidden_rows(f);
-    let h = ((40.0 * scale_at((f.x + f.w / 2, f.y))) as i32).min(f.h - hidden);
+    let h = ((48.0 * scale_at((f.x + f.w / 2, f.y))) as i32).min(f.h - hidden);
     let Some(canvas) = Canvas::new(f.w, h) else { return 0 };
     unsafe {
         let screen = GetDC(None);

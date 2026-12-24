@@ -27,6 +27,7 @@ pub mod settings;
 pub mod spots;
 pub mod status;
 pub mod tones;
+pub mod update;
 pub mod upgrade;
 pub mod usage;
 pub mod wave;

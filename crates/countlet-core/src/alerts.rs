@@ -21,6 +21,8 @@ pub enum Alert {
     Failure,
     /// The extension of a browser has stopped.
     Browser,
+    /// There is a new version, or it was installed.
+    Update,
 }
 
 /// Where an alert can be seen.
@@ -64,7 +66,7 @@ pub struct Look {
 }
 
 impl Alert {
-    pub const ALL: [Alert; 9] = [
+    pub const ALL: [Alert; 10] = [
         Alert::TimeUp,
         Alert::Interval,
         Alert::Break,
@@ -74,6 +76,7 @@ impl Alert {
         Alert::Bedtime,
         Alert::Failure,
         Alert::Browser,
+        Alert::Update,
     ];
 
     pub fn name(self) -> &'static str {
@@ -87,6 +90,7 @@ impl Alert {
             Alert::Bedtime => "Bedtime",
             Alert::Failure => "Something went wrong",
             Alert::Browser => "Browser not connected",
+            Alert::Update => "New version",
         }
     }
 
@@ -102,6 +106,7 @@ impl Alert {
             Alert::Bedtime => "bedtime",
             Alert::Failure => "failure",
             Alert::Browser => "browser",
+            Alert::Update => "update",
         }
     }
 
@@ -116,6 +121,7 @@ impl Alert {
             Alert::Focus => (Banner, Some(Tone::Marimba), 20),
             Alert::Bedtime => (Windows, Some(NightBell), 20),
             Alert::Failure | Alert::Browser => (Windows, None, 20),
+            Alert::Update => (Banner, None, 20),
         };
         Look {
             on: self != Alert::Browser,

@@ -331,11 +331,13 @@ impl Announcer {
             return self.show_pill_or_way(t, look.way);
         }
         let length = short_length(timing.run_secs());
-        let t = Telling::new(alert, [format!("Time is up: {length} timer"), String::new()], ["", "Start again"])
+        // The next run begins by itself, so there is only that to prevent.
+        let repeats = timing.will_repeat();
+        let t = Telling::new(alert, [format!("Time is up: {length} timer"), String::new()], ["", if repeats { "Stop timer" } else { "Start again" }])
             .with_short("Time is up:", length);
-        let again = Rc::new(self.me.link(|a: &Announcer, again| {
+        let again = Rc::new(self.me.link(move |a: &Announcer, again| {
             if again == Some(true) {
-                a.stage.timing.act(Action::Start);
+                a.stage.timing.act(if repeats { Action::Stop } else { Action::Start });
             }
         }));
         if look.way != Way::TickLet {

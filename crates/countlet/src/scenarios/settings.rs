@@ -23,7 +23,7 @@ scenario!(each_switch_changes_its_own_setting_only, |d| {
     d.live(|l| l.invoke_set_snap_title(true));
     let mut wanted = d.kept();
     type Step = (fn(&Live), fn(&mut Settings));
-    let steps: [Step; 18] = [
+    let steps: [Step; 21] = [
         (|l| l.invoke_choose_shape(1), |s| s.shape = Shape::Disc),
         (|l| l.invoke_choose_shape(1), |_| {}),
         (|l| l.invoke_choose_shape(0), |s| s.shape = Shape::Pill),
@@ -34,6 +34,8 @@ scenario!(each_switch_changes_its_own_setting_only, |d| {
         (|l| l.invoke_set_alert(30), |s| s.alert_secs = 30),
         (|l| l.invoke_set_alert(0), |s| s.alert_secs = 1),
         (|l| l.invoke_set_alert(1000), |s| s.alert_secs = 30),
+        (|l| l.invoke_choose_time_up(1), |s| s.restarts = true),
+        (|l| l.invoke_choose_time_up(0), |s| s.restarts = false),
         (|l| l.invoke_set_follow(false), |s| s.snap.follow = false),
         (|l| l.invoke_set_snap_taskbar(false), |s| s.snap.taskbar = false),
         (|l| l.invoke_set_move_away(false), |s| s.away.on = false),
@@ -41,6 +43,7 @@ scenario!(each_switch_changes_its_own_setting_only, |d| {
         (|l| l.invoke_set_when_full(1), |s| (s.away.full, s.away.asked) = (WhenFull::Notify, true)),
         (|l| l.invoke_set_when_full(2), |s| s.away.full = WhenFull::Normal),
         (|l| l.invoke_set_when_full(1), |s| s.away.full = WhenFull::Notify),
+        (|l| l.invoke_set_update_look(true), |s| (s.updates.look, s.updates.asked) = (true, true)),
         (|l| l.invoke_set_notify_failures(false), |s| s.diagnostics.notify = false),
     ];
     for (i, (use_it, change)) in steps.into_iter().enumerate() {

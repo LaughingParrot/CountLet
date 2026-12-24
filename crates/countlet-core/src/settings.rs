@@ -291,6 +291,24 @@ impl Default for Diagnostics {
     }
 }
 
+/// New versions of CountLet. Without a yes from the user nothing goes online.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdateSettings {
+    /// Ask GitHub once a day.
+    pub look: bool,
+    /// Install without a question.
+    pub install: bool,
+    /// The user has decided about `look`.
+    pub asked: bool,
+    /// The last version that the user was told about.
+    pub told: Option<String>,
+    /// An installer for this version was started.
+    pub installing: Option<String>,
+    /// This version could not be installed, so it is not tried again without the user.
+    pub skip: Option<String>,
+}
+
 /// A daily limit for an app or a website.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limit {
@@ -615,6 +633,8 @@ pub struct Settings {
     pub duration_secs: u32,
     /// The stopwatch alerts, and its ring is full, each time it has run this long.
     pub stopwatch_every_secs: u32,
+    /// The timer begins again by itself when time is up.
+    pub restarts: bool,
     pub shape: Shape,
     pub theme: Theme,
     pub alerts: Alerts,
@@ -643,6 +663,7 @@ pub struct Settings {
     /// Everything but the timer rests until then. UTC in milliseconds.
     pub frozen_until: Option<i64>,
     pub diagnostics: Diagnostics,
+    pub updates: UpdateSettings,
 }
 
 impl Default for Settings {
@@ -652,6 +673,7 @@ impl Default for Settings {
             mode: Mode::Timer,
             duration_secs: 25 * 60,
             stopwatch_every_secs: 60,
+            restarts: false,
             shape: Shape::Pill,
             theme: Theme::System,
             alerts: Alerts::default(),
@@ -671,6 +693,7 @@ impl Default for Settings {
             seat_in_settings: None,
             frozen_until: None,
             diagnostics: Diagnostics::default(),
+            updates: UpdateSettings::default(),
         }
     }
 }

@@ -91,6 +91,16 @@ pub struct Desktop {
     pub notes_blocked: Cell<bool>,
     /// How often the screen was looked at for a quiet place.
     pub sought: Cell<u32>,
+    /// This copy was put here by the installer.
+    pub installed: Cell<bool>,
+    /// What GitHub answers. Nothing without a network.
+    pub release: RefCell<Option<countlet_core::update::Release>>,
+    pub lookups: Cell<u32>,
+    pub loads: Cell<u32>,
+    pub can_load: Cell<bool>,
+    /// The versions whose installer was started, and whether Windows allows it.
+    pub installs: RefCell<Vec<String>>,
+    pub can_install: Cell<bool>,
     own: HWND,
     others: Cell<HWND>,
     pub bar: HWND,
@@ -150,6 +160,13 @@ impl Desktop {
             notes: RefCell::default(),
             notes_blocked: Cell::default(),
             sought: Cell::default(),
+            installed: Cell::default(),
+            release: RefCell::default(),
+            lookups: Cell::default(),
+            loads: Cell::default(),
+            can_load: Cell::new(true),
+            installs: RefCell::default(),
+            can_install: Cell::new(true),
             own: hidden(),
             others: Cell::new(hidden()),
             bar: hidden(),

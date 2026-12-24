@@ -11,4 +11,5 @@ mod places;
 mod rest;
 mod settings;
 mod timer;
+mod updates;
 mod usage;

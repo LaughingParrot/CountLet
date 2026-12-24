@@ -1,9 +1,9 @@
 # CountLet privacy policy
 
-Last updated: 24 December 2026
+Last updated: 25 December 2026
 
 ## In short
-CountLet works on your computer only. It has no account, no advertising and no analytics, and it sends nothing to the developer by itself.
+CountLet works on your computer only. It has no account, no advertising and no analytics, and it sends nothing to the developer by itself. It goes online only to look for updates, and only if you allow that.
 
 ## What CountLet stores on your computer
 - **Settings**, such as the timer length, shortcuts, your exclusion rules, and the apps and websites you name for a focus, a limit or Do not disturb.
@@ -29,13 +29,19 @@ Some reminders appear in the Windows notification center. Windows keeps them for
 
 These files are not encrypted. Other programs that run under your Windows account could read them. They are in the folders `%APPDATA%\CountLet` and `%LOCALAPPDATA%\CountLet`.
 
+## Updates
+Off until you say yes. If **Look for updates** is on, CountLet asks GitHub for the latest version when it opens and once a day. **Check now** does the same once. To install a new version, CountLet downloads it from GitHub and compares it with the checksum that GitHub gives.
+
+CountLet sends no information about you, your computer or your usage, not even the version you have. As with every website you open, GitHub sees your IP address, the time, and that CountLet is asking. GitHub's own privacy statement applies. The developer sees only how often a file was downloaded in total.
+
 ## What can leave your computer
-Only what you share yourself:
+Apart from the question for updates, only what you share yourself:
 - **Reports and ideas.** You see and can edit the whole text first. CountLet removes your user name, computer name, folder paths, email addresses, websites, app names, network addresses, account IDs, passwords or keys, and phone or card numbers that it recognizes, and puts labels such as [name removed] in their place. It can miss something, so please check the text. If you submit it on the project site, anyone can read it, and the rules of that site apply.
 - **A copy of your usage data**, if you choose **Save as CSV**. It is an ordinary file in the folder you choose. CountLet doesn't delete it later, and your retention time doesn't apply to it.
 - **AI access**, off at first. If you turn it on, an AI app that you connect can read your usage data. Many AI apps process data online, under their own privacy policy. Websites and private browsing time need a separate consent each, and your exclusion rules always apply. With AI access on, the browser extension can also put your usage into the message box of claude.ai, ChatGPT or Gemini, only when you press **Add to chat**. You see the whole text first, and nothing is sent before you press Send. The extension reads no messages.
 
 ## Your choices
+- Turn **Look for updates** on or off at any time.
 - Pause or turn off usage tracking at any time.
 - Exclude apps and websites. Excluded ones are never recorded.
 - Turn off reminders and the sleep schedule at any time, and delete the nights you corrected.

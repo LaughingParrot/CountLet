@@ -14,6 +14,7 @@ import { Exclusions } from "rules.slint";
 import { Addresses, SavedData } from "data.slint";
 import { AddLimit, CorrectNight, Reminders, Sleep } from "health.slint";
 import { AddTarget, Focus } from "focus.slint";
+import { ScrollMark } from "overlay.slint";
 import { Components, Document, Help, Report } from "help.slint";
 
 component NavItem inherits Rectangle {
@@ -81,7 +82,7 @@ export component SettingsWindow inherits Window {
     property <bool> showing-status;
     // 0 for the licences, 1 for the privacy policy, or -1.
     property <int> reading: -1;
-    property <bool> connecting;
+    in-out property <bool> connecting;
     property <bool> addressing;
     property <bool> viewing;
     init => { Theme.window-height = root.height; }
@@ -157,8 +158,12 @@ export component SettingsWindow inherits Window {
         interactive: self.content-height > self.height;
         content-width: self.width;
         property <length> page-height: 588px;
-        content-height: page == PageName.alerts || page == PageName.tracking || page == PageName.report || page == PageName.reminders || page == PageName.focus || page == PageName.sleep ? max(588px, page-height) : 588px;
-        if page == PageName.general: General { x: 32px; width: view.width - 64px; }
+        content-height: page == PageName.general || page == PageName.ticklet || page == PageName.alerts || page == PageName.tracking || page == PageName.report || page == PageName.reminders || page == PageName.focus || page == PageName.sleep ? max(588px, page-height) : 588px;
+        if page == PageName.general: General {
+            x: 32px;
+            width: view.width - 64px;
+            init => { view.page-height = self.needed; }
+        }
         if page == PageName.help: Help {
             x: 32px;
             width: view.width - 64px;
@@ -166,7 +171,12 @@ export component SettingsWindow inherits Window {
             read(which) => { reading = which; }
             about => { root.about = true; }
         }
-        if page == PageName.ticklet: TickLet { x: 32px; width: view.width - 64px; }
+        if page == PageName.ticklet: TickLet {
+            x: 32px;
+            width: view.width - 64px;
+            init => { view.page-height = self.needed; }
+            changed needed => { view.page-height = self.needed; }
+        }
         if page == PageName.alerts: Alerts {
             x: 32px;
             width: view.width - 64px;
@@ -220,6 +230,7 @@ export component SettingsWindow inherits Window {
             view-data => { viewing = true; }
         }
     }
+    ScrollMark { x: root.width - 9px; y: view.y + 4px; height: view.height - 8px; content: view.content-height; at: view.content-y; }
 
     if Live.undo-text != "": Rectangle {
         x: 232px + (parent.width - 232px - self.width) / 2;

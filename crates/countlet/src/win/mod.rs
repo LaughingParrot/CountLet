@@ -48,4 +48,5 @@ pub mod sqlite;
 pub mod startup;
 pub mod theme;
 pub mod toast;
+pub mod update;
 pub mod window;

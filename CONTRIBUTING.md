@@ -61,7 +61,7 @@ After a library was added or updated, run `python installer/notices.py`, so its 
 
 ## Principles
 
-- **Private.** No connection to the internet. Nothing is recorded unless the user turned it on. Window titles, file names and page addresses are never saved.
+- **Private.** No connection to the internet, except the look for updates that the user has allowed (`src/win/update.rs`). Nothing is recorded unless the user turned it on. Window titles, file names and page addresses are never saved.
 - **Light.** CountLet waits for events instead of asking again and again. A timer that runs all the time needs a good reason.
 - **Honest.** A failure is shown in plain words. Estimates are called estimates.
 - **Tested.** Rules belong in `countlet-core`, where they can be tested without Windows. A fix comes with a test that failed before.

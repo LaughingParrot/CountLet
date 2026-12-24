@@ -2,6 +2,13 @@
 
 ## 1.1.1
 
+- CountLet can look for new versions. It asks you once, and without a yes it stays offline. It then asks GitHub when it opens and once a day, and tells you about a new version
+- **Install updates automatically** on the General page installs it while no timer, break or focus runs and no window of CountLet is open. The download is checked first, and CountLet opens again by itself
+- **Check now** looks at once, also if everything else is off
+- TickLet has its usual size in the title bars of the Microsoft Store, File Explorer, PowerPoint and other apps with a tall bar. It was too small there and stuck to the top
+- **Connect browsers** says that several can be connected together, and shows Firefox its own steps, with buttons for the right file. Its button led to the files for Chrome, which Firefox refuses
+- Pages of Settings that are longer than the window show it
+- Choose what the timer does when time is up: it stops, as before, or starts again by itself. You find it on the TickLet page
 - New default shortcuts: Alt with 1 to start or pause, 2 to restart, 3 to stop, 4 to switch shape and 5 to follow the active window. You get them if you never changed yours
 - Each shortcut can be reset by itself, and all of them together
 - The same shortcut for two actions is shown with a yellow warning until you change one of them. CountLet asks before it discards one that is not saved

@@ -168,6 +168,7 @@ impl Page for TimerPage {
             p.hand.click();
         }));
         l.on_set_alert(self.me.link(|p, n: i32| p.timing.set_alert(n.clamp(1, MAX_ALERT_SECS.into()) as u8)));
+        l.on_choose_time_up(self.me.link(|p, i: i32| p.timing.set_restarts(i == 1)));
         l.on_face_hovered(self.me.link(|p, on| p.hand.hover_face(on)));
     }
 
@@ -176,13 +177,17 @@ impl Page for TimerPage {
         self.stage.show_face();
         let stopwatch = self.timing.mode() == Mode::Stopwatch;
         let (hr, min, sec) = self.typed.get().unwrap_or(boxes(self.length()));
-        let alert = self.saved.settings().borrow().alert_secs;
+        let (alert, restarts) = {
+            let s = self.saved.settings().borrow();
+            (s.alert_secs, s.restarts)
+        };
         views.each(|l| {
             l.set_stopwatch(stopwatch);
             l.set_hours(hr);
             l.set_minutes(min);
             l.set_seconds(sec);
             l.set_alert_secs(alert.into());
+            l.set_time_up(restarts.into());
         });
     }
 

@@ -8,6 +8,7 @@ import { AppDetail, TwoRings } from "ring.slint";
 export component General inherits Page {
     title: "General";
     detail: "Your day at a glance, and what CountLet does for you.";
+    out property <length> needed: 812px;
     property <int> pointed: -1;
     property <length> tile: (self.width - 3 * 10px) / 4;
     if Live.usage-on: TwoRings {
@@ -52,6 +53,32 @@ export component General inherits Page {
         paused: Live.frozen;
         pause(how) => { Live.freeze(how); }
         pause-for(h, m) => { Live.freeze-for(h, m); }
+    }
+    Heading { y: 588px; text: "UPDATES"; }
+    Row {
+        y: 605px;
+        name: "Version " + Live.version;
+        detail: Live.update-text;
+        kept: 128px;
+        TextButton { x: parent.width - self.width; y: 15px; text: Live.update-button; main: Live.update-button == "Install"; enabled: Live.update-ready; clicked => { Live.press-update(); } }
+    }
+    Row {
+        y: 668px;
+        name: "Look for updates";
+        detail: "Asks GitHub when CountLet opens and once a day. Nothing about you is sent";
+        kept: 48px;
+        Toggle { x: parent.width - self.width; name: "Look for updates"; on: Live.update-look; switched(on) => { Live.set-update-look(on); } }
+    }
+    Row {
+        property <bool> possible: Live.update-look && Live.update-installs;
+        y: 731px;
+        sub: true;
+        last: true;
+        enabled: possible;
+        name: "Install updates automatically";
+        detail: Live.update-installs ? "Only while no timer, break or focus runs. CountLet opens again by itself" : "Only if CountLet was installed with CountLet-Setup.exe";
+        kept: 48px;
+        Toggle { x: parent.width - self.width; name: "Install updates automatically"; enabled: possible; on: Live.update-install; switched(on) => { Live.set-update-install(on); } }
     }
     if pointed >= 0 && pointed < Live.usage-slices.length: Rectangle {
         y: 226px;

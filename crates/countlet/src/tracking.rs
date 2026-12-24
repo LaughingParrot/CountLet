@@ -283,9 +283,9 @@ impl Tracking {
     }
 
     /// Writes the extension where the user can pick it.
-    pub fn write_extension(&self) -> Option<PathBuf> {
+    pub fn write_extension(&self, firefox: bool) -> Option<PathBuf> {
         let folder = self.browser_folder()?;
-        let done = link::write_extension(&folder, true).and_then(|_| link::write_extension(&folder, false));
+        let done = link::write_extension(&folder, !firefox).and_then(|_| link::write_extension(&folder, firefox));
         diag::check(Problem::LinkExtension, done)
     }
 }

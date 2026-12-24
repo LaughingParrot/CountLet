@@ -11,7 +11,7 @@ use crate::{
     },
     signal::Signal,
     timing::Timing,
-    win::{clock, theme, window},
+    win::{bars, clock, theme, window},
     IconKind,
 };
 use countlet_core::{
@@ -134,6 +134,11 @@ impl Stage {
     }
 
     // ---- In sight or not ----
+
+    /// Something fills the main screen. Also while the switch for moving away is off.
+    pub fn screen_is_full(&self) -> bool {
+        self.sight.is_full() || window::screen_at((0, 0)).is_some_and(|s| bars::fills(s.all).is_some())
+    }
 
     pub fn is_hidden(&self) -> bool {
         self.hidden.get()

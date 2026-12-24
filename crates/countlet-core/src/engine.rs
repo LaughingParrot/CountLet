@@ -87,6 +87,10 @@ pub struct Engine {
     reached: u128,
     /// When the present interval alert began.
     alert_since: Option<Duration>,
+    /// The timer begins again by itself after its alert.
+    repeats: bool,
+    /// This run does not, whatever the user has set.
+    single: bool,
 }
 
 type Outcome = Result<Option<Event>, Refused>;
@@ -102,6 +106,8 @@ impl Engine {
             every: Duration::from_secs(60),
             reached: 0,
             alert_since: None,
+            repeats: false,
+            single: false,
         }
     }
 
@@ -116,6 +122,21 @@ impl Engine {
 
     pub fn set_alert(&mut self, d: Duration) {
         self.alert = d;
+    }
+
+    /// Whether the timer begins again by itself. Applies to the current run too.
+    pub fn set_repeats(&mut self, on: bool) {
+        self.repeats = on;
+    }
+
+    /// The current run ends for good, for example a break.
+    pub fn run_once(&mut self) {
+        self.single = true;
+    }
+
+    /// Another run follows the current one by itself.
+    pub fn will_repeat(&self) -> bool {
+        self.repeats && !self.single && self.mode == Mode::Timer
     }
 
     /// How often the stopwatch alerts. Applies at once; intervals already passed stay silent.
@@ -158,6 +179,7 @@ impl Engine {
     fn begin(&mut self, now: Duration) {
         self.run = self.duration;
         self.reached = 0;
+        self.single = false;
         self.phase = Phase::Running { since: now, used: Duration::ZERO };
     }
 
@@ -182,7 +204,12 @@ impl Engine {
                 })
             }
             Phase::TimeUp { since } if now.saturating_sub(since) >= self.alert => {
-                self.phase = Phase::Ready { final_time: None };
+                // The new run gets its full length, also if the computer slept meanwhile.
+                if self.will_repeat() {
+                    self.begin(now);
+                } else {
+                    self.phase = Phase::Ready { final_time: None };
+                }
                 Some(Event::AlertOver)
             }
             _ => None,
@@ -344,6 +371,50 @@ mod tests {
         assert_eq!(e.tick(s(6.9)), None);
         assert_eq!(e.tick(s(7.0)), Some(Event::AlertOver));
         assert_eq!((e.view(s(7.0)).secs, e.view(s(7.0)).state), (5, State::Ready));
+    }
+
+    #[test]
+    fn a_repeating_timer_begins_again_after_its_alert() {
+        let mut e = timer(5.0, 0.0);
+        e.set_repeats(true);
+        for at in [5.0, 12.0] {
+            assert_eq!(e.tick(s(at)), Some(Event::TimeUp));
+            assert_eq!(e.view(s(at)).state, State::TimeUp);
+            assert_eq!(e.tick(s(at + 2.0)), Some(Event::AlertOver));
+            assert_eq!((e.view(s(at + 2.0)).secs, e.view(s(at + 2.0)).state), (5, State::Running));
+        }
+        // A new length counts from the next run, and the choice at once.
+        e.set_duration(s(8.0));
+        e.tick(s(19.0));
+        e.tick(s(21.0));
+        assert_eq!(e.view(s(21.0)).secs, 8);
+        e.set_repeats(false);
+        e.tick(s(29.0));
+        e.tick(s(31.0));
+        assert_eq!(e.view(s(31.0)).state, State::Ready);
+    }
+
+    #[test]
+    fn stop_ends_a_repeating_timer() {
+        for at in [3.0, 6.0] {
+            let mut e = timer(5.0, 0.0);
+            e.set_repeats(true);
+            e.tick(s(at));
+            assert_eq!(e.apply(Action::Stop, s(at)), Ok(None));
+            assert_eq!((e.tick(s(60.0)), e.view(s(60.0)).state), (None, State::Ready));
+        }
+    }
+
+    #[test]
+    fn a_single_run_does_not_repeat() {
+        let mut e = timer(5.0, 0.0);
+        e.set_repeats(true);
+        e.run_once();
+        e.tick(s(5.0));
+        e.tick(s(7.0));
+        assert_eq!(e.view(s(7.0)).state, State::Ready);
+        e.apply(Action::Start, s(8.0)).unwrap();
+        assert!(e.will_repeat(), "the next one does");
     }
 
     #[test]

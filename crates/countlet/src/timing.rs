@@ -51,6 +51,7 @@ impl Timing {
             let s = saved.settings().borrow();
             let mut e = Engine::new(s.mode, secs(s.duration_secs), secs(s.alert_secs));
             e.set_every(secs(s.stopwatch_every_secs), clock::now());
+            e.set_repeats(s.restarts);
             e
         };
         Rc::new_cyclic(|me| Timing {
@@ -78,6 +79,11 @@ impl Timing {
 
     pub fn run_secs(&self) -> u32 {
         self.engine.borrow().run_length().as_secs() as u32
+    }
+
+    /// The timer begins again by itself after this run.
+    pub fn will_repeat(&self) -> bool {
+        self.engine.borrow().will_repeat()
     }
 
     pub fn alert_length(&self) -> Duration {
@@ -167,6 +173,7 @@ impl Timing {
         let usual = self.saved.settings().borrow().duration_secs;
         self.engine.borrow_mut().set_duration(long);
         self.act(Action::Start);
+        self.engine.borrow_mut().run_once();
         self.engine.borrow_mut().set_duration(secs(usual));
         self.refresh();
         true
@@ -190,6 +197,14 @@ impl Timing {
             self.saved.settings().borrow_mut().duration_secs = n;
             self.engine.borrow_mut().set_duration(secs(n));
         }
+        self.refresh();
+        self.saved.changed();
+    }
+
+    /// Whether the timer begins again by itself when time is up.
+    pub fn set_restarts(&self, on: bool) {
+        self.saved.settings().borrow_mut().restarts = on;
+        self.engine.borrow_mut().set_repeats(on);
         self.refresh();
         self.saved.changed();
     }

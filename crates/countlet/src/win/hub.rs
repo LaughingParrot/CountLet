@@ -43,6 +43,10 @@ pub enum News {
     Noted(super::toast::Answer),
     /// An answer from usage tracking.
     Usage(crate::usage::Report),
+    /// The latest release of CountLet, or nothing if GitHub could not be asked.
+    Release(Option<countlet_core::update::Release>),
+    /// Its installer, or nothing if it could not be loaded.
+    Installer(Option<std::path::PathBuf>),
     /// Esc was pressed in a break.
     LeaveBreak,
     /// The settings window lost the keyboard while recording.

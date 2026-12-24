@@ -20,7 +20,7 @@ Pictures of the finished app are in `docs/images/`. Points marked **(my call)** 
 
 **Not included**
 - Mac and Android. They are later ideas, so Windows code stays separate from the rest.
-- Showing the time of day, several timers at once, history or statistics, accounts, or anything online.
+- Showing the time of day, several timers at once, history or statistics, accounts, or anything online. (Since 1.1.1, looking for updates is the one exception, and only after the user has agreed.)
 - A show/hide button. The disc is the small form.
 - See-through settings backgrounds (Mica), and guessing whether an app is "busy".
 
@@ -78,7 +78,7 @@ Rules:
 
 1. The chosen Windows sound plays and the widget pulses red for the alert duration (default 2 s, range 1 to 30 s). A shorter sound repeats and a longer one is cut **(my call)**.
 2. The disc's ring breaks into waves: `((•))`.
-3. The widget returns to Ready by itself. A click during the alert starts again. Stop, as a shortcut, a button or Ctrl + Click, ends the alert at once.
+3. The widget returns to Ready by itself, or, if the user has chosen **Restarts** on the TickLet page, a new run of the full length begins after the pulse. It stops by default. A break that the timer counts is never repeated. The banner then offers **Stop timer** instead of **Start again**. A click during the alert starts again. Stop, as a shortcut, a button or Ctrl + Click, ends the alert at once.
 
 Alert sounds come from `C:\Windows\Media`. The default is Windows Notify Calendar, a soft chime that plays once in the default 2 s. There is a preview button, a Choose file button beside it, and a None option. The user can also choose any sound file (WAV, MP3, M4A, FLAC, WMA and others Windows can play). CountLet keeps its own copy of the first 30 seconds, so the original can be moved or deleted. If a sound is missing, the default plays instead.
 
