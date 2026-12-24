@@ -16,7 +16,7 @@ Help the user notice long screen time and late nights, without interrupting them
 
 When a notice is due: wait for an app switch or 5 seconds without input, at most 3 minutes. While do not disturb applies, hold it. Afterwards show at most one, the most important that is still true (limit, bedtime, break). Never two within 5 minutes. The pill does not wait and is not kept: during do not disturb it is left out. Excluded apps are never counted and never named. Private windows get no website limits.
 
-A call means that an app uses the microphone. Windows keeps that in the registry for its own privacy page. It is read only when a notice is due.
+A call means that an app uses the microphone. The sound system of Windows tells whether a microphone is running. The registry is not used for it, because Windows 11 build 26300 no longer keeps that up to date. It is asked only when a notice is due.
 
 ### Pause screen
 Approved and built on 24 December 2026. Picture: `docs/images/pause.png`. Chosen for each limit, "Notify me" is the usual one.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes dist/CountLet.exe and dist/CountLet-Setup.exe. Needs Rust, Python and Inno Setup 6 (CONTRIBUTING.md).
+# Makes dist/CountLet.exe, dist/CountLet-Setup.exe and the packed browser extensions. Needs Rust, Python and Inno Setup 6 (CONTRIBUTING.md).
 # To sign both, set COUNTLET_SIGN to what signtool needs to find the certificate, such as "/sha1 <thumbprint>" or "/f file.pfx".
 # With `program` it makes only the first, with `installer` only the second from the dist/CountLet.exe that is there.
 set -e
@@ -39,4 +39,5 @@ if [ -n "$COUNTLET_SIGN" ]; then
   set -- "$@" /DSigned "/Scountlet=\$q$(cygpath -w "$signtool")\$q sign /q /fd sha256 $COUNTLET_SIGN $stamp /d CountLet \$f"
 fi
 MSYS_NO_PATHCONV=1 "$iscc" "$@" installer/countlet.iss
-(cd dist && sha256sum CountLet.exe CountLet-Setup.exe > SHA256SUMS.txt)
+python installer/extension.py
+(cd dist && sha256sum CountLet.exe CountLet-Setup.exe CountLet-Extension-Chrome.zip CountLet-Extension-Firefox.zip > SHA256SUMS.txt)

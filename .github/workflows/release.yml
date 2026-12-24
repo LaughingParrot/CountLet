@@ -78,12 +78,14 @@ jobs:
           subject-path: |
             dist/CountLet.exe
             dist/CountLet-Setup.exe
+            dist/CountLet-Extension-*.zip
 
       - name: Prepare the draft release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd dist && sha256sum CountLet.exe CountLet-Setup.exe > SHA256SUMS.txt)
+          (cd dist && sha256sum CountLet.exe CountLet-Setup.exe CountLet-Extension-Chrome.zip CountLet-Extension-Firefox.zip > SHA256SUMS.txt)
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "CountLet ${GITHUB_REF_NAME#v}" --notes-file CHANGELOG.md \
             dist/CountLet-Setup.exe dist/CountLet.exe dist/SHA256SUMS.txt \
+            dist/CountLet-Extension-Chrome.zip dist/CountLet-Extension-Firefox.zip \
             dist/LICENSE dist/LICENSE-GPL dist/NOTICE dist/THIRD-PARTY-NOTICES.txt

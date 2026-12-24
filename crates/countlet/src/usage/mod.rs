@@ -15,12 +15,12 @@ use countlet_core::{
     usage::Ended,
 };
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeSet, VecDeque},
     path::PathBuf,
     sync::{
         atomic::{AtomicIsize, Ordering},
         mpsc::{channel, Receiver, Sender},
-        Arc, Mutex, PoisonError,
+        Arc, Mutex, MutexGuard, PoisonError,
     },
     thread::Builder,
     time::Duration,
@@ -130,11 +130,17 @@ pub struct Usage<T> {
     running: Option<Running>,
     /// Held by the one thread that may use the database.
     turn: Arc<Mutex<()>>,
+    /// Questions while tracking is off. Threads get their turn in any order, so each answers the oldest one here.
+    waiting: Arc<Mutex<VecDeque<Ask>>>,
+}
+
+fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
     pub fn new(path: PathBuf, tell: T) -> Self {
-        Usage { path, tell, running: None, turn: Arc::default() }
+        Usage { path, tell, running: None, turn: Arc::default(), waiting: Arc::default() }
     }
 
     /// Starts, stops or updates the thread. Never waits.
@@ -143,11 +149,16 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
             self.stop(if s.on { Ended::Paused } else { Ended::Off });
             return;
         }
-        if self.running.is_none() {
+        let begins = self.running.is_none();
+        if begins {
             self.running = self.start();
         }
         if let Some(r) = &self.running {
             r.order(Order::Set(s.clone()));
+            if begins {
+                // It has the database until tracking ends, so it also answers what still waits.
+                locked(&self.waiting).drain(..).for_each(|a| r.order(Order::Ask(a)));
+            }
         }
     }
 
@@ -181,7 +192,7 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
         let (path, tell, turn, place) = (self.path.clone(), self.tell.clone(), self.turn.clone(), window.clone());
         let thread = Builder::new().name("usage".into()).spawn(move || {
             let _alive = alive;
-            let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
+            let _turn = locked(&turn);
             watch::run(path, tell, inbox, &place);
         });
         if let Err(e) = thread {
@@ -204,10 +215,15 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
             r.order(Order::Ask(a));
             return;
         }
-        let (path, tell, turn) = (self.path.clone(), self.tell.clone(), self.turn.clone());
+        let (path, tell, turn, waiting) = (self.path.clone(), self.tell.clone(), self.turn.clone(), self.waiting.clone());
+        locked(&self.waiting).push_back(a);
+        // If no thread can be made, the next question brings the answer to this one too.
         let _ = Builder::new().name("usage question".into()).spawn(move || {
-            let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
-            tell(watch::answer_alone(&path, a));
+            let _turn = locked(&turn);
+            loop {
+                let Some(a) = locked(&waiting).pop_front() else { return };
+                tell(watch::answer_alone(&path, a));
+            }
         });
     }
 
@@ -280,6 +296,35 @@ mod tests {
             assert_eq!(next(&reports), Report::Deleted(true));
         }
         assert!(!path.exists());
+    }
+
+    /// A list that is asked for after a deletion must not still show what was deleted.
+    #[test]
+    fn answers_come_in_the_order_of_the_questions() {
+        let (u, reports, _) = usage("order");
+        let held = u.turn.lock().unwrap();
+        for i in 0..40 {
+            u.ask(if i % 2 == 0 { Ask::ForgetOlder(Keep::Forever) } else { Ask::Sites });
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        drop(held);
+        for i in 0..40 {
+            assert_eq!(next(&reports), if i % 2 == 0 { Report::Deleted(true) } else { Report::Sites(Vec::new()) }, "{i}");
+        }
+    }
+
+    #[test]
+    fn a_question_is_not_left_waiting_when_tracking_begins() {
+        let (mut u, reports, path) = usage("begins");
+        let turn = u.turn.clone();
+        let held = turn.lock().unwrap();
+        u.ask(Ask::ForgetOlder(Keep::Forever));
+        u.set(&on(), utc());
+        drop(held);
+        let found = (0..3).any(|_| next(&reports) == Report::Deleted(true));
+        assert!(found);
+        u.end(Ended::Quit);
+        fs::remove_dir_all(path.parent().unwrap()).ok();
     }
 
     #[test]

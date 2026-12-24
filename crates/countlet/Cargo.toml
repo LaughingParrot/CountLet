@@ -1,6 +1,6 @@
 [package]
 name = "countlet"
-version = "1.0.0"
+version = "1.0.1"
 edition = "2021"
 description = "Floating timer and stopwatch"
 authors = ["Rushil Dharwal"]

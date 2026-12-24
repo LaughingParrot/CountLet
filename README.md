@@ -92,7 +92,7 @@ You need Windows 11 on a 64-bit Intel or AMD computer. To remove CountLet, open 
 Get-FileHash .\CountLet-Setup.exe
 ```
 
-**Browser extension (optional).** In CountLet, open **Usage tracking**, turn on **Websites** and follow the steps shown there. It is tested with Chrome and Edge, and made for other browsers based on Chromium too. Firefox is experimental.
+**Browser extension (optional).** In CountLet, open **Usage tracking**, turn on **Websites** and follow the steps shown there. It is tested with Chrome and Edge, and made for other browsers based on Chromium too. Firefox is experimental, and forgets the extension when it closes. CountLet brings the extension with it. It is also a separate download in the [latest release](../../releases/latest): unpack `CountLet-Extension-Chrome.zip` or `CountLet-Extension-Firefox.zip` and load that folder instead. It isn't in the browsers' stores yet.
 
 ## Controls
 

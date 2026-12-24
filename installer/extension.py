@@ -1,0 +1,29 @@
+"""Packs the browser extension for each kind of browser: dist/CountLet-Extension-Chrome.zip and -Firefox.zip.
+
+The same files always give the same bytes, so anybody can compare a release with this repository."""
+import json, pathlib, sys, zipfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SOURCE = ROOT / "extension"
+MANIFESTS = {"Chrome": "manifest.json", "Firefox": "manifest.firefox.json"}
+
+
+def pack(kind, to):
+    files = {p.name: p.read_bytes() for p in sorted(SOURCE.iterdir()) if p.name not in MANIFESTS.values()}
+    files["manifest.json"] = (SOURCE / MANIFESTS[kind]).read_bytes()
+    with zipfile.ZipFile(to, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in sorted(files.items()):
+            # Git may give text other line ends on another computer.
+            if not name.endswith(".png"):
+                data = data.replace(b"\r\n", b"\n")
+            entry = zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0))
+            entry.compress_type, entry.external_attr = zipfile.ZIP_DEFLATED, 0o644 << 16
+            z.writestr(entry, data)
+
+
+versions = {json.loads((SOURCE / m).read_text("utf-8"))["version"] for m in MANIFESTS.values()}
+if len(versions) != 1:
+    sys.exit(f"The manifests have different versions: {versions}")
+(ROOT / "dist").mkdir(exist_ok=True)
+for kind in MANIFESTS:
+    pack(kind, ROOT / "dist" / f"CountLet-Extension-{kind}.zip")
