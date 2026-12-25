@@ -15,6 +15,7 @@ use crate::{
         bars::{self, Found, Look, Reader},
         clock,
         follow::{Front, Watch},
+        screens,
         window,
     },
 };
@@ -209,9 +210,9 @@ impl Snap {
         let all = bars::taskbars();
         let screen_of = |h: HWND| {
             let b = window::bounds(h)?;
-            window::screen_at((b.x + b.w / 2, b.y + b.h / 2)).map(|s| s.all)
+            screens::screen_at((b.x + b.w / 2, b.y + b.h / 2)).map(|s| s.all)
         };
-        let wanted = self.read(|s| s.taskbar_at).and_then(window::screen_at).map(|s| s.all);
+        let wanted = self.read(|s| s.taskbar_at).and_then(screens::screen_at).map(|s| s.all);
         let on: Vec<_> = all.iter().map(|h| screen_of(*h)).collect();
         all.get(same_screen(&on, wanted)).copied()
     }
@@ -458,7 +459,7 @@ impl Snap {
             return;
         }
         self.watch.take();
-        let end = keep_visible(self.stage.around(self.stage.body.shape()), &window::work_areas());
+        let end = keep_visible(self.stage.around(self.stage.body.shape()), &screens::work_areas());
         self.travel.move_there(end, self.stage.edge_for(end), true);
         self.stage.show_or_hide();
     }

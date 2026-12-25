@@ -7,7 +7,7 @@ use crate::{
         views::Views,
     },
     signal::{Me, Signal},
-    win::window,
+    win::{input, screens, shell},
     IconKind,
 };
 use countlet_core::{
@@ -45,7 +45,7 @@ pub struct Hand {
 }
 
 fn held_click() -> Click {
-    let (ctrl, shift) = window::keys();
+    let (ctrl, shift) = input::keys();
     Click::from_keys(ctrl, shift)
 }
 
@@ -115,7 +115,7 @@ impl Hand {
     /// The mouse is where a click does something.
     fn is_on_button(&self) -> bool {
         let stage = &self.stage;
-        geometry::is_on_button(stage.body.shape(), stage.is_disc(), window::cursor())
+        geometry::is_on_button(stage.body.shape(), stage.is_disc(), input::cursor())
     }
 
     fn show_icon(&self, v: &View) {
@@ -155,7 +155,7 @@ impl Hand {
     }
 
     fn check_keys(&self) {
-        let (stage, mouse) = (&self.stage, window::cursor());
+        let (stage, mouse) = (&self.stage, input::cursor());
         // Windows can miss the moment the mouse leaves, which would keep this check running.
         if stage.hovered.get() && !stage.grip.is_pressed() && !stage.body.shape().contains(mouse, stage.body.px(4.0)) {
             stage.hovered.set(false);
@@ -184,7 +184,7 @@ impl Hand {
 
     fn run(&self, a: ClickAction, click: Click) {
         let timing = &self.stage.timing;
-        if a != ClickAction::NoAction && window::animations() {
+        if a != ClickAction::NoAction && shell::animations() {
             self.stage.act(hover_icon(a, click, timing.state()).into());
         }
         match a {
@@ -216,12 +216,12 @@ impl Hand {
 
     fn press(&self) {
         // In a quick movement the mouse is already elsewhere.
-        self.stage.grip.press(window::cursor_of_message(), self.stage.body.shape());
+        self.stage.grip.press(input::cursor_of_message(), self.stage.body.shape());
     }
 
     fn drag(&self) {
         let far = (DRAG_START * self.stage.body.scale()) as i32;
-        match self.stage.grip.pull(window::cursor(), window::button_held(), Instant::now(), far) {
+        match self.stage.grip.pull(input::cursor(), input::button_held(), Instant::now(), far) {
             Pull::Nothing => {}
             Pull::Lost { moving } => {
                 self.drag_check.stop();
@@ -256,7 +256,7 @@ impl Hand {
     /// The taskbar can be a target, so the widget may move over it.
     fn drag_areas(&self) -> Vec<Rect> {
         let all = self.stage.saved.settings().borrow().snap.taskbar || self.stage.sight.is_full();
-        window::screens().into_iter().map(|s| if all { s.all } else { s.work }).collect()
+        screens::screens().into_iter().map(|s| if all { s.all } else { s.work }).collect()
     }
 
     fn release(&self) {

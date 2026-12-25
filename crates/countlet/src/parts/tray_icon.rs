@@ -1,6 +1,6 @@
 //! The icon beside the clock.
 
-use crate::{diag, signal::Signal, win::window, Tray};
+use crate::{diag, signal::Signal, win::{screens, window}, Tray};
 use countlet_core::health::Problem;
 use slint::Timer;
 use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -53,7 +53,7 @@ impl TrayIcon {
     /// Picks the icon drawn for the display scale of the main screen.
     pub fn fit(&self) {
         if let Some(t) = self.icon.borrow().as_ref() {
-            t.set_size((window::main_scale() * 16.0).round() as i32);
+            t.set_size((screens::main_scale() * 16.0).round() as i32);
         }
     }
 }

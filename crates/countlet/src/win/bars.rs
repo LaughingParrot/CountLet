@@ -3,7 +3,8 @@
 use super::{
     hub::{tell, News},
     program::{behind, owner, Seen},
-    window::{bounds, frame, scale_at, screen_at},
+    screens::{scale_at, screen_at},
+    window::{bounds, frame},
 };
 use crate::diag;
 use countlet_core::{

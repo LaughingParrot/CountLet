@@ -6,7 +6,7 @@ CountLet is one program file. `crates/countlet-core` holds the rules and no Wind
 |---|---|---|
 | `countlet-core` | Decides: time, clicks, settings, reminders, positions | Nothing of Windows or the interface |
 | `src/win` | Talks to Windows, one topic for each file | The rules |
-| `src/usage` | Records usage and keeps the database | The rules, `win` |
+| `src/usage` | Records usage (`watch`, one file each for browsers, health, saving and answers) and keeps the database (`store`) | The rules, `win` |
 | `src/parts` | One window or one job each, such as the message, the settings file or a pause screen | The rules, `win` |
 | `src/timing.rs` | The running timer or stopwatch and its alert | `parts` |
 | `src/widget` | TickLet in layers: how it looks, moving, sitting in a bar, staying out of the way, the mouse | `parts`, `timing` |

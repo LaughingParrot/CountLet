@@ -1,7 +1,7 @@
 //! The small message beside the widget. It leaves by itself.
 
 use super::popup;
-use crate::{win::window, MessageWindow};
+use crate::{win::{screens, window}, MessageWindow};
 use countlet_core::geometry::{self, Rect};
 use slint::{Timer, TimerMode};
 use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -28,7 +28,7 @@ impl Message {
         m.set_dark(dark);
         let px = |v: f32| (v * scale).round() as i32;
         let size = (px(m.get_full_width()), px(32.0));
-        let area = geometry::nearest(beside, &window::work_areas()).unwrap_or(beside);
+        let area = geometry::nearest(beside, &screens::work_areas()).unwrap_or(beside);
         let spot = geometry::message_spot(beside, size, area, (4.0 * scale) as i32);
         m.set_above(spot.y < beside.y);
         let shown = popup::show(&m, (spot.x, spot.y), |m, h| {

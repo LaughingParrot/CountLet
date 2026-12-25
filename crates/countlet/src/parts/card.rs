@@ -2,7 +2,7 @@
 
 use super::popup;
 use crate::{
-    win::{toast, window},
+    win::{toast, screens, window},
     CardWindow,
 };
 use countlet_core::geometry::Rect;
@@ -46,7 +46,7 @@ impl Card {
                 });
             }
         });
-        let scale = window::scale_at((screen.x + screen.w / 2, screen.y + screen.h / 2));
+        let scale = screens::scale_at((screen.x + screen.w / 2, screen.y + screen.h / 2));
         let px = |v: f32| (v * scale).round() as i32;
         let (w, h) = (px(350.0), px(c.get_full_height()));
         let spot = (screen.x + screen.w - w - px(24.0), screen.y + screen.h - h - px(24.0));

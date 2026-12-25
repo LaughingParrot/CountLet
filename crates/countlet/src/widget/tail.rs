@@ -5,7 +5,7 @@ use super::{seat::frame_of, stage::Stage};
 use crate::{
     parts,
     signal::{Me, Signal},
-    win::{clock, window},
+    win::{clock, screens, shell, window},
     TailForm, TailWindow,
 };
 use countlet_core::{
@@ -94,8 +94,8 @@ impl Tail {
     /// The screen that TickLet is on, as far as it may be used.
     fn area(&self) -> Rect {
         let shape = self.stage.body.shape();
-        let screen = window::screen_at((shape.x + shape.w / 2, shape.y + shape.h / 2)).filter(|_| self.stage.sight.is_full());
-        screen.map(|s| s.all).or_else(|| nearest(shape, &window::work_areas())).unwrap_or(shape)
+        let screen = screens::screen_at((shape.x + shape.w / 2, shape.y + shape.h / 2)).filter(|_| self.stage.sight.is_full());
+        screen.map(|s| s.all).or_else(|| nearest(shape, &screens::work_areas())).unwrap_or(shape)
     }
 
     /// The space around TickLet that it may use, from its left to its right end.
@@ -160,7 +160,7 @@ impl Tail {
         let Ok(t) = window::quietly(TailWindow::new) else { return false };
         let body = &self.stage.body;
         t.set_dark(self.stage.is_dark());
-        t.set_still(!window::animations());
+        t.set_still(!shell::animations());
         t.set_size(self.stage.seat.size());
         t.set_body(body.shape().w as f32 / body.scale());
         let form = if calm { self.choose(&t, &words) } else { Form::Flap };

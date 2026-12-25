@@ -8,6 +8,9 @@ use super::{
 use crate::{
     win::{
         program::exe_of,
+        input,
+        screens,
+        shell,
         window,
     },
     PillWindow,
@@ -72,8 +75,8 @@ pub struct Pill {
 fn near(app: HWND, ticklet: Option<Rect>) -> Option<(Near, f32)> {
     let frame = window::frame(app).filter(|_| window::is_open(app))?;
     let middle = (frame.x + frame.w / 2, frame.y + frame.h / 2);
-    let screen = window::screen_at(middle)?;
-    let scale = window::scale_at(middle);
+    let screen = screens::screen_at(middle)?;
+    let scale = screens::scale_at(middle);
     let px = |v: f32| (v * scale).round() as i32;
     let whole = frame.w >= screen.all.w && frame.h >= screen.all.h;
     let area = if whole { screen.all } else { screen.work };
@@ -88,7 +91,7 @@ impl Pill {
         p.set_word(w.word.into());
         p.set_text(w.text.into());
         p.set_dark(dark);
-        p.set_still(!window::animations());
+        p.set_still(!shell::animations());
         let wide = p.get_full_width();
         let sized = |scale: f32| ((wide * scale).ceil() as i32, (HEIGHT * scale).round() as i32);
         let (home, size, spot) = match at {
@@ -102,9 +105,9 @@ impl Pill {
                 (Some((name, near, scale)), size, spot)
             }
             At::Beside(r) => {
-                let scale = window::scale_at((r.x + r.w / 2, r.y + r.h / 2));
+                let scale = screens::scale_at((r.x + r.w / 2, r.y + r.h / 2));
                 let size = sized(scale);
-                let area = geometry::nearest(r, &window::work_areas()).unwrap_or(r);
+                let area = geometry::nearest(r, &screens::work_areas()).unwrap_or(r);
                 let spot = geometry::message_spot(r, size, area, (6.0 * scale) as i32);
                 (None, size, (spot.x, spot.y))
             }
@@ -166,7 +169,7 @@ impl Pill {
     fn press(self: &Rc<Self>) {
         let Some(r) = self.shown.borrow().as_ref().map(Shown::rect) else { return };
         self.end.stop();
-        self.grip.press(window::cursor(), r);
+        self.grip.press(input::cursor(), r);
         let me = Rc::downgrade(self);
         // Some moves are never reported: those that end at the same point of the moving window.
         self.follow.start(TimerMode::Repeated, FRAME, move || {
@@ -177,7 +180,7 @@ impl Pill {
     }
 
     fn drag(self: &Rc<Self>) {
-        let pull = self.grip.pull(window::cursor(), window::button_held(), Instant::now(), DRAG_START);
+        let pull = self.grip.pull(input::cursor(), input::button_held(), Instant::now(), DRAG_START);
         match pull {
             Pull::Nothing => {}
             Pull::Lost { .. } => {

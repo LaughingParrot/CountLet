@@ -1,0 +1,141 @@
+//! Where TickLet sits, and how it stays out of the way.
+
+use super::MAX_PLACE;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+const MOST_SPOTS: usize = 200;
+
+/// Where the user last put the widget.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Place {
+    Free,
+    TitleBar,
+    Taskbar,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SnapSettings {
+    pub title_bar: bool,
+    pub follow: bool,
+    pub taskbar: bool,
+    pub place: Place,
+    /// The chosen spot for each program: its file name, and the distance from the right end of the bar.
+    pub spots: BTreeMap<String, i32>,
+    /// Where on the screens the taskbar is that was chosen. Every screen can have one.
+    pub taskbar_at: Option<(i32, i32)>,
+}
+
+impl Default for SnapSettings {
+    fn default() -> Self {
+        SnapSettings { title_bar: true, follow: true, taskbar: true, place: Place::TitleBar, spots: BTreeMap::new(), taskbar_at: None }
+    }
+}
+
+impl SnapSettings {
+    /// Stands for the taskbar among the programs. No file can have this name.
+    pub const TASKBAR: &str = "<taskbar>";
+
+    pub fn remember(&mut self, app: &str, spot: i32) {
+        remember(&mut self.spots, app, spot);
+    }
+
+    pub fn spot(&self, app: &str) -> Option<i32> {
+        self.spots.get(&app.to_lowercase()).copied()
+    }
+
+    pub(super) fn repair(&mut self) {
+        self.spots.retain(|app, spot| !app.is_empty() && (0..=MAX_PLACE).contains(spot));
+        forget_most(&mut self.spots);
+        self.taskbar_at = self.taskbar_at.filter(|(x, y)| [x, y].iter().all(|n| (-MAX_PLACE..=MAX_PLACE).contains(*n)));
+        let possible = match self.place {
+            Place::Free => true,
+            Place::TitleBar => self.title_bar,
+            Place::Taskbar => self.taskbar,
+        };
+        if !possible {
+            self.place = Place::Free;
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WhenFloating {
+    Fade,
+    FadeAndMove,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum WhenFull {
+    Faint,
+    Notify,
+    /// As everywhere else.
+    Normal,
+}
+
+/// Staying out of the way.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AwaySettings {
+    pub on: bool,
+    pub floating: WhenFloating,
+    pub full: WhenFull,
+    /// The question about full screen is asked only once.
+    pub asked: bool,
+    /// Where the widget sits over each full-screen program: the distance of its right edge and its top
+    /// from the top right corner of the screen.
+    pub spots: BTreeMap<String, (i32, i32)>,
+}
+
+impl Default for AwaySettings {
+    fn default() -> Self {
+        AwaySettings {
+            on: true,
+            floating: WhenFloating::Fade,
+            full: WhenFull::Faint,
+            asked: false,
+            spots: BTreeMap::new(),
+        }
+    }
+}
+
+impl AwaySettings {
+    /// Whether something happens in full screen. This does not depend on `on`, which is about work beside the widget.
+    pub fn minds_full_screen(&self) -> bool {
+        self.full != WhenFull::Normal
+    }
+
+    pub fn is_active(&self) -> bool {
+        self.on || self.minds_full_screen()
+    }
+
+    pub fn remember(&mut self, app: &str, spot: (i32, i32)) {
+        remember(&mut self.spots, app, spot);
+    }
+
+    pub fn spot(&self, app: &str) -> Option<(i32, i32)> {
+        self.spots.get(&app.to_lowercase()).copied()
+    }
+
+    pub(super) fn repair(&mut self) {
+        let far = 0..=MAX_PLACE;
+        self.spots.retain(|app, (x, y)| !app.is_empty() && far.contains(x) && far.contains(y));
+        forget_most(&mut self.spots);
+    }
+}
+
+/// Keeps the chosen spot of a program, however its name is written.
+fn remember<T>(spots: &mut BTreeMap<String, T>, app: &str, spot: T) {
+    let app = app.to_lowercase();
+    if spots.len() >= MOST_SPOTS && !spots.contains_key(&app) {
+        spots.pop_first();
+    }
+    spots.insert(app, spot);
+}
+
+fn forget_most<T>(spots: &mut BTreeMap<String, T>) {
+    while spots.len() > MOST_SPOTS {
+        spots.pop_first();
+    }
+}

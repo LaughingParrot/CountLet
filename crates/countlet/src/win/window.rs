@@ -1,6 +1,6 @@
-//! Window behaviour that Slint does not offer: no focus, clicks beside the shape, screen areas.
+//! Window behaviour that Slint does not offer: no focus, clicks beside the shape, one window above another.
 
-use super::hub::{tell, News};
+use super::{hub::{tell, News}, screens::from_rect};
 use countlet_core::geometry::Rect;
 use slint::winit_030::{
     winit::{
@@ -12,19 +12,13 @@ use slint::winit_030::{
 };
 use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use windows::{
-    core::{w, HSTRING},
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{Dwm::*, Gdi::*},
-        System::{
-            Registry::{RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ},
-            SystemInformation::GetSystemWindowsDirectoryW,
-            Threading::GetCurrentThreadId,
-        },
+        System::Threading::GetCurrentThreadId,
         UI::{
-            HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI},
             Input::{KeyboardAndMouse::*, *},
-            Shell::{DefSubclassProc, SetWindowSubclass, ShellExecuteW},
+            Shell::{DefSubclassProc, SetWindowSubclass},
             WindowsAndMessaging::*,
         },
     },
@@ -123,17 +117,6 @@ pub fn watch_tray() -> bool {
     }
 }
 
-/// Display scale of the screen that holds a point.
-pub fn scale_at((x, y): (i32, i32)) -> f32 {
-    pretend!(|d| d.scale_at((x, y)));
-    let (mut dx, mut dy) = (96, 96);
-    let _ = unsafe {
-        let screen = MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST);
-        GetDpiForMonitor(screen, MDT_EFFECTIVE_DPI, &mut dx, &mut dy)
-    };
-    dx as f32 / 96.0
-}
-
 /// Never takes focus and never shows in Alt+Tab or the taskbar.
 pub fn make_floating(h: HWND, ignore_mouse: bool) {
     unsafe {
@@ -220,53 +203,6 @@ pub fn ours_in_front() -> bool {
     let mut id = 0;
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut id)) };
     id == std::process::id()
-}
-
-pub fn cursor() -> (i32, i32) {
-    pretend!(|d| d.mouse.get());
-    let mut p = POINT::default();
-    let _ = unsafe { GetCursorPos(&mut p) };
-    (p.x, p.y)
-}
-
-/// Where the mouse was when the message that is handled now was sent.
-pub fn cursor_of_message() -> (i32, i32) {
-    pretend!(|d| d.mouse.get());
-    let both = unsafe { GetMessagePos() };
-    (i32::from(both as u16 as i16), i32::from((both >> 16) as u16 as i16))
-}
-
-/// Whether Ctrl and Shift are held. No other key is ever read.
-pub fn keys() -> (bool, bool) {
-    pretend!(|d| d.keys.get());
-    let held = |k: VIRTUAL_KEY| unsafe { GetAsyncKeyState(k.0.into()) } < 0;
-    (held(VK_CONTROL), held(VK_SHIFT))
-}
-
-/// Whether the main mouse button is down right now.
-pub fn button_held() -> bool {
-    pretend!(|d| d.button.get());
-    unsafe {
-        let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
-        // Behind an app with more rights the first answer is always no. What our own messages told is still right
-        // then. It is not enough by itself, because a lock screen can swallow the release.
-        is_down(
-            GetAsyncKeyState(button.0.into()) < 0,
-            // Not whether the mouse is captured: Windows can end that before the release.
-            || GetKeyState(VK_LBUTTON.0.into()) < 0,
-            super::rights::is_shut_out,
-        )
-    }
-}
-
-/// Whether any mouse button is down, wherever the mouse is.
-pub fn any_button_held() -> bool {
-    pretend!(|d| d.button.get());
-    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].into_iter().any(|b| unsafe { GetAsyncKeyState(b.0.into()) } < 0)
-}
-
-fn is_down(seen: bool, told: impl FnOnce() -> bool, shut_out: impl FnOnce() -> bool) -> bool {
-    seen || told() && shut_out()
 }
 
 /// Hides a window without closing it: it keeps its place and its contents, and clicks pass through.
@@ -379,114 +315,6 @@ pub fn in_front(h: HWND) -> bool {
     unsafe { GetForegroundWindow() == h }
 }
 
-/// Tells the user why CountLet stopped. There is no other place to show it.
-pub fn report_failure(what: &str, why: &str) {
-    let text = HSTRING::from(format!("{what}\n\n{why}"));
-    unsafe { MessageBoxW(None, &text, w!("CountLet"), MB_OK | MB_ICONERROR) };
-}
-
-/// Shows a folder in File Explorer.
-pub fn open_folder(folder: &std::path::Path) {
-    pretend!(|d| d.opened.borrow_mut().push(folder.display().to_string()));
-    if let Some(explorer) = explorer() {
-        let _ = std::process::Command::new(explorer).arg(folder).spawn();
-    }
-}
-
-/// Opens a file or an address in the app that the user has chosen for it. False if that did not work.
-pub fn open(what: &str) -> bool {
-    pretend!(|d| {
-        d.opened.borrow_mut().push(what.into());
-        d.can_open.get()
-    });
-    let done = unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(what), None, None, SW_SHOWNORMAL) };
-    // Numbers up to 32 are errors.
-    done.0 as isize > 32
-}
-
-/// Such as "11, build 26300".
-pub fn version() -> String {
-    let mut text = [0u16; 32];
-    let mut size = size_of_val(&text) as u32;
-    let key = w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion");
-    let out = Some(text.as_mut_ptr().cast());
-    let read = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, key, w!("CurrentBuildNumber"), RRF_RT_REG_SZ, None, out, Some(&mut size)) };
-    let end = text.iter().position(|c| *c == 0).filter(|_| read.is_ok()).unwrap_or(0);
-    match String::from_utf16_lossy(&text[..end]).parse::<u32>() {
-        Ok(build) => format!("{}, build {build}", if build >= 22000 { 11 } else { 10 }),
-        Err(_) => "unknown".into(),
-    }
-}
-
-/// With its whole path. The name alone would also find a file that someone put beside CountLet.
-fn explorer() -> Option<std::path::PathBuf> {
-    let mut text = [0u16; 260];
-    let len = unsafe { GetSystemWindowsDirectoryW(Some(&mut text)) } as usize;
-    let folder = text.get(..len).filter(|t| !t.is_empty())?;
-    Some(std::path::PathBuf::from(String::from_utf16(folder).ok()?).join("explorer.exe"))
-}
-
-/// Display scale of the main screen, which always holds the point (0, 0).
-pub fn main_scale() -> f32 {
-    scale_at((0, 0))
-}
-
-/// One screen: all of it, and its usable area without taskbars.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Screen {
-    pub all: Rect,
-    pub work: Rect,
-    main: bool,
-}
-
-impl Screen {
-    #[cfg(test)]
-    pub fn new(all: Rect, work: Rect, main: bool) -> Screen {
-        Screen { all, work, main }
-    }
-}
-
-fn from_rect(r: RECT) -> Rect {
-    Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top)
-}
-
-fn screen(m: HMONITOR) -> Option<Screen> {
-    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-    let known = unsafe { GetMonitorInfoW(m, &mut info) }.as_bool();
-    known.then(|| Screen {
-        all: from_rect(info.rcMonitor),
-        work: from_rect(info.rcWork),
-        main: info.dwFlags & 1 != 0,
-    })
-}
-
-/// The screen that holds a point, or the closest one.
-pub fn screen_at((x, y): (i32, i32)) -> Option<Screen> {
-    pretend!(|d| d.screen_at((x, y)));
-    screen(unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) })
-}
-
-/// The main screen comes first.
-pub fn screens() -> Vec<Screen> {
-    pretend!(|d| d.screens.borrow().clone());
-    unsafe extern "system" fn add(m: HMONITOR, _: HDC, _: *mut RECT, out: LPARAM) -> windows::core::BOOL {
-        let out = unsafe { &mut *(out.0 as *mut Vec<Screen>) };
-        out.extend(screen(m));
-        true.into()
-    }
-    let mut found: Vec<Screen> = Vec::new();
-    unsafe {
-        let _ = EnumDisplayMonitors(None, None, Some(add), LPARAM(&raw mut found as isize));
-    }
-    found.sort_by_key(|s| !s.main);
-    found
-}
-
-/// Usable screen areas without taskbars, the main screen first.
-pub fn work_areas() -> Vec<Rect> {
-    screens().into_iter().map(|s| s.work).collect()
-}
-
 /// The visible frame of a window, without the invisible edges Windows adds for resizing.
 pub fn frame(h: HWND) -> Option<Rect> {
     pretend!(|d| d.frame(h));
@@ -494,21 +322,6 @@ pub fn frame(h: HWND) -> Option<Rect> {
     let size = size_of_val(&r) as u32;
     unsafe { DwmGetWindowAttribute(h, DWMWA_EXTENDED_FRAME_BOUNDS, (&raw mut r).cast(), size) }.ok()?;
     Some(from_rect(r)).filter(|r| r.w > 0 && r.h > 0)
-}
-
-/// The text cursor of the app in front, if it tells where that is.
-pub fn caret() -> Option<(i32, i32)> {
-    pretend!(|d| {
-        let _ = d;
-        None
-    });
-    unsafe {
-        let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
-        GetGUIThreadInfo(0, &mut info).ok()?;
-        let r = info.rcCaret;
-        let mut p = POINT { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 };
-        (!info.hwndCaret.is_invalid() && ClientToScreen(info.hwndCaret, &mut p).as_bool()).then_some((p.x, p.y))
-    }
 }
 
 /// Windows 11 rounds the corners.
@@ -527,47 +340,5 @@ pub fn front_window() -> HWND {
 pub fn raise(h: HWND) {
     unsafe {
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    }
-}
-
-/// Whether the user wants movement. Windows has a switch for it.
-pub fn animations() -> bool {
-    pretend!(|d| {
-        let _ = d;
-        false
-    });
-    let mut on = windows::core::BOOL::from(true);
-    let _ = unsafe {
-        SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), Default::default())
-    };
-    on.as_bool()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn explorer_is_the_one_of_windows() {
-        let path = explorer().unwrap();
-        assert!(path.is_absolute() && path.is_file(), "{path:?}");
-        assert_eq!(path.parent().unwrap().as_os_str().to_ascii_lowercase(), std::env::var_os("SystemRoot").unwrap().to_ascii_lowercase());
-    }
-
-    #[test]
-    fn a_button_is_still_held_when_windows_hides_it_behind_task_manager() {
-        assert!(is_down(true, || false, || false));
-        assert!(is_down(false, || true, || true), "an app with more rights is in front");
-        assert!(!is_down(false, || true, || false), "the release was lost");
-        assert!(!is_down(false, || false, || true), "released");
-    }
-
-    #[test]
-    fn the_main_screen_comes_first() {
-        let areas = work_areas();
-        assert!(areas.iter().all(|a| a.w > 0 && a.h > 0));
-        // The main screen holds (0, 0); a taskbar at the top or left can push its free area a little.
-        assert!(areas[0].contains((0, 0), 200), "{areas:?}");
-        assert!((1.0..=5.0).contains(&main_scale()));
     }
 }

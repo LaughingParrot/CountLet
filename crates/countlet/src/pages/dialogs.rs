@@ -5,7 +5,7 @@ use crate::{
     parts::{self, views::Views},
     signal::Me,
     widget::stage::Stage,
-    win::{dialog, window},
+    win::{dialog, input, screens, window},
     Live, MenuWindow, PanelWindow, SettingsWindow,
 };
 use countlet_core::geometry::{self, Rect};
@@ -129,9 +129,9 @@ impl Dialogs {
 
     /// Where the panel belongs, and whether it shows the ring.
     fn panel_spot(&self) -> (Rect, bool) {
-        let area = window::work_areas().first().copied().unwrap_or(Rect::new(0, 0, 1280, 720));
+        let area = screens::work_areas().first().copied().unwrap_or(Rect::new(0, 0, 1280, 720));
         // The panel opens on the main screen, whose scale may differ from the widget's.
-        let scale = window::main_scale();
+        let scale = screens::main_scale();
         let px = |v: f32| (v * scale).round() as i32;
         let margin = px(12.0);
         // On a low screen the report is still in the settings window.
@@ -173,10 +173,10 @@ impl Dialogs {
         self.pages.iter().for_each(|p| p.connect(&l));
         m.on_dismiss(self.me.call(Dialogs::close_menu));
         self.on_lost_focus(m.window(), Dialogs::close_menu);
-        let mouse = window::cursor();
-        let scale = window::scale_at(mouse);
+        let mouse = input::cursor();
+        let scale = screens::scale_at(mouse);
         let size = [m.get_wide(), m.get_high()].map(|v| (v * scale).round() as i32);
-        let area = geometry::nearest(Rect::new(mouse.0, mouse.1, 1, 1), &window::work_areas());
+        let area = geometry::nearest(Rect::new(mouse.0, mouse.1, 1, 1), &screens::work_areas());
         let spot = geometry::menu_spot((size[0], size[1]), mouse, area.unwrap_or(Rect::new(0, 0, 1280, 720)));
         parts::show(&m, spot, |_, h| window::focus(h));
         self.views.menu.replace(Some(m));
@@ -275,7 +275,7 @@ impl Dialogs {
     /// In the middle of the widget's screen.
     fn settings_spot(&self) -> Rect {
         let body = &self.stage.body;
-        let areas = window::work_areas();
+        let areas = screens::work_areas();
         let area = geometry::nearest(body.shape(), &areas).unwrap_or(Rect::new(0, 0, 1280, 720));
         // On a low screen the window is shorter and its page scrolls.
         let margin = body.px(16.0);

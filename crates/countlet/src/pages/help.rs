@@ -11,7 +11,7 @@ use crate::{
     parts::{message::Speaker, saved::Saved, views::Views},
     signal::Me,
     vitals::is_off,
-    win::{startup, window},
+    win::{startup, shell},
     ComponentRow, Live, LogRow,
 };
 use countlet_core::{
@@ -105,7 +105,7 @@ impl HelpPage {
     pub fn start_report(&self, subject: Option<Subject>) {
         let report = subject.as_ref().map(|s| {
             let known = diag::known();
-            let here = Here { version: diag::VERSION, windows: &window::version(), known: &known };
+            let here = Here { version: diag::VERSION, windows: &shell::version(), known: &known };
             s.report(&here, &diag::health(), &diag::entries())
         });
         let report = report.unwrap_or_default();
@@ -146,7 +146,7 @@ impl HelpPage {
         }
         let subject = self.subject.borrow().clone();
         let to = SITE.zip(subject).and_then(|(site, s)| address(site, &s, &self.typed.borrow(), &self.text.borrow()));
-        if to.is_some_and(|a| window::open(&a)) {
+        if to.is_some_and(|a| shell::open(&a)) {
             self.start_report(None);
         } else {
             self.speaker.say("Couldn't open your browser");
@@ -183,7 +183,7 @@ impl HelpPage {
 
     fn connect_files(&self, l: &Live<'_>) {
         l.on_open_log(self.me.call(|p| match diag::folder().filter(|f| f.is_dir()) {
-            Some(folder) => window::open_folder(&folder),
+            Some(folder) => shell::open_folder(&folder),
             None => p.speaker.say("Couldn't open the folder"),
         }));
         l.on_clear_log(self.me.call(|p| {
@@ -198,13 +198,13 @@ impl HelpPage {
             p.read_log();
         }));
         l.on_join(self.me.call(|p| {
-            if !window::open(GUIDE) {
+            if !shell::open(GUIDE) {
                 p.speaker.say("Couldn't open your browser");
             }
         }));
         l.on_open_notices(self.me.call(|p| {
             let file = std::env::current_exe().ok().map(|e| e.with_file_name("THIRD-PARTY-NOTICES.txt"));
-            if !file.filter(|f| f.is_file()).is_some_and(|f| window::open(&f.to_string_lossy())) {
+            if !file.filter(|f| f.is_file()).is_some_and(|f| shell::open(&f.to_string_lossy())) {
                 p.speaker.say("The notices file isn't beside CountLet");
             }
         }));

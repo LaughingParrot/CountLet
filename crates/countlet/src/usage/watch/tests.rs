@@ -1,0 +1,93 @@
+use super::*;
+use crate::{usage::store::RunInfo, win::clock};
+use countlet_core::{alerts::Alert, focus::FocusNotice, settings::Limit, usage::Period};
+use std::cell::RefCell;
+
+#[test]
+fn a_focus_is_followed_until_its_end() {
+    let told = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let said = told.clone();
+    let (_order, orders) = std::sync::mpsc::channel();
+    let mut t = Thread::new(HWND::default(), PathBuf::new(), move |r| said.borrow_mut().push(r), orders);
+    t.ready = true;
+    // Whoever runs the tests may be on a call just now.
+    t.health.passes.insert(Alert::Focus);
+    let to = |exe: &str| App { pid: 1, exe: exe.into(), opened: Some(1) };
+    let list = |mins| {
+        let mut l = FocusList { mins, away_secs: 0, ..Default::default() };
+        l.add(countlet_core::focus::Target { site: false, name: "a.exe".into(), title: "A".into() });
+        l
+    };
+    t.begin_focus(None);
+    assert!(told.take().is_empty(), "there was none");
+    t.begin_focus(Some(list(60)));
+    assert!(matches!(told.take()[..], [Report::Focus(Some(_))]));
+    let see = |t: &mut Thread<_>, exe: &str| {
+        t.watcher.front(&to(exe), || exe.into(), false, now().at);
+        t.attend();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        t.attend();
+    };
+    see(&mut t, "a.exe");
+    assert!(told.take().is_empty(), "nobody is reminded of what they do");
+    see(&mut t, "b.exe");
+    assert!(matches!(told.take().first(), Some(Report::FocusNotice(FocusNotice::Away { .. }, _))));
+    // A look into CountLet, for example at the focus itself, is not away from it.
+    t.begin_focus(Some(list(60)));
+    see(&mut t, "a.exe");
+    told.take();
+    let own = App { pid: std::process::id(), exe: "CountLet.exe".into(), opened: Some(1) };
+    t.watcher.front(&own, || "CountLet".into(), false, now().at);
+    t.attend();
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    t.attend();
+    assert!(told.take().is_empty());
+    t.begin_focus(Some(list(0)));
+    told.take();
+    t.attend();
+    assert!(matches!(told.take()[..], [Report::FocusNotice(FocusNotice::Over { .. }, _), Report::Focus(None)]));
+    assert!(t.focus.is_none());
+}
+
+#[test]
+fn a_break_belongs_to_no_app() {
+    let (_order, orders) = std::sync::mpsc::channel();
+    let mut t = Thread::new(HWND::default(), PathBuf::new(), |_| {}, orders);
+    t.ready = true;
+    t.watcher.front(&App { pid: 1, exe: "a.exe".into(), opened: Some(1) }, || "A".into(), false, now().at);
+    t.take_break(true);
+    assert_eq!(t.watcher.exe(), None);
+    // Whatever window comes to the front meanwhile.
+    t.look();
+    assert_eq!(t.watcher.exe(), None);
+    t.take_break(false);
+    assert!(!t.in_break);
+}
+
+/// Such as when CountLet opens with Windows: only the desktop is there, so there is nothing to write.
+#[test]
+fn earlier_use_counts_even_if_no_app_is_in_front_at_first() {
+    let dir = std::env::temp_dir().join(format!("countlet-early-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let path = dir.join("usage.db");
+    let limit = Limit { site: false, name: "a.exe".into(), title: "A".into(), mins: 15, ..Default::default() };
+    let (_order, orders) = std::sync::mpsc::channel();
+    let mut t = Thread::new(HWND::default(), path.clone(), |_| {}, orders);
+    t.day = clock::day_start();
+    t.count_today(now());
+    assert!(!path.exists(), "looking makes no file");
+
+    let run = RunInfo { id: 1, exe: "A.exe".into(), name: "A".into(), opened: 0, closed: None };
+    let used = Period { key: 1, start: t.day, stop: t.day + 1000, run: Some(1), ended: Ended::Switched };
+    Store::open(&path).unwrap().write(&[run], &[used], &[], &[]).unwrap();
+    t.count_today(now());
+    assert_eq!(t.care.spent(&limit, now().at.up), 1000);
+
+    // While the file cannot be read, it stays to be done.
+    (t.store, t.stale) = (None, false);
+    t.path = dir.clone();
+    t.count_today(now());
+    assert!(t.stale);
+    drop(t);
+    std::fs::remove_dir_all(dir).ok();
+}

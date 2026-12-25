@@ -4,7 +4,7 @@ use super::{
     seat::Slide,
     stage::{right_middle, Stage},
 };
-use crate::{signal::Me, win::window};
+use crate::{signal::Me, win::shell};
 use countlet_core::geometry::{Anchor, Rect};
 use slint::{Timer, TimerMode};
 use std::{
@@ -39,7 +39,7 @@ impl Travel {
 
     /// Up and out, then down and in at the new place.
     pub fn hop(&self) {
-        if !window::animations() {
+        if !shell::animations() {
             return self.arrive();
         }
         let seat = &self.stage.seat;
@@ -91,7 +91,7 @@ impl Travel {
         let from = stage.body.shape();
         stage.show_look();
         stage.put_shape(end, edge);
-        let slide = slowly && window::animations() && right_middle(from) != right_middle(end);
+        let slide = slowly && shell::animations() && right_middle(from) != right_middle(end);
         stage.seat.slide.set(slide.then(|| {
             let (right, middle) = right_middle(from);
             let x = if edge == Anchor::Right { right - end.w } else { from.x };

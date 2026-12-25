@@ -2,7 +2,7 @@
 
 use super::popup;
 use crate::{
-    win::{keep_keys, window},
+    win::{keep_keys, screens, window},
     RestWindow,
 };
 use slint::{ComponentHandle, PhysicalSize};
@@ -33,7 +33,7 @@ impl RestScreens {
         if self.before.get().is_none() && !window::ours_in_front() {
             self.before.set(Some(window::front_window()));
         }
-        for (i, screen) in window::screens().into_iter().enumerate() {
+        for (i, screen) in screens::screens().into_iter().enumerate() {
             let Ok(w) = window::quietly(RestWindow::new) else { continue };
             let (main, r) = (i == 0, screen.all);
             w.set_main(main);

@@ -13,7 +13,7 @@ use crate::{
     signal::Me,
     tracking::Tracking,
     usage::{figures::Reach, store::Details, Ask, Report},
-    win::{clock, window},
+    win::{clock, shell},
     Live,
 };
 use countlet_core::{
@@ -162,7 +162,7 @@ impl UsagePage {
 
     fn open_folder(&self) {
         match self.tracking.folder().filter(|dir| std::fs::create_dir_all(dir).is_ok()) {
-            Some(folder) => window::open_folder(&folder),
+            Some(folder) => shell::open_folder(&folder),
             None => self.speaker.say("Couldn't open the folder"),
         }
     }
@@ -181,7 +181,7 @@ impl UsagePage {
             }
         }));
         l.on_open_extension_folder(self.me.link(|p, firefox| match p.tracking.write_extension(firefox) {
-            Some(folder) => window::open_folder(&folder),
+            Some(folder) => shell::open_folder(&folder),
             None => p.speaker.say("Couldn't open the folder"),
         }));
         l.on_copy(self.me.link(|p, which| match which {

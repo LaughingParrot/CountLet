@@ -3,7 +3,7 @@
 
 use super::popup;
 use crate::{
-    win::{bars, follow::Under, window},
+    win::{bars, follow::Under, screens, window},
     CoverWindow,
 };
 use countlet_core::{
@@ -141,7 +141,7 @@ impl PauseScreen {
 fn area_over(under: isize, site: bool) -> Option<Rect> {
     let app = HWND(under as *mut c_void);
     let frame = window::frame(app).filter(|_| window::is_open(app) && !bars::is_cloaked(app))?;
-    let scale = window::scale_at((frame.x + frame.w / 2, frame.y + frame.h / 2));
+    let scale = screens::scale_at((frame.x + frame.w / 2, frame.y + frame.h / 2));
     let px = |v: f32| (v * scale).round() as i32;
     let page = if site { window::page_of(app) } else { None };
     let top = if site { px(TABS) } else { title_height(window::above_contents(app, frame), px(TITLE)) };
@@ -154,7 +154,7 @@ fn place(h: HWND, under: isize, site: bool) {
     let Some(r) = area_over(under, site) else { return window::conceal(h, true) };
     window::lay_over(h, app, r);
     // Windows rounds the lower corners of the app.
-    let round = if window::is_maximised(app) { 0 } else { (CORNER * window::scale_at((r.x, r.y))).round() as i32 };
+    let round = if window::is_maximised(app) { 0 } else { (CORNER * screens::scale_at((r.x, r.y))).round() as i32 };
     window::set_outline(h, &[(Rect::new(0, -2 * round, r.w, r.h + 2 * round), round)]);
     window::conceal(h, false);
 }

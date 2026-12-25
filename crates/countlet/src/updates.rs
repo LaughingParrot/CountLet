@@ -9,7 +9,7 @@ use crate::{
     timing::Timing,
     usage::Report,
     widget::stage::Stage,
-    win::{clock, update, window},
+    win::{clock, update, shell},
 };
 use countlet_core::{
     log::Deed,
@@ -159,7 +159,7 @@ impl Updates {
     }
 
     fn open_page(&self, v: Version) {
-        if !window::open(&page(v)) {
+        if !shell::open(&page(v)) {
             self.stage.say("Couldn't open your browser");
         }
     }

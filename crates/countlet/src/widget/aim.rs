@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     parts::ghost::Ghost,
-    win::{bars, window},
+    win::{bars, input, screens, window},
 };
 use countlet_core::{gaps::Bar, settings::SnapSettings};
 use std::{cell::RefCell, collections::HashMap};
@@ -62,7 +62,7 @@ impl Aim {
 
 /// The window or taskbar whose bar the widget is held over, and whether it is a taskbar.
 fn bar_under(stage: &Stage, s: &SnapSettings) -> Option<(HWND, bool)> {
-    let mouse = window::cursor();
+    let mouse = input::cursor();
     let under = |h: &HWND| s.taskbar && window::bounds(*h).is_some_and(|b| b.contains(mouse, 0));
     if let Some(h) = bars::taskbars().into_iter().find(under) {
         return Some((h, true));
@@ -71,7 +71,7 @@ fn bar_under(stage: &Stage, s: &SnapSettings) -> Option<(HWND, bool)> {
     let (right, middle) = right_middle(r);
     let h = bars::window_at((right - r.w / 2, middle)).filter(|_| s.title_bar)?;
     let f = window::frame(h)?;
-    let top = f.y.max(window::screen_at((f.x + f.w / 2, f.y + f.h / 2)).map_or(f.y, |s| s.all.y));
+    let top = f.y.max(screens::screen_at((f.x + f.w / 2, f.y + f.h / 2)).map_or(f.y, |s| s.all.y));
     (middle - top < stage.body.px(NEAR)).then_some((h, false))
 }
 

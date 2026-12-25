@@ -5,7 +5,7 @@ use super::stage::Stage;
 use crate::{
     parts,
     signal::Me,
-    win::{clock, window},
+    win::{clock, input, screens, window},
     InboxWindow, Told,
 };
 use countlet_core::{
@@ -165,7 +165,7 @@ impl Inbox {
     fn spot(&self, w: &InboxWindow) -> Rect {
         let (shape, scale) = (self.stage.body.shape(), self.stage.body.scale());
         let size = [w.get_full_width(), w.get_full_height()].map(|v| (v * scale).ceil() as i32);
-        let area = nearest(shape, &window::work_areas()).unwrap_or(shape);
+        let area = nearest(shape, &screens::work_areas()).unwrap_or(shape);
         message_spot(shape, (size[0], size[1]), area, (GAP * scale) as i32)
     }
 
@@ -184,11 +184,11 @@ impl Inbox {
     }
 
     fn check(&self) {
-        let mouse = window::cursor();
+        let mouse = input::cursor();
         let on_list = self.window.borrow().as_ref().is_some_and(|w| self.spot(w).contains(mouse, 0));
         if on_list || self.stage.body.shape().contains(mouse, 0) {
             self.seen.set(clock::now());
-        } else if window::any_button_held() || clock::now() > self.seen.get() + FORGOTTEN {
+        } else if input::any_button_held() || clock::now() > self.seen.get() + FORGOTTEN {
             return self.close();
         }
         if !self.may_open() {

@@ -3,7 +3,7 @@
 use super::desk::{scenario, Desk, MINUTE, SECOND};
 use crate::{
     parts::message::Speaker,
-    win::{hub::News, window::Screen},
+    win::{hub::News, screens::Screen},
 };
 use countlet_core::{
     alerts::Alert,

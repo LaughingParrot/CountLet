@@ -10,7 +10,7 @@ use crate::{
     },
     signal::Me,
     widget::{inbox::{Inbox, Message}, stage::Stage, tail::Tail},
-    win::{clock, program, quiet, toast, window},
+    win::{clock, program, quiet, toast, screens, window},
 };
 use countlet_core::{
     log::Deed,
@@ -365,7 +365,7 @@ impl Announcer {
     pub fn show_card(&self, texts: [&str; 4], time: Duration, then: impl Fn(Option<bool>) + 'static) {
         // Over a film on its screen, otherwise on the main screen, above the taskbar.
         let full = self.stage.sight.full(|f| f.screen);
-        let screen = full.or_else(|| window::work_areas().first().copied()).unwrap_or(self.stage.body.shape());
+        let screen = full.or_else(|| screens::work_areas().first().copied()).unwrap_or(self.stage.body.shape());
         self.about.set(None);
         self.card.show(texts, self.stage.is_dark(), screen, time, then);
     }

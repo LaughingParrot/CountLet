@@ -5,7 +5,7 @@ use crate::{
     announcer::Announcer,
     diag,
     signal::Me,
-    win::{bars, clock, hub::{self, News}, program::{behind, Seen}, window},
+    win::{bars, clock, hub::{self, News}, program::{behind, Seen}, input, screens, window},
 };
 use countlet_core::{
     away::{full_screen_spot, is_beside, quiet_spot, spot_in, Beside},
@@ -119,9 +119,9 @@ impl Away {
         let floats = self.may_move() && !stage.is_hidden();
         let now = clock::now();
         let r = stage.body.shape();
-        let mouse = window::cursor();
+        let mouse = input::cursor();
         let busy = clock::since_input() < WORKING;
-        let caret = if floats && busy { window::caret() } else { None };
+        let caret = if floats && busy { input::caret() } else { None };
         let close = |p| is_beside(r, p, stage.body.px(CLOSE));
         let beside = floats && busy && (close(mouse) || caret.is_some_and(close)) && !r.contains(mouse, 0);
         let mut state = self.beside.get();
@@ -144,7 +144,7 @@ impl Away {
             return;
         }
         let (r, far, margin) = (stage.body.shape(), stage.body.px(FAR), stage.body.px(12.0));
-        let Some(area) = nearest(r, &window::work_areas()) else { return };
+        let Some(area) = nearest(r, &screens::work_areas()) else { return };
         pretend!(|d| d.sought.set(d.sought.get() + 1));
         let looks = std::thread::Builder::new().name("quiet place".into()).spawn(move || {
             let small = |v: i32| v / SMALLER;
@@ -167,13 +167,13 @@ impl Away {
         if !same || !self.may_move() {
             return;
         }
-        if is_beside(stage.body.shape(), window::cursor(), stage.body.px(CLOSE)) || stage.body.shape().contains(window::cursor(), 0) {
+        if is_beside(stage.body.shape(), input::cursor(), stage.body.px(CLOSE)) || stage.body.shape().contains(input::cursor(), 0) {
             return;
         }
         let (w, h) = stage.shape_size();
         self.beside.take();
         stage.sight.is_beside.set(false);
-        self.travel.hop_to(keep_visible(Rect::new(spot.0, spot.1, w, h), &window::work_areas()));
+        self.travel.hop_to(keep_visible(Rect::new(spot.0, spot.1, w, h), &screens::work_areas()));
     }
 
     /// The user's own choice always wins.
@@ -198,7 +198,7 @@ impl Away {
             return;
         }
         let r = self.stage.body.shape();
-        let found = window::screen_at((r.x + r.w / 2, r.y + r.h / 2))
+        let found = screens::screen_at((r.x + r.w / 2, r.y + r.h / 2))
             .and_then(|s| bars::fills(s.all).map(|h| (h, s.all)))
             // In a title bar that is still to be seen it covers nothing.
             .filter(|(h, _)| full != WhenFull::Faint || !self.snap.stays_in_full_screen(h.0 as isize));

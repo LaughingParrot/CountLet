@@ -1,0 +1,226 @@
+//! Answers to the questions of the interface, with the thread or while tracking is off.
+
+use super::{events::{last_input, now}, saving::forget_older, Thread};
+use crate::{
+    diag,
+    usage::{
+        figures::{Figures, Reach},
+        nights::last_nights,
+        raw::{Part, Table},
+        store::{delete_all, Details, Fault, KnownApp, Rows, Store},
+        AppRow, Ask, Report,
+    },
+    win::{link, program::each_window},
+};
+use countlet_core::{browser::host, health::Problem, report, rules::Kind, settings::UsageSettings, usage::Ended};
+use std::{collections::BTreeMap, path::Path};
+use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+
+const NO_GLANCE: Report = Report::Glance { today: None, rest: None, focus: None };
+
+impl<T: Fn(Report)> Thread<T> {
+    fn glance(&mut self) -> Report {
+        self.attend();
+        let settings = self.watcher.settings().clone();
+        let today = self.recent(Reach::Today).map(|mut rows| {
+            rows.hide(&settings);
+            let days = Reach::Today.days();
+            report::clip(&mut rows.spans, &mut rows.stays, days[0], days[1]);
+            rows.spans.iter().filter(|s| s.app.is_some()).map(|s| s.stop - s.start).sum()
+        });
+        let up = now().at.up;
+        let rest = if self.health.is_active() { self.care.next_break(up) } else { None };
+        Report::Glance { today, rest, focus: self.focus.as_mut().map(|(f, _)| f.going(up).left) }
+    }
+
+    pub(super) fn answer(&mut self, a: Ask) {
+        if let Ask::Spent(limits) = &a {
+            self.attend();
+            let up = now().at.up;
+            return (self.tell)(Report::Spent(limits.iter().map(|l| self.care.spent(l, up)).collect()));
+        }
+        if a == Ask::Glance {
+            let glance = self.glance();
+            return (self.tell)(glance);
+        }
+        if a == Ask::Access {
+            return self.browsers.relays().into_iter().for_each(link::check);
+        }
+        if a == Ask::Focus {
+            self.attend();
+            return self.tell_focus();
+        }
+        if let Ask::Figures(reach, settings) = &a {
+            // Asked every second while the page is open, so nothing is written for it.
+            if let Some(rows) = self.recent(*reach) {
+                (self.tell)(figures(*reach, rows, settings));
+            }
+            return;
+        }
+        let deletes = a.deletes();
+        if deletes {
+            self.watcher.finish(Ended::Switched, now().at);
+        }
+        let done = if a == Ask::DeleteAll {
+            self.watcher.forget_unwritten(now().at);
+            self.store = None;
+            delete_all(&self.path).map(|()| Report::Deleted(true))
+        } else {
+            self.try_save(if deletes { i64::MAX } else { last_input() }).and_then(|()| match &mut self.store {
+                Some(store) => answer(store, a),
+                None => Err(Fault::new(-1, "no database")),
+            })
+        };
+        match done {
+            Ok(r) => {
+                self.report(Ok(()));
+                (self.tell)(r);
+            }
+            Err(f) if deletes => {
+                diag::failed(Problem::UsageDelete, f.code);
+                (self.tell)(Report::Deleted(false));
+            }
+            Err(f) => {
+                self.report(Err(f));
+            }
+        }
+        if deletes {
+            self.stale = true;
+            self.look();
+        }
+    }
+}
+
+fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
+    match a {
+        Ask::Figures(reach, settings) => {
+            let days = reach.days();
+            return Ok(figures(reach, store.read(days[0], days[days.len() - 1])?, &settings));
+        }
+        Ask::Apps => return Ok(Report::Apps(app_rows(store.apps()?))),
+        Ask::Sites => return Ok(Report::Sites(store.sites()?)),
+        Ask::Pages => return Ok(Report::Pages(store.pages()?)),
+        // Without a running thread no browser is connected.
+        Ask::Access => return Ok(Report::Browsers(Vec::new())),
+        Ask::Has(d) => {
+            let has = store.has(d == Details::Private)?;
+            return Ok(Report::Has(d, has));
+        }
+        Ask::Spent(limits) => return Ok(Report::Spent(vec![0; limits.len()])),
+        Ask::Glance => return Ok(NO_GLANCE),
+        Ask::Focus => return Ok(Report::Focus(None)),
+        Ask::Nights(plan) => return Ok(Report::Nights(last_nights(store, &plan)?)),
+        Ask::CorrectNight(day, times, plan) => {
+            store.correct_night(day, times)?;
+            return Ok(Report::Nights(last_nights(store, &plan)?));
+        }
+        Ask::HasNights => return Ok(Report::HasNights(!store.nights()?.is_empty())),
+        Ask::ForgetNights => store.forget_nights()?,
+        Ask::HasAddress(a) => {
+            let has = store.has_address(&a)?;
+            return Ok(Report::HasAddress(a, has));
+        }
+        Ask::Rows(table, first, size) => return Ok(Report::Rows(table, store.part(table, first, size)?)),
+        Ask::Write(table, path) => return Ok(Report::Written(write(store, table, &path).is_ok())),
+        // A part of a website goes with it.
+        Ask::ForgetNames(Kind::Sites, names) => store.forget_named(Kind::Sites, |n| names.contains(host(n)))?,
+        Ask::ForgetNames(kind, names) => store.forget_named(kind, |n| names.contains(n))?,
+        Ask::ForgetAddress(a) => store.forget_address(&a)?,
+        Ask::DeleteRow(table, id) => store.delete_row(table, id)?,
+        Ask::ForgetDetails(d) => store.forget_details(&d)?,
+        Ask::ForgetOlder(keep) => forget_older(store, keep)?,
+        Ask::DeleteAll => {}
+    }
+    Ok(Report::Deleted(true))
+}
+
+/// A half written file would look like all of it.
+fn write(store: &Store, table: Table, path: &Path) -> std::io::Result<()> {
+    let new = path.with_extension("csv.new");
+    let mut file = std::io::BufWriter::new(std::fs::File::create(&new)?);
+    let done = store.write_csv(table, &mut file).and_then(|()| file.into_inner()?.sync_all());
+    let done = done.and_then(|()| std::fs::rename(&new, path));
+    if done.is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
+    done
+}
+
+fn figures(reach: Reach, mut rows: Rows, settings: &UsageSettings) -> Report {
+    rows.hide(settings);
+    Report::Figures(Box::new(Figures::new(reach, &reach.days(), rows, &settings.pages)))
+}
+
+/// While tracking is off. Makes no file.
+pub fn answer_alone(path: &Path, a: Ask) -> Report {
+    let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let deletes = a.deletes();
+    let nothing = |a: &Ask| match a {
+        Ask::Figures(reach, settings) => figures(*reach, Rows::default(), settings),
+        Ask::Apps => Report::Apps(app_rows(Vec::new())),
+        Ask::Sites => Report::Sites(Vec::new()),
+        Ask::Pages => Report::Pages(Vec::new()),
+        Ask::Access => Report::Browsers(Vec::new()),
+        Ask::Has(d) => Report::Has(d.clone(), false),
+        Ask::Spent(limits) => Report::Spent(vec![0; limits.len()]),
+        Ask::Glance => NO_GLANCE,
+        Ask::Focus => Report::Focus(None),
+        Ask::Nights(_) | Ask::CorrectNight(..) => Report::Nights(Vec::new()),
+        Ask::HasNights => Report::HasNights(false),
+        Ask::HasAddress(a) => Report::HasAddress(a.clone(), false),
+        Ask::Rows(table, ..) => Report::Rows(*table, Part::default()),
+        Ask::Write(..) => Report::Written(false),
+        _ => Report::Deleted(true),
+    };
+    let report = if a == Ask::DeleteAll {
+        Report::Deleted(delete_all(path).is_ok())
+    } else if !path.exists() {
+        nothing(&a)
+    } else {
+        Store::open(path).and_then(|mut s| answer(&mut s, a.clone())).unwrap_or_else(|_| {
+            if deletes {
+                Report::Deleted(false)
+            } else {
+                nothing(&a)
+            }
+        })
+    };
+    if com {
+        unsafe { CoUninitialize() };
+    }
+    report
+}
+
+/// The apps in the database, and those that are open now.
+fn app_rows(known: Vec<KnownApp>) -> Vec<AppRow> {
+    let mut found: BTreeMap<String, AppRow> =
+        known.into_iter().map(|app| (app.exe.to_lowercase(), AppRow { app, recorded: true })).collect();
+    each_window(|_| false, |_, p| {
+        found
+            .entry(p.exe.to_lowercase())
+            .or_insert_with(|| AppRow { app: KnownApp { exe: p.exe.clone(), name: p.name() }, recorded: false });
+    });
+    let mut rows: Vec<_> = found.into_values().filter(|r| !is_part_of_windows(&r.app.exe)).collect();
+    rows.sort_by_key(|r| r.app.name.to_lowercase());
+    rows
+}
+
+/// Windows that Windows itself opens for a question. They are no apps that anybody would choose.
+fn is_part_of_windows(exe: &str) -> bool {
+    const PARTS: [&str; 6] =
+        ["openwith.exe", "pickerhost.exe", "consent.exe", "credentialuibroker.exe", "lockapp.exe", "applicationframehost.exe"];
+    PARTS.iter().any(|p| p.eq_ignore_ascii_case(exe))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn questions_of_windows_are_no_apps() {
+        let app = |exe: &str| KnownApp { exe: exe.into(), name: exe.into() };
+        let rows = app_rows(vec![app("OpenWith.exe"), app("a-test-app.exe")]);
+        assert!(rows.iter().any(|r| r.app.exe == "a-test-app.exe"));
+        assert!(rows.iter().all(|r| r.app.exe != "OpenWith.exe"));
+    }
+}

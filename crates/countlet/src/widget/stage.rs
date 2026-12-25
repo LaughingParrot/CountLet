@@ -11,7 +11,7 @@ use crate::{
     },
     signal::Signal,
     timing::Timing,
-    win::{bars, clock, theme, window},
+    win::{bars, clock, theme, screens, window},
     IconKind,
 };
 use countlet_core::{
@@ -137,7 +137,7 @@ impl Stage {
 
     /// Something fills the main screen. Also while the switch for moving away is off.
     pub fn screen_is_full(&self) -> bool {
-        self.sight.is_full() || window::screen_at((0, 0)).is_some_and(|s| bars::fills(s.all).is_some())
+        self.sight.is_full() || screens::screen_at((0, 0)).is_some_and(|s| bars::fills(s.all).is_some())
     }
 
     pub fn is_hidden(&self) -> bool {
@@ -197,7 +197,7 @@ impl Stage {
 
     /// Today's size, moved only as far as needed to stay on screen.
     pub fn fitted(&self) -> Rect {
-        geometry::fit(self.body.shape(), self.shape_size(), self.body.anchor(), &window::work_areas())
+        geometry::fit(self.body.shape(), self.shape_size(), self.body.anchor(), &screens::work_areas())
     }
 
     /// Today's size around the right end and the middle of `r`.
@@ -209,7 +209,7 @@ impl Stage {
 
     /// The saved place, or the top right of the main screen, at the size known so far.
     pub fn start_place(&self) -> Rect {
-        let areas = window::work_areas();
+        let areas = screens::work_areas();
         let main = areas.first().copied().unwrap_or(Rect::new(0, 0, 1280, 720));
         let size = self.shape_size();
         let s = self.saved.settings().borrow();
@@ -238,7 +238,7 @@ impl Stage {
     }
 
     pub fn edge_for(&self, r: Rect) -> Anchor {
-        geometry::nearest(r, &window::work_areas()).map_or(Anchor::Right, |a| geometry::anchor_for(r, a))
+        geometry::nearest(r, &screens::work_areas()).map_or(Anchor::Right, |a| geometry::anchor_for(r, a))
     }
 
     pub fn put_shape(&self, r: Rect, edge: Anchor) {

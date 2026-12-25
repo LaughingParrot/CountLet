@@ -1,6 +1,6 @@
 //! Whether the user must not be disturbed now.
 
-use super::{bars, clock, games, mic, program::{behind, Seen}, window};
+use super::{bars, clock, games, mic, program::{behind, Seen}, screens, window};
 use countlet_core::settings::HealthSettings;
 use windows::Win32::Foundation::HWND;
 
@@ -25,7 +25,7 @@ pub fn is_on_now(s: &HealthSettings) -> bool {
 
 fn is_full(front: HWND) -> bool {
     let middle = window::frame(front).map(|r| (r.x + r.w / 2, r.y + r.h / 2));
-    middle.and_then(window::screen_at).is_some_and(|s| bars::fills(s.all).is_some()) || games::is_presenting()
+    middle.and_then(screens::screen_at).is_some_and(|s| bars::fills(s.all).is_some()) || games::is_presenting()
 }
 
 /// What the user says about an app always wins.

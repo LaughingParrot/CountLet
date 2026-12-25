@@ -81,7 +81,7 @@ fn main() {
     }
     if args.first().is_some_and(|a| a == win::crash::TELL) {
         let next = "When you open it again, you can review and send a crash report.";
-        return win::window::report_failure("CountLet closed unexpectedly.", next);
+        return win::shell::report_failure("CountLet closed unexpectedly.", next);
     }
     // For the installer.
     let browser = usage_path().with_file_name("Browser");
@@ -100,7 +100,7 @@ fn main() {
     report_crashes();
     if let Err(e) = run(last) {
         diag::failed(Problem::Start, 0);
-        win::window::report_failure("CountLet couldn't start.", &e.to_string());
+        win::shell::report_failure("CountLet couldn't start.", &e.to_string());
     }
     diag::end();
 }

@@ -1,7 +1,7 @@
 //! A made-up Windows for the tests of the whole app in `src/scenarios`: its clock, screens, mouse, clipboard and
 //! sounds. It answers only on the thread that made it, and only in tests, so nothing there touches the real desktop.
 
-use super::window::Screen;
+use super::screens::Screen;
 use crate::{CardWindow, CoverWindow, InboxWindow, MessageWindow, PillWindow, RestWindow, TailWindow};
 use countlet_core::{gaps::Bar, geometry::Rect};
 use std::{
