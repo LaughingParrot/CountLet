@@ -29,7 +29,8 @@ use windows::{
             Shell::{IShellItem, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY},
             WindowsAndMessaging::{
                 EnumChildWindows, EnumWindows, GetClassNameW, GetWindowLongPtrW, GetWindowTextLengthW,
-                GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, WS_EX_TOOLWINDOW,
+                GetWindowThreadProcessId, IsWindowVisible, GWL_EXSTYLE, WINDOW_EX_STYLE,
+                WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
             },
         },
     },
@@ -93,6 +94,20 @@ pub fn behind(window: HWND) -> Seen {
         }
     }
     Seen::App(p)
+}
+
+/// The same for the window in use. Of CountLet's own only the pages are an app: TickLet, notes, the quick panel and
+/// the screen of a break lie above what the user does.
+pub fn in_front(window: HWND) -> Seen {
+    let own = owner(window) == Some(std::process::id());
+    if own && !is_page(WINDOW_EX_STYLE(unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) } as u32)) {
+        return Seen::Shell;
+    }
+    behind(window)
+}
+
+fn is_page(style: WINDOW_EX_STYLE) -> bool {
+    (style & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST)).0 == 0
 }
 
 /// Whether an app with this file has a window open.
@@ -326,7 +341,7 @@ mod tests {
     use windows::Win32::{
         Foundation::WAIT_OBJECT_0,
         System::Threading::WaitForSingleObject,
-        UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WINDOW_EX_STYLE, WS_OVERLAPPED},
+        UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, WS_EX_APPWINDOW, WS_OVERLAPPED},
     };
 
     /// What the usage thread waits for.
@@ -374,6 +389,15 @@ mod tests {
         unsafe { DestroyWindow(gone) }.unwrap();
         assert!(matches!(behind(HWND::default()), Seen::Nothing));
         assert!(matches!(behind(gone), Seen::Nothing));
+    }
+
+    /// Only a window that is worked in counts, not what lies above other apps.
+    #[test]
+    fn which_windows_of_countlet_count() {
+        assert!(is_page(WINDOW_EX_STYLE::default()) && is_page(WS_EX_APPWINDOW));
+        for above in [WS_EX_TOOLWINDOW, WS_EX_NOACTIVATE, WS_EX_TOPMOST] {
+            assert!(!is_page(above | WS_EX_APPWINDOW), "{above:?}");
+        }
     }
 
     /// Windows' own core process refuses to be opened.

@@ -242,6 +242,11 @@ impl Tracking {
         self.usage.borrow().reply(a);
     }
 
+    /// A break covers the screens from now on, or no longer.
+    pub fn in_break(&self, on: bool) {
+        self.usage.borrow().in_break(on);
+    }
+
     /// The app of this window under a pause screen is about to be asked to close.
     pub fn closes_covered(&self, window: isize) {
         self.usage.borrow().closes_covered(window);

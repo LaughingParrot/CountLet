@@ -46,6 +46,8 @@ struct Current {
     exe: String,
     /// Nothing for an excepted app.
     run: Option<u64>,
+    /// It is CountLet.
+    own: bool,
 }
 
 pub struct Watcher {
@@ -114,10 +116,15 @@ impl Watcher {
         self.current.as_ref().map(|c| c.exe.as_str())
     }
 
-    /// The same for the health reminders.
+    /// Whether that is CountLet itself.
+    pub fn is_own(&self) -> bool {
+        self.current.as_ref().is_some_and(|c| c.own)
+    }
+
+    /// The same for the health reminders. They are never about the time in CountLet itself.
     pub fn in_front(&self) -> Option<InFront> {
         let c = self.current.as_ref()?;
-        Some(InFront { exe: c.exe.clone(), counted: c.run.is_some(), site: self.site.clone().filter(|_| c.run.is_some()) })
+        Some(InFront { exe: c.exe.clone(), counted: c.run.is_some() && !c.own, site: self.site.clone().filter(|_| c.run.is_some()) })
     }
 
     pub fn stops(&self) -> (u64, i64) {
@@ -148,7 +155,7 @@ impl Watcher {
         if self.current.as_ref().is_none_or(|c| c.run != run) {
             self.site = None;
         }
-        self.current = Some(Current { exe: app.exe.clone(), run });
+        self.current = Some(Current { exe: app.exe.clone(), run, own: app.pid == std::process::id() });
         self.tracker.front(Front { run }, old_gone, at);
         new
     }
@@ -417,6 +424,19 @@ mod tests {
         w.covered(false, at(1000));
         assert_eq!(show(&mut w, &app(1, "a.exe"), 2000), None, "known already");
         assert_eq!(periods(&mut w, 3000), [(0, 3000, id, Unfinished)]);
+    }
+
+    /// Its window counts as an app of its own, but no reminder, limit or focus is about it.
+    #[test]
+    fn countlet_itself_ends_the_app_before() {
+        let mut w = watcher(|_| {});
+        let a = show(&mut w, &app(1, "a.exe"), 0);
+        assert!(!w.is_own());
+        let own = show(&mut w, &app(std::process::id(), "CountLet.exe"), 1000);
+        assert!(w.is_own() && w.in_front().is_some_and(|f| !f.counted));
+        show(&mut w, &app(1, "a.exe"), 5000);
+        assert!(!w.is_own());
+        assert_eq!(periods(&mut w, 7000), [(0, 1000, a, Switched), (1000, 5000, own, Switched), (5000, 7000, a, Unfinished)]);
     }
 
     #[test]

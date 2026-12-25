@@ -94,6 +94,7 @@ impl Rest {
         }
         self.calm.replace(self.file().and_then(Calm::start));
         self.end.set(Some((clock::now() + long, long)));
+        self.tracking.in_break(true);
         self.tick.start(TimerMode::Repeated, LOOK, self.me.call(Rest::look));
         self.look();
     }
@@ -164,8 +165,10 @@ impl Rest {
 
     fn finish(&self, wait: bool) {
         self.tick.stop();
-        self.end.set(None);
         self.screens.close();
+        if self.end.take().is_some() {
+            self.tracking.in_break(false);
+        }
         if let Some(c) = self.calm.take() {
             c.end(wait);
         }

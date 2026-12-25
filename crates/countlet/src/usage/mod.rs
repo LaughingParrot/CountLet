@@ -130,6 +130,8 @@ enum Order {
     Reply(Reply),
     /// Begins a focus, or ends the one that runs.
     Focus(Option<FocusList>),
+    /// A break covers the screens from now on, or no longer.
+    Break(bool),
     /// The app of this window under a pause screen is about to be asked to close.
     Closing(isize),
     Ask(Ask),
@@ -208,6 +210,13 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
     pub fn focus(&self, list: Option<FocusList>) {
         if let Some(r) = &self.running {
             r.order(Order::Focus(list));
+        }
+    }
+
+    /// The time of a break that covers the screens belongs to no app.
+    pub fn in_break(&self, on: bool) {
+        if let Some(r) = &self.running {
+            r.order(Order::Break(on));
         }
     }
 

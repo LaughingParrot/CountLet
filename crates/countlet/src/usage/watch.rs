@@ -16,7 +16,7 @@ use crate::win::{
     group::{self, Sign},
     hush::{self, Hush, Scene},
     link,
-    program::{behind, each_window, owner, Program, Seen},
+    program::{behind, each_window, in_front, Program, Seen},
     quiet,
     window,
 };
@@ -260,6 +260,8 @@ struct Thread<T> {
     watcher: Watcher,
     /// Settings have arrived, so it is known what may be recorded.
     ready: bool,
+    /// A break covers the screens, so no app is used.
+    in_break: bool,
     store: Option<Store>,
     endings: HashMap<u64, Ending>,
     browsers: Browsers,
@@ -308,6 +310,7 @@ impl<T: Fn(Report)> Thread<T> {
             orders,
             watcher: Watcher::new(UsageSettings::default()),
             ready: false,
+            in_break: false,
             store: None,
             endings: HashMap::new(),
             browsers: Browsers::default(),
@@ -471,7 +474,7 @@ impl<T: Fn(Report)> Thread<T> {
 
     /// Finds out what is in front now.
     fn look(&mut self) {
-        if !self.ready {
+        if !self.ready || self.in_break {
             return;
         }
         let input = last_input();
@@ -482,8 +485,7 @@ impl<T: Fn(Report)> Thread<T> {
         let gone = !self.front.is_invalid()
             && window != self.front
             && !unsafe { IsWindowVisible(self.front) }.as_bool();
-        let own = owner(window) == Some(std::process::id());
-        let seen = if own { Seen::Shell } else { behind(window) };
+        let seen = in_front(window);
         let at = now().at;
         let came = std::mem::replace(&mut self.seen, window) != window;
         match seen {
@@ -579,7 +581,8 @@ impl<T: Fn(Report)> Thread<T> {
     fn attend_to_focus(&mut self) -> Option<i64> {
         let (health, exe, window) = (&self.health, self.watcher.exe(), self.front);
         let (focus, _) = self.focus.as_mut()?;
-        let (front, up) = (self.watcher.in_front(), now().at.up);
+        // A look into CountLet is neither with the targets nor away from them.
+        let (front, up) = (self.watcher.in_front().filter(|_| !self.watcher.is_own()), now().at.up);
         if front.as_ref().is_some_and(|f| focus.is_target(f)) {
             self.focus_window = window.0 as isize;
         }
@@ -786,6 +789,14 @@ impl<T: Fn(Report)> Thread<T> {
         }
     }
 
+    fn take_break(&mut self, on: bool) {
+        self.in_break = on;
+        if on {
+            self.watcher.finish(Ended::Switched, now().at);
+        }
+        self.look();
+    }
+
     fn covered(&mut self, gone: bool, at: Stamp) {
         self.watcher.covered(gone, at);
         if gone {
@@ -833,6 +844,7 @@ impl<T: Fn(Report)> Thread<T> {
                 Ok(Order::Care(s)) => self.mind(s),
                 Ok(Order::Reply(a)) => self.care.reply(&a, now().at.up),
                 Ok(Order::Focus(list)) => self.begin_focus(list),
+                Ok(Order::Break(on)) => self.take_break(on),
                 Ok(Order::Closing(window)) => self.closing = Some((window, now().at.up + CLOSING_MS)),
                 Ok(Order::Ask(a)) => self.answer(a),
                 Ok(Order::End(why)) => {
@@ -1191,11 +1203,36 @@ mod tests {
         assert!(told.take().is_empty(), "nobody is reminded of what they do");
         see(&mut t, "b.exe");
         assert!(matches!(told.take().first(), Some(Report::FocusNotice(FocusNotice::Away { .. }, _))));
+        // A look into CountLet, for example at the focus itself, is not away from it.
+        t.begin_focus(Some(list(60)));
+        see(&mut t, "a.exe");
+        told.take();
+        let own = App { pid: std::process::id(), exe: "CountLet.exe".into(), opened: Some(1) };
+        t.watcher.front(&own, || "CountLet".into(), false, now().at);
+        t.attend();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+        t.attend();
+        assert!(told.take().is_empty());
         t.begin_focus(Some(list(0)));
         told.take();
         t.attend();
         assert!(matches!(told.take()[..], [Report::FocusNotice(FocusNotice::Over { .. }, _), Report::Focus(None)]));
         assert!(t.focus.is_none());
+    }
+
+    #[test]
+    fn a_break_belongs_to_no_app() {
+        let (_order, orders) = std::sync::mpsc::channel();
+        let mut t = Thread::new(HWND::default(), PathBuf::new(), |_| {}, orders);
+        t.ready = true;
+        t.watcher.front(&App { pid: 1, exe: "a.exe".into(), opened: Some(1) }, || "A".into(), false, now().at);
+        t.take_break(true);
+        assert_eq!(t.watcher.exe(), None);
+        // Whatever window comes to the front meanwhile.
+        t.look();
+        assert_eq!(t.watcher.exe(), None);
+        t.take_break(false);
+        assert!(!t.in_break);
     }
 
     /// Such as when CountLet opens with Windows: only the desktop is there, so there is nothing to write.
