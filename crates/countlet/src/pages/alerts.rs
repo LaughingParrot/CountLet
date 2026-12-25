@@ -10,7 +10,7 @@ use crate::{
     AlertRow, Live,
 };
 use countlet_core::{
-    alerts::{Alert, Alerts, Look, Way, STAYS},
+    alerts::{Alert, Alerts, Fitting, Look, Way, STAYS},
     settings::{Settings, OWN_SOUND},
     spots::Place as PillPlace,
     tones::Tone,
@@ -210,18 +210,38 @@ impl AlertsPage {
         }
     }
 
+    fn example(&self, a: Alert) -> Telling {
+        example(a, &self.saved.settings().borrow())
+    }
+
+    /// The alert that is open has another way to appear now. One that can be seen has changed already; otherwise an
+    /// example shows it, without a sound.
+    fn choose_way(&self, way: Way) {
+        let Some(a) = self.open.get() else { return };
+        self.change(|l| l.way = way);
+        let by_itself = matches!(a, Alert::TimeUp | Alert::Interval) && way == Way::TickLet;
+        if !by_itself && !self.announcer.is_live(a) {
+            self.announcer.show(self.example(a), None, None, Rc::new(|_| {}));
+        }
+    }
+
+    /// The same for what all alerts share. A short reminder is the example.
+    fn choose_for_all(&self, way: Way, change: impl FnOnce(&mut Alerts)) {
+        self.saved.set(|s| change(&mut s.alerts));
+        if !Alert::ALL.iter().any(|a| self.announcer.is_live(*a)) {
+            self.announcer.sample(self.example(Alert::Spent), way);
+        }
+    }
+
     /// Shows and sounds as the real one, wherever that would be.
     fn try_it(&self) {
         let Some(a) = self.open.get() else { return };
         self.hear(a);
-        let (t, by_itself) = {
-            let s = self.saved.settings().borrow();
-            let by_itself = matches!(a, Alert::TimeUp | Alert::Interval) && s.alerts.of(a).way == Way::TickLet;
-            (example(a, &s), by_itself)
-        };
+        let way = self.saved.settings().borrow().alerts.of(a).way;
+        let by_itself = matches!(a, Alert::TimeUp | Alert::Interval) && way == Way::TickLet;
         // The TickLet above the page shows that itself.
         if !by_itself {
-            self.announcer.show(t, None, None, Rc::new(|_| {}));
+            self.announcer.show(self.example(a), None, None, Rc::new(|_| {}));
         }
     }
 }
@@ -231,6 +251,7 @@ impl Page for AlertsPage {
         l.set_alerts(self.rows.clone().into());
         l.set_tones(strings(Tone::ALL.map(|t| t.name().into())));
         l.set_stays_choices(strings(STAYS.map(|s| format!("{s} seconds"))));
+        l.set_fittings(strings(Fitting::ALL.map(|f| f.name().into())));
         l.set_pill_places(strings(PillPlace::ALL.map(|p| p.name().into())));
         let f = self.me.link(|p, (i, on)| p.turn(i, on));
         l.on_turn_alert(move |i, on| f((i, on)));
@@ -238,7 +259,7 @@ impl Page for AlertsPage {
         l.on_close_alert(self.me.call(AlertsPage::close));
         l.on_choose_way(self.me.link(|p, i| {
             if let Some(way) = at(&Way::ALL, i) {
-                p.change(|l| l.way = way);
+                p.choose_way(way);
             }
         }));
         l.on_choose_tone(self.me.link(|p, i| {
@@ -281,7 +302,12 @@ impl Page for AlertsPage {
         l.on_end_keep(self.me.call(AlertsPage::end_keep));
         l.on_choose_pill_place(self.me.link(|p, i| {
             if let Some(place) = at(&PillPlace::ALL, i) {
-                p.saved.set(|s| s.alerts.place = place);
+                p.choose_for_all(Way::Pill, |a| a.place = place);
+            }
+        }));
+        l.on_choose_fitting(self.me.link(|p, i| {
+            if let Some(f) = at(&Fitting::ALL, i) {
+                p.choose_for_all(Way::TickLet, |a| a.fitting = f);
             }
         }));
     }
@@ -305,6 +331,7 @@ impl Page for AlertsPage {
             l.set_volume(s.alerts.volume.into());
             l.set_keep_minutes(keep_min);
             l.set_keep_seconds(keep_sec);
+            l.set_fitting(s.alerts.fitting as i32);
             l.set_pill_place(PillPlace::ALL.iter().position(|p| *p == s.alerts.place).unwrap_or(0) as i32);
             let Some(a) = open else { return l.set_alert(-1) };
             let look = s.alerts.of(a);

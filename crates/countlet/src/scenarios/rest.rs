@@ -161,7 +161,7 @@ scenario!(a_break_that_begins_by_itself_is_told_where_the_user_wants, closed |d|
         s.health.rest_alone = true;
         s.alerts.of_mut(Alert::Break).way = Way::TickLet;
     });
-    let said = |d: &Desk| d.win.tail.borrow().upgrade().map(|t| t.get_long().to_string());
+    let said = |d: &Desk| d.win.tail.borrow().upgrade().map(|t| t.get_text().to_string());
     // Nobody answers.
     due(d);
     assert_eq!((said(d).as_deref(), d.card().is_none()), (Some("Break in 20 sec"), true));

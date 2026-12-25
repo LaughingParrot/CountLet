@@ -195,6 +195,7 @@ impl App {
         self.saved.change.connect(self.me.link(|a, ()| {
             a.reminders.follow_theme();
             a.stage.show_or_hide();
+            a.announcer.restyle();
             a.gray.sync();
             a.views.fill();
         }));

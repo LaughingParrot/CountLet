@@ -126,6 +126,16 @@ pub fn show(n: &Note) -> Result<()> {
     Ok(())
 }
 
+/// Takes back the note with this tag, wherever it is.
+pub fn take_back(tag: &str) {
+    pretend!(|d| {
+        let _ = d;
+    });
+    if let Some(toast) = SHOWN.with_borrow_mut(|all| all.remove(tag)) {
+        let _ = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP)).and_then(|n| n.Hide(&toast));
+    }
+}
+
 /// Takes back every note. Their buttons would do nothing once CountLet is closed.
 pub fn clear() {
     if let Some(cookie) = LISTENING.take() {

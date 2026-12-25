@@ -7,7 +7,7 @@ use super::{
 };
 use crate::{
     win::{
-        program::{behind, Seen},
+        program::exe_of,
         window,
     },
     PillWindow,
@@ -81,14 +81,6 @@ fn near(app: HWND, ticklet: Option<Rect>) -> Option<(Near, f32)> {
     Some((Near { app: frame, area, title, margin: px(MARGIN), ticklet }, scale))
 }
 
-/// The app counts, not its window.
-fn name_of(app: HWND) -> String {
-    match behind(app) {
-        Seen::App(p) => p.exe.to_lowercase(),
-        _ => String::new(),
-    }
-}
-
 impl Pill {
     /// `clicked` runs if the user clicks it. False if there is nowhere to show it.
     pub fn show(self: &Rc<Self>, w: Words, at: At, stays: Duration, dark: bool, clicked: impl Fn() + 'static) -> bool {
@@ -102,7 +94,8 @@ impl Pill {
         let (home, size, spot) = match at {
             At::Near { app, place, ticklet } => {
                 let Some((near, scale)) = near(app, ticklet) else { return false };
-                let (name, size) = (name_of(app), sized(scale));
+                // The app counts, not its window.
+                let (name, size) = (exe_of(app), sized(scale));
                 let moved = self.moved.borrow().get(&name).copied();
                 let px = |(x, y): (f32, f32)| ((x * scale).round() as i32, (y * scale).round() as i32);
                 let spot = moved.map_or_else(|| near.spot(place, size), |by| near.moved_spot(px(by), size));

@@ -17,14 +17,17 @@ export component CardWindow inherits Window {
     background: Theme.popup;
     default-font-family: Theme.font;
     width: 350px;
-    height: detail == "" ? 128px : 170px;
+    property <bool> asks: first != "" || second != "";
+    property <length> text-end: detail == "" ? 66px : 71px + about.preferred-height;
+    out property <length> full-height: text-end + (asks ? 62px : 18px);
+    height: full-height;
     Rectangle { border-width: 1px; border-color: Theme.field-edge; }
     Image { x: 19px; y: 17px; width: 17px; height: 17px; source: @image-url("../assets/tray-32.png"); image-rendering: smooth; }
     Label { x: 45px; y: 17px; text: "CountLet"; font-size: 13px; color: Theme.text2; }
     CloseCross { x: parent.width - 40px; y: 10px; clicked => { answered(2); } }
     Label { x: 19px; y: 44px; width: parent.width - 38px; overflow: elide; text: name; font-size: 16px; strong: true; }
-    if detail != "": Label { x: 19px; y: 71px; width: parent.width - 38px; text: detail; font-size: 13px; color: Theme.text2; wrap: word-wrap; }
-    HorizontalLayout {
+    about := Label { visible: detail != ""; x: 19px; y: 71px; width: parent.width - 38px; text: detail; font-size: 13px; color: Theme.text2; wrap: word-wrap; }
+    if asks: HorizontalLayout {
         x: 19px;
         y: parent.height - 47px;
         width: parent.width - 38px;
@@ -32,6 +35,6 @@ export component CardWindow inherits Window {
         spacing: 8px;
         alignment: end;
         if first != "": TextButton { text: first; clicked => { answered(0); } }
-        TextButton { text: second; main: true; clicked => { answered(1); } }
+        if second != "": TextButton { text: second; main: true; clicked => { answered(1); } }
     }
 }

@@ -251,6 +251,12 @@ pub fn button_held() -> bool {
     }
 }
 
+/// Whether any mouse button is down, wherever the mouse is.
+pub fn any_button_held() -> bool {
+    pretend!(|d| d.button.get());
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].into_iter().any(|b| unsafe { GetAsyncKeyState(b.0.into()) } < 0)
+}
+
 fn is_down(seen: bool, told: impl FnOnce() -> bool, shut_out: impl FnOnce() -> bool) -> bool {
     seen || told() && shut_out()
 }

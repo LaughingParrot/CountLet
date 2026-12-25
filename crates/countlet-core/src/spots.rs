@@ -106,6 +106,27 @@ pub fn growth(shape: Rect, room: (i32, i32), lengths: &[i32]) -> Option<(usize, 
     })
 }
 
+/// How TickLet says something without ever moving.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Form {
+    /// It grows to this side.
+    Grown(Side),
+    /// The text takes the place of the time for a moment.
+    Inside,
+    /// A flap right below or above it, which needs no room in its bar.
+    Flap,
+}
+
+/// The first form that fits, and which of its texts. `grown` is how far each text makes TickLet grow, `inside` how wide
+/// each is in the place of the time; the longer ones come first. The flap has room for the longest.
+pub fn form(shape: Rect, free: Option<(i32, i32)>, grown: &[i32], inside: &[i32]) -> (Form, usize) {
+    if let Some((i, side)) = free.and_then(|room| growth(shape, room, grown)) {
+        return (Form::Grown(side), i);
+    }
+    let fits = inside.iter().position(|w| *w <= shape.w);
+    fits.map_or((Form::Flap, 0), |i| (Form::Inside, i))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -158,6 +179,16 @@ mod tests {
         assert_eq!(near(Rect::new(200, 210, 800, 600)).moved_spot(by, PILL), (400, 510));
         assert_eq!(n.moved_spot(by, (100, 32)), (350, 500), "a shorter text keeps its middle");
         assert_eq!(near(Rect::new(1800, 900, 800, 600)).moved_spot(by, PILL), (1720, 992), "never beyond the screen");
+    }
+
+    #[test]
+    fn there_is_always_a_way_to_say_it() {
+        let t = Rect::new(500, 10, 100, 44);
+        assert_eq!(form(t, Some((0, 1920)), &[150, 90], &[110, 80]), (Form::Grown(Side::Right), 0));
+        assert_eq!(form(t, Some((490, 610)), &[150, 90], &[110, 80]), (Form::Inside, 1));
+        assert_eq!(form(t, None, &[150, 90], &[100]), (Form::Inside, 0));
+        assert_eq!(form(t, Some((490, 610)), &[150, 90], &[110, 101]), (Form::Flap, 0));
+        assert_eq!(form(t, None, &[], &[]), (Form::Flap, 0));
     }
 
     #[test]

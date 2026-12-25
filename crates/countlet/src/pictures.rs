@@ -16,7 +16,7 @@ use crate::{
         store::{KnownApp, Rows},
     },
     AppEntry, CardWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, InboxWindow, Told, DataRow, IconKind, LimitRow, Live, PageName, PanelWindow, PillWindow, RestWindow,
-    SettingsWindow, ShortcutRow, TailWindow, WidgetState, WidgetWindow,
+    SettingsWindow, ShortcutRow, TailForm, TailWindow, WidgetState, WidgetWindow,
 };
 use countlet_core::{
     browser::Shown,
@@ -458,15 +458,15 @@ fn pictures_of_the_reminder_pill() {
 fn pictures_of_the_messages_below_ticklet() {
     let paper = sharp_paper();
     let w = InboxWindow::new().unwrap();
-    let t = |name: &str, detail: &str, first: &str, second: &str| Told { name: name.into(), detail: detail.into(), first: first.into(), second: second.into() };
+    let t = |text: &str, first: &str, second: &str| Told { text: text.into(), first: first.into(), second: second.into() };
     let all = vec![
-        t("Your break starts in 20 seconds", "You have used the computer for 8 minutes.", "Not now", "Start now"),
-        t("Time limit reached", "You have used an app with quite a long name for 1 hour and 20 minutes today.", "Unlimited for today", "15 more minutes"),
-        t("You spent 20 min in an app", "", "", ""),
+        t("Break in 20 sec", "Not now", "Start now"),
+        t("Time limit: an app with quite a long name", "Unlimited for today", "15 more minutes"),
+        t("Spent 20 min", "", ""),
     ];
     w.set_all(ModelRc::new(VecModel::from(all)));
     w.show().unwrap();
-    let size = (330, w.get_full_height().ceil() as u32);
+    let size = (460, w.get_full_height().ceil() as u32);
     resize(&paper, size);
     for (look, dark) in [("dark", true), ("light", false)] {
         w.set_dark(dark);
@@ -481,7 +481,7 @@ fn pictures_of_what_ticklet_says() {
     const TAIL: (u32, u32) = (420, 52);
     let paper = sharp_paper();
     let t = TailWindow::new().unwrap();
-    t.set_long("Spent 1 h 20 min".into());
+    t.set_text("Spent 1 h 20 min".into());
     t.set_still(true);
     t.set_shown(true);
     t.show().unwrap();
@@ -492,8 +492,8 @@ fn pictures_of_what_ticklet_says() {
             t.set_size(size);
             t.set_body(128.0 * size);
             assert!(t.get_letters() >= 14.0, "{place}");
-            for (side, left) in [("right", false), ("left", true)] {
-                t.set_left(left);
+            for (side, form) in [("right", TailForm::Right), ("left", TailForm::Left), ("inside", TailForm::Inside), ("flap", TailForm::Flap)] {
+                t.set_form(form);
                 for (name, glow) in [("", 0.0), ("-glow", 1.0)] {
                     t.set_glow(glow);
                     take_sharp(&paper, &format!("tail-{look}-{place}-{side}{name}"), TAIL);
@@ -719,6 +719,7 @@ fn pictures_of_notes() {
     let [title, detail] = Notice::Break { used: 50 * 60_000 }.texts(0);
     for (name, texts) in [
         ("break", [title.as_str(), &detail, "In 10 minutes", "Start break"]),
+        ("spent", ["5 seconds spent here today", "Regular reminder", "", ""]),
         ("failure", [failure.title(), failure.detail(), "Dismiss", "Open Settings"]),
         ("crash", CRASH_CARD),
     ] {

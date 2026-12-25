@@ -96,6 +96,14 @@ pub fn behind(window: HWND) -> Seen {
     Seen::App(p)
 }
 
+/// The file name of its app in lower case, or nothing.
+pub fn exe_of(window: HWND) -> String {
+    match behind(window) {
+        Seen::App(p) => p.exe.to_lowercase(),
+        _ => String::new(),
+    }
+}
+
 /// The same for the window in use. Of CountLet's own only the pages are an app: TickLet, notes, the quick panel and
 /// the screen of a break lie above what the user does.
 pub fn in_front(window: HWND) -> Seen {

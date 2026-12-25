@@ -47,6 +47,27 @@ impl Way {
     }
 }
 
+/// What a message in TickLet may do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Fitting {
+    /// It uses only what is free around TickLet.
+    #[default]
+    Space,
+    /// TickLet grows where it is, also over what lies beside it.
+    InPlace,
+}
+
+impl Fitting {
+    pub const ALL: [Fitting; 2] = [Fitting::Space, Fitting::InPlace];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Fitting::Space => "Fit the space",
+            Fitting::InPlace => "Expand in place",
+        }
+    }
+}
+
 /// How one alert looks and sounds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Look {
@@ -146,14 +167,15 @@ pub struct Alerts {
     pub volume: u8,
     /// Where the small pill lies near an app.
     pub place: Place,
-    /// So long a message in TickLet can still be read and answered below it.
+    pub fitting: Fitting,
+    /// So long a message in TickLet can still be read and answered in its list.
     pub keep_secs: u16,
     looks: BTreeMap<Alert, Look>,
 }
 
 impl Default for Alerts {
     fn default() -> Self {
-        Alerts { volume: 100, place: Place::default(), keep_secs: 30, looks: Alert::ALL.map(|a| (a, a.usual())).into() }
+        Alerts { volume: 100, place: Place::default(), fitting: Fitting::default(), keep_secs: 30, looks: Alert::ALL.map(|a| (a, a.usual())).into() }
     }
 }
 

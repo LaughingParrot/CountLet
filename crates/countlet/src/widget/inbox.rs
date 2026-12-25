@@ -1,4 +1,4 @@
-//! What TickLet has said lately. The messages wait for a while, and the mouse on TickLet opens them below it, where
+//! What TickLet has said lately. The messages wait for a while, and a right click on TickLet lists them below it, where
 //! they can be read and answered.
 
 use super::stage::Stage;
@@ -21,23 +21,28 @@ use std::{
 
 /// So many can wait. The oldest goes first.
 const MOST: usize = 5;
-/// The mouse may only be passing.
-const RESTS: Duration = Duration::from_millis(200);
-const LOOK: Duration = Duration::from_millis(100);
-/// So many looks without the mouse close the list, so a small slip does not.
-const SLIPS: u8 = 4;
+/// How often to look whether the user has clicked elsewhere.
+const LOOK: Duration = Duration::from_millis(30);
+/// So long the mouse can be elsewhere. A click there is not always seen, for example in an app with more rights.
+const FORGOTTEN: Duration = Duration::from_secs(10);
 const GAP: f32 = 4.0;
-const WIDTH: f32 = 330.0;
 
 /// True for the main button, false for the other one, nothing if it was only closed.
 type Answered = Rc<dyn Fn(Option<bool>)>;
 
 pub struct Message {
     pub alert: Alert,
-    pub title: String,
+    /// The app it is about, or nothing. A newer message about the same one takes its place.
+    pub subject: String,
     pub text: String,
     /// An empty one is left out.
     pub buttons: [&'static str; 2],
+}
+
+impl Message {
+    fn is_replaced_by(&self, new: &Message) -> bool {
+        self.alert == new.alert && (self.text == new.text || !new.subject.is_empty() && self.subject == new.subject)
+    }
 }
 
 struct Waiting {
@@ -56,18 +61,9 @@ pub struct Inbox {
     window: RefCell<Option<InboxWindow>>,
     /// Those in the open list, in its order.
     shown: RefCell<Vec<u32>>,
-    /// While the mouse is here, the list stays open.
-    zone: Cell<Option<Rect>>,
-    /// What TickLet covers together with the text beside it.
-    face: Cell<Option<Rect>>,
-    slips: Cell<u8>,
-    soon: Timer,
+    /// The mouse was on TickLet or the list last.
+    seen: Cell<Duration>,
     look: Timer,
-}
-
-fn around(a: Rect, b: Rect) -> Rect {
-    let (x, y) = (a.x.min(b.x), a.y.min(b.y));
-    Rect::new(x, y, (a.x + a.w).max(b.x + b.w) - x, (a.y + a.h).max(b.y + b.h) - y)
 }
 
 impl Inbox {
@@ -79,13 +75,10 @@ impl Inbox {
             last: Cell::default(),
             window: RefCell::default(),
             shown: RefCell::default(),
-            zone: Cell::default(),
-            face: Cell::default(),
-            slips: Cell::default(),
-            soon: Timer::default(),
+            seen: Cell::default(),
             look: Timer::default(),
         });
-        inbox.stage.touched.connect(inbox.me.link(|i, ()| i.touch(None)));
+        inbox.stage.asked.connect(inbox.me.link(|i, ()| i.toggle()));
         inbox
     }
 
@@ -96,7 +89,7 @@ impl Inbox {
         self.forget_old();
         {
             let mut all = self.all.borrow_mut();
-            all.retain(|w| (w.message.alert, &w.message.title) != (message.alert, &message.title));
+            all.retain(|w| !w.message.is_replaced_by(&message));
             all.insert(0, Waiting { id, message, until: clock::now() + time, then });
             all.truncate(MOST);
         }
@@ -123,14 +116,9 @@ impl Inbox {
         }
     }
 
-    /// The mouse has come to TickLet, or to the text beside it, which covers `face`.
-    pub fn touch(&self, face: Option<Rect>) {
-        self.forget_old();
-        if self.window.borrow().is_some() || self.all.borrow().is_empty() {
-            return;
-        }
-        self.face.set(face);
-        self.soon.start(TimerMode::SingleShot, RESTS, self.me.call(Inbox::open));
+    /// Opens the list, or closes it.
+    pub fn toggle(&self) {
+        if self.window.borrow().is_some() { self.close() } else { self.open() }
     }
 
     fn may_open(&self) -> bool {
@@ -139,10 +127,8 @@ impl Inbox {
     }
 
     fn open(&self) {
-        let shape = self.stage.body.shape();
-        let face = self.face.take().map_or(shape, |f| around(f, shape));
         self.forget_old();
-        if self.all.borrow().is_empty() || !self.may_open() || !face.contains(window::cursor(), 0) {
+        if !self.may_open() {
             return;
         }
         let Ok(w) = window::quietly(InboxWindow::new) else { return };
@@ -161,8 +147,7 @@ impl Inbox {
         }
         pretend!(also |d| d.inbox.replace(w.as_weak()));
         self.window.replace(Some(w));
-        self.zone.set(Some(around(face, spot)));
-        self.slips.set(0);
+        self.seen.set(clock::now());
         self.look.start(TimerMode::Repeated, LOOK, self.me.call(Inbox::check));
     }
 
@@ -170,8 +155,7 @@ impl Inbox {
         let all = self.all.borrow();
         self.shown.replace(all.iter().map(|w| w.id).collect());
         let rows = all.iter().map(|Waiting { message: m, .. }| Told {
-            name: m.title.as_str().into(),
-            detail: m.text.as_str().into(),
+            text: m.text.as_str().into(),
             first: m.buttons[0].into(),
             second: m.buttons[1].into(),
         });
@@ -180,7 +164,7 @@ impl Inbox {
 
     fn spot(&self, w: &InboxWindow) -> Rect {
         let (shape, scale) = (self.stage.body.shape(), self.stage.body.scale());
-        let size = [WIDTH, w.get_full_height()].map(|v| (v * scale).ceil() as i32);
+        let size = [w.get_full_width(), w.get_full_height()].map(|v| (v * scale).ceil() as i32);
         let area = nearest(shape, &window::work_areas()).unwrap_or(shape);
         message_spot(shape, (size[0], size[1]), area, (GAP * scale) as i32)
     }
@@ -190,23 +174,24 @@ impl Inbox {
         if self.window.borrow().is_none() {
             return;
         }
-        if self.all.borrow().is_empty() {
-            return self.close();
-        }
         if let Some(w) = self.window.borrow().as_ref() {
             self.fill(w);
             let spot = self.spot(w);
             if let Some(h) = window::handle(w.window()) {
                 window::move_to(h, spot.x, spot.y);
             }
-            self.zone.set(self.zone.get().map(|z| around(z, spot)));
         }
     }
 
     fn check(&self) {
-        let inside = self.zone.get().is_some_and(|z| z.contains(window::cursor(), 0));
-        self.slips.set(if inside { 0 } else { self.slips.get() + 1 });
-        if self.slips.get() >= SLIPS || !self.may_open() {
+        let mouse = window::cursor();
+        let on_list = self.window.borrow().as_ref().is_some_and(|w| self.spot(w).contains(mouse, 0));
+        if on_list || self.stage.body.shape().contains(mouse, 0) {
+            self.seen.set(clock::now());
+        } else if window::any_button_held() || clock::now() > self.seen.get() + FORGOTTEN {
+            return self.close();
+        }
+        if !self.may_open() {
             self.close();
         }
     }
@@ -216,6 +201,10 @@ impl Inbox {
         let found = self.all.borrow().iter().find(|w| Some(w.id) == id).map(|w| w.then.clone());
         let (Some(id), Some(then)) = (id, found) else { return };
         self.remove(id);
+        // The last one closes it.
+        if self.all.borrow().is_empty() {
+            self.close();
+        }
         then(match answer {
             0 => Some(false),
             1 => Some(true),
@@ -224,9 +213,7 @@ impl Inbox {
     }
 
     pub fn close(&self) {
-        self.soon.stop();
         self.look.stop();
-        self.zone.set(None);
         if let Some(w) = self.window.take() {
             parts::close(w);
         }

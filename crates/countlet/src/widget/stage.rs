@@ -37,8 +37,8 @@ pub struct Stage {
     message: Rc<Message>,
     /// The widget has just been hidden, so the mouse is not on it any more.
     pub concealed: Signal,
-    /// The mouse has come to it.
-    pub touched: Signal,
+    /// A click with the other mouse button.
+    pub asked: Signal,
     /// It was turned off, or on again.
     pub turned: Signal,
 }
@@ -63,7 +63,7 @@ impl Stage {
             off: Cell::default(),
             message: Rc::default(),
             concealed: Signal::default(),
-            touched: Signal::default(),
+            asked: Signal::default(),
             turned: Signal::default(),
         })
     }

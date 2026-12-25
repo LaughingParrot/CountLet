@@ -102,6 +102,9 @@ export global Live {
     in property <int> keep-seconds;
     in property <[string]> pill-places;
     in property <int> pill-place;
+    // How a message in TickLet finds its room.
+    in property <[string]> fittings;
+    in property <int> fitting;
     in property <bool> startup;
 
     in property <[ShortcutRow]> shortcuts;
@@ -332,6 +335,7 @@ export global Live {
     callback type-keep(int, int);
     callback end-keep();
     callback choose-pill-place(int);
+    callback choose-fitting(int);
     callback face-clicked();
     callback face-hovered(bool);
     callback set-update-look(bool);

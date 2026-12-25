@@ -9,17 +9,18 @@ use crate::{
     },
     signal::Me,
     widget::{inbox::{Inbox, Message}, stage::Stage, tail::Tail},
-    win::{clock, quiet, toast, window},
+    win::{clock, program, quiet, toast, window},
 };
 use countlet_core::{
-    alerts::{way_now, Alert, Can, Look, Way},
+    alerts::{way_now, Alert, Can, Fitting, Look, Way},
     engine::{Action, Event},
+    spots::Place,
     status::short_length,
 };
 use slint::{Timer, TimerMode};
 use std::{
     cell::{Cell, RefCell},
-    collections::{HashMap, VecDeque},
+    collections::{BTreeMap, HashMap, VecDeque},
     rc::Rc,
     time::Duration,
 };
@@ -65,6 +66,36 @@ impl Telling {
     }
 }
 
+/// Everything the user can choose about how an alert looks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Style {
+    way: Way,
+    stays_secs: u8,
+    pop_up: bool,
+    place: Place,
+    fitting: Fitting,
+    dark: bool,
+}
+
+/// An alert that can be seen now, and what is needed to show it in another way.
+struct Live {
+    telling: Telling,
+    over: Option<HWND>,
+    /// Only for one that stays longer than the user has chosen.
+    time: Option<Duration>,
+    then: Answered,
+    since: Duration,
+    style: Style,
+    /// The user wanted it when it came. An example can also be of an alert that is off.
+    wanted: bool,
+}
+
+impl Live {
+    fn end(&self, style: &Style) -> Duration {
+        self.since + self.time.unwrap_or(Duration::from_secs(style.stays_secs.into()))
+    }
+}
+
 pub struct Announcer {
     me: Me<Announcer>,
     stage: Rc<Stage>,
@@ -72,6 +103,7 @@ pub struct Announcer {
     card: Rc<Card>,
     /// What the open card is about, if it is an alert.
     about: Cell<Option<Alert>>,
+    live: RefCell<BTreeMap<Alert, Live>>,
     pill: Rc<Pill>,
     tail: Rc<Tail>,
     inbox: Rc<Inbox>,
@@ -86,7 +118,7 @@ impl Announcer {
     pub fn new(stage: Rc<Stage>, sounds: Rc<Sounds>) -> Rc<Self> {
         let (tail, inbox) = (Tail::new(stage.clone()), Inbox::new(stage.clone()));
         let list = inbox.clone();
-        tail.touched.connect(move |face| list.touch(Some(face)));
+        tail.asked.connect(move |()| list.toggle());
         Rc::new_cyclic(|me| Announcer {
             me: Me::new(me),
             tail,
@@ -95,6 +127,7 @@ impl Announcer {
             sounds,
             card: Rc::default(),
             about: Cell::default(),
+            live: RefCell::default(),
             pill: Rc::default(),
             said: RefCell::default(),
             waiting: RefCell::default(),
@@ -136,13 +169,83 @@ impl Announcer {
 
     /// The same without its sound, and also if the alert is turned off. `time` is for a card that must stay longer.
     pub fn show(&self, t: Telling, over: Option<HWND>, time: Option<Duration>, then: Answered) {
-        let look = self.look(t.alert);
-        let stays = time.unwrap_or(Duration::from_secs(look.stays_secs.into()));
-        // TickLet looks for itself whether it has room.
-        let way = way_now(look.way, Can { ticklet: true, windows: toast::is_ready() });
-        let then = if way == Way::TickLet && !self.stage.is_hidden() { self.keep(&t, stays, then) } else { then };
+        let (alert, style, since) = (t.alert, self.style(t.alert), clock::now());
+        let wanted = self.stage.saved.settings().borrow().has_alert(alert);
+        let then = self.ends_with(alert, then);
+        let live = Live { telling: t.clone(), over, time, then: then.clone(), since, style: style.clone(), wanted };
+        let stays = live.end(&style) - since;
+        self.live.borrow_mut().insert(alert, live);
+        self.display(t, over, stays, then);
+    }
+
+    /// Once it is answered there is nothing left to see.
+    fn ends_with(&self, a: Alert, then: Answered) -> Answered {
+        Rc::new(self.me.link(move |me: &Announcer, answer| {
+            me.live.borrow_mut().remove(&a);
+            then(answer);
+        }))
+    }
+
+    fn style(&self, a: Alert) -> Style {
+        let s = self.stage.saved.settings().borrow();
+        let look = s.alerts.of(a);
+        Style {
+            way: look.way,
+            stays_secs: look.stays_secs,
+            pop_up: look.pop_up,
+            place: s.alerts.place,
+            fitting: s.alerts.fitting,
+            dark: self.stage.is_dark(),
+        }
+    }
+
+    /// Whether this alert can be seen just now.
+    pub fn is_live(&self, a: Alert) -> bool {
+        self.live.borrow().get(&a).is_some_and(|l| l.end(&l.style) > clock::now())
+    }
+
+    /// The settings are different. What can be seen now follows at once, for the rest of its time and without its sound.
+    pub fn restyle(&self) {
+        let now = clock::now();
+        let all: Vec<_> = Alert::ALL.into_iter().filter(|a| self.is_live(*a)).collect();
+        for a in all {
+            let style = self.style(a);
+            let wanted = self.stage.saved.settings().borrow().has_alert(a);
+            let Some(mut live) = self.live.borrow_mut().remove(&a) else { continue };
+            if live.wanted && !wanted {
+                self.take_back(a);
+            } else if live.style == style {
+                self.live.borrow_mut().insert(a, live);
+            } else {
+                self.take_back(a);
+                let left = live.end(&style).saturating_sub(now);
+                if left.is_zero() {
+                    continue;
+                }
+                let (t, over, then) = (live.telling.clone(), live.over, live.then.clone());
+                live.style = style;
+                self.live.borrow_mut().insert(a, live);
+                self.display(t, over, left, then);
+            }
+        }
+    }
+
+    /// Shows for a moment what this would look like in this way. Nothing comes of it, whatever the user does.
+    pub fn sample(&self, t: Telling, way: Way) {
+        let stays = Duration::from_secs(self.look(t.alert).stays_secs.into());
+        let nothing: Answered = Rc::new(|_| {});
         match way {
-            Way::TickLet if self.grow(&t, stays, &then) => {}
+            Way::TickLet if self.say(&t, stays, &nothing) => {}
+            _ => self.show_pill(t, None, stays, nothing),
+        }
+    }
+
+    fn display(&self, t: Telling, over: Option<HWND>, stays: Duration, then: Answered) {
+        let look = self.look(t.alert);
+        let way = way_now(look.way, Can { ticklet: true, windows: toast::is_ready() });
+        let then = if way == Way::TickLet && !self.stage.is_hidden() { self.keep(&t, over, stays, then) } else { then };
+        match way {
+            Way::TickLet if self.say(&t, stays, &then) => {}
             Way::TickLet | Way::Pill => self.show_pill(t, over, stays, then),
             Way::Banner => self.show_later_card(t, stays, then),
             Way::Windows => {
@@ -162,10 +265,11 @@ impl Announcer {
         }
     }
 
-    /// It also waits in the list below TickLet. An answer in one place is one for both.
-    fn keep(&self, t: &Telling, stays: Duration, then: Answered) -> Answered {
+    /// It also waits in the list of TickLet. An answer in one place is one for both.
+    fn keep(&self, t: &Telling, over: Option<HWND>, stays: Duration, then: Answered) -> Answered {
         let time = Duration::from_secs(self.stage.saved.settings().borrow().alerts.keep_secs.into()).max(stays);
-        let message = Message { alert: t.alert, title: t.title.clone(), text: t.text.clone(), buttons: [t.first, t.main] };
+        let [text, _] = t.in_one();
+        let message = Message { alert: t.alert, subject: over.map(program::exe_of).unwrap_or_default(), text, buttons: [t.first, t.main] };
         let me = self.me.weak();
         let id = Rc::new(Cell::new(0));
         let mine = id.clone();
@@ -195,13 +299,14 @@ impl Announcer {
         })
     }
 
-    fn grow(&self, t: &Telling, stays: Duration, then: &Answered) -> bool {
+    /// TickLet says it. False if it is out of sight.
+    fn say(&self, t: &Telling, stays: Duration, then: &Answered) -> bool {
         let [long, short] = t.in_one();
-        let grown = self.tail.say(&long, &short, stays, self.opens_card(t, then));
-        if grown {
+        let said = self.tail.say(&long, &short, stays, self.opens_card(t, then));
+        if said {
             self.pill.close();
         }
-        grown
+        said
     }
 
     fn show_pill(&self, t: Telling, over: Option<HWND>, stays: Duration, then: Answered) {
@@ -274,7 +379,10 @@ impl Announcer {
     pub fn take_back(&self, a: Alert) {
         self.close_pill();
         self.waiting.borrow_mut().retain(|(t, ..)| t.alert != a);
-        self.said.borrow_mut().remove(a.tag());
+        self.live.borrow_mut().remove(&a);
+        if self.said.borrow_mut().remove(a.tag()).is_some() {
+            toast::take_back(a.tag());
+        }
         self.inbox.take_back(a);
         if self.about.get() == Some(a) {
             self.close_card();

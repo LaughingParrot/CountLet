@@ -198,6 +198,8 @@ export component WidgetFace inherits Rectangle {
     callback pressed();
     callback dragged();
     callback released();
+    // The other mouse button.
+    callback asked();
     callback clicked();
     callback hovered(bool);
 
@@ -412,6 +414,7 @@ export component WidgetFace inherits Rectangle {
                 if (e.kind == PointerEventKind.down) { pressed(); }
                 if (e.kind == PointerEventKind.up) { released(); }
             }
+            if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) { asked(); }
         }
     }
 }
@@ -441,6 +444,7 @@ export component WidgetWindow inherits Window {
     callback pressed();
     callback dragged();
     callback released();
+    callback asked();
     callback hovered(bool);
     // Flipping this redraws everything, needed after Windows uncovers a new part of the window.
     in property <bool> redraw;
@@ -492,6 +496,7 @@ export component WidgetWindow inherits Window {
         pressed => { root.pressed(); }
         dragged => { root.dragged(); }
         released => { root.released(); }
+        asked => { root.asked(); }
         hovered(on) => { root.hovered(on); }
     }
 }

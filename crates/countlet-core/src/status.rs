@@ -63,6 +63,24 @@ pub fn short_length(secs: u32) -> String {
     }
 }
 
+/// "15 min 10 s" with less and less room: "15m 10s", then "15m". Nothing for a text that is no length of time.
+pub fn squeezed(text: &str) -> Vec<String> {
+    let words: Vec<_> = text.split(' ').collect();
+    let part = |p: &[&str]| match *p {
+        [n, unit] if n.parse::<u32>().is_ok() => {
+            ["h", "min", "sec", "s"].contains(&unit).then(|| format!("{n}{}", &unit[..1]))
+        }
+        _ => None,
+    };
+    let Some(mut parts) = words.chunks(2).map(part).collect::<Option<Vec<_>>>() else { return Vec::new() };
+    let mut all = vec![parts.join(" ")];
+    while parts.len() > 1 {
+        parts.pop();
+        all.push(parts.join(" "));
+    }
+    all
+}
+
 /// "every 5 minutes", or "every minute" for a single one.
 fn every_text(secs: u32) -> String {
     let length = length_text(secs);
@@ -116,6 +134,15 @@ mod tests {
             (11_520, 48, "Recorded today: 3 h 12 min, 48 visits"),
         ] {
             assert_eq!(recorded_text(secs * 1000, visits), want);
+        }
+    }
+
+    #[test]
+    fn a_length_of_time_with_little_room() {
+        assert_eq!(squeezed("1 h 15 min 10 s"), ["1h 15m 10s", "1h 15m", "1h"]);
+        assert_eq!(squeezed("20 sec"), ["20s"]);
+        for other in ["", "Time for a break?", "15", "x min", "15 apples"] {
+            assert!(squeezed(other).is_empty(), "{other}");
         }
     }
 

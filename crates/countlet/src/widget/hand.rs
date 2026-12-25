@@ -71,6 +71,7 @@ impl Hand {
         ui.on_pressed(self.me.call(Hand::press));
         ui.on_dragged(self.me.call(Hand::drag));
         ui.on_released(self.me.call(Hand::release));
+        ui.on_asked(self.me.call(|h| h.stage.asked.send(())));
         ui.on_hovered(self.me.link(Hand::hover));
         self.stage.concealed.connect(self.me.link(|h, ()| h.hover(false)));
         // Another display scale: every size in pixels is different now.
@@ -133,9 +134,6 @@ impl Hand {
         if self.stage.hovered.replace(on) != on {
             self.fit();
             self.watch_keys();
-            if on {
-                self.stage.touched.send(());
-            }
         }
     }
 

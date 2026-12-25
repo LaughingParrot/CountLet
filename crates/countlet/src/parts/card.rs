@@ -18,7 +18,7 @@ pub struct Card {
 }
 
 impl Card {
-    /// The texts are its name, a detail and the two buttons. `then` gets true for the last one, the main button, and nothing if the card was closed.
+    /// The texts are its name, a detail and the two buttons. An empty button is left out. `then` gets true for the last one, the main button, and nothing if the card was closed.
     pub fn show(
         self: &Rc<Self>,
         texts: [&str; 4],
@@ -48,7 +48,7 @@ impl Card {
         });
         let scale = window::scale_at((screen.x + screen.w / 2, screen.y + screen.h / 2));
         let px = |v: f32| (v * scale).round() as i32;
-        let (w, h) = (px(350.0), px(if texts[1].is_empty() { 128.0 } else { 170.0 }));
+        let (w, h) = (px(350.0), px(c.get_full_height()));
         let spot = (screen.x + screen.w - w - px(24.0), screen.y + screen.h - h - px(24.0));
         let shown = popup::show(&c, spot, move |_, h| {
             window::make_floating(h, false);

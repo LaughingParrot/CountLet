@@ -4,7 +4,7 @@ use super::desk::{scenario, Desk, HOUR, MINUTE, SECOND};
 use crate::{
     usage::{store::KnownApp, AppRow, Report},
     win::hub::News,
-    Live,
+    Live, TailForm,
 };
 use countlet_core::{
     alerts::{Alert, Way},
@@ -33,7 +33,7 @@ fn all_on(s: &mut Settings) {
 }
 
 fn tail(d: &Desk) -> Option<String> {
-    d.win.tail.borrow().upgrade().map(|t| t.get_long().to_string())
+    d.win.tail.borrow().upgrade().map(|t| t.get_text().to_string())
 }
 
 fn pill(d: &Desk) -> Option<String> {
@@ -41,15 +41,25 @@ fn pill(d: &Desk) -> Option<String> {
 }
 
 fn list(d: &Desk) -> Option<Vec<String>> {
-    d.win.inbox.borrow().upgrade().map(|w| w.get_all().iter().map(|t| t.name.to_string()).collect())
+    d.win.inbox.borrow().upgrade().map(|w| w.get_all().iter().map(|t| t.text.to_string()).collect())
 }
 
-/// The mouse comes to TickLet, or leaves it.
-fn point(d: &Desk, on: bool) {
+/// A right click on TickLet, or a click elsewhere.
+fn ask(d: &Desk, on: bool) {
     let r = d.app().stage.body.shape();
     d.win.mouse.set(if on { (r.x + 8, r.y + r.h / 2) } else { (900, 900) });
     d.app().stage.body.ui.invoke_hovered(on);
+    d.win.button.set(true);
+    d.run(SECOND / 10);
+    d.win.button.set(false);
+    if on {
+        d.app().stage.body.ui.invoke_asked();
+    }
     d.run(SECOND);
+}
+
+fn spent(d: &Desk, secs: i64) {
+    d.news(News::Usage(Report::Pill { secs, window: d.win.others().0 as isize }));
 }
 
 scenario!(messages_of_ticklet_wait_below_it, closed |d| {
@@ -65,35 +75,149 @@ scenario!(messages_of_ticklet_wait_below_it, closed |d| {
         d.news(News::Usage(Report::Notice(n)));
     };
     let pause = || d.news(News::Usage(Report::Notice(Notice::Break { used: 3_000_000 })));
-    point(d, true);
-    assert!(list(d).is_none(), "nothing to tell");
-    point(d, false);
+    ask(d, true);
+    assert_eq!(list(d).unwrap().len(), 0, "it says that there is nothing");
+    ask(d, true);
+    assert!(list(d).is_none(), "the second click closes it");
     limit("A");
     pause();
-    assert!(list(d).is_none(), "only when the mouse comes");
-    point(d, true);
-    assert_eq!(list(d).unwrap(), ["Time for a short break?", "Time limit reached"]);
+    d.app().stage.body.ui.invoke_hovered(true);
+    d.run(SECOND);
+    assert!(list(d).is_none(), "not only because the mouse comes");
+    ask(d, true);
+    assert_eq!(list(d).unwrap(), ["Time for a break?", "Time limit: A"]);
     // One more while it is open, and one that is closed.
     d.win.inbox.borrow().upgrade().unwrap().invoke_answered(1, 2);
     d.settle();
-    assert_eq!(list(d).unwrap(), ["Time for a short break?"]);
+    assert_eq!(list(d).unwrap(), ["Time for a break?"]);
     limit("B");
     assert_eq!(list(d).unwrap().len(), 2);
-    // It stays as long as the mouse does, and goes with it.
+    // It stays as long as the mouse does, and goes with a click elsewhere.
     d.run(2 * MINUTE);
     assert_eq!(list(d).unwrap().len(), 2);
-    point(d, false);
+    ask(d, false);
     assert!(list(d).is_none());
-    point(d, true);
-    assert!(list(d).is_none(), "their time is over");
-    point(d, false);
+    ask(d, true);
+    assert_eq!(list(d).unwrap().len(), 0, "their time is over");
+    d.win.mouse.set((900, 900));
+    d.run(11 * SECOND);
+    assert!(list(d).is_none(), "nobody looks at it");
     // Its buttons do what they say.
     pause();
-    point(d, true);
+    ask(d, true);
     d.win.inbox.borrow().upgrade().unwrap().invoke_answered(0, 1);
     d.run(SECOND);
     assert!(list(d).is_none() && tail(d).is_none());
     assert_eq!(d.rests().len(), 1);
+});
+
+scenario!(one_app_has_one_reminder_in_the_list, closed |d| {
+    d.prepare(|s| {
+        all_on(s);
+        s.alerts.of_mut(Alert::Spent).way = Way::TickLet;
+    });
+    d.open();
+    d.win.show_other(Rect::new(200, 100, 800, 600), None);
+    spent(d, 5);
+    spent(d, 10);
+    ask(d, true);
+    assert_eq!(list(d).unwrap().len(), 1);
+});
+
+scenario!(ticklet_always_finds_a_way_to_say_it, closed |d| {
+    d.prepare(|s| {
+        all_on(s);
+        s.alerts.of_mut(Alert::Spent).way = Way::TickLet;
+        s.alerts.of_mut(Alert::Spent).stays_secs = 60;
+    });
+    d.open();
+    let form = |d: &Desk| d.win.tail.borrow().upgrade().map(|t| t.get_form());
+    spent(d, 910);
+    assert_eq!((form(d), tail(d).as_deref()), (Some(TailForm::Left), Some("Spent 15 min 10 s")));
+    // The mouse comes, so the text makes room and goes on beside it.
+    let r = d.app().stage.body.shape();
+    d.win.mouse.set((r.x + 8, r.y + r.h / 2));
+    d.app().stage.body.ui.invoke_hovered(true);
+    d.run(SECOND);
+    assert_eq!((form(d), tail(d).as_deref()), (Some(TailForm::Flap), Some("Spent 15 min 10 s")));
+    spent(d, 20);
+    assert_eq!(form(d), Some(TailForm::Flap), "also from the beginning");
+    assert!(pill(d).is_none(), "never beside a TickLet that can be seen");
+    d.run(61 * SECOND);
+    assert!(form(d).is_none());
+    // TickLet is dragged away meanwhile.
+    d.win.mouse.set((900, 900));
+    d.app().stage.body.ui.invoke_hovered(false);
+    d.settle();
+    spent(d, 30);
+    assert_eq!(form(d), Some(TailForm::Left));
+    d.drag((-300, 200));
+    d.run(SECOND);
+    assert_eq!(form(d), Some(TailForm::Flap));
+});
+
+scenario!(a_changed_look_counts_at_once, closed |d| {
+    d.prepare(all_on);
+    d.open();
+    d.win.show_other(Rect::new(200, 100, 800, 600), None);
+    d.open_settings();
+    d.live(|l| l.invoke_open_alert(place(Alert::Break)));
+    d.news(News::Usage(Report::Notice(Notice::Break { used: 3_000_000 })));
+    let rung = d.win.rung.get();
+    assert!(d.card().is_some());
+    d.live(|l| l.invoke_choose_way(1));
+    d.run(SECOND);
+    assert!(d.card().is_none() && pill(d).is_some());
+    d.live(|l| l.invoke_choose_way(0));
+    d.run(SECOND);
+    assert!(pill(d).is_none() && tail(d).is_some());
+    d.live(|l| l.invoke_choose_way(2));
+    d.run(SECOND);
+    assert!(tail(d).is_none());
+    assert_eq!((d.card().unwrap().get_second().as_str(), d.win.rung.get()), ("Start break", rung), "its buttons, and no sound again");
+    // Shorter than it has been there.
+    d.live(|l| l.invoke_choose_stays(0));
+    d.run(SECOND);
+    assert!(d.card().is_none());
+    // Turned off, it goes.
+    d.live(|l| l.invoke_choose_stays(6));
+    d.news(News::Usage(Report::Notice(Notice::Break { used: 3_000_000 })));
+    assert!(d.card().is_some());
+    d.live(|l| l.invoke_turn_alert(place(Alert::Break), false));
+    assert!(d.card().is_none());
+});
+
+scenario!(a_new_look_is_shown_once_without_a_sound, closed |d| {
+    d.prepare(all_on);
+    d.open();
+    d.win.show_other(Rect::new(200, 100, 800, 600), None);
+    d.open_settings();
+    d.live(|l| l.invoke_open_alert(place(Alert::Focus)));
+    d.live(|l| l.invoke_choose_way(1));
+    assert!(pill(d).is_some() && d.win.rung.get() == 0);
+    d.run(MINUTE);
+    assert!(pill(d).is_none());
+    d.live(|l| l.invoke_choose_fitting(1));
+    assert_eq!(d.kept().alerts.fitting, countlet_core::alerts::Fitting::InPlace);
+    assert!(tail(d).is_some());
+    d.run(MINUTE);
+    d.live(|l| l.invoke_choose_pill_place(2));
+    assert!(pill(d).is_some() && d.win.rung.get() == 0);
+});
+
+scenario!(a_card_has_only_the_buttons_that_do_something, closed |d| {
+    d.prepare(|s| {
+        all_on(s);
+        s.alerts.of_mut(Alert::Spent).way = Way::Banner;
+    });
+    d.open();
+    spent(d, 5);
+    let without = d.card().unwrap().get_full_height();
+    assert_eq!(d.card().unwrap().get_second(), "");
+    d.card().unwrap().invoke_answered(2);
+    d.settle();
+    d.news(News::Usage(Report::Notice(Notice::Break { used: 3_000_000 })));
+    assert!(without + 40.0 < d.card().unwrap().get_full_height());
 });
 
 scenario!(how_long_messages_wait_in_ticklet, closed |d| {
@@ -112,9 +236,9 @@ scenario!(how_long_messages_wait_in_ticklet, closed |d| {
     for (wait, there) in [(50, true), (70, false)] {
         d.news(News::Usage(Report::Notice(Notice::Break { used: 3_000_000 })));
         d.run(wait * SECOND);
-        point(d, true);
-        assert_eq!(list(d).is_some(), there, "after {wait} s");
-        point(d, false);
+        ask(d, true);
+        assert_eq!(list(d).unwrap().len(), usize::from(there), "after {wait} s");
+        ask(d, false);
     }
 });
 

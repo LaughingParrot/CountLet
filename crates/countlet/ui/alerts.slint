@@ -51,7 +51,7 @@ export component Alerts inherits Page {
     property <length> rest: 124px + 10 * 46px + 2 * 26px + 20px;
     property <length> box: 58px + max(1, Live.quiet.length) * 33px;
     property <length> end: rest + 17px + 4 * 63px + 8px + box + 20px;
-    out property <length> needed: end + 223px;
+    out property <length> needed: end + 286px;
     Heading { x: 0px; y: 86px; text: "ALERT"; }
     Heading { x: 222px; y: 86px; text: "APPEARS AS"; }
     Heading { x: 366px; y: 86px; text: "SOUND"; }
@@ -114,7 +114,7 @@ export component Alerts inherits Page {
     Row {
         y: end + 80px;
         name: "Keep messages in TickLet";
-        detail: "Point at TickLet to read and answer them";
+        detail: "Right-click TickLet to read and answer them";
         MinuteBoxes {
             x: parent.width - self.width;
             y: 15px;
@@ -129,6 +129,12 @@ export component Alerts inherits Page {
     }
     Row {
         y: end + 143px;
+        name: "Messages in TickLet";
+        detail: Live.fitting == 0 ? "Never cover what is beside TickLet" : "TickLet widens for a moment, also over what is beside it";
+        DropDown { x: parent.width - self.width; choices: Live.fittings; current: Live.fitting; chosen(i) => { Live.choose-fitting(i); } }
+    }
+    Row {
+        y: end + 206px;
         name: "Place of the small pill";
         detail: "In the app that it is about. You can also drag it";
         last: true;
@@ -183,7 +189,7 @@ export component EditAlert inherits Rectangle {
                 Label { x: 0px; y: 18px; height: 26px; text: alert.name; font-size: 19px; strong: true; }
                 Label { x: 0px; y: 52px; height: 18px; text: "How it should appear"; font-size: 13px; color: Theme.text2; }
                 for w[i] in [
-                    { name: "In TickLet", text: "Grows for a moment" },
+                    { name: "In TickLet", text: "Right beside the time" },
                     { name: "Small pill", text: "Floats near the app" },
                     { name: "Banner", text: "CountLet's own card" },
                     { name: "Windows", text: "In the notification center" },
