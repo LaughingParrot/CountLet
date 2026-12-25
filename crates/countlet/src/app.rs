@@ -1,6 +1,8 @@
 //! Makes all parts, connects them, and passes on what Windows tells. What CountLet does is in the parts.
 
 use crate::{
+    vitals::Vitals,
+    diag,
     announcer::Announcer,
     browsers::BrowserWatch,
     glance::TrayTip,
@@ -30,6 +32,7 @@ use crate::{
     WidgetState,
 };
 use countlet_core::{
+    log::Deed,
     engine::{Action, State},
     feedback::Crash,
     settings::Command,
@@ -56,6 +59,7 @@ pub struct App {
     gray: Rc<GrayScreen>,
     browsers: Rc<BrowserWatch>,
     updates: Rc<Updates>,
+    vitals: Rc<Vitals>,
     dialogs: Rc<Dialogs>,
     failures: Rc<Failures>,
     // The pages that Windows has news for.
@@ -92,6 +96,7 @@ impl App {
             Reminders::new(stage.clone(), announcer.clone(), tracking.clone(), rest.clone(), gray.clone());
         let browsers = BrowserWatch::new(saved.clone(), tracking.clone(), announcer.clone(), views.clone());
         let updates = Updates::new(stage.clone(), announcer.clone(), rest.clone(), views.clone(), &beside);
+        let vitals = Vitals::new(saved.clone());
 
         // The pages.
         let questions = Questions::new(views.clone());
@@ -180,6 +185,7 @@ impl App {
             gray,
             browsers,
             updates,
+            vitals,
             dialogs,
             failures,
             timer_page,
@@ -201,6 +207,7 @@ impl App {
             a.stage.show_or_hide();
             a.announcer.restyle();
             a.gray.sync();
+            a.vitals.follow();
             a.views.fill();
         }));
         self.gray.turned.connect(self.me.link(|a, ()| a.views.fill()));
@@ -247,6 +254,7 @@ impl App {
         self.rest.repair();
         self.failures.start(last);
         self.updates.start();
+        self.vitals.start();
         Ok(())
     }
 
@@ -335,7 +343,7 @@ impl App {
                 self.rest.end();
                 self.tracking.end();
                 toast::clear();
-                crate::diag::end();
+                diag::end();
             }
             News::Surroundings => self.surroundings_changed(),
             News::Front(_) => {
@@ -351,6 +359,7 @@ impl App {
     }
 
     fn shortcut(&self, id: i32) {
+        diag::did(Deed::ShortcutUsed);
         match self.shortcuts.command(id) {
             Some(Command::StartPause) => self.timing.start_or_pause(),
             Some(Command::Stop) => self.timing.act(Action::Stop),
@@ -420,7 +429,7 @@ mod tests {
         &["parts"],
         &["timing.rs"],
         &["widget", "announcer.rs"],
-        &["tracking.rs", "glance.rs", "reminders.rs", "rest.rs", "gray.rs", "browsers.rs", "updates.rs"],
+        &["tracking.rs", "glance.rs", "reminders.rs", "rest.rs", "gray.rs", "browsers.rs", "updates.rs", "vitals.rs"],
         &["pages"],
     ];
 

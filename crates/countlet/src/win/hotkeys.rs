@@ -1,8 +1,12 @@
 //! Shortcuts that work in any app.
 
-use countlet_core::{hotkey::Hotkey, key_edits::Keys, settings::Command};
+use crate::diag;
+use countlet_core::{health::Problem, hotkey::Hotkey, key_edits::Keys, settings::Command};
 use std::collections::BTreeMap;
-use windows::Win32::{Foundation::HWND, UI::Input::KeyboardAndMouse::*};
+use windows::Win32::{
+    Foundation::{ERROR_HOTKEY_ALREADY_REGISTERED, HWND},
+    UI::Input::KeyboardAndMouse::*,
+};
 
 /// Another app already uses this shortcut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,7 +28,19 @@ fn register(window: Option<HWND>, id: i32, k: Hotkey) -> bool {
             held |= m;
         }
     }
-    unsafe { RegisterHotKey(window, id, held, k.key.into()) }.is_ok()
+    match unsafe { RegisterHotKey(window, id, held, k.key.into()) } {
+        Ok(()) => {
+            diag::works(Problem::ShortcutsStart);
+            true
+        }
+        // Only that is no fault: another app has it.
+        Err(e) => {
+            if e.code() != ERROR_HOTKEY_ALREADY_REGISTERED.to_hresult() {
+                diag::failed(Problem::ShortcutsStart, e.code().0);
+            }
+            false
+        }
+    }
 }
 
 fn release(window: Option<HWND>, id: i32) {

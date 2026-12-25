@@ -1,6 +1,7 @@
 //! Tells the user when the extension in an open browser has stopped, because websites are not counted then.
 
 use crate::{
+    diag,
     announcer::{Announcer, Telling},
     parts::{saved::Saved, views::Views},
     signal::Me,
@@ -9,7 +10,7 @@ use crate::{
     win::program,
     PageName,
 };
-use countlet_core::{alerts::Alert, browser};
+use countlet_core::{alerts::Alert, browser, log::Deed};
 use slint::{Timer, TimerMode};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -45,6 +46,12 @@ impl BrowserWatch {
     pub fn take(&self, r: &Report) {
         let Report::Browsers(now) = r else { return };
         let before = self.known.replace(now.clone());
+        if now.iter().any(|exe| !before.contains(exe)) {
+            diag::did(Deed::BrowserConnected);
+        }
+        if before.iter().any(|exe| !now.contains(exe)) {
+            diag::did(Deed::BrowserLost);
+        }
         let mut missing = self.missing.borrow_mut();
         missing.retain(|exe| !now.contains(exe));
         let gone: Vec<_> = before.into_iter().filter(|exe| !now.contains(exe) && !missing.contains(exe)).collect();

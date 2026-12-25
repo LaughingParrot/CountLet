@@ -34,6 +34,28 @@ impl Component {
         Component::Startup,
     ];
 
+    /// Stays the same for ever, because it is in logs.
+    pub fn code(self) -> &'static str {
+        match self {
+            Component::Widget => "TICKLET",
+            Component::Timer => "TIMER",
+            Component::Tray => "TRAY",
+            Component::Sound => "SOUND",
+            Component::Shortcuts => "SHORTCUTS",
+            Component::Snapping => "SNAPPING",
+            Component::Away => "FULL-SCREEN",
+            Component::Settings => "SETTINGS",
+            Component::Usage => "USAGE",
+            Component::Browsers => "BROWSERS",
+            Component::Ai => "AI",
+            Component::Startup => "STARTUP",
+        }
+    }
+
+    pub fn from_code(code: &str) -> Option<Component> {
+        Component::ALL.into_iter().find(|c| c.code() == code)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Component::Widget => "TickLet",
@@ -258,6 +280,11 @@ impl Health {
     pub fn any(&self) -> Option<Problem> {
         let ongoing = self.seen.iter().filter(|(_, s)| s.ongoing);
         ongoing.max_by(|(_, a), (_, b)| a.since.cmp(&b.since)).map(|(p, _)| *p)
+    }
+
+    /// How many components have a problem now.
+    pub fn failing(&self) -> usize {
+        Component::ALL.into_iter().filter(|c| self.problem(*c).is_some()).count()
     }
 
     /// Whether all is well, and a sentence about it.

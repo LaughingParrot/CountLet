@@ -1,6 +1,7 @@
 //! One hidden window that receives news from Windows: shortcuts, screen and theme changes.
 
-use countlet_core::hotkey::Hotkey;
+use crate::diag;
+use countlet_core::{hotkey::Hotkey, log::Deed};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -146,6 +147,11 @@ fn held_up() -> bool {
 unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     match msg {
         WM_HOTKEY => tell(News::Hotkey(w.0 as i32)),
+        WM_POWERBROADCAST if w.0 as u32 == PBT_APMSUSPEND => diag::did(Deed::Asleep),
+        WM_POWERBROADCAST if w.0 as u32 == PBT_APMRESUMEAUTOMATIC => {
+            diag::did(Deed::Awake);
+            tell(News::Surroundings);
+        }
         WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_POWERBROADCAST => tell(News::Surroundings),
         WM_TIMER if w.0 == BACKUP => {
             // Once only: the listener sets it again.

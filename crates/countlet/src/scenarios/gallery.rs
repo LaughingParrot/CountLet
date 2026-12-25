@@ -51,6 +51,10 @@ fn every_page() {
         connect(true);
         take(d, "connect", (860, 690), |_| {});
         connect(false);
+        let log = |on| d.app().views.settings.borrow().as_ref().unwrap().set_showing_log(on);
+        log(true);
+        take(d, "log", (860, 690), |_| {});
+        log(false);
         d.app().views.open_page(crate::PageName::Alerts);
         d.live(|l| l.invoke_open_alert(0));
         take(d, "alert", (860, 690), |_| {});

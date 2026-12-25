@@ -8,7 +8,7 @@ use crate::{
 use countlet_core::{
     feedback::Crash,
     health::{Health, Problem},
-    log::{tidied, Entry, What, DAYS},
+    log::{tidied, Deed, Entry, What, DAYS},
     private::{clean, Known},
     replace_file,
 };
@@ -17,6 +17,7 @@ use std::{
     io::{self, Write},
     path::{Path, PathBuf},
     sync::{Mutex, PoisonError},
+    time::Duration,
 };
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -28,6 +29,8 @@ const OPEN: &str = "open.txt";
 /// A failure that repeats is written each time at first, and then only now and then.
 const ALWAYS: u32 = 5;
 const SOMETIMES: u32 = 60;
+/// The same deed again is noted once in this time.
+const ONCE_IN: Duration = Duration::from_secs(30);
 
 struct Diag {
     folder: PathBuf,
@@ -35,6 +38,10 @@ struct Diag {
     since: String,
     /// Not yet shown to the user.
     untold: Vec<Problem>,
+    /// The user wants to have deeds noted as well.
+    detailed: bool,
+    /// The last deed, and when it was noted.
+    last: Option<(Deed, Duration)>,
 }
 
 static STATE: Mutex<Option<Diag>> = Mutex::new(None);
@@ -50,7 +57,7 @@ fn time_text(ms: i64) -> String {
 
 impl Diag {
     fn new(folder: &Path) -> Diag {
-        Diag { folder: folder.into(), health: Health::default(), since: time_text(clock::utc()), untold: Vec::new() }
+        Diag { folder: folder.into(), health: Health::default(), since: time_text(clock::utc()), untold: Vec::new(), detailed: false, last: None }
     }
 
     fn write(&self, what: What) {
@@ -109,6 +116,15 @@ impl Diag {
             self.untold.push(p);
         }
         tell
+    }
+
+    fn did(&mut self, d: Deed, now: Duration) {
+        let again = self.last.is_some_and(|(last, at)| last == d && now.saturating_sub(at) < ONCE_IN);
+        if again || !(self.detailed || d.is_plain()) {
+            return;
+        }
+        self.last = Some((d, now));
+        self.write(What::Did(d));
     }
 
     /// What other processes of CountLet, for AI apps and browsers, have written.
@@ -196,6 +212,15 @@ pub fn check<T>(p: Problem, r: io::Result<T>) -> Option<T> {
 
 pub fn note(what: What) {
     with(|d| d.write(what));
+}
+
+/// Something was done with CountLet. It is written only if the user wants a detailed log.
+pub fn did(d: Deed) {
+    with(|diag| diag.did(d, clock::now()));
+}
+
+pub fn set_detailed(on: bool) {
+    with(|d| d.detailed = on);
 }
 
 /// What the user was not told yet.
@@ -301,6 +326,42 @@ mod tests {
         assert_eq!((told, d.untold.len()), (1, 1));
         assert_eq!(whats(&d).len(), 5 + 2);
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn deeds_are_noted_only_if_wanted_and_not_again_and_again() {
+        let dir = folder("deeds");
+        let mut d = Diag::new(&dir);
+        let at = Duration::from_secs;
+        d.did(Deed::TimerStarted, at(1));
+        d.did(Deed::BrowserLost, at(1));
+        d.detailed = true;
+        for (deed, secs) in [(Deed::Moved, 2), (Deed::Moved, 3), (Deed::TimeUp, 4), (Deed::Moved, 5), (Deed::Moved, 36)] {
+            d.did(deed, at(secs));
+        }
+        let deeds = [Deed::BrowserLost, Deed::Moved, Deed::TimeUp, Deed::Moved, Deed::Moved];
+        assert_eq!(whats(&d), deeds.map(What::Did));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A problem that nothing reports would never be seen.
+    #[test]
+    fn every_problem_is_reported_somewhere() {
+        fn read(dir: &Path, all: &mut String) {
+            for f in fs::read_dir(dir).unwrap().map(|f| f.unwrap().path()) {
+                if f.is_dir() && !f.ends_with("scenarios") {
+                    read(&f, all);
+                } else if f.is_file() {
+                    let text = fs::read_to_string(&f).unwrap();
+                    all.push_str(text.split("#[cfg(test)]").next().unwrap());
+                }
+            }
+        }
+        let mut all = String::new();
+        read(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
+        for p in Problem::ALL {
+            assert!(all.contains(&format!("Problem::{p:?}")), "{p:?}");
+        }
     }
 
     #[test]

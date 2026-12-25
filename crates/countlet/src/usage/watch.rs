@@ -26,6 +26,7 @@ use countlet_core::{
     care::{cover_of, Care, Cover, Moment, REST},
     focus::{Focus, FocusList, FocusNotice},
     health::Problem,
+    log::Deed,
     report,
     rules::Kind,
     settings::{HealthSettings, Keep, UsageSettings},
@@ -809,6 +810,7 @@ impl<T: Fn(Report)> Thread<T> {
     fn session(&mut self, change: u32) {
         match change {
             WTS_SESSION_LOCK | WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT => {
+                diag::did(Deed::Locked);
                 self.watcher.locked(true, now().at);
                 self.save();
                 for id in [PRESENCE, WRITE, AGAIN] {
@@ -816,6 +818,7 @@ impl<T: Fn(Report)> Thread<T> {
                 }
             }
             WTS_SESSION_UNLOCK | WTS_CONSOLE_CONNECT | WTS_REMOTE_CONNECT => {
+                diag::did(Deed::Unlocked);
                 self.watcher.locked(false, now().at);
                 self.set_timer(WRITE, Some(WRITE_MS));
                 self.look();

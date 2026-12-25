@@ -10,15 +10,16 @@ use crate::{
     lists::put,
     parts::{message::Speaker, saved::Saved, views::Views},
     signal::Me,
+    vitals::is_off,
     win::{startup, window},
-    ComponentRow, Live,
+    ComponentRow, Live, LogRow,
 };
 use countlet_core::{
-    alerts::Alert,
-    feedback::{address, whole, Crash, Here, Subject, SITE},
+    feedback::{address, whole, Crash, Here, Subject, GUIDE, SITE},
+    glance::MOTTO,
     health::Component,
+    log::Entry,
     private::Removed,
-    settings::Settings,
 };
 use slint::{SharedString, VecModel};
 use std::{
@@ -38,6 +39,9 @@ CountLet comes without any warranty, as far as the law allows.\n\n\
 CountLet is built with libraries by other people. These keep their own licenses, which are in the third-party \
 notices. The interface is made with Slint, which is used under the GNU General Public License, version 3.";
 
+/// So many lines of the log are shown.
+const MOST_LINES: usize = 500;
+
 /// The button that copies the report.
 const COPY_REPORT: i32 = 3;
 
@@ -56,6 +60,9 @@ pub struct HelpPage {
     turn: Cell<i32>,
     removed: Cell<Removed>,
     rows: Rc<VecModel<ComponentRow>>,
+    log: Rc<VecModel<LogRow>>,
+    /// Only what went wrong is shown of it.
+    only_problems: Cell<bool>,
 }
 
 fn kind_of(s: Option<&Subject>) -> i32 {
@@ -63,22 +70,6 @@ fn kind_of(s: Option<&Subject>) -> i32 {
         None => 0,
         Some(Subject::Problem(_) | Subject::Crash(_)) => 1,
         Some(Subject::Idea) => 2,
-        Some(Subject::Join) => 3,
-    }
-}
-
-/// Whether the user has turned this part off, or does not use it.
-fn is_off(c: Component, s: &Settings, startup: bool) -> bool {
-    match c {
-        Component::Widget | Component::Timer | Component::Tray | Component::Settings => false,
-        Component::Sound => Alert::ALL.iter().all(|a| s.alerts.of(*a).sound.is_none()),
-        Component::Shortcuts => s.shortcuts.values().all(Option::is_none),
-        Component::Snapping => !(s.snap.title_bar || s.snap.taskbar),
-        Component::Away => !s.away.on,
-        Component::Usage => !s.usage.on,
-        Component::Browsers => !s.usage.needs_browsers(),
-        Component::Ai => !s.usage.ai.on,
-        Component::Startup => !startup,
     }
 }
 
@@ -104,6 +95,8 @@ impl HelpPage {
             turn: Cell::new(0),
             removed: Cell::default(),
             rows: Rc::default(),
+            log: Rc::default(),
+            only_problems: Cell::new(false),
         })
     }
 
@@ -169,7 +162,6 @@ impl HelpPage {
                     None => Subject::Problem(diag::health().any()),
                 }),
                 2 => Some(Subject::Idea),
-                3 => Some(Subject::Join),
                 _ => None,
             });
         }));
@@ -181,6 +173,14 @@ impl HelpPage {
 
     // ---- The log and the notices ----
 
+    /// The newest first.
+    fn read_log(&self) {
+        let only = self.only_problems.get();
+        let all = diag::entries().into_iter().rev().filter(|e| !only || e.what.is_problem()).take(MOST_LINES);
+        let row = |e: Entry| LogRow { time: e.time.as_str().into(), text: e.what.words().into(), problem: e.what.is_problem() };
+        self.log.set_vec(all.map(row).collect::<Vec<_>>());
+    }
+
     fn connect_files(&self, l: &Live<'_>) {
         l.on_open_log(self.me.call(|p| match diag::folder().filter(|f| f.is_dir()) {
             Some(folder) => window::open_folder(&folder),
@@ -190,7 +190,17 @@ impl HelpPage {
             let q = Question::new("Clear the diagnostic log?", "It can help to find the cause of a problem.", "Clear");
             p.questions.ask(q, p.me.call(|p| {
                 p.speaker.say(if diag::clear() { "Diagnostic log cleared" } else { "Couldn't clear the diagnostic log" });
+                p.read_log();
             }));
+        }));
+        l.on_read_log(self.me.link(|p, only| {
+            p.only_problems.set(only);
+            p.read_log();
+        }));
+        l.on_join(self.me.call(|p| {
+            if !window::open(GUIDE) {
+                p.speaker.say("Couldn't open your browser");
+            }
         }));
         l.on_open_notices(self.me.call(|p| {
             let file = std::env::current_exe().ok().map(|e| e.with_file_name("THIRD-PARTY-NOTICES.txt"));
@@ -205,6 +215,9 @@ impl Page for HelpPage {
     fn connect(&self, l: &Live<'_>) {
         l.set_version(diag::VERSION.into());
         l.set_components(self.rows.clone().into());
+        l.set_log(self.log.clone().into());
+        l.set_motto(MOTTO.into());
+        l.on_set_detailed_log(self.me.link(|p, on| p.saved.set(|s| s.diagnostics.detailed = on)));
         l.set_licences(LICENCES.into());
         l.set_privacy(readable(PRIVACY).into());
         l.on_look_at_health(self.me.call(|p| p.fill(&p.views)));
@@ -234,6 +247,7 @@ impl Page for HelpPage {
             l.set_health_ok(ok);
             l.set_health_text(summary.as_str().into());
             l.set_notify_failures(s.diagnostics.notify);
+            l.set_detailed_log(s.diagnostics.detailed);
             l.set_report_typed(self.typed.borrow().as_str().into());
             l.set_report_text(self.text.borrow().as_str().into());
             l.set_report_warning(warning.into());
@@ -265,15 +279,5 @@ mod tests {
         let text = readable(PRIVACY);
         assert!(!text.contains('#') && !text.contains("**") && text.len() > 500);
         assert_eq!(readable("# T\n\n## A\n- **b** `c`"), "A\n•  b c");
-    }
-
-    #[test]
-    fn unused_components_are_off() {
-        let mut s = Settings::default();
-        let off = |s: &Settings| Component::ALL.into_iter().filter(|c| is_off(*c, s, false)).count();
-        let before = off(&s);
-        Alert::ALL.iter().for_each(|a| s.alerts.of_mut(*a).sound = None);
-        assert_eq!(off(&s), before + 1);
-        assert!(!is_off(Component::Startup, &s, true));
     }
 }

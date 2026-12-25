@@ -1,6 +1,7 @@
 //! What the reminders and limits show: the pill, the notes and the pause screen.
 
 use crate::{
+    diag,
     announcer::{Announcer, Telling},
     gray::GrayScreen,
     parts::{
@@ -15,6 +16,7 @@ use crate::{
     win::{clock, window},
 };
 use countlet_core::{
+    log::Deed,
     alerts::Alert,
     care::{in_words, spent_text, Cover, Notice, Reply},
     focus::FocusNotice,
@@ -133,6 +135,9 @@ impl Reminders {
             FocusNotice::Over { .. } => ["", "OK"],
         };
         let away = matches!(n, FocusNotice::Away { .. });
+        if !away {
+            diag::did(Deed::FocusEnded);
+        }
         let t = Telling::new(Alert::Focus, n.texts(), buttons).with_short("", n.short());
         self.announcer.tell(t, None, self.me.link(move |r, answer| match answer {
             Some(false) => r.tracking.focus(None),

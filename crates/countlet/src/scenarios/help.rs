@@ -118,10 +118,10 @@ scenario!(private_details_are_shown_as_labels_before_anything_leaves, |d| {
 
 scenario!(the_browser_or_the_clipboard_does_not_answer, |d| {
     d.open_settings();
-    d.live(|l| l.invoke_start_report(3));
+    d.live(|l| l.invoke_start_report(2));
     d.win.can_open.set(false);
     d.live(|l| l.invoke_send_report("Hello".into(), "".into()));
-    assert_eq!((d.said(), d.live(|l| l.get_report_kind())), ("Couldn't open your browser".into(), 3), "nothing typed is lost");
+    assert_eq!((d.said(), d.live(|l| l.get_report_kind())), ("Couldn't open your browser".into(), 2), "nothing typed is lost");
     d.win.clipboard_busy.set(true);
     d.live(|l| l.invoke_copy_report("Hello".into(), "".into()));
     assert_eq!((d.said(), d.live(|l| l.get_copied())), ("The clipboard is busy. Please try again".into(), 0));
@@ -144,4 +144,39 @@ scenario!(a_question_ends_with_its_window, |d| {
     assert_eq!(d.win.opened.take(), [d.local().join("Logs").display().to_string()]);
     d.live(|l| l.invoke_open_notices());
     assert_eq!(d.said(), "The notices file isn't beside CountLet");
+});
+
+scenario!(whoever_wants_to_help_gets_the_guide, |d| {
+    d.open_settings();
+    d.live(|l| l.invoke_join());
+    assert_eq!(d.win.opened.take(), [countlet_core::feedback::GUIDE]);
+    d.win.can_open.set(false);
+    d.live(|l| l.invoke_join());
+    assert_eq!(d.said(), "Couldn't open your browser");
+});
+
+scenario!(the_log_tells_that_all_is_well, |d| {
+    let rows = |only| {
+        d.live(|l| l.invoke_read_log(only));
+        d.live(|l| l.get_log()).iter().map(|r| r.text.to_string()).collect::<Vec<_>>()
+    };
+    d.open_settings();
+    let all = rows(false);
+    assert!(["CountLet opened", "TickLet started", "Shortcuts started"].iter().all(|t| all.iter().any(|a| a == t)), "{all:?}");
+    assert!(!all.contains(&"Usage tracking started".into()), "it is off");
+    d.app().timing.start_or_pause();
+    d.run(61 * 60 * SECOND);
+    assert_eq!(rows(false)[0], "All components are working");
+    assert!(!rows(false).contains(&"Timer or stopwatch started".into()), "nobody wanted that");
+    assert!(rows(true).is_empty());
+    d.live(|l| l.invoke_set_detailed_log(true));
+    d.live(|l| l.invoke_choose_shape(1));
+    d.app().timing.start_or_pause();
+    let all = rows(false);
+    assert!(["The look was changed", "Timer or stopwatch started"].iter().all(|t| all.iter().any(|a| a == t)), "{all:?}");
+    diag::failed(Problem::SoundPlay, 5);
+    assert_eq!(rows(true), ["Alert sound: the alert sound could not be played (error 5)"]);
+    d.live(|l| l.invoke_clear_log());
+    d.answer(1);
+    assert!(rows(false).is_empty());
 });

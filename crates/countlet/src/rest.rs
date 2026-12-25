@@ -2,6 +2,7 @@
 //! user goes on meanwhile.
 
 use crate::{
+    diag,
     announcer::{Announcer, Telling},
     parts::{
         message::Speaker,
@@ -13,6 +14,7 @@ use crate::{
     win::{calm::{self, Calm}, clock, mic},
 };
 use countlet_core::{
+    log::Deed,
     alerts::Alert,
     care::Reply,
     format::plain,
@@ -95,6 +97,7 @@ impl Rest {
         self.calm.replace(self.file().and_then(Calm::start));
         self.end.set(Some((clock::now() + long, long)));
         self.tracking.in_break(true);
+        diag::did(Deed::BreakStarted);
         self.tick.start(TimerMode::Repeated, LOOK, self.me.call(Rest::look));
         self.look();
     }
@@ -168,6 +171,7 @@ impl Rest {
         self.screens.close();
         if self.end.take().is_some() {
             self.tracking.in_break(false);
+            diag::did(Deed::BreakEnded);
         }
         if let Some(c) = self.calm.take() {
             c.end(wait);

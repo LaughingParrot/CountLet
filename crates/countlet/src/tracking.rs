@@ -11,7 +11,7 @@ use countlet_core::{
     care::Reply,
     focus::FocusList,
     health::Problem,
-    log::What,
+    log::{Deed, What},
     settings::{HealthSettings, Settings, UsageSettings},
     usage::Ended,
 };
@@ -207,6 +207,7 @@ impl Tracking {
 
     /// Begins a focus, or ends the one that runs.
     pub fn focus(&self, list: Option<FocusList>) {
+        diag::did(if list.is_some() { Deed::FocusStarted } else { Deed::FocusEnded });
         self.usage.borrow().focus(list);
     }
 

@@ -22,6 +22,7 @@ mod timing;
 mod tracking;
 mod updates;
 mod usage;
+mod vitals;
 mod widget;
 slint::include_modules!();
 

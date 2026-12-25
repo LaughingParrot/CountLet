@@ -86,7 +86,7 @@ def hero():
     write(g, 90, 300, "CountLet", 92, strong=True)
     write(g, 94, 424, "A small timer that stays in view,", 34)
     write(g, 94, 468, "and an honest look at your screen time.", 34)
-    write(g, 94, 538, "Windows 11  ·  No account  ·  No internet connection", 23, SOFT)
+    write(g, 94, 538, "Windows 11  ·  No account  ·  Works offline", 23, SOFT)
     widget(g, "disc-dark", widget(g, "pill-dark", 90, 612, 1.25) + 34, 612, 1.25)
     window(g, "use-panel-dark", 1010, 60, 456)
     return g

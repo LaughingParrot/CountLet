@@ -15,7 +15,7 @@ import { Addresses, SavedData } from "data.slint";
 import { AddLimit, CorrectNight, Reminders, Sleep } from "health.slint";
 import { AddTarget, Focus } from "focus.slint";
 import { ScrollMark } from "overlay.slint";
-import { Components, Document, Help, Report } from "help.slint";
+import { Components, Document, Help, Log, Report } from "help.slint";
 
 component NavItem inherits Rectangle {
     in property <string> glyph;
@@ -84,6 +84,7 @@ export component SettingsWindow inherits Window {
     // The night that is being corrected, or -1.
     property <int> correcting: -1;
     property <bool> showing-status;
+    in-out property <bool> showing-log;
     // 0 for the licences, 1 for the privacy policy, or -1.
     property <int> reading: -1;
     in-out property <bool> connecting;
@@ -166,7 +167,7 @@ export component SettingsWindow inherits Window {
         // Rows wider than that are hard to follow with the eyes.
         property <length> page-width: min(self.width - 64px, 900px);
         property <length> page-x: (self.width - page-width) / 2;
-        content-height: page == PageName.general || page == PageName.ticklet || page == PageName.alerts || page == PageName.tracking || page == PageName.report || page == PageName.reminders || page == PageName.focus || page == PageName.sleep ? max(588px, page-height) : 588px;
+        content-height: page == PageName.general || page == PageName.ticklet || page == PageName.alerts || page == PageName.tracking || page == PageName.report || page == PageName.reminders || page == PageName.focus || page == PageName.sleep || page == PageName.help ? max(588px, page-height) : 588px;
         if page == PageName.general: General {
             x: view.page-x;
             width: view.page-width;
@@ -175,7 +176,9 @@ export component SettingsWindow inherits Window {
         if page == PageName.help: Help {
             x: view.page-x;
             width: view.page-width;
+            init => { view.page-height = self.needed; }
             view-status => { showing-status = true; }
+            view-log => { showing-log = true; }
             read(which) => { reading = which; }
             about => { root.about = true; }
         }
@@ -266,6 +269,7 @@ export component SettingsWindow inherits Window {
     if limiting: AddLimit { done => { limiting = false; } }
     if correcting >= 0: CorrectNight { which: correcting; done => { correcting = -1; } }
     if showing-status: Components { done => { showing-status = false; } }
+    if showing-log: Log { done => { showing-log = false; } }
     if reading >= 0: Document {
         title: reading == 0 ? "Licenses" : "Privacy policy";
         text: reading == 0 ? Live.licences : Live.privacy;

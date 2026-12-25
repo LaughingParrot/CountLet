@@ -43,6 +43,10 @@ SignTool=countlet
 SignedUninstaller=yes
 #endif
 
+[Messages]
+; At the lower edge of every page.
+BeveledLabel=Count what matters
+
 [Files]
 Source: "{#Exe}"; DestDir: "{app}"; DestName: "CountLet.exe"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-NOTICES.txt"; DestDir: "{app}"; Flags: ignoreversion
@@ -52,7 +56,7 @@ Source: "..\PRIVACY.md"; DestDir: "{app}"; DestName: "PRIVACY.txt"; Flags: ignor
 Source: "..\crates\countlet\assets\countlet.png"; DestDir: "{app}"; DestName: "CountLet.png"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\CountLet"; Filename: "{app}\CountLet.exe"; Comment: "Timer and stopwatch"
+Name: "{autoprograms}\CountLet"; Filename: "{app}\CountLet.exe"; Comment: "Count what matters"
 
 [Registry]
 ; Lets CountLet use the notification centre, and Windows tell it which button was chosen. Also in win/toast.rs.

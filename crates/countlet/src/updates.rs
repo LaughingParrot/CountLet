@@ -12,6 +12,7 @@ use crate::{
     win::{clock, update, window},
 };
 use countlet_core::{
+    log::Deed,
     alerts::Alert,
     engine::State,
     update::{page, Release, Version},
@@ -231,6 +232,7 @@ impl Updates {
         self.by_user.set(by_user);
         self.due.set(clock::now() + DAY);
         self.go(Step::Looking);
+        diag::did(Deed::UpdateLooked);
         update::look();
     }
 
@@ -325,6 +327,7 @@ impl Updates {
         self.saved.settings().borrow_mut().updates.installing = Some(r.version.to_string());
         let _ = self.saved.save_now();
         if update::install(&r, file) {
+            diag::did(Deed::UpdateStarted);
             self.go(Step::Installing(r, clock::now()));
         } else {
             self.fail(r);

@@ -2,7 +2,7 @@
   <img src="docs/images/hero.png" alt="CountLet: a small timer that stays in view, and an honest look at your screen time" width="100%">
 </p>
 
-<h3 align="center">Know how long. Know where it went.</h3>
+<h3 align="center">Count what matters</h3>
 
 <p align="center">
   CountLet keeps a timer in view while you work, shows where your screen time goes,<br>

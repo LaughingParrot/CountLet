@@ -10,6 +10,8 @@ export struct ShortcutRow { name: string, detail: string, keys: [string], warnin
 export struct AppEntry { name: string, file: string, excepted: bool }
 // 0 works, 1 is turned off, 2 needs attention.
 export struct ComponentRow { name: string, state: int, text: string }
+// A line of the diagnostic log.
+export struct LogRow { time: string, text: string, problem: bool }
 export struct SiteLine { name: string, time: string }
 // An app in the rings. Places are parts of a full turn.
 export struct UsageSlice {
@@ -245,6 +247,9 @@ export global Live {
     in property <string> health-text;
     in property <[ComponentRow]> components;
     in property <bool> notify-failures;
+    in property <[LogRow]> log;
+    in property <bool> detailed-log;
+    in property <string> motto;
     in property <bool> site-known;
     in property <string> licences;
     in property <string> privacy;
@@ -424,6 +429,10 @@ export global Live {
     callback clear-log();
     callback open-notices();
     callback set-notify-failures(bool);
+    callback set-detailed-log(bool);
+    // Only the problems, or everything.
+    callback read-log(bool);
+    callback join();
     callback look-at-ai();
     callback set-ai(bool);
     callback set-ai-sites(bool);

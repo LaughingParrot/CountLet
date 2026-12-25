@@ -1,5 +1,6 @@
 //! The user's choices, and the file that keeps them.
 
+use crate::log::Deed;
 use crate::{alerts::{Alert, Alerts}, browser::{self, Shown}, clicks::ClickSetup, engine::Mode, focus::FocusSettings, geometry::Anchor, hotkey::Hotkey, nights::Schedule, rules::{self, Kind, Rules}, upgrade};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, BTreeSet}, fs, io, path::Path, thread, time::Duration};
@@ -281,13 +282,15 @@ impl UsageSettings {
 pub struct Diagnostics {
     /// Show a card when a component fails.
     pub notify: bool,
+    /// Note what is done with CountLet as well, not only what fails.
+    pub detailed: bool,
     /// The last crash that the user was asked about, and when, in UTC milliseconds.
     pub asked: Option<(String, i64)>,
 }
 
 impl Default for Diagnostics {
     fn default() -> Self {
-        Diagnostics { notify: true, asked: None }
+        Diagnostics { notify: true, detailed: false, asked: None }
     }
 }
 
@@ -702,6 +705,30 @@ impl Default for Settings {
 }
 
 impl Settings {
+    /// What the user has changed since then, for the detailed log.
+    pub fn changes_since(&self, old: &Settings) -> Vec<Deed> {
+        let (a, b) = (self, old);
+        let timer = |s: &Settings| (s.mode, s.duration_secs, s.stopwatch_every_secs, s.restarts, s.alert_secs);
+        [
+            (a.ticklet && !b.ticklet, Deed::Shown),
+            (!a.ticklet && b.ticklet, Deed::Hidden),
+            ((a.position, a.fixed_edge) != (b.position, b.fixed_edge) || a.seat_in_settings != b.seat_in_settings, Deed::Moved),
+            (timer(a) != timer(b), Deed::TimerSet),
+            ((a.shape, a.theme) != (b.shape, b.theme), Deed::LookSet),
+            (a.alerts != b.alerts, Deed::AlertsSet),
+            (a.shortcuts != b.shortcuts, Deed::ShortcutsSet),
+            (a.clicks != b.clicks, Deed::ClicksSet),
+            (a.snap != b.snap || a.away != b.away, Deed::PlaceSet),
+            (a.usage != b.usage, Deed::UsageSet),
+            (a.health != b.health, Deed::HealthSet),
+            (a.focus != b.focus, Deed::FocusSet),
+            (a.updates != b.updates, Deed::UpdatesSet),
+        ]
+        .into_iter()
+        .filter_map(|(changed, d)| changed.then_some(d))
+        .collect()
+    }
+
     /// Gives defaults when there is no usable file; a damaged one is set aside.
     /// The flag is true when a file is still there that could not be read or moved:
     /// call `set_aside` before saving, or its contents are lost.

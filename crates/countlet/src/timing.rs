@@ -7,6 +7,7 @@ use crate::{
     win::{clock, hub},
 };
 use countlet_core::{
+    log::Deed,
     clicks::refused_message,
     engine::{Action, Engine, Event, Mode, Refused, State, View},
     health::Problem,
@@ -39,6 +40,8 @@ pub struct Timing {
     /// When the display is updated next, on the clock that stands still during sleep.
     due: Cell<Option<Duration>>,
     pub told: Signal<Told>,
+    /// The state that the log knows.
+    noted: Cell<State>,
 }
 
 fn secs(n: impl Into<u64>) -> Duration {
@@ -62,6 +65,7 @@ impl Timing {
             tick: Timer::default(),
             due: Cell::new(None),
             told: Signal::default(),
+            noted: Cell::new(State::Ready),
         })
     }
 
@@ -101,6 +105,7 @@ impl Timing {
         let event = self.engine.borrow_mut().tick(now);
         self.on_event(event);
         let v = self.engine.borrow().view(now);
+        self.note(v.state);
         self.told.send(Told::Shows(v));
         let next = self.engine.borrow().next_change(now);
         hub::backup(next);
@@ -111,6 +116,18 @@ impl Timing {
                 self.tick.start(TimerMode::SingleShot, wait + Duration::from_millis(1), self.me.call(Timing::refresh));
             }
             None => self.tick.stop(),
+        }
+    }
+
+    fn note(&self, now: State) {
+        let was = self.noted.replace(now);
+        if was != now {
+            diag::did(match now {
+                State::Ready => Deed::TimerStopped,
+                State::Running => Deed::TimerStarted,
+                State::Paused => Deed::TimerPaused,
+                State::TimeUp => Deed::TimeUp,
+            });
         }
     }
 

@@ -2,6 +2,7 @@
 //! where it appears: as a part of TickLet, as a small pill, as a card, or in the notification centre of Windows.
 
 use crate::{
+    diag,
     parts::{
         card::Card,
         pill::{At, Pill, Words},
@@ -12,6 +13,7 @@ use crate::{
     win::{clock, program, quiet, toast, window},
 };
 use countlet_core::{
+    log::Deed,
     alerts::{way_now, Alert, Can, Fitting, Look, Way},
     engine::{Action, Event},
     spots::Place,
@@ -241,6 +243,7 @@ impl Announcer {
     }
 
     fn display(&self, t: Telling, over: Option<HWND>, stays: Duration, then: Answered) {
+        diag::did(Deed::Alerted);
         let look = self.look(t.alert);
         let way = way_now(look.way, Can { ticklet: true, windows: toast::is_ready() });
         let then = if way == Way::TickLet && !self.stage.is_hidden() { self.keep(&t, over, stays, then) } else { then };

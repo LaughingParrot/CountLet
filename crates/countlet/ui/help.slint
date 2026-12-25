@@ -15,10 +15,12 @@ component Link inherits Label {
 
 export component Help inherits Page {
     callback view-status();
+    callback view-log();
     callback read(int);
     callback about();
     title: "Help and feedback";
-    detail: "Report a problem, share an idea or join the project.";
+    detail: "Report a problem, share an idea or join in.";
+    out property <length> needed: 652px;
     init => { Live.look-at-health(); }
     Timer { interval: 5s; triggered => { Live.look-at-health(); } }
     Heading { y: 88px; text: "FEEDBACK"; }
@@ -36,10 +38,10 @@ export component Help inherits Page {
     }
     Row {
         y: 231px;
-        name: "Join the project";
-        detail: "Contribute code, design, testing or translations";
+        name: "You're welcome to join";
+        detail: "Help with code, design, testing or translations";
         last: true;
-        TextButton { x: parent.width - self.width; y: 15px; text: "Ask to join"; clicked => { Live.start-report(3); } }
+        TextButton { x: parent.width - self.width; y: 15px; text: "Join in"; clicked => { Live.join(); } }
     }
     Heading { y: 306px; text: "DIAGNOSTICS"; }
     Row {
@@ -54,19 +56,27 @@ export component Help inherits Page {
         y: 386px;
         name: "Diagnostic log";
         detail: "Kept on this computer for 14 days. Never sent automatically";
-        TextButton { x: clear.x - self.width - 8px; y: 15px; text: "Open folder"; clicked => { Live.open-log(); } }
-        clear := TextButton { x: parent.width - self.width; y: 15px; text: "Clear"; clicked => { Live.clear-log(); } }
+        TextButton { x: parent.width - self.width; y: 15px; text: "View log"; clicked => { view-log(); } }
     }
     Row {
         y: 449px;
+        sub: true;
+        name: "Detailed log";
+        detail: "Also notes what you do with CountLet, such as starting a timer";
+        kept: 60px;
+        Toggle { x: parent.width - self.width; name: "Detailed log"; on: Live.detailed-log; switched(on) => { Live.set-detailed-log(on); } }
+    }
+    Row {
+        y: 512px;
         name: "Notify me when a component fails";
         detail: "Shown once per problem, never over full-screen apps";
         last: true;
         Toggle { x: parent.width - self.width; on: Live.notify-failures; switched(on) => { Live.set-notify-failures(on); } }
     }
+    Label { x: 0px; y: 588px; height: 20px; text: Live.motto; font-size: 13.5px; strong: true; }
     HorizontalLayout {
         x: 0px;
-        y: 528px;
+        y: 612px;
         height: 20px;
         spacing: 8px;
         alignment: start;
@@ -105,6 +115,44 @@ export component Components inherits Rectangle {
                 }
             }
             ScrollMark { x: parent.width - 12px; y: list.y; height: list.height; content: list.content-height; at: list.content-y; }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 46px; text: "Close"; main: true; clicked => { done(); } }
+        }
+    }
+}
+
+// What the diagnostic log holds, in words.
+export component Log inherits Rectangle {
+    callback done();
+    property <bool> only;
+    init => { Live.read-log(false); }
+    Overlay {
+        done => { root.done(); }
+        Sheet {
+            width: min(root.width - 40px, 640px);
+            height: min(root.height - 40px, 600px);
+            Label { x: 24px; y: 18px; text: "Diagnostic log"; font-size: 16px; strong: true; }
+            Label { x: parent.width - 24px - 48px - self.width; y: 20px; text: "Only problems"; font-size: 13px; color: Theme.text2; }
+            Toggle { x: parent.width - self.width - 24px; y: 18px; name: "Only problems"; on: only; switched(on) => { only = on; list.content-y = 0px; Live.read-log(on); } }
+            list := Flickable {
+                x: 24px;
+                y: 56px;
+                width: parent.width - 36px;
+                height: parent.height - 112px;
+                content-height: Live.log.length * 27px;
+                for row[i] in Live.log: Rectangle {
+                    y: i * 27px;
+                    height: 27px;
+                    // Only what is in view has to be laid out.
+                    property <bool> seen: self.y + self.height > -list.content-y && self.y < list.height - list.content-y;
+                    if seen: Rectangle { x: 1px; width: 8px; height: 8px; border-radius: 4px; background: row.problem ? Theme.amber : Theme.green; }
+                    if seen: Label { x: 20px; text: row.time; font-size: 12.5px; color: Theme.text2; }
+                    if seen: Label { x: 164px; width: parent.width - 176px; text: row.text; font-size: 13px; overflow: elide; }
+                }
+            }
+            ScrollMark { x: parent.width - 12px; y: list.y; height: list.height; content: list.content-height; at: list.content-y; }
+            if Live.log.length == 0: Label { text: only ? "No problems" : "The log is empty"; font-size: 13.5px; color: Theme.text2; }
+            open := TextButton { x: 24px; y: parent.height - 46px; text: "Open folder"; clicked => { Live.open-log(); } }
+            TextButton { x: open.x + open.width + 8px; y: parent.height - 46px; text: "Clear"; clicked => { Live.clear-log(); } }
             TextButton { x: parent.width - self.width - 24px; y: parent.height - 46px; text: "Close"; main: true; clicked => { done(); } }
         }
     }
@@ -195,7 +243,7 @@ export component Report inherits Rectangle {
             property <length> warning: Live.report-removed != "" ? 66px : 0px;
             width: 580px;
             height: min(root.height - 40px, technical ? 640px : 372px + warning);
-            Label { x: 24px; y: 18px; text: Live.report-kind == 1 ? "Review report" : Live.report-kind == 2 ? "Suggest an idea" : "Join the project"; font-size: 19px; strong: true; }
+            Label { x: 24px; y: 18px; text: Live.report-kind == 1 ? "Review report" : "Suggest an idea"; font-size: 19px; strong: true; }
             Label { x: 24px; y: 48px; text: technical ? "This is everything the report contains. You can edit it before sending." : "Only what you write here is shared."; font-size: 13px; color: Theme.text2; }
             if Live.report-removed != "": Rectangle {
                 x: 24px;
@@ -210,14 +258,14 @@ export component Report inherits Rectangle {
                 Label { x: 44px; y: 9px; text: Live.report-warning; font-size: 13px; strong: true; }
                 Label { x: 44px; y: 29px; width: parent.width - 56px; text: Live.report-removed; font-size: 12.5px; color: Theme.text2; overflow: elide; }
             }
-            Label { x: 24px; y: 80px + warning; text: Live.report-kind == 1 ? "What were you doing?" : Live.report-kind == 2 ? "Your idea" : "What would you like to help with?"; font-size: 13px; strong: true; }
+            Label { x: 24px; y: 80px + warning; text: Live.report-kind == 1 ? "What were you doing?" : "Your idea"; font-size: 13px; strong: true; }
             if technical: Label { x: 166px; y: 80px + warning; text: "Optional"; font-size: 13px; color: Theme.text3; }
             typed := Writing {
                 x: 24px;
                 y: 104px + warning;
                 width: parent.width - 48px;
                 height: technical ? 70px : 150px;
-                hint: Live.report-kind == 1 ? "For example: I had just turned on usage tracking" : Live.report-kind == 2 ? "What should CountLet do, and how would it help you?" : "Your skills, and the part you would like to work on";
+                hint: Live.report-kind == 1 ? "For example: I had just turned on usage tracking" : "What should CountLet do, and how would it help you?";
                 edited => { is-changed = true; }
             }
             Label { x: 24px; y: 184px + warning; visible: technical; text: "Report"; font-size: 13px; strong: true; }
