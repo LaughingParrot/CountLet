@@ -244,7 +244,8 @@ pub fn button_held() -> bool {
         // then. It is not enough by itself, because a lock screen can swallow the release.
         is_down(
             GetAsyncKeyState(button.0.into()) < 0,
-            || !GetCapture().is_invalid() && GetKeyState(VK_LBUTTON.0.into()) < 0,
+            // Not whether the mouse is captured: Windows can end that before the release.
+            || GetKeyState(VK_LBUTTON.0.into()) < 0,
             super::rights::is_shut_out,
         )
     }

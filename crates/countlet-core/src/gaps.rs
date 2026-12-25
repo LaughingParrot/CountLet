@@ -70,6 +70,8 @@ pub fn title_bar(pixels: &[u32], width: usize, scale: f32, buttons: Option<i32>)
     /// The one Windows draws is 30 high, but only 23 of it are seen in a maximised window.
     const LEAST: f32 = 22.0;
     const USUAL: f32 = 36.0;
+    /// Higher ones count only if their contents are in their middle. Else it is a title with a menu below.
+    const HIGH: f32 = 48.0;
     /// Minimise, maximise and close.
     const BUTTONS: f32 = 140.0;
     let px = |v: f32| (v * scale).round() as usize;
@@ -83,19 +85,21 @@ pub fn title_bar(pixels: &[u32], width: usize, scale: f32, buttons: Option<i32>)
     if parts.is_empty() || parts == [(0, all)] {
         return None;
     }
-    // The bar ends where most of a gap changes. A few columns are only a text or a picture that begins lower.
-    let ends = |&(a, b): &(i32, i32)| {
-        let columns = (a as usize..b as usize).step_by(4);
-        let same = |y: &usize| {
-            let changed = columns.clone().filter(|x| !alike(pixels[y * width + x], pixels[(y - 1) * width + x])).count();
-            2 * changed < columns.len()
-        };
-        least + (least..rows).take_while(same).count()
-    };
+    // The bar ends where most of its gaps change, all taken together. A few columns are only a text or a picture that
+    // begins lower.
     let wide = parts.iter().filter(|(a, b)| b - a >= px(24.0) as i32);
-    let height = match wide.map(ends).min()? {
+    let columns: Vec<_> = wide.flat_map(|&(a, b)| (a as usize..b as usize).step_by(4)).collect();
+    if columns.is_empty() {
+        return None;
+    }
+    let same = |y: &usize| {
+        let changed = columns.iter().filter(|&x| !alike(pixels[y * width + x], pixels[(y - 1) * width + x])).count();
+        2 * changed < columns.len()
+    };
+    let drawn = |y: usize| (y * width + 1..(y + 1) * width).any(|i| !alike(pixels[i], pixels[i - 1]));
+    let height = match least + (least..rows).take_while(same).count() {
         // Its colour goes on below, so only the buttons can tell.
-        end if end == rows => match close_button(pixels, width, px) {
+        end if end == rows || end > px(HIGH) && !drawn(end / 2) => match close_button(pixels, width, px) {
             Some(middle) => (2 * middle + 1).clamp(least, rows),
             None => (buttons.unwrap_or(0) as usize).max(px(USUAL)).min(rows),
         },
@@ -307,6 +311,26 @@ mod tests {
         assert_eq!((bar.height, height_in(bar.height as f32, 27.0)), (48, 27.0));
         assert_eq!(bar.free.last(), Some(&(128, 260)));
         assert!(!bar.free.iter().any(|(a, b)| *a < 70 && *b > 74), "the text is not free: {:?}", bar.free);
+        // Between two tall letters there is a small gap that the low letters fill.
+        let mut p = window(48);
+        for y in 10..34 {
+            for x in [150, 151, 180, 181].into_iter().chain((152..180).filter(|_| y >= 22)) {
+                p[y * 400 + x] = 0xF0_F0F0;
+            }
+        }
+        let bar = title_bar(&p, 400, 1.0, None).unwrap();
+        assert_eq!((bar.height, bar.free), (48, vec![(0, 10), (50, 150), (182, 260)]));
+        // A bar higher than usual, with a search box in its middle. The buttons stay at the top.
+        let high = |box_from: usize| {
+            let mut p: Vec<u32> = (0..400 * 64).map(|i| if i < 400 * 58 { 0x20_2020 } else { 0x30_3030 }).collect();
+            cross(&mut p, 15);
+            for y in box_from..box_from + 14 {
+                p[y * 400 + 100..y * 400 + 200].fill(0x60_6060);
+            }
+            title_bar(&p, 400, 1.0, None).unwrap().height
+        };
+        assert_eq!(high(22), 58);
+        assert_eq!(high(8), 31, "a title, and a menu below it in the same colour");
         // Without an end, the middle of the cross is the middle of the bar.
         let mut p = vec![0x20_2020; 400 * 60];
         cross(&mut p, 20);

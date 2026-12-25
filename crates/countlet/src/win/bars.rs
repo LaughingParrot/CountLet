@@ -368,7 +368,7 @@ fn read_title(window: HWND) -> Option<Bar> {
     let scale = scale_at((f.x + f.w / 2, f.y));
     let hidden = hidden_rows(f);
     let first = f.y - whole.y + hidden;
-    let strip = ((48.0 * scale) as i32).min(f.h - hidden);
+    let strip = ((64.0 * scale) as i32).min(f.h - hidden);
     let canvas = Canvas::new(whole.w, first + strip)?;
     if !unsafe { PrintWindow(window, canvas.dc, PRINT_WINDOW_FLAGS(DRAWN_BY_WINDOWS)) }.as_bool() {
         return None;
