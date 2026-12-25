@@ -60,6 +60,14 @@ fn every_page() {
         d.live(|l| l.invoke_place_seat(-1));
         d.live(|l| l.invoke_choose_shape(1));
         take(d, "disc", (860, 690), |_| {});
+        d.live(|l| l.invoke_choose_shape(0));
+        // The largest and the lowest.
+        for page in PAGES {
+            d.app().views.open_page(page);
+            let name = format!("{page:?}").to_lowercase();
+            d.picture(&format!("app-{name}-wide"), (1400, 900));
+            d.picture(&format!("app-{name}-low"), (860, 480));
+        }
     });
 }
 

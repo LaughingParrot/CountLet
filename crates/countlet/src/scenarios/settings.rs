@@ -326,3 +326,39 @@ scenario!(quick_changes_are_written_once_and_the_last_one_counts, |d| {
     assert_eq!(std::fs::metadata(d.settings_file()).unwrap().modified().unwrap(), before, "not yet");
     assert_eq!(d.kept().alert_secs, 30);
 });
+
+scenario!(the_settings_window_keeps_the_size_it_was_given, |d| {
+    let size = |w: u32, h: u32| {
+        d.app().views.settings.borrow().as_ref().unwrap().window().set_size(slint::PhysicalSize::new(w, h));
+        d.app().dialogs.settings_sized();
+        d.run(SECOND);
+    };
+    let opened = || {
+        let views = d.app();
+        let views = views.views.settings.borrow();
+        let s = views.as_ref().unwrap();
+        (s.get_opened_width(), s.get_opened_height())
+    };
+    d.open_settings();
+    assert_eq!(opened(), (860.0, 690.0));
+    size(860, 690);
+    assert_eq!(d.kept().window, None, "it only opened");
+    size(1200, 800);
+    assert_eq!(d.kept().window, Some((1200, 800)));
+    d.close_settings();
+    d.open_settings();
+    assert_eq!(opened(), (1200.0, 800.0));
+    // Smaller, and back again.
+    size(900, 700);
+    size(1200, 800);
+    assert_eq!(d.kept().window, Some((1200, 800)));
+    size(0, 0);
+    assert_eq!(d.kept().window, Some((1200, 800)), "minimised");
+    d.close_settings();
+    // The next screen is a small one, and the wish stays.
+    d.win.screens.borrow_mut()[0].work.h = 600;
+    d.open_settings();
+    assert!(opened().1 < 600.0);
+    size(1200, opened().1 as u32);
+    assert_eq!(d.kept().window, Some((1200, 800)));
+});

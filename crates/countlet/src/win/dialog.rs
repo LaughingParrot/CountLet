@@ -1,4 +1,4 @@
-//! Window behaviour of the settings window: dragging it by its header and recording a shortcut.
+//! Window behaviour of the settings window: dragging it by its header, sizing it by its edges, and recording a shortcut.
 
 use super::hub::{tell, News};
 use countlet_core::hotkey::Hotkey;
@@ -20,6 +20,9 @@ const SIDEBAR: i32 = 232;
 const NAME: i32 = 56;
 const BANNER: i32 = 100;
 const BUTTONS: i32 = 160;
+/// How far from an edge the mouse takes hold of it, and from a corner of both edges.
+const EDGE: i32 = 5;
+const CORNER: i32 = 12;
 
 /// A key and the time in milliseconds when it was last seen down.
 type Held = Option<(u16, u32)>;
@@ -138,14 +141,35 @@ fn in_header((x, y): (i32, i32), width: i32, face: [f32; 4]) -> bool {
     }
 }
 
-fn drags_window(h: HWND, l: LPARAM) -> bool {
+/// The edge or corner of a window of this size that the mouse takes hold of.
+fn edge_at((x, y): (i32, i32), (w, h): (i32, i32)) -> Option<u32> {
+    let near = |n: i32, size: i32, reach: i32| if n < reach { -1 } else { i32::from(n >= size - reach) };
+    if near(x, w, EDGE) == 0 && near(y, h, EDGE) == 0 {
+        return None;
+    }
+    Some(match (near(x, w, CORNER), near(y, h, CORNER)) {
+        (-1, -1) => HTTOPLEFT,
+        (1, -1) => HTTOPRIGHT,
+        (-1, 1) => HTBOTTOMLEFT,
+        (1, 1) => HTBOTTOMRIGHT,
+        (-1, _) => HTLEFT,
+        (1, _) => HTRIGHT,
+        (_, -1) => HTTOP,
+        _ => HTBOTTOM,
+    })
+}
+
+/// What Windows does with the mouse at this place, if it is not for the contents.
+fn handle_at(h: HWND, l: LPARAM) -> Option<u32> {
     let (mut p, mut r) = (POINT { x: l.0 as i16 as i32, y: (l.0 >> 16) as i16 as i32 }, RECT::default());
     let scaled = |n: i32| n * 96 / (unsafe { GetDpiForWindow(h) } as i32).max(1);
     unsafe {
         let _ = ScreenToClient(h, &mut p);
         let _ = GetClientRect(h, &mut r);
     }
-    in_header((scaled(p.x), scaled(p.y)), scaled(r.right), FACE.get())
+    let (at, size) = ((scaled(p.x), scaled(p.y)), (scaled(r.right), scaled(r.bottom)));
+    let edge = if unsafe { IsZoomed(h) }.as_bool() { None } else { edge_at(at, size) };
+    edge.or_else(|| in_header(at, size.0, FACE.get()).then_some(HTCAPTION))
 }
 
 fn pressed(key: u16) -> Hotkey {
@@ -161,7 +185,11 @@ fn pressed(key: u16) -> Hotkey {
 
 unsafe extern "system" fn on_message(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
     match msg {
-        WM_NCHITTEST if drags_window(h, l) => return LRESULT(HTCAPTION as isize),
+        WM_NCHITTEST => {
+            if let Some(part) = handle_at(h, l) {
+                return LRESULT(part as isize);
+            }
+        }
         WM_KILLFOCUS if RECORDING.get() => tell(News::KeysLost),
         _ => {}
     }
@@ -195,6 +223,25 @@ mod tests {
             ("the clock of Windows starts again", Some((A, u32::MAX - 10)), A, true, false, 20, Swallow),
         ] {
             assert_eq!(judge(held, key, down, recording, time), want, "{what}");
+        }
+    }
+
+    #[test]
+    fn the_edges_and_corners_size_the_window() {
+        for (at, want) in [
+            ((0, 300), Some(HTLEFT)),
+            ((859, 300), Some(HTRIGHT)),
+            ((400, 2), Some(HTTOP)),
+            ((400, 688), Some(HTBOTTOM)),
+            ((2, 10), Some(HTTOPLEFT)),
+            ((850, 688), Some(HTBOTTOMRIGHT)),
+            ((857, 3), Some(HTTOPRIGHT)),
+            ((8, 687), Some(HTBOTTOMLEFT)),
+            ((10, 10), None),    // near a corner, but on no edge
+            ((840, 17), None),   // close
+            ((400, 300), None),
+        ] {
+            assert_eq!(edge_at(at, (860, 690)), want, "{at:?}");
         }
     }
 

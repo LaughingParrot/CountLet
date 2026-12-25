@@ -63,11 +63,15 @@ export component SettingsWindow inherits Window {
     icon: @image-url("../assets/countlet.png");
     no-frame: true;
     background: Theme.base;
-    // A fixed size also means that Windows cannot maximise or snap the window.
-    in property <length> fixed-width: 860px;
-    in property <length> fixed-height: 690px;
-    width: fixed-width;
-    height: fixed-height;
+    in property <length> opened-width: 860px;
+    in property <length> opened-height: 690px;
+    // A low screen has less room than that.
+    min-width: min(opened-width, 860px);
+    min-height: min(opened-height, 480px);
+    preferred-width: opened-width;
+    preferred-height: opened-height;
+    in property <bool> maximised;
+    callback maximise();
     default-font-family: Theme.font;
     property <bool> about;
     property <PageName> wanted;
@@ -147,8 +151,9 @@ export component SettingsWindow inherits Window {
     }
 
     StatusBanner { x: 232px; y: 0px; width: parent.width - 232px; height: 100px; }
-    WindowButton { x: root.width - 88px; y: 0px; glyph: "\u{E921}"; clicked => { root.minimise(); } }
-    WindowButton { x: root.width - 44px; y: 0px; glyph: "\u{E8BB}"; closing: true; clicked => { root.dismiss(); } }
+    WindowButton { x: root.width - 132px; y: 0px; glyph: "\u{E921}"; accessible-label: "Minimise"; clicked => { root.minimise(); } }
+    WindowButton { x: root.width - 88px; y: 0px; glyph: maximised ? "\u{E923}" : "\u{E922}"; accessible-label: maximised ? "Restore" : "Maximise"; clicked => { root.maximise(); } }
+    WindowButton { x: root.width - 44px; y: 0px; glyph: "\u{E8BB}"; closing: true; accessible-label: "Close"; clicked => { root.dismiss(); } }
 
     view := Flickable {
         x: 232px;
@@ -158,47 +163,50 @@ export component SettingsWindow inherits Window {
         interactive: self.content-height > self.height;
         content-width: self.width;
         property <length> page-height: 588px;
+        // Rows wider than that are hard to follow with the eyes.
+        property <length> page-width: min(self.width - 64px, 900px);
+        property <length> page-x: (self.width - page-width) / 2;
         content-height: page == PageName.general || page == PageName.ticklet || page == PageName.alerts || page == PageName.tracking || page == PageName.report || page == PageName.reminders || page == PageName.focus || page == PageName.sleep ? max(588px, page-height) : 588px;
         if page == PageName.general: General {
-            x: 32px;
-            width: view.width - 64px;
+            x: view.page-x;
+            width: view.page-width;
             init => { view.page-height = self.needed; }
         }
         if page == PageName.help: Help {
-            x: 32px;
-            width: view.width - 64px;
+            x: view.page-x;
+            width: view.page-width;
             view-status => { showing-status = true; }
             read(which) => { reading = which; }
             about => { root.about = true; }
         }
         if page == PageName.ticklet: TickLet {
-            x: 32px;
-            width: view.width - 64px;
+            x: view.page-x;
+            width: view.page-width;
             init => { view.page-height = self.needed; }
             changed needed => { view.page-height = self.needed; }
         }
         if page == PageName.alerts: Alerts {
-            x: 32px;
-            width: view.width - 64px;
+            x: view.page-x;
+            width: view.page-width;
             init => { view.page-height = self.needed; }
             changed needed => { view.page-height = self.needed; }
             add-quiet => { quieting = true; }
             edit-rules => { rules-about = 2; excluding = 0; }
         }
         if page == PageName.focus: Focus {
-            x: 32px;
-            width: view.width - 64px;
+            x: view.page-x;
+            width: view.page-width;
             init => { view.page-height = self.needed; }
             changed needed => { view.page-height = self.needed; }
             add-target => { targeting = true; }
         }
-        if page == PageName.shortcuts: Shortcuts { x: 32px; width: view.width - 64px; }
-        if page == PageName.clicks: Clicks { x: 32px; width: view.width - 64px; }
-        if page == PageName.position: Position { x: 32px; width: view.width - 64px; }
-        if page == PageName.ai: AiAccess { x: 32px; width: view.width - 64px; }
+        if page == PageName.shortcuts: Shortcuts { x: view.page-x; width: view.page-width; }
+        if page == PageName.clicks: Clicks { x: view.page-x; width: view.page-width; }
+        if page == PageName.position: Position { x: view.page-x; width: view.page-width; }
+        if page == PageName.ai: AiAccess { x: view.page-x; width: view.page-width; }
         if page == PageName.report: UsageReport {
-            x: 32px;
-            width: view.width - 64px;
+            x: view.page-x;
+            width: view.page-width;
             init => { view.page-height = self.needed; }
             changed needed => { view.page-height = self.needed; }
             view-data => { viewing = true; }
@@ -206,22 +214,22 @@ export component SettingsWindow inherits Window {
             show(y) => { view.content-y = max(min(0px, view.height - view.content-height), min(0px, 84px - y)); }
         }
         if page == PageName.reminders: Reminders {
-            x: 32px;
-            width: view.width - 64px;
+            x: view.page-x;
+            width: view.page-width;
             init => { view.page-height = self.needed; }
             changed needed => { view.page-height = self.needed; }
             edit-rules => { rules-about = 1; excluding = 0; }
             add-limit => { limiting = true; }
         }
         if page == PageName.sleep: Sleep {
-            x: 32px;
-            width: view.width - 64px;
+            x: view.page-x;
+            width: view.page-width;
             init => { view.page-height = self.needed; }
             correct(i) => { correcting = i; }
         }
         if page == PageName.tracking: UsageTracking {
-            x: 32px;
-            width: view.width - 64px;
+            x: view.page-x;
+            width: view.page-width;
             init => { view.page-height = self.needed; }
             choose-apps => { rules-about = 0; excluding = 0; }
             choose-sites => { rules-about = 0; excluding = 1; }

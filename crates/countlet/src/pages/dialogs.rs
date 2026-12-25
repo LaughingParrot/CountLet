@@ -22,7 +22,9 @@ use std::{
 const PANEL: (f32, f32) = (384.0, 360.0);
 /// How much higher the panel is with the ring.
 const RING: f32 = 104.0;
-const SETTINGS: (f32, f32) = (860.0, 690.0);
+const SETTINGS: (u16, u16) = (860, 690);
+/// Below that the pages have no room.
+const SMALLEST: (u16, u16) = (860, 480);
 /// A tray click first takes the focus, which closes the panel. The same click must not reopen it.
 const SAME_CLICK: Duration = Duration::from_millis(400);
 
@@ -32,11 +34,13 @@ pub struct Dialogs {
     stage: Rc<Stage>,
     pages: Vec<Rc<dyn Page>>,
     panel_closed: Cell<Option<Instant>>,
+    /// The user has given the open settings window another size.
+    sized: Cell<bool>,
 }
 
 impl Dialogs {
     pub fn new(views: Rc<Views>, stage: Rc<Stage>, pages: Vec<Rc<dyn Page>>) -> Rc<Self> {
-        let d = Rc::new_cyclic(|me| Dialogs { me: Me::new(me), views, stage, pages, panel_closed: Cell::new(None) });
+        let d = Rc::new_cyclic(|me| Dialogs { me: Me::new(me), views, stage, pages, panel_closed: Cell::new(None), sized: Cell::new(false) });
         d.views.outdated.connect(d.me.link(|d, ()| d.fill()));
         d.views.wanted.connect(d.me.link(|d, page| {
             d.open_settings();
@@ -197,10 +201,11 @@ impl Dialogs {
         let Ok(s) = SettingsWindow::new() else { return };
         self.enter(Place::Settings, &s.global::<Live>());
         self.connect(&s);
+        self.sized.set(false);
         let spot = self.settings_spot();
         let scale = self.stage.body.scale();
-        s.set_fixed_width(spot.w as f32 / scale);
-        s.set_fixed_height(spot.h as f32 / scale);
+        s.set_opened_width(spot.w as f32 / scale);
+        s.set_opened_height(spot.h as f32 / scale);
         parts::show(&s, (spot.x, spot.y), |_, h| {
             dialog::attach(h);
             window::focus(h);
@@ -217,6 +222,12 @@ impl Dialogs {
                 s.window().set_minimized(true);
             }
         });
+        let weak = s.as_weak();
+        s.on_maximise(move || {
+            if let Some(s) = weak.upgrade() {
+                s.window().set_maximized(!s.window().is_maximized());
+            }
+        });
         let close = self.me.call(Dialogs::close_settings);
         let views = self.views.clone();
         s.window().on_close_requested(move || {
@@ -224,7 +235,10 @@ impl Dialogs {
             let stays = views.settings.borrow().is_some();
             if stays { CloseRequestResponse::KeepWindowShown } else { CloseRequestResponse::HideWindow }
         });
-        let changed = Rc::new(self.me.call(|d| d.stage.show_or_hide()));
+        let changed = Rc::new(self.me.call(|d| {
+            d.settings_sized();
+            d.stage.show_or_hide();
+        }));
         s.window().on_winit_window_event(move |_, e| {
             // Opening, minimising and restoring all bring one of these.
             if matches!(e, WindowEvent::Focused(_) | WindowEvent::Resized(_) | WindowEvent::Occluded(_)) {
@@ -235,6 +249,29 @@ impl Dialogs {
         });
     }
 
+    /// Keeps the size that the user gave the window.
+    pub fn settings_sized(&self) {
+        let views = self.views.settings.borrow();
+        let Some(s) = views.as_ref() else { return };
+        let w = s.window();
+        s.set_maximised(w.is_maximized());
+        let (size, scale) = (w.size(), w.scale_factor());
+        // A minimised window has no size.
+        if w.is_maximized() || w.is_minimized() || size.width == 0 {
+            return;
+        }
+        let now = (size.width as f32 / scale, size.height as f32 / scale);
+        // On a small screen it opens smaller than it was, which is not the user's wish.
+        let differs = (now.0 - s.get_opened_width()).abs() > 1.0 || (now.1 - s.get_opened_height()).abs() > 1.0;
+        self.sized.set(self.sized.get() || differs);
+        let now = Some((now.0.round() as u16, now.1.round() as u16));
+        let saved = &self.stage.saved;
+        if self.sized.get() && saved.settings().borrow().window != now {
+            saved.settings().borrow_mut().window = now;
+            saved.save();
+        }
+    }
+
     /// In the middle of the widget's screen.
     fn settings_spot(&self) -> Rect {
         let body = &self.stage.body;
@@ -242,7 +279,9 @@ impl Dialogs {
         let area = geometry::nearest(body.shape(), &areas).unwrap_or(Rect::new(0, 0, 1280, 720));
         // On a low screen the window is shorter and its page scrolls.
         let margin = body.px(16.0);
-        let (w, h) = (body.px(SETTINGS.0).min(area.w - margin), body.px(SETTINGS.1).min(area.h - margin));
+        let (w, h) = self.stage.saved.settings().borrow().window.unwrap_or(SETTINGS);
+        let px = |n: u16, least: u16, most: i32| body.px(n.max(least).into()).min(most - margin);
+        let (w, h) = (px(w, SMALLEST.0, area.w), px(h, SMALLEST.1, area.h));
         Rect::new(area.x + (area.w - w) / 2, area.y + (area.h - h) / 2, w, h)
     }
 

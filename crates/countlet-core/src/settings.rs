@@ -660,6 +660,8 @@ pub struct Settings {
     pub ticklet: bool,
     /// Where TickLet sits in the title bar of the settings window, from the left in hundredths. Nothing if it is below.
     pub seat_in_settings: Option<u8>,
+    /// The size of the settings window, before display scaling. Nothing if the user never changed it.
+    pub window: Option<(u16, u16)>,
     /// Everything but the timer rests until then. UTC in milliseconds.
     pub frozen_until: Option<i64>,
     pub diagnostics: Diagnostics,
@@ -691,6 +693,7 @@ impl Default for Settings {
             focus: FocusSettings::default(),
             ticklet: true,
             seat_in_settings: None,
+            window: None,
             frozen_until: None,
             diagnostics: Diagnostics::default(),
             updates: UpdateSettings::default(),
