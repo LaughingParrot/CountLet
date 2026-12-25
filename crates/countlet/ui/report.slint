@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Live } from "live.slint";
-import { Icon, Label, TextButton } from "controls.slint";
+import { Icon, Label, Link, TextButton } from "controls.slint";
 import { Page } from "page.slint";
 
 component Segments inherits HorizontalLayout {
@@ -39,6 +39,7 @@ export component UsageReport inherits Page {
     out property <length> needed: 330px + max(1, Live.report-rows.length) * 42px;
     property <string> pointed-text;
     callback view-data();
+    callback choose-pages();
     // Brings a line into view.
     callback show(length);
     init => { Live.look-at-report(); }
@@ -133,7 +134,7 @@ export component UsageReport inherits Page {
             height: 20px;
             Icon { text: r.open ? "\u{E70D}" : "\u{E76C}"; font-size: 8px; color: line.has-hover ? Theme.text : Theme.text2; }
         }
-        Label { x: in + (r.opens ? 18px : 0px); y: 2px; width: parent.width - self.x - numbers.width - 16px; text: r.name; font-size: r.level > 0 ? 13px : 13.5px; strong: r.level == 0; overflow: elide; }
+        title := Label { x: in + (r.opens ? 18px : 0px); y: 2px; width: parent.width - self.x - numbers.width - 16px; text: r.name; font-size: r.level > 0 ? 13px : 13.5px; strong: r.level == 0; overflow: elide; }
         numbers := HorizontalLayout {
             x: parent.width - self.width;
             y: 3px;
@@ -161,6 +162,7 @@ export component UsageReport inherits Page {
             accessible-expanded: r.open;
             clicked => { Live.turn-report-line(i); }
         }
+        if r.unnamed: Link { x: title.x + title.preferred-width + 12px; y: 3px; text: "Choose where it counts"; font-size: 12.5px; clicked => { root.choose-pages(); } }
     }
     if Live.report-rows.length == 0: Label { x: 0px; y: 312px; text: Live.report-sites ? Live.report-no-sites : Live.report-empty; font-size: 13px; color: Theme.text2; }
 }

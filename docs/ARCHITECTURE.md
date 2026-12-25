@@ -11,8 +11,8 @@ CountLet is one program file. `crates/countlet-core` holds the rules and no Wind
 | `src/timing.rs` | The running timer or stopwatch and its alert | `parts` |
 | `src/widget` | TickLet in layers: how it looks, moving, sitting in a bar, staying out of the way, the mouse | `parts`, `timing` |
 | `src/announcer.rs` | The one gate for every alert: whether it may be told now, where, and with which sound | `widget` |
-| `src/tracking.rs`, `reminders.rs` | Usage tracking as the interface sees it, and what reminders show | All above |
-| `src/rest.rs`, `gray.rs`, `browsers.rs`, `updates.rs` | The break that covers the screens, the screens without colors, whether the browsers are connected, and new versions | All above |
+| `src/tracking.rs`, `reminders.rs`, `glance.rs` | Usage tracking as the interface sees it, what reminders show, and the text of the tray icon | All above |
+| `src/rest.rs`, `gray.rs`, `browsers.rs`, `updates.rs`, `vitals.rs` | The break that covers the screens, the screens without colors, whether the browsers are connected, new versions, and the hourly check of all components | All above |
 | `src/pages` | One page of the windows each | All above |
 | `src/app.rs` | Makes the parts, connects them, and passes on news from Windows | Everything |
 
@@ -49,7 +49,7 @@ flowchart LR
 - **Quiet thread.** Starts with the first pause screen over an app. It pauses that app through Windows, and mutes it if it plays on.
 - **Calm thread.** Exists only during a break that covers the screens. It pauses and mutes what plays, and brings it back.
 - **Update thread.** Exists only while CountLet asks GitHub or loads an installer. The installer ends CountLet, replaces it and opens it again.
-- **Relay.** The browser starts it for the extension. It passes on the name of the website, and which website to mute. When the user wants to add usage to a chat, it reads the database itself, like an AI app does and under the same switches, and gives the extension the text.
+- **Relay.** The browser starts it for the extension. It passes on the name of the website, the first word of a page of the browser itself, whether a private window is in use, and which website to mute. When the user wants to add usage to a chat, it reads the database itself, like an AI app does and under the same switches, and gives the extension the text.
 - **MCP.** An AI app starts it. It ends with that app.
 
 ## How data is kept safe

@@ -45,6 +45,7 @@ impl BrowserWatch {
 
     pub fn take(&self, r: &Report) {
         let Report::Browsers(now) = r else { return };
+        let now: Vec<String> = now.iter().map(|b| b.exe.clone()).collect();
         let before = self.known.replace(now.clone());
         if now.iter().any(|exe| !before.contains(exe)) {
             diag::did(Deed::BrowserConnected);

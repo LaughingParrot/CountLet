@@ -177,3 +177,10 @@ Estimates until then: 5 to 10 MB per browser for the extension, 2 to 5 MB for ea
 - **View data:** every table and column as it is saved, 50 rows at a time, with a copy as CSV.
 - **Pause** also for a time of the user's own.
 - **Add to chat:** on claude.ai, chatgpt.com and gemini.google.com the small window of the extension shows the usage of today, the last 7 days or one day as text, and puts it into the message box. The user presses Send. It asks for no lasting access to those websites (`activeTab`), reads no messages, and gets the same as an AI app under the same switches. An online relay for MCP was considered and dropped: nothing of CountLet goes online.
+
+### Browsers, changed for 1.2.0
+
+- **Private windows** are recognized by the extension, and only where the user has allowed it in private windows. CountLet no longer guesses from the title or from a window that the extension does not see. Firefox is the exception: it forgets the unsigned extension each time it closes, so its taskbar group still counts.
+- **Report:** private time belongs to its browser. An opened browser shows **Websites**, **Browser pages**, **Private windows** and **Miscellaneous**, each only if there is time in it. A browser without the extension has only its total.
+- **Browser pages:** the extension sends the first word of an address such as `chrome://downloads`. One list of words for all browsers (`countlet-core/src/pages.rs`) puts them into New tab, Settings, History, Downloads, Bookmarks and Extensions. Technical pages are Miscellaneous.
+- **Unknown words:** the extension asks in its own small window, never CountLet. A number on its icon waits, and the question opens by itself once, after 10 seconds on that page. The word is saved as it is and sorted when it is read, so an answer also changes earlier days.

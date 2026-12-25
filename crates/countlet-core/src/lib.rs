@@ -21,6 +21,7 @@ pub mod key_edits;
 pub mod log;
 pub mod mcp;
 pub mod nights;
+pub mod pages;
 pub mod private;
 pub mod report;
 pub mod rules;

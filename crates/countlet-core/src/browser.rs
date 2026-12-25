@@ -1,6 +1,7 @@
 //! What the browser extension and CountLet tell each other. The site passes, and of the rest of an address only a
 //! beginning that the user has named in CountLet.
 
+use crate::pages::{category_name, is_word};
 use serde::{Deserialize, Serialize};
 
 /// The name under which browsers find CountLet.
@@ -19,6 +20,8 @@ const LONGEST_PATH: usize = 400;
 pub enum Shown {
     /// Such as `video.example`, or `video.example/shorts` if the user has named that part of it.
     Site(String),
+    /// A page of the browser itself, by the first word of its address, such as `downloads`.
+    Page(String),
     /// A private window. Nothing is known of what is in it.
     Private,
 }
@@ -28,7 +31,7 @@ impl Shown {
     pub fn whole(&self) -> Shown {
         match self {
             Shown::Site(name) => Shown::Site(host(name).to_owned()),
-            Shown::Private => Shown::Private,
+            other => other.clone(),
         }
     }
 }
@@ -37,7 +40,7 @@ impl Shown {
 pub enum Page {
     /// None of the windows that the extension can see is in front.
     Elsewhere,
-    /// An empty tab, or a page of the browser itself.
+    /// Something that has no name here, such as a file that was opened in the browser.
     Nothing,
     Shown(Shown),
 }
@@ -50,6 +53,10 @@ pub enum Message {
     Page(Page, Option<u32>),
     /// This window no longer shows the site that was told for it. It need not be in front.
     Left(u32),
+    /// Whether the user has allowed the extension in private windows.
+    Access(bool),
+    /// Where the user wants the time of this page to count, or nothing to decide later.
+    Answer(String, Option<String>),
 }
 
 /// What the extension needs to know to do its part. It compares addresses by itself.
@@ -60,6 +67,15 @@ pub struct Wishes {
     pub parts: Vec<String>,
     /// The sites under a pause screen. Their tabs are muted.
     pub quiet: Vec<String>,
+    /// Pages of the browser itself about which only the user can say where their time counts.
+    #[serde(default)]
+    pub asks: Vec<String>,
+    /// Those of them for which the question no longer opens by itself.
+    #[serde(default)]
+    pub later: Vec<String>,
+    /// The categories to choose from.
+    #[serde(default)]
+    pub pages: Vec<String>,
 }
 
 impl Wishes {
@@ -67,7 +83,9 @@ impl Wishes {
     pub fn parse(bytes: &[u8]) -> Option<Wishes> {
         let raw: Wishes = serde_json::from_slice(bytes).ok()?;
         let fine = |all: Vec<String>| all.into_iter().filter(|a| typed_address(a).as_ref() == Some(a)).collect();
-        Some(Wishes { parts: fine(raw.parts), quiet: fine(raw.quiet) })
+        let words = |all: Vec<String>| all.into_iter().filter(|w| is_word(w)).collect();
+        let pages = raw.pages.into_iter().filter(|p| category_name(p).as_ref() == Some(p)).collect();
+        Some(Wishes { parts: fine(raw.parts), quiet: fine(raw.quiet), asks: words(raw.asks), later: words(raw.later), pages })
     }
 }
 
@@ -96,6 +114,13 @@ impl State {
         if self.running && self.sites {
             text["parts"] = wishes.parts.clone().into();
             text["quiet"] = wishes.quiet.clone().into();
+            text["asks"] = wishes.asks.clone().into();
+            text["later"] = wishes.later.clone().into();
+            text["pages"] = wishes.pages.clone().into();
+        }
+        if self.running && self.private {
+            // An earlier CountLet would not understand the answer, so the extension waits for this.
+            text["access"] = true.into();
         }
         text.to_string()
     }
@@ -114,6 +139,9 @@ enum Raw {
         window: Option<u32>,
     },
     Left { window: u32 },
+    Page { page: String, window: Option<u32> },
+    Access { private: bool },
+    Answer { page: String, category: Option<String> },
 }
 
 impl Message {
@@ -135,6 +163,17 @@ impl Message {
                 Message::Page(Page::Shown(Shown::Site(self::site(&site)? + &rest)), window)
             }
             Raw::Left { window } => Message::Left(window),
+            Raw::Page { page, window } => {
+                Message::Page(Page::Shown(Shown::Page(Some(page).filter(|p| is_word(p))?)), window)
+            }
+            Raw::Access { private } => Message::Access(private),
+            Raw::Answer { page, category } => {
+                let category = match category {
+                    Some(text) => Some(category_name(&text)?),
+                    None => None,
+                };
+                Message::Answer(Some(page).filter(|p| is_word(p))?, category)
+            }
         })
     }
 }
@@ -182,37 +221,30 @@ pub fn typed_address(text: &str) -> Option<String> {
     Some(if path.is_empty() { site } else { format!("{site}/{path}") })
 }
 
-/// What a browser calls its private windows, and its own short name.
-const PRIVATE: [(&str, &str, &str); 7] = [
-    ("chrome.exe", "Incognito", "Chrome"),
-    ("chromium.exe", "Incognito", "Chromium"),
-    ("msedge.exe", "InPrivate", "Edge"),
-    ("firefox.exe", "Private Window", "Firefox"),
-    ("brave.exe", "Private Window", "Brave"),
-    ("opera.exe", "Private Window", "Opera"),
-    ("vivaldi.exe", "Private Window", "Vivaldi"),
-];
+const FIREFOX: &str = "firefox.exe";
 
-/// Whether this is a browser that CountLet knows.
-pub fn is_browser(exe: &str) -> bool {
-    PRIVATE.iter().any(|(e, ..)| e.eq_ignore_ascii_case(exe))
+/// Whether Windows itself can show that a window of this browser is private. Every other one needs the extension, but
+/// Firefox forgets it each time it closes.
+pub fn can_mark_private(exe: &str) -> bool {
+    exe.eq_ignore_ascii_case(FIREFOX)
 }
 
-/// "Incognito (Chrome)". `name` is the usual name of the app.
-pub fn private_name(exe: &str, name: &str) -> String {
-    let known = PRIVATE.iter().find(|(e, ..)| e.eq_ignore_ascii_case(exe));
-    let (window, browser) = known.map_or(("Private Window", name), |(_, window, browser)| (*window, *browser));
-    format!("{window} ({browser})")
+/// Whether a window with this group in the taskbar is private.
+pub fn marks_private(exe: &str, group: &str) -> bool {
+    can_mark_private(exe) && group.ends_with(";PrivateBrowsingAUMID")
 }
 
-/// Whether Windows itself shows that a window is private: Firefox gives it a taskbar group of its own, and Edge
-/// writes it into the title in every language. The title is looked at and forgotten.
-pub fn marks_private(exe: &str, title: &str, group: &str) -> bool {
-    match exe.to_lowercase().as_str() {
-        "firefox.exe" => group.ends_with(";PrivateBrowsingAUMID"),
-        "msedge.exe" => title.contains("[InPrivate]"),
-        _ => false,
-    }
+/// How the user lets the extension see that a private window of this browser is in use.
+pub fn private_steps(exe: &str) -> String {
+    let (page, option) = match exe.to_lowercase().as_str() {
+        FIREFOX => return "Open about:addons, select CountLet, then allow Run in Private Windows".into(),
+        "msedge.exe" => ("edge", "Allow in InPrivate"),
+        "brave.exe" => ("brave", "Allow in Private"),
+        "opera.exe" => ("opera", "Allow in private mode"),
+        "vivaldi.exe" => ("vivaldi", "Allow in Private"),
+        _ => ("chrome", "Allow in Incognito"),
+    };
+    format!("Open {page}://extensions, select Details under CountLet, then turn on {option}")
 }
 
 /// The site of an address that may hold more than that.
@@ -272,11 +304,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn private_windows_have_the_name_that_their_browser_gives_them() {
-        assert_eq!(private_name("Chrome.exe", "Google Chrome"), "Incognito (Chrome)");
-        assert_eq!(private_name("firefox.exe", ""), "Private Window (Firefox)");
-        assert_eq!(private_name("new.exe", "New Browser"), "Private Window (New Browser)");
-        assert!(is_browser("MSEDGE.exe") && !is_browser("notepad.exe"));
+    fn each_browser_has_its_own_way_to_allow_private_windows() {
+        assert!(private_steps("MSEdge.exe").contains("edge://extensions") && private_steps("firefox.exe").contains("about:addons"));
+        assert!(private_steps("chrome.exe").ends_with("Allow in Incognito") && private_steps("new.exe").contains("chrome://"));
     }
 
     #[test]
@@ -286,16 +316,13 @@ mod tests {
     }
 
     #[test]
-    fn windows_shows_some_private_windows_by_itself() {
-        for (exe, title, group, private) in [
-            ("firefox.exe", "", "308046B0AF4A39CB;PrivateBrowsingAUMID", true),
-            ("firefox.exe", "a page about [InPrivate]", "308046B0AF4A39CB", false),
-            ("msedge.exe", "Neuer Tab - [InPrivate] - Microsoft\u{200b} Edge", "MSEdge", true),
-            ("msedge.exe", "New tab - Profile 1 - Microsoft\u{200b} Edge", "MSEdge", false),
-            ("chrome.exe", "[InPrivate]", "Chrome;PrivateBrowsingAUMID", false),
-            ("notepad.exe", "[InPrivate]", ";PrivateBrowsingAUMID", false),
+    fn windows_shows_private_windows_of_firefox_by_itself() {
+        for (exe, group, private) in [
+            ("Firefox.exe", "308046B0AF4A39CB;PrivateBrowsingAUMID", true),
+            ("firefox.exe", "308046B0AF4A39CB", false),
+            ("chrome.exe", "Chrome;PrivateBrowsingAUMID", false),
         ] {
-            assert_eq!(marks_private(exe, title, group), private, "{exe} {title}");
+            assert_eq!(marks_private(exe, group), private, "{exe} {group}");
         }
     }
 
@@ -377,15 +404,17 @@ mod tests {
 
     #[test]
     fn wishes_reach_only_an_extension_that_may_send_sites() {
-        let w = Wishes { parts: vec!["a.org/b".into()], quiet: vec!["c.org".into()] };
+        let w = Wishes { parts: vec!["a.org/b".into()], quiet: vec!["c.org".into()], asks: vec!["wallet".into()], ..Default::default() };
         let on = State { running: true, sites: true, private: false };
         let text: serde_json::Value = serde_json::from_str(&on.text(&w)).unwrap();
         assert_eq!((&text["parts"][0], &text["quiet"][0]), (&"a.org/b".into(), &"c.org".into()));
-        assert!(!State { sites: false, ..on }.text(&w).contains("a.org"));
+        assert_eq!((&text["asks"][0], &text["access"]), (&"wallet".into(), &serde_json::Value::Null));
+        let private = State { sites: false, private: true, ..on }.text(&w);
+        assert!(!private.contains("a.org") && !private.contains("wallet") && private.contains(r#""access":true"#));
         let there = Wishes::parse(&serde_json::to_vec(&w).unwrap());
         assert_eq!(there, Some(w));
-        let odd = Wishes::parse(br#"{"parts":["a.org/b","https://a.org/c","x","a.org/D"],"quiet":[""]}"#).unwrap();
-        assert_eq!(odd, Wishes { parts: vec!["a.org/b".into()], quiet: vec![] });
+        let odd = Wishes::parse(br#"{"parts":["a.org/b","https://a.org/c","x","a.org/D"],"quiet":[""],"asks":["a/b"],"pages":["A"," B"]}"#).unwrap();
+        assert_eq!(odd, Wishes { parts: vec!["a.org/b".into()], pages: vec!["A".into()], ..Default::default() });
         for bad in [&b"1"[..], b"", br#"{"parts":[]}"#, br#"{"parts":[],"quiet":[],"x":1}"#] {
             assert_eq!(Wishes::parse(bad), None);
         }
@@ -402,6 +431,11 @@ mod tests {
         assert_eq!(parse(r#"{"is":"site","site":"www.a.org"}"#), site("a.org", None));
         assert_eq!(parse(r#"{"is":"site","site":"m.a.org","path":"/b/c","window":7}"#), site("m.a.org/b/c", Some(7)));
         assert_eq!(parse(r#"{"is":"left","window":7}"#), Some(Message::Left(7)));
+        let page = |word: &str, window| Some(Message::Page(Page::Shown(Shown::Page(word.into())), window));
+        assert_eq!(parse(r#"{"is":"page","page":"new-tab-page","window":7}"#), page("new-tab-page", Some(7)));
+        assert_eq!(parse(r#"{"is":"access","private":true}"#), Some(Message::Access(true)));
+        assert_eq!(parse(r#"{"is":"answer","page":"wallet"}"#), Some(Message::Answer("wallet".into(), None)));
+        assert_eq!(parse(r#"{"is":"answer","page":"wallet","category":" My  money"}"#), Some(Message::Answer("wallet".into(), Some("My money".into()))));
         let long = format!(r#"{{"is":"site","site":"{}"}}"#, "a".repeat(5000));
         for bad in [
             "", "1", "{}", r#"{"is":"site"}"#, r#"{"is":"else"}"#, &long,
@@ -413,6 +447,10 @@ mod tests {
             r#"{"is":"site","site":"a.org","path":"b"}"#,
             r#"{"is":"site","site":"a.org","window":-1}"#,
             r#"{"is":"left"}"#,
+            r#"{"is":"page","page":"chrome://settings/passwords"}"#,
+            r#"{"is":"page","page":""}"#,
+            r#"{"is":"answer","page":"wallet","category":"  "}"#,
+            r#"{"is":"answer","page":"a b","category":"A"}"#,
         ] {
             assert_eq!(parse(bad), None, "{bad}");
         }

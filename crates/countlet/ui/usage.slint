@@ -1,8 +1,7 @@
 import { Glyph, Theme } from "theme.slint";
 import { Live } from "live.slint";
-import { CountBox, DropDown, Label, Stepper, TextButton, Toggle } from "controls.slint";
+import { CountBox, DropDown, Stepper, TextButton, Toggle } from "controls.slint";
 import { Heading, Page, PageSwitch, Row } from "page.slint";
-import { Overlay, Sheet } from "overlay.slint";
 import { PauseRow } from "pause.slint";
 
 export component UsageTracking inherits Page {
@@ -10,8 +9,10 @@ export component UsageTracking inherits Page {
     callback choose-sites();
     callback connect-browser();
     callback choose-addresses();
+    callback allow-private();
+    callback choose-pages();
     callback view-data();
-    out property <length> needed: 816px;
+    out property <length> needed: 879px;
     property <bool> on: Live.usage-on;
     title: "Usage tracking";
     detail: "See how long you use each app. Your data stays on this computer.";
@@ -64,17 +65,26 @@ export component UsageTracking inherits Page {
     }
     Row {
         y: 450px;
+        name: "Browser pages";
+        detail: Live.page-names-text;
+        kept: 62px;
+        sub: true;
+        enabled: on && Live.save-sites;
+        TextButton { x: parent.width - self.width; y: 15px; text: "Edit"; enabled: on && Live.save-sites; clicked => { choose-pages(); } }
+    }
+    Row {
+        y: 513px;
         name: "Private windows";
-        detail: !on || !Live.save-private || Live.save-sites ? "Time only, never what is in them. Chrome and Brave need the extension" : Live.browsers != "" ? "Connected to " + Live.browsers : "No browser is connected yet";
-        kept: on && Live.save-private && !Live.save-sites ? 196px : 50px;
+        detail: !on || !Live.save-private ? "Time only, never what is in them. Requires the extension" : Live.private-text;
+        kept: on && Live.save-private ? 116px : 50px;
         enabled: on;
         last: true;
-        if on && Live.save-private && !Live.save-sites: TextButton { x: parent.width - self.width - 48px; y: 15px; text: "Connect browsers"; clicked => { Live.look-for-browsers(); connect-browser(); } }
+        if on && Live.save-private: TextButton { x: parent.width - self.width - 48px; y: 15px; text: "Set up"; clicked => { allow-private(); } }
         Toggle { x: parent.width - self.width; on: Live.save-private; enabled: on; switched(on) => { Live.set-save-private(on); } }
     }
-    Heading { y: 525px; text: "YOUR DATA"; }
+    Heading { y: 588px; text: "YOUR DATA"; }
     Row {
-        y: 542px;
+        y: 605px;
         name: "Excluded apps";
         detail: Live.excepted-text;
         kept: 96px;
@@ -82,7 +92,7 @@ export component UsageTracking inherits Page {
         TextButton { x: parent.width - self.width; y: 15px; text: "Edit rules"; enabled: on; clicked => { choose-apps(); } }
     }
     Row {
-        y: 605px;
+        y: 668px;
         name: "Excluded websites";
         detail: Live.excepted-sites-text;
         kept: 96px;
@@ -90,7 +100,7 @@ export component UsageTracking inherits Page {
         TextButton { x: parent.width - self.width; y: 15px; text: "Edit rules"; enabled: on && Live.save-sites; clicked => { choose-sites(); } }
     }
     Row {
-        y: 668px;
+        y: 731px;
         name: "Keep data for";
         detail: "Older data is deleted automatically";
         enabled: on;
@@ -98,7 +108,7 @@ export component UsageTracking inherits Page {
         DropDown { x: parent.width - self.width; width: 112px; choices: ["Days", "Months", "Years", "Forever"]; current: Live.keep-unit; enabled: on; chosen(i) => { Live.set-keep(Live.keep-count, i); } }
     }
     Row {
-        y: 731px;
+        y: 794px;
         name: "Your data";
         detail: "Not encrypted. Other apps could read it";
         kept: 320px;
@@ -106,63 +116,5 @@ export component UsageTracking inherits Page {
         TextButton { x: folder.x - self.width - 6px; y: 15px; text: "View data"; clicked => { view-data(); } }
         folder := TextButton { x: parent.width - self.width - 126px; y: 15px; text: "Open folder"; clicked => { Live.open-usage-folder(); } }
         TextButton { x: parent.width - self.width; y: 15px; width: 120px; text: "Delete all data"; clicked => { Live.delete-usage(); } }
-    }
-}
-
-component Step inherits Rectangle {
-    in property <string> number;
-    in property <string> text;
-    Rectangle { x: 0px; y: 1px; width: 20px; height: 20px; border-radius: 10px; background: Theme.picked; Label { text: number; font-size: 11.5px; strong: true; } }
-    Label { x: 30px; y: 1px; width: parent.width - 30px; text: root.text; font-size: 13px; wrap: word-wrap; }
-}
-
-// How to add the extension. Browsers do not let a program do this by itself.
-component Path inherits Rectangle {
-    in property <string> text;
-    x: 50px;
-    width: 370px;
-    height: 30px;
-    border-radius: 5px;
-    background: Theme.field;
-    Label { x: 10px; width: parent.width - 20px; text: root.text; font-size: 12px; color: Theme.text2; overflow: elide; }
-}
-
-export component ConnectBrowser inherits Rectangle {
-    callback done();
-    Overlay {
-        done => { root.done(); }
-        Sheet {
-            width: 440px;
-            height: 520px;
-            Label { x: 20px; y: 18px; text: "Connect your browsers"; font-size: 16px; strong: true; }
-            Label { x: parent.width - self.width - 20px; y: 22px; text: "Several can be connected together"; font-size: 12px; color: Theme.text2; }
-            Label { x: 20px; y: 52px; text: "CHROME, EDGE, BRAVE AND SIMILAR"; font-size: 11px; strong: true; color: Theme.text3; }
-            Step { x: 20px; y: 74px; width: 400px; height: 22px; number: "1"; text: "Go to chrome://extensions in your browser"; }
-            Step { x: 20px; y: 104px; width: 400px; height: 22px; number: "2"; text: "Turn on Developer mode"; }
-            Step { x: 20px; y: 134px; width: 400px; height: 22px; number: "3"; text: "Select Load unpacked, then choose this folder:"; }
-            Path { y: 164px; text: Live.extension-folder; }
-            TextButton { x: 50px; y: 202px; text: Live.copied == 1 ? "Copied" : "Copy path"; clicked => { Live.copy(1); } }
-            TextButton { x: 150px; y: 202px; text: "Open folder"; clicked => { Live.open-extension-folder(false); } }
-            Label { x: 20px; y: 252px; text: "FIREFOX"; font-size: 11px; strong: true; color: Theme.text3; }
-            Step { x: 20px; y: 274px; width: 400px; height: 22px; number: "1"; text: "Go to about:debugging and choose This Firefox"; }
-            Step { x: 20px; y: 304px; width: 400px; height: 22px; number: "2"; text: "Select Load Temporary Add-on, then choose this file:"; }
-            Path { y: 334px; text: Live.firefox-file; }
-            TextButton { x: 50px; y: 372px; text: Live.copied == 4 ? "Copied" : "Copy path"; clicked => { Live.copy(4); } }
-            TextButton { x: 150px; y: 372px; text: "Open folder"; clicked => { Live.open-extension-folder(true); } }
-            Label {
-                x: 50px;
-                y: 410px;
-                width: 370px;
-                height: 36px;
-                vertical-alignment: top;
-                text: "Firefox needs its own one, and forgets it when it closes, because Mozilla has not signed it.";
-                font-size: 12px;
-                color: Theme.text3;
-                wrap: word-wrap;
-            }
-            Rectangle { x: 20px; y: 481px; width: 9px; height: 9px; border-radius: 4.5px; background: Live.browsers != "" ? Theme.green : Theme.off; }
-            Label { x: 38px; y: 476px; width: 290px; text: Live.browsers != "" ? "Connected to " + Live.browsers : "Waiting for a browser…"; font-size: 13px; overflow: elide; }
-            TextButton { x: parent.width - self.width - 20px; y: parent.height - 48px; text: "Done"; main: true; clicked => { done(); } }
-        }
     }
 }

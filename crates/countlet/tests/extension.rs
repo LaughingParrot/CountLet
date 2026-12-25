@@ -7,7 +7,9 @@ use std::{
     process::{Command, Stdio},
 };
 
-const FILES: [(&str, &str); 5] = [
+const FILES: [(&str, &str); 7] = [
+    ("pages.js", include_str!("../../../extension/pages.js")),
+    ("question.js", include_str!("../../../extension/question.js")),
     ("background.js", include_str!("../../../extension/background.js")),
     ("popup.html", include_str!("../../../extension/popup.html")),
     ("popup.js", include_str!("../../../extension/popup.js")),

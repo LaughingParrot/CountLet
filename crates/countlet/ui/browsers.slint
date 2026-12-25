@@ -1,0 +1,191 @@
+import { Theme } from "theme.slint";
+import { Live } from "live.slint";
+import { CloseCross, DropDown, Label, TextButton, TextField } from "controls.slint";
+import { Overlay, ScrollMark, Sheet } from "overlay.slint";
+
+component Step inherits Rectangle {
+    in property <string> number;
+    in property <string> text;
+    Rectangle { x: 0px; y: 1px; width: 20px; height: 20px; border-radius: 10px; background: Theme.picked; Label { text: number; font-size: 11.5px; strong: true; } }
+    Label { x: 30px; y: 1px; width: parent.width - 30px; text: root.text; font-size: 13px; wrap: word-wrap; }
+}
+
+// How to add the extension. Browsers do not let a program do this by itself.
+component Path inherits Rectangle {
+    in property <string> text;
+    x: 50px;
+    width: 370px;
+    height: 30px;
+    border-radius: 5px;
+    background: Theme.field;
+    Label { x: 10px; width: parent.width - 20px; text: root.text; font-size: 12px; color: Theme.text2; overflow: elide; }
+}
+
+export component ConnectBrowser inherits Rectangle {
+    callback done();
+    Overlay {
+        done => { root.done(); }
+        Sheet {
+            width: 440px;
+            height: 520px;
+            Label { x: 20px; y: 18px; text: "Connect your browsers"; font-size: 16px; strong: true; }
+            Label { x: parent.width - self.width - 20px; y: 22px; text: "Several can be connected together"; font-size: 12px; color: Theme.text2; }
+            Label { x: 20px; y: 52px; text: "CHROME, EDGE, BRAVE AND SIMILAR"; font-size: 11px; strong: true; color: Theme.text3; }
+            Step { x: 20px; y: 74px; width: 400px; height: 22px; number: "1"; text: "Go to chrome://extensions in your browser"; }
+            Step { x: 20px; y: 104px; width: 400px; height: 22px; number: "2"; text: "Turn on Developer mode"; }
+            Step { x: 20px; y: 134px; width: 400px; height: 22px; number: "3"; text: "Select Load unpacked, then choose this folder:"; }
+            Path { y: 164px; text: Live.extension-folder; }
+            TextButton { x: 50px; y: 202px; text: Live.copied == 1 ? "Copied" : "Copy path"; clicked => { Live.copy(1); } }
+            TextButton { x: 150px; y: 202px; text: "Open folder"; clicked => { Live.open-extension-folder(false); } }
+            Label { x: 20px; y: 252px; text: "FIREFOX"; font-size: 11px; strong: true; color: Theme.text3; }
+            Step { x: 20px; y: 274px; width: 400px; height: 22px; number: "1"; text: "Go to about:debugging and choose This Firefox"; }
+            Step { x: 20px; y: 304px; width: 400px; height: 22px; number: "2"; text: "Select Load Temporary Add-on, then choose this file:"; }
+            Path { y: 334px; text: Live.firefox-file; }
+            TextButton { x: 50px; y: 372px; text: Live.copied == 4 ? "Copied" : "Copy path"; clicked => { Live.copy(4); } }
+            TextButton { x: 150px; y: 372px; text: "Open folder"; clicked => { Live.open-extension-folder(true); } }
+            Label {
+                x: 50px;
+                y: 410px;
+                width: 370px;
+                height: 36px;
+                vertical-alignment: top;
+                text: "Firefox needs its own one, and forgets it when it closes, because Mozilla has not signed it.";
+                font-size: 12px;
+                color: Theme.text3;
+                wrap: word-wrap;
+            }
+            Rectangle { x: 20px; y: 481px; width: 9px; height: 9px; border-radius: 4.5px; background: Live.browsers != "" ? Theme.green : Theme.off; }
+            Label { x: 38px; y: 476px; width: 290px; text: Live.browsers != "" ? "Connected to " + Live.browsers : "Waiting for a browser…"; font-size: 13px; overflow: elide; }
+            TextButton { x: parent.width - self.width - 20px; y: parent.height - 48px; text: "Done"; main: true; clicked => { done(); } }
+        }
+    }
+}
+
+// Whether each connected browser lets the extension see private windows, and how the user allows it.
+export component PrivateWindows inherits Rectangle {
+    callback done();
+    callback connect-browser();
+    init => { Live.check-browsers(); }
+    Overlay {
+        done => { root.done(); }
+        Sheet {
+            width: 520px;
+            height: min(root.height - 40px, 430px);
+            Label { x: 24px; y: 20px; text: "Private windows"; font-size: 17px; strong: true; }
+            CloseCross { x: parent.width - self.width - 14px; y: 14px; clicked => { root.done(); } }
+            Label { x: 24px; y: 47px; width: parent.width - 48px; text: "Each browser asks for your permission before an extension can see them."; font-size: 13px; color: Theme.text2; }
+            Rectangle {
+                x: 24px;
+                y: 79px;
+                width: parent.width - 48px;
+                height: parent.height - 79px - 126px;
+                border-radius: 6px;
+                background: Theme.box;
+                clip: true;
+                if Live.private-rows.length == 0: Label { y: parent.height / 2 - 28px; text: "No browser is connected yet"; font-size: 13px; color: Theme.text2; }
+                if Live.private-rows.length == 0: TextButton { y: parent.height / 2; text: "Connect browsers"; clicked => { root.connect-browser(); } }
+                list := Flickable {
+                    content-height: Live.private-rows.length * 78px + 8px;
+                    for r[i] in Live.private-rows: Rectangle {
+                        x: 14px;
+                        y: 4px + i * 78px;
+                        width: list.width - 28px;
+                        height: 78px;
+                        Rectangle { x: 0px; y: 16px; width: 9px; height: 9px; border-radius: 4.5px; background: r.on ? Theme.green : Theme.amber; }
+                        Label { x: 19px; y: 11px; text: r.name; font-size: 14px; strong: true; }
+                        Label { x: parent.width - self.width; y: 12px; text: r.state; font-size: 13px; color: Theme.text2; }
+                        Label { x: 19px; y: 33px; width: parent.width - 19px; height: 36px; vertical-alignment: top; text: r.steps; font-size: 12.5px; color: Theme.text2; wrap: word-wrap; }
+                        if i > 0: Rectangle { y: 0px; height: 1px; background: Theme.line; }
+                    }
+                }
+                ScrollMark { x: parent.width - 7px; y: 3px; height: parent.height - 6px; content: list.content-height; at: list.content-y; }
+            }
+            Label {
+                x: 24px;
+                y: parent.height - 114px;
+                width: parent.width - 48px;
+                height: 52px;
+                vertical-alignment: top;
+                text: "The extension says only that a private window is in use, never what is in it. Without permission, that time counts for the browser, under Miscellaneous.";
+                font-size: 12.5px;
+                color: Theme.text2;
+                wrap: word-wrap;
+            }
+            check := TextButton { x: parent.width - self.width - 24px - 72px; y: parent.height - 48px; text: Live.private-checking ? "Checking…" : "Check"; enabled: Live.private-rows.length > 0 && !Live.private-checking; clicked => { Live.check-browsers(); } }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; width: 64px; text: "Done"; main: true; clicked => { root.done(); } }
+        }
+    }
+}
+
+// Where the time on pages of the browser itself counts.
+export component BrowserPages inherits Rectangle {
+    callback done();
+    property <string> wrong;
+    // The page for which a new category is being typed, or -1.
+    property <int> naming: -1;
+    init => { Live.look-at-pages(); }
+    Overlay {
+        done => { root.done(); }
+        Sheet {
+            width: 520px;
+            height: min(root.height - 40px, 470px);
+            Label { x: 24px; y: 20px; text: "Browser pages"; font-size: 17px; strong: true; }
+            CloseCross { x: parent.width - self.width - 14px; y: 14px; clicked => { root.done(); } }
+            Label { x: 24px; y: 47px; text: "Choose where the time on each page counts. This also applies to earlier days."; font-size: 13px; color: Theme.text2; }
+            Rectangle {
+                x: 24px;
+                y: 79px;
+                width: parent.width - 48px;
+                height: parent.height - 79px - 126px;
+                border-radius: 6px;
+                background: Theme.box;
+                clip: true;
+                if Live.page-words.length == 0: Label { text: "No browser pages recorded yet"; font-size: 13px; color: Theme.text2; }
+                list := Flickable {
+                    content-height: Live.page-words.length * 46px + 8px;
+                    for p[i] in Live.page-words: Rectangle {
+                        x: 14px;
+                        y: 4px + i * 46px;
+                        width: list.width - 30px;
+                        height: 46px;
+                        if p.asks: Rectangle { x: 0px; width: 8px; height: 8px; border-radius: 4px; background: Theme.amber; }
+                        Label { x: 16px; width: parent.width - 230px; text: p.word; font-size: 13.5px; overflow: elide; }
+                        if naming != i: DropDown {
+                            x: parent.width - self.width;
+                            width: 200px;
+                            choices: Live.page-places;
+                            current: p.place;
+                            chosen(n) => {
+                                wrong = "";
+                                if (n == Live.page-places.length - 1) { naming = i; } else { naming = -1; Live.place-page(i, n); }
+                            }
+                        }
+                        if naming == i: field := TextField {
+                            function save() { wrong = Live.name-page(i, self.text); if (wrong == "") { naming = -1; } }
+                            x: parent.width - self.width - 58px;
+                            width: 200px;
+                            hint: "Name of the category";
+                            init => { self.focus(); }
+                            edited => { wrong = ""; }
+                            accepted => { save(); }
+                            TextButton { x: parent.width + 6px; width: 52px; text: "Add"; main: true; enabled: field.text != ""; clicked => { field.save(); } }
+                        }
+                    }
+                }
+                ScrollMark { x: parent.width - 7px; y: 3px; height: parent.height - 6px; content: list.content-height; at: list.content-y; }
+            }
+            Label {
+                x: 24px;
+                y: parent.height - 114px;
+                width: parent.width - 48px;
+                height: 52px;
+                vertical-alignment: top;
+                text: wrong != "" ? wrong : "CountLet knows only the first word of these addresses. The ones with a yellow dot wait for your answer and count as Miscellaneous until then.";
+                font-size: 12.5px;
+                color: wrong != "" ? Theme.danger : Theme.text2;
+                wrap: word-wrap;
+            }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Done"; main: true; clicked => { root.done(); } }
+        }
+    }
+}

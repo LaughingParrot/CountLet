@@ -114,6 +114,11 @@ fn totals(part: &Value) -> String {
 fn apps(part: &Value, most: usize, lines: &mut Vec<String>) {
     list(part["apps"].as_array(), "app", most, "", lines, &mut |app, lines| {
         list(app["websites"].as_array(), "site", MOST_SITES, "  ", lines, &mut |_, _| {});
+        list(app["browser_pages"].as_array(), "page", MOST_SITES, "  ", lines, &mut |_, _| {});
+        let private = &app["private_windows"];
+        if !private.is_null() {
+            lines.push(format!("  - Private windows: {}, {}", time(private), count(private)));
+        }
     });
 }
 
@@ -205,6 +210,8 @@ mod tests {
     fn a_day_with_its_apps_and_websites() {
         let mut browser = app("Browser", 90.0, 1);
         browser["websites"] = json!([{ "site": "a.org", "minutes": 60.0, "visits": 2 }]);
+        browser["browser_pages"] = json!([{ "page": "New tab", "minutes": 2.0, "visits": 1 }]);
+        browser["private_windows"] = json!({ "minutes": 3.0, "visits": 1 });
         let apps = vec![browser, app("Editor", 0.5, 2)];
         let s = json!({ "days": [day("2026-12-24", 90.5, apps)], "now": "2026-12-24T14:41:07" });
         let text = text(&s);
@@ -213,6 +220,8 @@ mod tests {
             "Thursday, 2026-12-24 (today, until 14:41): 1 h 30 min in 3 visits, longest time without a break 45 min",
             "- Browser: 1 h 30 min, 1 visit",
             "  - a.org: 1 h 0 min, 2 visits",
+            "  - New tab: 2 min, 1 visit",
+            "  - Private windows: 3 min, 1 visit",
             "- Editor: 30 s, 2 visits",
         ]);
     }

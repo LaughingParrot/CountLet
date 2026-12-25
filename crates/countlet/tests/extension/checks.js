@@ -37,7 +37,7 @@ const ON = { running: true, sites: true, private: true, parts: [], quiet: [] };
 async function background(tabs, state) {
   const b = makeBrowser();
   b.tabs = tabs;
-  await page("<body>", ["background.js"], b);
+  await page("<body>", ["pages.js", "background.js"], b);
   if (state) b.port().onMessage.fire(state);
   await soon();
   return b;
@@ -60,12 +60,79 @@ check("only the site leaves the browser", async () => {
   b.chrome.tabs.onUpdated.fire(1, { url: "x" }, b.tabs[0]);
   await soon();
   same(pages(b).length, 1, "nothing twice");
-  for (const url of ["about:blank", "chrome://settings/x", "file:///C:/secret.txt", "", undefined]) {
+  for (const url of ["about:blank", "chrome://settings/x", "file:///C:/secret.txt", "view-source:https://a.example/", "", undefined]) {
     b.tabs[0].url = url;
     b.chrome.tabs.onUpdated.fire(1, { url: "x" }, b.tabs[0]);
     await soon();
   }
   same(pages(b).slice(1), [{ is: "nothing" }]);
+});
+
+check("of a page of the browser only one word is said", async () => {
+  const b = await background([tab(1, "chrome://settings/passwords?q=secret#x")], { ...ON, asks: [], later: [], pages: [] });
+  same(pages(b), [{ is: "page", page: "settings", window: 1 }]);
+  for (const [url, word] of [
+    ["about:preferences#privacy", "preferences"],
+    ["edge://favorites/", "favorites"],
+    ["https://ntp.msn.com/edge/ntp?locale=en", "newtab"],
+    ["chrome-extension://abcdef/secret.html", "extensions"],
+    ["moz-extension://1234-5678/popup.html", "extensions"],
+    ["chrome-extension://mpognobbkildjkofajifpdfhcoklimli/components/startpage/startpage.html", "startpage"],
+    ["chrome://vivaldi-webui/startpage?section=x", "startpage"],
+  ]) {
+    b.tabs[0].url = url;
+    b.chrome.tabs.onUpdated.fire(1, { url: "x" }, b.tabs[0]);
+    await soon();
+    same(pages(b).pop().page, word, url);
+  }
+  b.tabs[0].url = "file:///C:/secret.txt";
+  b.chrome.tabs.onUpdated.fire(1, { url: "x" }, b.tabs[0]);
+  await soon();
+  same(pages(b).pop(), { is: "nothing" });
+});
+
+check("the question about a page opens once and waits on the icon", async () => {
+  const known = { ...ON, private: false, asks: [], later: [], pages: ["New tab"] };
+  const b = await background([tab(1, "chrome://wallet/")], known);
+  b.port().onMessage.fire({ ...known, asks: ["wallet"] });
+  same([b.badge, b.opened], ["1", 0]);
+  await soon(9000);
+  same(b.opened, 0, "too early");
+  await soon(1100);
+  same([b.opened, pages(b).pop()], [1, { is: "answer", page: "wallet" }]);
+  b.port().onMessage.fire({ ...known, asks: ["wallet"], later: ["wallet"] });
+  await soon(11000);
+  same([b.opened, b.badge], [1, "1"]);
+  // One that is left sooner asks nothing by itself, and a browser that wants a click first does no harm.
+  b.port().onMessage.fire({ ...known, asks: ["wallet", "rewards"], later: ["wallet"] });
+  b.tabs[0].url = "chrome://rewards/";
+  b.chrome.tabs.onUpdated.fire(1, { url: "x" }, b.tabs[0]);
+  await soon(5000);
+  b.tabs[0].url = "https://a.example/";
+  b.chrome.tabs.onUpdated.fire(1, { url: "x" }, b.tabs[0]);
+  await soon(11000);
+  same([b.opened, b.badge], [1, "2"]);
+  b.tabs[0].url = "chrome://rewards/";
+  b.chrome.tabs.onUpdated.fire(1, { url: "x" }, b.tabs[0]);
+  await soon(11000);
+  same([b.opened, pages(b).pop()], [2, { is: "answer", page: "rewards" }]);
+  b.chrome.runtime.onMessage.fire({ answer: { page: "wallet", category: "Money" } }, { id: "me" }, () => {});
+  same(pages(b).pop(), { is: "answer", page: "wallet", category: "Money" });
+  b.port().onDisconnect.fire();
+  same(b.badge, "");
+});
+
+check("whether private windows are allowed is said when CountLet wants to know", async () => {
+  const b = await background([], { ...ON, sites: false, access: true });
+  const said = () => pages(b).filter((m) => m.is === "access").map((m) => m.private);
+  same(said(), [true]);
+  b.port().onMessage.fire({ ...ON, sites: false, access: true });
+  await soon();
+  same(said(), [true], "once is enough");
+  b.allowed = false;
+  b.port().onMessage.fire({ check: true });
+  await soon();
+  same(said(), [true, false]);
 });
 
 check("a part of a site is said only if the user has named it", async () => {
@@ -96,6 +163,14 @@ check("a private window is said without what is in it", async () => {
   b.chrome.windows.onFocusChanged.fire(-1);
   await soon();
   same(pages(b)[1], { is: "elsewhere" });
+});
+
+check("a private window that is not to be tracked is not said", async () => {
+  const b = await background([tab(1, "https://secret.example/")], { ...ON, sites: false, private: false });
+  b.front.incognito = true;
+  b.port().onMessage.fire({ ...ON, private: false });
+  await soon();
+  same(pages(b), [{ is: "nothing" }]);
 });
 
 check("a window in the background that shows something else", async () => {
@@ -164,7 +239,7 @@ async function popup(url, change = () => {}) {
   const b = makeBrowser();
   b.tabs = [tab(9, url)];
   change(b);
-  const w = await page(files["popup.html"], ["popup.js", "chat.js"], b);
+  const w = await page(files["popup.html"], ["popup.js", "question.js", "chat.js"], b);
   await soon();
   return { b, at: (id) => w.document.getElementById(id), w };
 }
@@ -267,9 +342,32 @@ check("the window tells what is sent", async () => {
   same(await told({ connected: false }), ["Not connected. In CountLet, turn on Websites under Usage tracking.", "Nothing"]);
   same(await told({ running: false }), ["CountLet isn't open", "Nothing"]);
   same(await told({}), ["Connected. Website tracking is off in CountLet", "Nothing"]);
-  same(await told({ sites: true }), ["Connected to CountLet", "The website, such as example.com"]);
+  same(await told({ sites: true }), ["Connected to CountLet", "The website, such as example.com. Of a page of the browser itself, one word"]);
   same((await told({ sites: true, parts: true, private: true }))[1],
-    "The website, such as example.com, and the parts of websites that you named. Whether a private window is in use");
+    "The website, such as example.com, and the parts of websites that you named. Of a page of the browser itself, one word. Whether a private window is in use");
+});
+
+check("the small window asks about one page after the other", async () => {
+  const p = await popup("https://a.example/");
+  const tell = (m) => p.b.chrome.runtime.onMessage.fire({ connected: true, running: true, sites: true, ...m });
+  const answers = () => p.b.sent.filter((m) => m.answer).map((m) => m.answer);
+  tell({});
+  same(p.at("ask").hidden, true, "an extension of before says nothing about it");
+  tell({ asks: ["wallet", "rewards"], pages: ["New tab", "new"], page: "rewards" });
+  same([p.at("ask").hidden, p.at("word").textContent], [false, "rewards"], "the one in front comes first");
+  same([...p.at("place").options].map((o) => o.textContent), ["Miscellaneous", "New tab", "new", "New category…"]);
+  same([p.at("name").hidden, p.at("save").disabled], [true, false]);
+  p.at("place").value = "new";
+  p.at("place").dispatchEvent(new p.w.Event("change"));
+  same([p.at("name").hidden, p.at("save").disabled], [false, true]);
+  p.at("name").value = " <b>Money ";
+  p.at("name").dispatchEvent(new p.w.Event("input"));
+  tell({ asks: ["wallet", "rewards"], pages: ["New tab", "new"], page: "wallet" });
+  same([p.at("word").textContent, p.at("name").value], ["rewards", " <b>Money "], "it stays while the user types");
+  p.at("save").click();
+  same([answers(), p.at("word").textContent], [[{ page: "rewards", category: "<b>Money" }], "wallet"]);
+  p.at("later").click();
+  same([answers()[1], p.at("ask").hidden], [{ page: "wallet" }, true]);
 });
 
 // ---- In the page of the chat ----

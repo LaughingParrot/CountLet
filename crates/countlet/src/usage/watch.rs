@@ -13,7 +13,7 @@ use crate::diag;
 use crate::win::{
     audible::is_audible,
     clock,
-    group::{self, Sign},
+    group,
     hush::{self, Hush, Scene},
     link,
     program::{behind, each_window, in_front, Program, Seen},
@@ -21,7 +21,7 @@ use crate::win::{
     window,
 };
 use countlet_core::{
-    browser::{host, is_within, Message, Shown, State, Wishes},
+    browser::{host, is_within, Message, Page, Shown, State, Wishes},
     alerts::Alert,
     care::{cover_of, Care, Cover, Moment, REST},
     focus::{Focus, FocusList, FocusNotice},
@@ -87,6 +87,8 @@ const SETTLE: usize = 5;
 const CARE: usize = 6;
 
 const WRITE_MS: u32 = 60_000;
+/// More than all pages of one browser that people open.
+const MOST_UNNAMED: usize = 50;
 const AGAIN_MS: u32 = 1000;
 const SOON_MS: u32 = 100;
 /// About a minute. After that, the look that comes with each saving is enough.
@@ -300,6 +302,8 @@ struct Thread<T> {
     focus_window: isize,
     /// What each browser connection was told.
     wished: HashMap<isize, Wishes>,
+    /// The pages of browsers that were seen and for which nobody has said yet where their time counts.
+    unnamed: BTreeSet<String>,
     /// The window under a pause screen that was asked to close, and until when its app has its sound back.
     closing: Option<(isize, i64)>,
 }
@@ -336,6 +340,7 @@ impl<T: Fn(Report)> Thread<T> {
             focus: None,
             focus_window: 0,
             wished: HashMap::new(),
+            unnamed: BTreeSet::new(),
             closing: None,
         }
     }
@@ -412,7 +417,7 @@ impl<T: Fn(Report)> Thread<T> {
         match id {
             WRITE => {
                 if self.browsers.check(link::exists) {
-                    (self.tell)(Report::Browsers(self.browsers.names()));
+                    (self.tell)(Report::Browsers(self.browsers.connected()));
                 }
                 // Also finds a change that Windows did not report.
                 self.look();
@@ -527,18 +532,48 @@ impl<T: Fn(Report)> Thread<T> {
             None => self.browsers.gone(news.relay),
             Some((_, Message::Ask)) if !self.ready => false,
             Some((exe, Message::Ask)) => self.browsers.heard(news.relay, &exe, None),
-            Some((exe, Message::Page(page, number))) => self.browsers.heard(news.relay, &exe, Some((page, number))),
+            Some((exe, Message::Page(page, number))) => {
+                self.note_page(&page);
+                self.browsers.heard(news.relay, &exe, Some((page, number)))
+            }
+            Some((exe, Message::Access(private))) => {
+                let new = self.browsers.heard(news.relay, &exe, None);
+                self.browsers.allows(news.relay, private) || new
+            }
+            Some((_, Message::Answer(word, category))) => {
+                // Any program could send this, so it changes nothing that was not asked.
+                if self.open_pages().contains(&word) {
+                    (self.tell)(Report::PageAnswer(word, category));
+                }
+                false
+            }
             Some((_, Message::Left(number))) => {
                 self.browsers.left(news.relay, number);
                 false
             }
         };
         if changed {
-            (self.tell)(Report::Browsers(self.browsers.names()));
+            (self.tell)(Report::Browsers(self.browsers.connected()));
             let there = self.browsers.relays();
             self.wished.retain(|r, _| there.contains(r));
         }
         self.browse(false);
+    }
+
+    fn note_page(&mut self, page: &Page) {
+        let settings = self.watcher.settings();
+        if let Page::Shown(shown @ Shown::Page(word)) = page {
+            if settings.records(shown) && settings.pages.category(word).is_none() && self.unnamed.len() < MOST_UNNAMED {
+                self.unnamed.insert(word.clone());
+            }
+        }
+    }
+
+    /// The pages of browsers about which only the user can say where their time counts.
+    fn open_pages(&self) -> BTreeSet<String> {
+        let names = &self.watcher.settings().pages;
+        let all = self.unnamed.iter().chain(names.later());
+        all.filter(|w| names.category(w).is_none()).cloned().collect()
     }
 
     /// Notes what the browser in front shows.
@@ -548,19 +583,11 @@ impl<T: Fn(Report)> Thread<T> {
         let settled = asked && matches!(behind(unsafe { GetForegroundWindow() }), Seen::App(p) if Some(&p.exe) == exe.as_ref());
         let front = window::whole_app(self.front);
         // Looked at only with the user's consent.
-        let sign = match exe.as_deref().filter(|_| self.watcher.settings().private) {
-            Some(exe) => group::sign(front, exe),
-            None => Sign::default(),
-        };
+        let marked = self.watcher.settings().private && exe.as_deref().is_some_and(|exe| group::is_private(front, exe));
         if let Some(exe) = exe.as_deref().filter(|_| window::whole_app(unsafe { GetForegroundWindow() }) == front) {
-            self.browsers.is_shown_in(front.0 as isize, exe, &sign);
+            self.browsers.is_shown_in(front.0 as isize, exe);
         }
-        if let Some(exe) = exe.as_deref().filter(|e| settled && !sign.group.is_empty() && self.browsers.is_profile_unknown(e)) {
-            if let Some(only) = group::only(exe) {
-                self.browsers.is_only_profile(exe, only);
-            }
-        }
-        match self.browsers.now(exe.as_deref(), &sign, settled, now().at) {
+        match self.browsers.now(exe.as_deref(), marked, settled, now().at) {
             Showing::Known(shown, since) => self.watcher.shows(shown, since),
             // Once is enough: a change of window starts it again.
             Showing::Unsure if asked => {}
@@ -692,7 +719,14 @@ impl<T: Fn(Report)> Thread<T> {
 
     /// Tells every browser what it has to know, when that has changed. One that did not hear it is told again.
     fn wish(&mut self) {
-        let wishes = Wishes { parts: self.parts(), quiet: self.quiet.clone() };
+        let names = &self.watcher.settings().pages;
+        let wishes = Wishes {
+            parts: self.parts(),
+            quiet: self.quiet.clone(),
+            asks: self.open_pages().into_iter().collect(),
+            later: names.later().cloned().collect(),
+            pages: names.categories(),
+        };
         for relay in self.browsers.relays() {
             let old = self.wished.get(&relay);
             // It may have muted tabs for an earlier CountLet, so it hears even that there is nothing.
@@ -993,6 +1027,9 @@ impl<T: Fn(Report)> Thread<T> {
             let glance = self.glance();
             return (self.tell)(glance);
         }
+        if a == Ask::Access {
+            return self.browsers.relays().into_iter().for_each(link::check);
+        }
         if a == Ask::Focus {
             self.attend();
             return self.tell_focus();
@@ -1069,6 +1106,9 @@ fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
         }
         Ask::Apps => return Ok(Report::Apps(app_rows(store.apps()?))),
         Ask::Sites => return Ok(Report::Sites(store.sites()?)),
+        Ask::Pages => return Ok(Report::Pages(store.pages()?)),
+        // Without a running thread no browser is connected.
+        Ask::Access => return Ok(Report::Browsers(Vec::new())),
         Ask::Has(d) => {
             let has = store.has(d == Details::Private)?;
             return Ok(Report::Has(d, has));
@@ -1115,7 +1155,7 @@ fn write(store: &Store, table: Table, path: &Path) -> std::io::Result<()> {
 
 fn figures(reach: Reach, mut rows: Rows, settings: &UsageSettings) -> Report {
     rows.hide(settings);
-    Report::Figures(Box::new(Figures::new(reach, &reach.days(), rows)))
+    Report::Figures(Box::new(Figures::new(reach, &reach.days(), rows, &settings.pages)))
 }
 
 /// While tracking is off. Makes no file.
@@ -1126,6 +1166,8 @@ pub fn answer_alone(path: &Path, a: Ask) -> Report {
         Ask::Figures(reach, settings) => figures(*reach, Rows::default(), settings),
         Ask::Apps => Report::Apps(app_rows(Vec::new())),
         Ask::Sites => Report::Sites(Vec::new()),
+        Ask::Pages => Report::Pages(Vec::new()),
+        Ask::Access => Report::Browsers(Vec::new()),
         Ask::Has(d) => Report::Has(d.clone(), false),
         Ask::Spent(limits) => Report::Spent(vec![0; limits.len()]),
         Ask::Glance => NO_GLANCE,
@@ -1208,6 +1250,8 @@ mod tests {
         let (_order, orders) = std::sync::mpsc::channel();
         let mut t = Thread::new(HWND::default(), PathBuf::new(), move |r| said.borrow_mut().push(r), orders);
         t.ready = true;
+        // Whoever runs the tests may be on a call just now.
+        t.health.passes.insert(Alert::Focus);
         let to = |exe: &str| App { pid: 1, exe: exe.into(), opened: Some(1) };
         let list = |mins| {
             let mut l = FocusList { mins, away_secs: 0, ..Default::default() };

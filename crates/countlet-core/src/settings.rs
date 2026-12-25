@@ -1,7 +1,7 @@
 //! The user's choices, and the file that keeps them.
 
 use crate::log::Deed;
-use crate::{alerts::{Alert, Alerts}, browser::{self, Shown}, clicks::ClickSetup, engine::Mode, focus::FocusSettings, geometry::Anchor, hotkey::Hotkey, nights::Schedule, rules::{self, Kind, Rules}, upgrade};
+use crate::{alerts::{Alert, Alerts}, browser::{self, Shown}, clicks::ClickSetup, engine::Mode, focus::FocusSettings, geometry::Anchor, hotkey::Hotkey, nights::Schedule, pages::PageNames, rules::{self, Kind, Rules}, upgrade};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, BTreeSet}, fs, io, path::Path, thread, time::Duration};
 
@@ -178,6 +178,8 @@ pub struct UsageSettings {
     pub sites: bool,
     /// Parts of sites whose time is counted by itself, such as `video.example/shorts`.
     pub addresses: BTreeSet<String>,
+    /// Where the time on pages of the browser itself counts.
+    pub pages: PageNames,
     /// Save that a private browser window was in front.
     pub private: bool,
     pub ai: AiSettings,
@@ -208,6 +210,7 @@ impl Default for UsageSettings {
             hidden_sites: Rules::new(Kind::Sites, ""),
             sites: false,
             addresses: BTreeSet::new(),
+            pages: PageNames::default(),
             private: false,
             ai: AiSettings::default(),
             excepted: BTreeSet::new(),
@@ -232,6 +235,7 @@ impl UsageSettings {
     pub fn records(&self, shown: &Shown) -> bool {
         match shown {
             Shown::Private => self.private,
+            Shown::Page(_) => self.sites,
             Shown::Site(name) => self.sites && !self.is_excepted_site(name),
         }
     }
@@ -240,7 +244,7 @@ impl UsageSettings {
     pub fn shares(&self, shown: &Shown) -> bool {
         let agreed = match shown {
             Shown::Private => self.ai.private,
-            Shown::Site(_) => self.ai.sites,
+            Shown::Site(_) | Shown::Page(_) => self.ai.sites,
         };
         self.ai.on && agreed && self.records(shown)
     }
@@ -265,6 +269,7 @@ impl UsageSettings {
         while self.addresses.len() > Self::MOST_ADDRESSES {
             self.addresses.pop_last();
         }
+        self.pages.repair();
         // What is not saved cannot be shared, and saving it again must not share it silently.
         self.ai.sites &= self.sites;
         self.ai.private &= self.private;

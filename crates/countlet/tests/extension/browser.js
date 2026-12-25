@@ -6,7 +6,7 @@ function makeBrowser() {
     const all = [];
     return { addListener: (f) => all.push(f), fire: (...given) => all.map((f) => f(...given)) };
   };
-  const b = { ports: [], sent: [], muted: [], scripts: [], tabs: [], front: { id: 1, focused: true, incognito: false } };
+  const b = { ports: [], sent: [], muted: [], scripts: [], tabs: [], badge: "", opened: 0, allowed: true, front: { id: 1, focused: true, incognito: false } };
   // What the page answers to the text for its message box.
   b.box = { done: true };
   b.usage = { text: "Usage text" };
@@ -50,6 +50,15 @@ function makeBrowser() {
       onActivated: event(),
       onReplaced: event(),
       onUpdated: event(),
+    },
+    extension: { isAllowedIncognitoAccess: async () => b.allowed },
+    action: {
+      setBadgeText: ({ text }) => (b.badge = text),
+      setBadgeBackgroundColor: () => {},
+      openPopup: async () => {
+        b.opened += 1;
+        if (b.opened > 1) throw new Error("only after a click");
+      },
     },
     scripting: {
       executeScript: async (what) => {

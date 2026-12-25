@@ -60,7 +60,7 @@ Its floating timer and stopwatch is called **TickLet**: a small pill or disc tha
 <img src="docs/images/alerts.png" alt="The Alerts page, and the choices for one alert" width="100%">
 
 - **Choose for each alert** how it appears: inside TickLet, as a small pill, as a banner, or in the Windows notification center
-- **Messages wait in TickLet.** Point at it to read and answer the last ones, for as long as you set
+- **Messages wait in TickLet.** Right-click it to read and answer the last ones, for as long as you set
 - **Ten sounds made for CountLet**, the sounds of Windows, or a file of your own. You hear each one as you choose it
 - **Do not disturb** during calls, games and full screen, in the apps you name, or for a time you set
 
@@ -69,7 +69,8 @@ Its floating timer and stopwatch is called **TickLet**: a small pill or disc tha
 <img src="docs/images/usage.png" alt="Usage report by app and by website" width="100%">
 
 - **By app:** which one was in front, for how long, and how often you came back to it
-- **By website**, with the optional browser extension: the name only, never the full address. If you name a part of a website, such as `video.example/shorts`, that part is counted by itself
+- **By website**, with the optional browser extension: the name only, never the full address. If you name a part of a website, such as `video.example/shorts`, that part is counted by itself. The browser's own pages, such as a new tab or the downloads, have lines of their own
+- **Private windows**, only if you turn this on and allow the extension there: that one was in use, never what was in it
 - **Your data, readable:** look at every row that is saved, and save a copy that opens in Excel
 - **Never recorded:** window titles, file names, what you type or what is on your screen
 - **Yours to control:** exclude apps and websites, pause tracking, choose how long data is kept, or delete all of it

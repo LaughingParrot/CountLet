@@ -278,7 +278,7 @@ impl Page for UsagePage {
         let (u, known) = (&s.usage, &self.tracking.known);
         let left = u.paused_until.map_or(0, |until| (until - clock::utc()).max(0)) as u64;
         let paused = if u.on && left > 0 { paused_text(left / 1000, clock::secs_of_day()) } else { String::new() };
-        let browsers = known.browsers.borrow().iter().map(|exe| browser::title(exe)).collect::<Vec<_>>().join(", ");
+        let browsers = known.browsers.borrow().iter().map(|b| browser::title(&b.exe)).collect::<Vec<_>>().join(", ");
         let (count, unit) = match u.keep {
             Keep::For(n, unit) => (n.into(), UNITS.iter().position(|x| *x == unit).unwrap_or(0) as i32),
             Keep::Forever => (1, UNITS.len() as i32),

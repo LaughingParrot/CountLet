@@ -27,6 +27,7 @@ use std::{
     thread::Builder,
     time::Duration,
 };
+use browsers::Connected;
 use figures::{Figures, Reach};
 use raw::{Part, Table};
 use store::{Details, KnownApp};
@@ -51,7 +52,11 @@ pub enum Report {
     /// Whether something of an option that was just turned off is saved.
     Has(Details, bool),
     /// The browsers whose extension is connected.
-    Browsers(Vec<String>),
+    Browsers(Vec<Connected>),
+    /// Where the user wants the time of a page of the browser to count, or nothing to decide later.
+    PageAnswer(String, Option<String>),
+    /// The saved words of such pages.
+    Pages(Vec<String>),
     /// Why nothing is being saved, or nothing once it works again.
     Trouble(Option<&'static str>),
     /// So many seconds were spent today in the app of this window, as a step of the regular reminder.
@@ -86,9 +91,13 @@ pub enum Report {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
     /// The time to look at. What the settings except is left out.
-    Figures(Reach, UsageSettings),
+    Figures(Reach, Box<UsageSettings>),
     Apps,
     Sites,
+    /// The words of all saved pages of browsers.
+    Pages,
+    /// Whether each browser lets the extension see private windows. The answers come one by one.
+    Access,
     Has(Details),
     Spent(Vec<Limit>),
     /// For the tray icon.
@@ -338,7 +347,7 @@ mod tests {
     #[test]
     fn questions_work_while_it_is_off_and_make_no_file() {
         let (u, reports, path) = usage("ask");
-        u.ask(Ask::Figures(Reach::Today, UsageSettings::default()));
+        u.ask(Ask::Figures(Reach::Today, Box::default()));
         assert!(matches!(next(&reports), Report::Figures(f) if f.ms == 0 && f.apps.is_empty()));
         for a in [Ask::ForgetNames(Kind::Apps, ["a.exe".to_owned()].into()), Ask::ForgetOlder(Keep::Forever), Ask::DeleteAll] {
             u.ask(a);
@@ -380,7 +389,7 @@ mod tests {
     fn delete_all_works_while_recording() {
         let (mut u, reports, path) = usage("delete");
         u.set(&on(), utc());
-        u.ask(Ask::Figures(Reach::Week, UsageSettings::default()));
+        u.ask(Ask::Figures(Reach::Week, Box::default()));
         assert_eq!(next(&reports), Report::Trouble(None), "an old problem on the page is taken back");
         assert!(matches!(next(&reports), Report::Figures(_)));
         u.ask(Ask::DeleteAll);
@@ -394,7 +403,7 @@ mod tests {
         let (mut u, reports, path) = usage("trouble");
         fs::write(path.parent().unwrap(), "a file, not a folder").unwrap();
         u.set(&on(), utc());
-        u.ask(Ask::Figures(Reach::Today, UsageSettings::default()));
+        u.ask(Ask::Figures(Reach::Today, Box::default()));
         assert_eq!(next(&reports), Report::Trouble(Some(watch::NOT_SAVED)));
         let start = Instant::now();
         u.end(Ended::Quit);

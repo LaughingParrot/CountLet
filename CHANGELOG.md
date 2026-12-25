@@ -1,5 +1,31 @@
 # Changelog
 
+## 1.2.0
+
+**Browsers in the usage report**
+- A browser opens to **Websites**, **Browser pages**, **Private windows** and **Miscellaneous**. "New tab and other pages" is gone
+- The browser's own pages have names: New tab, Settings, History, Downloads, Bookmarks and Extensions. This works in Chrome, Edge, Brave, Opera, Vivaldi and Firefox
+- If CountLet doesn't know such a page, the browser extension asks you once where its time should count. You can change every answer under **Browser pages** on the Usage tracking page, also for earlier days
+- Private windows are recognized by the extension, no longer guessed. **Set up** shows for each browser whether you have allowed it, how to do that, and a button to check. Their time now belongs to the browser instead of an app of its own
+- Update the extension once: restart the browser, or press the reload button on its extensions page
+
+**Usage tracking**
+- Time in CountLet's own window counts for CountLet. It counted for the app before
+- A break that covers the screens counts for no app
+
+**TickLet**
+- Messages of TickLet open with a right click instead of when the mouse passes over it, in a compact list with their buttons
+- A message that finds no room beside TickLet gets a smaller form or another place. If you prefer, TickLet grows in place instead
+- A changed look of a message or of TickLet is there at once, not only at the next one
+- A message without an action no longer shows an empty button
+
+**The app**
+- The settings window can be sized and maximized, and opens as large as you left it
+- Point at the tray icon to see your day: the time so far, the next break, and the end of a focus
+- The diagnostic log tells what each component does and checks them once an hour. **Detailed log** also notes what you do with CountLet. It is off at first
+- **Join in** on the Help page opens the guide for contributors
+- CountLet has a motto: Count what matters
+
 ## 1.1.1
 
 - CountLet can look for new versions. It asks you once, and without a yes it stays offline. It then asks GitHub when it opens and once a day, and tells you about a new version

@@ -2,7 +2,7 @@
 
 use super::desk::{scenario, Desk, HOUR, MINUTE, SECOND};
 use crate::{
-    usage::{store::KnownApp, AppRow, Report},
+    usage::{browsers::Connected, store::KnownApp, AppRow, Report},
     win::hub::News,
     Live, TailForm,
 };
@@ -478,7 +478,7 @@ scenario!(do_not_disturb_for_a_while, closed |d| {
 scenario!(the_extension_of_an_open_browser_has_stopped, closed |d| {
     d.prepare(all_on);
     d.open();
-    let connected = |d: &Desk, all: &[&str]| d.news(News::Usage(Report::Browsers(all.iter().map(|e| (*e).into()).collect())));
+    let connected = |d: &Desk, all: &[&str]| d.news(News::Usage(Report::Browsers(all.iter().map(|e| Connected { exe: (*e).into(), private: None }).collect())));
     d.win.open_apps.replace(vec!["chrome.exe".into()]);
     connected(d, &["chrome.exe", "firefox.exe"]);
     // It was only updated.

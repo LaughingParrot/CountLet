@@ -3,7 +3,8 @@
 use super::store::{KnownApp, Rows};
 use crate::win::clock;
 use countlet_core::{
-    browser::{host, private_name, Shown},
+    browser::{host, Shown},
+    pages::PageNames,
     report::{self, Span, Stay, Timeline, Total},
 };
 use std::collections::HashMap;
@@ -32,21 +33,36 @@ impl Reach {
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct AppTime {
-    /// The private windows of a browser are an app of their own.
     pub app: KnownApp,
-    pub private: bool,
     pub ms: i64,
     pub visits: u32,
     pub sites: Vec<SiteTime>,
+    /// The pages of the browser itself, by category.
+    pub pages: Vec<SiteTime>,
+    /// The time in private windows, if there was any.
+    pub private: Option<SiteTime>,
+    /// Some of its pages wait for the user to say where their time counts.
+    pub unnamed: bool,
 }
 
 impl AppTime {
     /// Tells it from all others, also on another day.
     pub fn key(&self) -> String {
-        self.app.exe.to_lowercase() + if self.private { " private" } else { "" }
+        self.app.exe.to_lowercase()
+    }
+
+    /// Whether it is known what some of its time went to.
+    pub fn has_details(&self) -> bool {
+        !self.sites.is_empty() || !self.pages.is_empty() || self.private.is_some()
+    }
+
+    /// The time that belongs to nothing with a name.
+    pub fn rest(&self) -> i64 {
+        self.ms - self.sites.iter().chain(&self.pages).chain(&self.private).map(|s| s.ms).sum::<i64>()
     }
 }
 
+/// The time at a website, or at something else that a browser shows.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SiteTime {
     /// Such as `video.example`, or `video.example/shorts` for a part.
@@ -57,26 +73,41 @@ pub struct SiteTime {
     pub parts: Vec<SiteTime>,
 }
 
-/// The sites with their parts, the longest first, only within one app if it is given.
-fn site_times(names: &[Shown], spans: &[Span], stays: &[Stay], app: Option<usize>) -> Vec<SiteTime> {
-    let name = |i: usize| match &names[i] {
-        Shown::Site(name) => name.as_str(),
-        Shown::Private => "",
-    };
-    // A site is the sum of its parts, so all stays count for it as a whole.
+/// The time under each name, the longest first, only within one app if it is given. `name` leaves out what does not
+/// belong here.
+fn times<'a>(
+    shown: &'a [Shown],
+    spans: &[Span],
+    stays: &[Stay],
+    app: Option<usize>,
+    name: impl Fn(&'a Shown) -> Option<&'a str>,
+) -> Vec<SiteTime> {
+    let names: Vec<Option<&str>> = shown.iter().map(name).collect();
     let mut first: HashMap<&str, usize> = HashMap::new();
-    let whole: Vec<usize> = (0..names.len()).map(|i| *first.entry(host(name(i))).or_insert(i)).collect();
-    let all: Vec<Stay> = stays.iter().map(|s| Stay { site: whole[s.site], ..s.clone() }).collect();
-    let time = |t: &Total, name: &str| SiteTime { name: name.into(), ms: t.ms, visits: t.visits, parts: Vec::new() };
-    let totals = report::site_totals(spans, stays, app);
-    let mut sites = report::site_totals(spans, &all, app).iter().map(|t| time(t, host(name(t.id)))).collect::<Vec<_>>();
-    for part in totals.iter().filter(|t| name(t.id).contains('/')) {
-        if let Some(site) = sites.iter_mut().find(|s| s.name == host(name(part.id))) {
-            site.parts.push(time(part, name(part.id)));
+    let place: Vec<Option<usize>> =
+        names.iter().enumerate().map(|(i, n)| n.map(|n| *first.entry(n).or_insert(i))).collect();
+    let mine = stays.iter().filter_map(|s| Some(Stay { site: place[s.site]?, ..s.clone() }));
+    let totals = report::site_totals(spans, &mine.collect::<Vec<_>>(), app);
+    let time = |t: &Total| SiteTime { name: names[t.id].unwrap_or_default().into(), ms: t.ms, visits: t.visits, parts: Vec::new() };
+    totals.iter().map(time).collect()
+}
+
+/// The sites with their parts.
+fn site_times(shown: &[Shown], spans: &[Span], stays: &[Stay], app: Option<usize>) -> Vec<SiteTime> {
+    fn address(s: &Shown) -> Option<&str> {
+        if let Shown::Site(name) = s { Some(name) } else { None }
+    }
+    // A site is the sum of its parts, so all stays count for it as a whole.
+    let mut sites = times(shown, spans, stays, app, |s| address(s).map(host));
+    for part in times(shown, spans, stays, app, |s| address(s).filter(|a| a.contains('/'))) {
+        if let Some(site) = sites.iter_mut().find(|s| s.name == host(&part.name)) {
+            site.parts.push(part);
         }
     }
     sites
 }
+
+pub const PRIVATE_WINDOWS: &str = "Private windows";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Figures {
@@ -95,32 +126,28 @@ pub struct Figures {
 }
 
 impl Figures {
-    pub fn new(reach: Reach, days: &[i64], rows: Rows) -> Figures {
-        let Rows { mut apps, sites, mut spans, mut stays } = rows;
+    /// `names` says where the time on pages of the browser itself counts.
+    pub fn new(reach: Reach, days: &[i64], rows: Rows, names: &PageNames) -> Figures {
+        let Rows { apps, sites, mut spans, mut stays } = rows;
         let (from, to) = (days[0], days[days.len() - 1]);
         report::clip(&mut spans, &mut stays, from, to);
-        let recorded = apps.len();
-        let mut private = HashMap::new();
-        report::set_apart(&mut spans, &mut stays, |app, site| {
-            (sites[site] == Shown::Private).then(|| {
-                *private.entry(app).or_insert_with(|| {
-                    let KnownApp { exe, name } = apps[app].clone();
-                    apps.push(KnownApp { name: private_name(&exe, &name), exe });
-                    apps.len() - 1
-                })
-            })
-        });
         let totals = report::app_totals(&spans);
         let mut timeline = report::timeline(&spans, days[days.len() - 2], to);
         for b in &mut timeline.blocks {
             b.app = b.app.and_then(|a| totals.iter().position(|t| t.id == a));
         }
+        let is_unnamed = |s: &Shown| matches!(s, Shown::Page(word) if names.category(word).is_none());
         let app_time = |t: &Total| AppTime {
             app: apps[t.id].clone(),
-            private: t.id >= recorded,
             ms: t.ms,
             visits: t.visits,
             sites: site_times(&sites, &spans, &stays, Some(t.id)),
+            pages: times(&sites, &spans, &stays, Some(t.id), |s| match s {
+                Shown::Page(word) => names.category(word).filter(|c| !c.is_empty()),
+                _ => None,
+            }),
+            private: times(&sites, &spans, &stays, Some(t.id), |s| (*s == Shown::Private).then_some(PRIVATE_WINDOWS)).pop(),
+            unnamed: stays.iter().any(|s| spans[s.span].app == Some(t.id) && s.stop > s.start && is_unnamed(&sites[s.site])),
         };
         Figures {
             reach,
@@ -154,25 +181,39 @@ mod tests {
     fn figures_of_a_day() {
         let app = |n: &str| KnownApp { exe: format!("{n}.exe"), name: n.into() };
         let span = |a, b, app| Span { start: a * HOUR, stop: b * HOUR, app };
+        let stay = |a: i64, b: i64, site| Stay { start: a * 60_000, stop: b * 60_000, span: 1, site };
         let rows = Rows {
             apps: vec![app("unused"), app("a"), app("b")],
-            sites: vec![Shown::Site("x.org".into()), Shown::Private],
+            sites: ["newtab", "ntp", "wallet", "flags"].map(|w| Shown::Page(w.into())).into_iter().chain([Shown::Site("x.org".into()), Shown::Private]).collect(),
             spans: vec![span(-1, 1, Some(1)), span(1, 4, Some(2)), span(4, 5, None)],
             stays: vec![
-                Stay { start: HOUR, stop: 2 * HOUR, span: 1, site: 0 },
-                Stay { start: 2 * HOUR, stop: 4 * HOUR, span: 1, site: 1 },
+                stay(60, 90, 4),
+                stay(90, 100, 0),
+                stay(100, 105, 2),
+                stay(105, 115, 1),
+                stay(115, 120, 3),
+                stay(120, 180, 5),
             ],
         };
-        let f = Figures::new(Reach::Today, &[0, 24 * HOUR], rows);
-        assert_eq!((f.ms, f.visits, f.longest), (4 * HOUR, 3, 5 * HOUR));
-        assert_eq!(f.apps.iter().map(|a| a.app.name.as_str()).collect::<Vec<_>>(), ["Private Window (b)", "a", "b"]);
-        assert_eq!(f.apps.iter().map(AppTime::key).collect::<Vec<_>>(), ["b.exe private", "a.exe", "b.exe"]);
-        assert_eq!((f.apps[0].sites.len(), f.apps[1].sites.len(), f.sites.len()), (0, 0, 1), "a private window is no website");
-        assert_eq!((f.apps[2].sites[0].name.as_str(), f.apps[2].sites[0].ms), ("x.org", HOUR));
+        let f = Figures::new(Reach::Today, &[0, 24 * HOUR], rows.clone(), &PageNames::default());
+        assert_eq!((f.ms, f.visits, f.longest), (4 * HOUR, 2, 5 * HOUR));
+        assert_eq!(f.apps.iter().map(AppTime::key).collect::<Vec<_>>(), ["b.exe", "a.exe"]);
+        let b = &f.apps[0];
+        let plain = |s: &SiteTime| (s.name.clone(), s.ms / 60_000);
+        assert_eq!(b.sites.iter().map(plain).collect::<Vec<_>>(), [("x.org".into(), 30)]);
+        assert_eq!(b.pages.iter().map(plain).collect::<Vec<_>>(), [("New tab".into(), 20)], "two words for the same page");
+        assert_eq!((b.private.as_ref().map(plain), b.rest() / 60_000), (Some((PRIVATE_WINDOWS.into(), 60)), 70));
+        assert!(b.unnamed && !f.apps[1].unnamed && !f.apps[1].has_details());
+        assert_eq!(f.sites.len(), 1, "nothing else is a website");
+        let mut names = PageNames::default();
+        names.put("wallet", "Money");
+        let named = Figures::new(Reach::Today, &[0, 24 * HOUR], rows, &names);
+        assert_eq!(named.apps[0].pages.iter().map(plain).collect::<Vec<_>>(), [("New tab".into(), 20), ("Money".into(), 5)]);
+        assert!(!named.apps[0].unnamed);
         assert_eq!(f.days, [(0, 4 * HOUR)]);
         let shown: Vec<_> = f.timeline.blocks.iter().map(|b| b.app).collect();
-        assert_eq!(shown, [Some(1), Some(2), Some(0), None]);
-        let empty = Figures::new(Reach::Week, &Reach::Week.days(), Rows::default());
+        assert_eq!(shown, [Some(1), Some(0), None]);
+        let empty = Figures::new(Reach::Week, &Reach::Week.days(), Rows::default(), &PageNames::default());
         assert_eq!((empty.ms, empty.days.len(), empty.apps.len()), (0, 7, 0));
     }
 
@@ -187,7 +228,7 @@ mod tests {
             spans: vec![Span { start: 0, stop: 12 * HOUR, app: Some(0) }],
             stays: vec![stay(0, 1, 0), stay(1, 4, 1), stay(4, 6, 2), stay(6, 7, 0), stay(7, 8, 3)],
         };
-        let f = Figures::new(Reach::Today, &[0, 24 * HOUR], rows);
+        let f = Figures::new(Reach::Today, &[0, 24 * HOUR], rows, &PageNames::default());
         let plain = |s: &SiteTime| (s.name.clone(), s.ms / HOUR, s.visits);
         assert_eq!(f.sites.iter().map(plain).collect::<Vec<_>>(), [("v.org".into(), 7, 1), ("w.org".into(), 1, 1)]);
         let parts = f.sites[0].parts.iter().map(plain).collect::<Vec<_>>();

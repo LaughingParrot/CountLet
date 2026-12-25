@@ -70,13 +70,13 @@ impl Table {
             },
             Table::Detail => Shape {
                 name: "detail",
-                about: "The website or private window during a time in front. The column page is always empty.",
+                about: "The website, browser page or private window during a time in front. The column page is always empty.",
                 columns: &[
                     ("id", "d.id", Plain, 0.1),
                     ("start", "d.start", Time, 0.25),
                     ("stop", "d.stop", Time, 0.25),
                     ("focus", "d.focus", Plain, 0.1),
-                    ("text", "d.text || ' (' || CASE t.kind WHEN 'site' THEN t.text ELSE t.kind END || ')'", Plain, 0.23),
+                    ("text", "d.text || ' (' || CASE t.kind WHEN 'private' THEN t.kind ELSE t.text END || ')'", Plain, 0.23),
                     ("page", "d.page", Plain, 0.07),
                 ],
                 rest: "FROM detail d LEFT JOIN text t ON t.id = d.text ORDER BY d.start DESC, d.id DESC",
@@ -84,7 +84,7 @@ impl Table {
             },
             Table::Text => Shape {
                 name: "text",
-                about: "The names of websites, and one entry for all private windows.",
+                about: "The names of websites and browser pages, and one entry for all private windows.",
                 columns: &[("id", "id", Plain, 0.1), ("kind", "kind", Plain, 0.2), ("text", "text", Plain, 0.7)],
                 rest: "FROM text ORDER BY id DESC",
                 delete: "DELETE FROM detail WHERE text = ?1",

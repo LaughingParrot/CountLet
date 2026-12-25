@@ -4,7 +4,7 @@
 use crate::{
     diag,
     usage::{
-        figures::{Figures, Reach},
+        figures::{Figures, Reach, SiteTime},
         store::{Mark, MarkKind, Rows, Store},
     },
     win::clock,
@@ -14,6 +14,7 @@ use countlet_core::{
     chat,
     health::Problem,
     mcp::{date, Said, Server, Tool, LONGEST_LINE},
+    pages::PageNames,
     report,
     settings::{Settings, UsageSettings},
 };
@@ -188,7 +189,7 @@ fn answer(u: &UsageSettings, data: &Path, tool: &str, given: &Map<String, Value>
     let shared: Vec<bool> = rows.sites.iter().map(|s| u.shares(s)).collect();
     rows.stays.retain(|s| shared[s.site]);
 
-    let mut all = if is_summary { summary(&days, &rows) } else { timeline(from, to, rows, marks, u, offset, limit) };
+    let mut all = if is_summary { summary(&days, &rows, &u.pages) } else { timeline(from, to, rows, marks, u, offset, limit) };
     let kind = |on: bool| if on { "shared" } else { "not shared" };
     let recording = match (u.on, u.is_paused(clock::utc())) {
         (false, _) => "off",
@@ -256,14 +257,16 @@ fn minutes(ms: i64) -> f64 {
     (ms as f64 / 6000.0).round() / 10.0
 }
 
-fn site_text(s: &Shown) -> &str {
+/// What a browser showed.
+fn site_text<'a>(s: &'a Shown, names: &'a PageNames) -> &'a str {
     match s {
         Shown::Site(name) => name,
+        Shown::Page(word) => names.category(word).filter(|c| !c.is_empty()).unwrap_or("browser page"),
         Shown::Private => "private window",
     }
 }
 
-fn summary(days: &[i64], rows: &Rows) -> Value {
+fn summary(days: &[i64], rows: &Rows, names: &PageNames) -> Value {
     let one = |part: &[i64]| {
         let (from, to) = (part[0], part[part.len() - 1]);
         let mut rows = rows.within(from, to);
@@ -278,14 +281,18 @@ fn summary(days: &[i64], rows: &Rows) -> Value {
         }
         let by_hour: Map<String, Value> =
             by_hour.iter().enumerate().filter(|(_, n)| **n > 0).map(|(h, n)| (format!("{h:02}"), (*n).into())).collect();
-        let f = Figures::new(Reach::Today, part, rows);
+        let f = Figures::new(Reach::Today, part, rows, names);
         let apps = f.apps.iter().map(|a| {
             let mut app = json!({ "app": a.app.name, "minutes": minutes(a.ms), "visits": a.visits });
+            let one = |kind: &str, s: &SiteTime| json!({ kind: s.name, "minutes": minutes(s.ms), "visits": s.visits });
             if !a.sites.is_empty() {
-                let site = |s: &crate::usage::figures::SiteTime| {
-                    json!({ "site": s.name, "minutes": minutes(s.ms), "visits": s.visits })
-                };
-                app["websites"] = a.sites.iter().map(site).collect();
+                app["websites"] = a.sites.iter().map(|s| one("site", s)).collect();
+            }
+            if !a.pages.is_empty() {
+                app["browser_pages"] = a.pages.iter().map(|s| one("page", s)).collect();
+            }
+            if let Some(p) = &a.private {
+                app["private_windows"] = json!({ "minutes": minutes(p.ms), "visits": p.visits });
             }
             app
         });
@@ -325,7 +332,7 @@ fn timeline(from: i64, to: i64, mut rows: Rows, marks: Vec<Mark>, u: &UsageSetti
         if entry.get("websites").is_none() {
             entry["websites"] = json!([]);
         }
-        let site = json!({ "site": site_text(&rows.sites[s.site]), "from": time_text(s.start), "to": time_text(s.stop) });
+        let site = json!({ "site": site_text(&rows.sites[s.site], &u.pages), "from": time_text(s.start), "to": time_text(s.stop) });
         if let Some(sites) = entry["websites"].as_array_mut() {
             sites.push(site);
         }
@@ -453,6 +460,8 @@ mod tests {
         assert!(t.contains("a.org") && !t.contains("private window"));
         u.ai.private = true;
         assert!(text(&u).contains("private window"));
+        let all = ask(&u, &path, "usage_summary", json!({ "from": "2026-03-10", "to": "2026-03-10" })).unwrap();
+        assert_eq!(all["days"][0]["apps"][1]["private_windows"], json!({ "minutes": 6.0, "visits": 1 }));
         u.hidden_sites.add("a.org");
         assert!(!text(&u).contains("a.org"), "an excepted site");
         u.hidden_apps.add("chrome.exe");

@@ -9,7 +9,8 @@ import { Shortcuts } from "shortcut.slint";
 import { Clicks, Position, TickLet } from "ticklet.slint";
 import { UsageReport } from "report.slint";
 import { AiAccess } from "ai.slint";
-import { ConnectBrowser, UsageTracking } from "usage.slint";
+import { UsageTracking } from "usage.slint";
+import { BrowserPages, ConnectBrowser, PrivateWindows } from "browsers.slint";
 import { Exclusions } from "rules.slint";
 import { Addresses, SavedData } from "data.slint";
 import { AddLimit, CorrectNight, Reminders, Sleep } from "health.slint";
@@ -88,6 +89,8 @@ export component SettingsWindow inherits Window {
     // 0 for the licences, 1 for the privacy policy, or -1.
     property <int> reading: -1;
     in-out property <bool> connecting;
+    in-out property <bool> allowing;
+    in-out property <bool> placing;
     property <bool> addressing;
     property <bool> viewing;
     init => { Theme.window-height = root.height; }
@@ -213,6 +216,7 @@ export component SettingsWindow inherits Window {
             init => { view.page-height = self.needed; }
             changed needed => { view.page-height = self.needed; }
             view-data => { viewing = true; }
+            choose-pages => { placing = true; }
             // Two lines above it stay in sight.
             show(y) => { view.content-y = max(min(0px, view.height - view.content-height), min(0px, 84px - y)); }
         }
@@ -238,6 +242,8 @@ export component SettingsWindow inherits Window {
             choose-sites => { rules-about = 0; excluding = 1; }
             connect-browser => { connecting = true; }
             choose-addresses => { addressing = true; }
+            choose-pages => { placing = true; }
+            allow-private => { allowing = true; }
             view-data => { viewing = true; }
         }
     }
@@ -281,6 +287,8 @@ export component SettingsWindow inherits Window {
     if addressing: Addresses { done => { addressing = false; } }
     if viewing: SavedData { done => { viewing = false; } }
     if connecting: ConnectBrowser { done => { connecting = false; } }
+    if placing: BrowserPages { done => { placing = false; } }
+    if allowing: PrivateWindows { done => { allowing = false; } connect-browser => { allowing = false; Live.look-for-browsers(); connecting = true; } }
     if Live.question-title != "": Question {
         title: Live.question-title;
         detail: Live.question-detail;

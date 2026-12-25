@@ -10,6 +10,10 @@ panic = "abort"
 strip = true
 
 # Libraries stay quick in everyday builds, so animations can be judged there too.
+# Enough to name the line of a panic, and much quicker to build.
+[profile.dev]
+debug = "line-tables-only"
+
 [profile.dev.package."*"]
 opt-level = 2
 debug = false

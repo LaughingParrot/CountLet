@@ -1,14 +1,22 @@
 // Tells CountLet, on this computer, which site is in front. It sends the site's name, and only while Websites or
 // Private windows is turned on in CountLet. If the user has named a part of a site in CountLet, such as
-// video.example/shorts, it also says when that part is shown. Nothing else of any address leaves the browser.
+// video.example/shorts, it also says when that part is shown. Of a page of the browser itself it says the first word,
+// such as "downloads". Nothing else of any address leaves the browser. Of a private window it says only that it is in
+// use, and that only if the user has allowed the extension there.
 // While CountLet's pause screen covers a site, it mutes the tabs of that site and no others.
 // For "Add to chat" it asks CountLet for the usage and hands it to the extension's own small window.
 "use strict";
+
+// Firefox loads both scripts by itself.
+if (typeof importScripts === "function") importScripts("pages.js");
 
 const api = globalThis.browser ?? globalThis.chrome;
 const HOST = "com.countlet.host";
 const RETRY_MS = 15000;
 const AGAIN_MS = 300;
+// So long an unknown page is in front before the question about it opens by itself.
+const PATIENCE_MS = 10000;
+const AMBER = "#eaaa14";
 const OFF = { running: false, sites: false, private: false };
 
 let port = null;
@@ -20,6 +28,14 @@ let again = false;
 // The sites under a pause screen, and the parts of sites that the user has named.
 let quiet = [];
 let parts = [];
+// The pages of the browser for which the user has to say where their time counts, those of them that wait until the user
+// looks, and the categories. Nothing if this CountLet does not know such pages.
+let asks = null;
+let later = [];
+let categories = [];
+// The page of the browser that is in front, and the wait until the question about it opens.
+let page = null;
+let offer = null;
 // Those who asked for the usage, in the order in which CountLet answers.
 let waiting = [];
 // The windows for which CountLet knows a site, and what it was.
@@ -48,15 +64,24 @@ function connect(now) {
       setTimeout(look, AGAIN_MS);
       return;
     }
-    const was = JSON.stringify([state, parts]);
+    if (m?.check === true) {
+      tellAccess();
+      return;
+    }
+    const was = JSON.stringify([state, parts, !asks]);
     state = { running: m?.running === true, sites: m?.sites === true, private: m?.private === true };
-    parts = addresses(m?.parts).filter((p) => p.includes("/"));
-    if (JSON.stringify([state, parts]) !== was) {
+    parts = words(m?.parts).filter((p) => p.includes("/"));
+    asks = state.sites && Array.isArray(m?.asks) ? words(m.asks) : null;
+    later = words(m?.later);
+    categories = words(m?.pages);
+    if (JSON.stringify([state, parts, !asks]) !== was) {
       last = "";
       told.clear();
       look();
+      if (m?.access === true) tellAccess();
     }
-    quiet = addresses(m?.quiet);
+    mark();
+    quiet = words(m?.quiet);
     hushAll();
     tellPopup();
   });
@@ -70,6 +95,8 @@ function connect(now) {
     last = "";
     told.clear();
     quiet = [];
+    asks = null;
+    mark();
     hushAll();
     tellPopup();
   });
@@ -83,8 +110,37 @@ function askUsage(days, answer) {
   port.postMessage({ is: "usage", from: days?.from, to: days?.to });
 }
 
-function addresses(list) {
+function words(list) {
   return Array.isArray(list) ? list.filter((a) => typeof a === "string") : [];
+}
+
+// Whether the user has allowed the extension in private windows.
+async function tellAccess() {
+  const allowed = await api.extension.isAllowedIncognitoAccess().catch(() => false);
+  port?.postMessage({ is: "access", private: allowed === true });
+}
+
+// Shows on the icon how many questions are open, and opens the one about the page in front once.
+function mark() {
+  const icon = api.action ?? api.browserAction;
+  const count = asks?.length ?? 0;
+  icon.setBadgeBackgroundColor({ color: AMBER });
+  icon.setBadgeText({ text: count ? String(count) : "" });
+  const wanted = asks?.includes(page) && !later.includes(page) ? page : null;
+  if (offer?.page === wanted) return;
+  clearTimeout(offer?.timer);
+  offer = wanted ? { page: wanted, timer: setTimeout(ask, PATIENCE_MS, wanted) } : null;
+}
+
+async function ask(wanted) {
+  // Some browsers open it only after a click. The number on the icon stays in any case.
+  await (async () => (api.action ?? api.browserAction).openPopup())().catch(() => {});
+  tellPlace(wanted);
+}
+
+// Without a category the question waits until the user looks.
+function tellPlace(page, category) {
+  port?.postMessage({ is: "answer", page, category });
 }
 
 // The site and the path of an address, without what follows ? or #.
@@ -147,9 +203,11 @@ async function inFront() {
   }
   if (!w || !w.focused) return { is: "elsewhere" };
   // Nothing about a private window is looked at.
-  if (w.incognito) return { is: "private" };
+  if (w.incognito) return { is: state.private ? "private" : "nothing" };
   const [tab] = await api.tabs.query({ active: true, windowId: w.id });
   if (!tab || !state.sites) return { is: "nothing" };
+  const page = pageOf(tab.url);
+  if (page) return asks ? { is: "page", page, window: w.id } : { is: "nothing" };
   const said = saidOf(placeOf(tab.url));
   if (!said) return { is: "nothing" };
   told.set(w.id, JSON.stringify(said));
@@ -176,11 +234,13 @@ async function look() {
   try {
     do {
       again = false;
-      const page = await inFront();
-      const text = JSON.stringify(page);
+      const front = await inFront();
+      const text = JSON.stringify(front);
       if (port && (state.sites || state.private) && text !== last) {
-        port.postMessage(page);
+        port.postMessage(front);
         last = text;
+        page = front.page ?? null;
+        mark();
       }
     } while (again);
   } catch {
@@ -191,7 +251,8 @@ async function look() {
 }
 
 function tellPopup() {
-  api.runtime.sendMessage({ connected: !!port, ...state, parts: parts.length > 0 }).catch(() => {});
+  const open = { asks: asks ?? [], pages: categories, page };
+  api.runtime.sendMessage({ connected: !!port, ...state, parts: parts.length > 0, ...open }).catch(() => {});
 }
 
 api.windows.onFocusChanged.addListener(look);
@@ -219,6 +280,10 @@ api.runtime.onMessage.addListener((m, sender, answer) => {
     askUsage(m.usage, answer);
     // The answer comes later.
     return true;
+  }
+  if (m?.answer) {
+    tellPlace(m.answer.page, m.answer.category);
+    return;
   }
   if (m !== "popup") return;
   connect(true);

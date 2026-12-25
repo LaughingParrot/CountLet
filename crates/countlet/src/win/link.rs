@@ -43,8 +43,11 @@ const LOOK_AGAIN: u32 = WM_APP + 1;
 const FROM_BROWSER: u32 = WM_APP + 2;
 const ASK: u32 = WM_APP + 3;
 const WISHED: u32 = WM_APP + 4;
+const CHECK: u32 = WM_APP + 5;
 /// Asks the extension what is in front now. It does not hear of every change from the browser.
 const QUESTION: &str = r#"{"look":true}"#;
+/// Asks the extension whether it may see private windows.
+const CHECK_QUESTION: &str = r#"{"check":true}"#;
 const ANSWER_MS: u32 = 2000;
 /// A relay has nothing else to do.
 const RELAY_MS: u32 = 300;
@@ -104,7 +107,16 @@ pub fn tell_relays() {
 
 /// Asks one browser what is in front now.
 pub fn ask(relay: isize) {
-    let _ = unsafe { PostMessageW(Some(HWND(relay as *mut c_void)), ASK, WPARAM(0), LPARAM(0)) };
+    post(relay, ASK);
+}
+
+/// Asks one browser whether the extension may see private windows.
+pub fn check(relay: isize) {
+    post(relay, CHECK);
+}
+
+fn post(relay: isize, message: u32) {
+    let _ = unsafe { PostMessageW(Some(HWND(relay as *mut c_void)), message, WPARAM(0), LPARAM(0)) };
 }
 
 /// Tells one browser what it has to know. False if it did not hear it.
@@ -345,6 +357,7 @@ pub fn relay(usage: impl Fn(&chat::Ask) -> String) -> Result<()> {
                 r.owed.is_none() || r.look_again()
             }
             ASK => r.ask(),
+            CHECK => write(&mut io::stdout().lock(), CHECK_QUESTION).is_ok(),
             WISHED => NEW_WISHES.take().is_none_or(|w| r.wished(w)),
             _ => {
                 unsafe { DispatchMessageW(&m) };
@@ -436,6 +449,8 @@ fn register_in(root: &str, folder: &Path, on: bool) -> io::Result<()> {
 }
 
 const SCRIPT: &str = include_str!("../../../../extension/background.js");
+const PAGES_SCRIPT: &str = include_str!("../../../../extension/pages.js");
+const QUESTION_SCRIPT: &str = include_str!("../../../../extension/question.js");
 const POPUP: &str = include_str!("../../../../extension/popup.html");
 const POPUP_SCRIPT: &str = include_str!("../../../../extension/popup.js");
 const CHAT_SCRIPT: &str = include_str!("../../../../extension/chat.js");
@@ -471,6 +486,8 @@ pub fn write_extension(folder: &Path, firefox: bool) -> io::Result<PathBuf> {
     };
     let texts = [
         ("background.js", SCRIPT),
+        ("pages.js", PAGES_SCRIPT),
+        ("question.js", QUESTION_SCRIPT),
         ("popup.html", POPUP),
         ("popup.js", POPUP_SCRIPT),
         ("chat.js", CHAT_SCRIPT),
@@ -495,11 +512,11 @@ mod tests {
     fn the_extension_hears_the_wishes_once_it_knows_the_state() {
         let window = HWND::default();
         let mut r = Relay { window, browser: String::new(), told: None, page: None, owed: None, wishes: Wishes::default() };
-        let w = Wishes { parts: vec!["b.org/x".into()], quiet: vec!["a.org".into()] };
+        let w = Wishes { parts: vec!["b.org/x".into()], quiet: vec!["a.org".into()], ..Default::default() };
         assert_eq!(r.wish_text(w.clone()), None);
         r.told = Some(State { running: true, sites: true, private: false });
         let text: serde_json::Value = serde_json::from_str(&r.wish_text(w).unwrap()).unwrap();
-        let want = serde_json::json!({ "running": true, "sites": true, "private": false, "parts": ["b.org/x"], "quiet": ["a.org"] });
+        let want = serde_json::json!({ "running": true, "sites": true, "private": false, "parts": ["b.org/x"], "quiet": ["a.org"], "asks": [], "later": [], "pages": [] });
         assert_eq!(text, want);
         r.told = Some(State::default());
         assert!(!r.wish_text(r.wishes.clone()).unwrap().contains("org"), "website tracking is off");
@@ -607,6 +624,9 @@ mod tests {
             let text = fs::read_to_string(to.join("manifest.json")).unwrap();
             for part in text.split('"').filter(|p| [".js", ".html", ".png"].iter().any(|e| p.ends_with(e))) {
                 assert!(to.join(part).exists(), "{part}");
+            }
+            for name in ["pages.js", "question.js", "chat.js", "insert.js"] {
+                assert!(to.join(name).exists(), "{name}");
             }
             assert!(!text.contains("http"), "it may not reach any site");
             assert_eq!(text.contains(FIREFOX_ID), firefox);

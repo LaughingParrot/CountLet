@@ -8,7 +8,7 @@ use crate::{
     glance::TrayTip,
     gray::GrayScreen,
     pages::{
-        addresses::AddressesPage, alerts::AlertsPage, care::CarePage, clicks::ClicksPage, clip::Clip, data::DataPage, dialogs::Dialogs,
+        addresses::AddressesPage, alerts::AlertsPage, browser::BrowserPage, care::CarePage, clicks::ClicksPage, clip::Clip, data::DataPage, dialogs::Dialogs,
         failures::Failures, focus::FocusPage, freeze::FreezePage, help::HelpPage,
         looks::LooksPage, picking::Picking, places::PlacesPage, questions::Questions, quiet::QuietPage, rings::RingsPage, rules::RulesPage,
         shortcuts::ShortcutsPage, sleep::SleepPage, timer::TimerPage, updates::UpdatesPage, usage::UsagePage, Page,
@@ -159,6 +159,7 @@ impl App {
             ),
             help,
             AddressesPage::new(saved.clone(), tracking.clone(), questions.clone(), views.clone()),
+            BrowserPage::new(saved.clone(), tracking.clone(), views.clone()),
             data.clone(),
             questions,
             clip,

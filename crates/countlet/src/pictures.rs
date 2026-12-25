@@ -15,7 +15,7 @@ use crate::{
         figures::{Figures, Reach},
         store::{KnownApp, Rows},
     },
-    AppEntry, CardWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, InboxWindow, Told, DataRow, IconKind, LimitRow, Live, PageName, PanelWindow, PillWindow, RestWindow,
+    AppEntry, CardWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, InboxWindow, Told, DataRow, IconKind, LimitRow, Live, PageName, PageWord, PanelWindow, PillWindow, PrivateRow, RestWindow,
     SettingsWindow, ShortcutRow, TailForm, TailWindow, WidgetState, WidgetWindow,
 };
 use countlet_core::{
@@ -144,7 +144,8 @@ fn pictures() {
         l.set_report_kind(0);
         s.set_page(PageName::Tracking);
         c.take(&name("before-rules"));
-        c.click(780.0, 661.0);
+        paper.dispatch_event(WindowEvent::PointerScrolled { position: LogicalPosition::new(500.0, 400.0), delta_x: 0.0, delta_y: -200.0 });
+        c.click(780.0, 524.0);
         c.take(&name("rules"));
         c.click(297.0, 141.0);
         c.take(&name("rules-sites"));
@@ -172,7 +173,7 @@ fn example_day() -> Figures {
     let app = |name: &str| KnownApp { exe: format!("{name}.exe"), name: name.into() };
     let site = |name: &str| Shown::Site(name.into());
     let apps = ["Google Chrome", "Visual Studio Code", "Microsoft Word", "Spotify", "File Explorer"].map(app).to_vec();
-    let sites = vec![site("docs.example"), site("video.example"), site("mail.example"), site("news.example"), Shown::Private];
+    let sites = vec![site("docs.example"), site("video.example"), site("mail.example"), site("news.example"), Shown::Private, Shown::Page("newtab".into()), Shown::Page("downloads".into())];
     let day = Reach::Today.days();
     let mut at = day[0] + 9 * 3_600_000;
     let (mut spans, mut stays) = (Vec::new(), Vec::new());
@@ -185,10 +186,10 @@ fn example_day() -> Figures {
         (Some(2), 31, &[]),
         (None, 40, &[]),
         (Some(4), 4, &[]),
-        (Some(0), 0, &[(1, 28), (2, 6)]),
+        (Some(0), 0, &[(1, 28), (5, 3), (2, 6)]),
         (Some(1), 37, &[]),
         (Some(3), 6, &[]),
-        (Some(0), 0, &[(0, 11), (4, 5), (1, 14)]),
+        (Some(0), 0, &[(0, 11), (4, 5), (6, 2), (1, 14)]),
         (Some(1), 22, &[]),
     ];
     for (app, minutes, seen) in parts {
@@ -202,7 +203,7 @@ fn example_day() -> Figures {
             spans.push(Span { start, stop: at, app });
         }
     }
-    Figures::new(Reach::Today, &day, Rows { apps, sites, spans, stays })
+    Figures::new(Reach::Today, &day, Rows { apps, sites, spans, stays }, &Default::default())
 }
 
 const SCALE: f32 = 2.0;
@@ -294,12 +295,23 @@ fn pictures_of_usage_tracking() {
     l.set_save_sites(true);
     l.set_usage_today("Recorded today: 4 h 34 min, 11 visits".into());
     l.set_browsers("Google Chrome".into());
+    l.set_save_private(true);
+    l.set_private_text("Not allowed yet in Microsoft Edge".into());
+    let private = |name: &str, state: &str, steps: &str, on| PrivateRow { name: name.into(), state: state.into(), steps: steps.into(), on };
+    l.set_private_rows(ModelRc::new(VecModel::from(vec![
+        private("Google Chrome", "Private window tracking is on", "Nothing more to do", true),
+        private("Microsoft Edge", "Not allowed yet", &format!("{}.", countlet_core::browser::private_steps("msedge.exe")), false),
+    ])));
+    let page = |word: &str, place, asks| PageWord { word: word.into(), place, asks };
+    l.set_page_words(ModelRc::new(VecModel::from(vec![page("downloads", 4, false), page("flags", 0, false), page("rewards", 0, true)])));
+    l.set_page_names_text("1 page waits for you to choose where it counts".into());
     l.set_excepted_text("2 rules".into());
     l.set_away_mins(5);
     l.set_keep_count(1);
     l.set_keep_unit(2);
     l.on_pause_end(|_, _| "Until 7:45 PM".into());
     let strings = |all: &[&str]| ModelRc::new(VecModel::from(all.iter().map(|s| (*s).into()).collect::<Vec<slint::SharedString>>()));
+    l.set_page_places(strings(&["Miscellaneous", "New tab", "Settings", "History", "Downloads", "Bookmarks", "Extensions", "New category…"]));
     l.set_addresses(strings(&["video.example/shorts", "docs.example/team/plans"]));
     l.set_addresses_text("video.example/shorts, docs.example/team/plans".into());
     let columns = [("id", 0.0, 0.1), ("start", 0.1, 0.26), ("stop", 0.36, 0.26), ("run", 0.62, 0.25), ("ended", 0.87, 0.13)];
@@ -326,6 +338,15 @@ fn pictures_of_usage_tracking() {
         c(800.0, 516.0);
         take_sharp(&paper, &name("addresses"), SIZE);
         c(5.0, 5.0);
+        s.set_placing(true);
+        take_sharp(&paper, &name("pages"), SIZE);
+        c(640.0, 235.0);
+        take_sharp(&paper, &name("pages-open"), SIZE);
+        c(5.0, 5.0);
+        s.set_placing(false);
+        s.set_allowing(true);
+        take_sharp(&paper, &name("private"), SIZE);
+        s.set_allowing(false);
         s.set_page(PageName::General);
         s.set_page(PageName::Report);
         c(800.0, 383.0);
@@ -769,7 +790,8 @@ fn typing_starts_at_once() {
     };
     s.set_page(PageName::Tracking);
     draw();
-    c.click(780.0, 661.0);
+    paper.dispatch_event(WindowEvent::PointerScrolled { position: LogicalPosition::new(500.0, 400.0), delta_x: 0.0, delta_y: -200.0 });
+    c.click(780.0, 524.0);
     draw();
     typed("ab*");
     assert_eq!(*seen.borrow(), "ab*|");

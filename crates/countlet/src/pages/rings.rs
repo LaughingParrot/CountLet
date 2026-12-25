@@ -132,6 +132,7 @@ fn report_rows(all: &[Line]) -> Vec<ReportRow> {
         level: l.level,
         opens: l.opens,
         open: l.open,
+        unnamed: l.unnamed,
     };
     all.iter().map(row).collect()
 }
@@ -393,7 +394,7 @@ pub fn show_example(l: &Live<'_>, f: &Figures, sites: bool) {
         lines::sites(f, &opened)
     } else {
         // The first browser is open.
-        let browser = f.apps.iter().position(|a| !a.sites.is_empty());
+        let browser = f.apps.iter().position(AppTime::has_details);
         browser.and_then(|i| lines::reveal(f, i, &mut opened));
         lines::apps(f, &inks, &opened)
     };
@@ -418,14 +419,16 @@ mod tests {
             ms: minutes * 60_000,
             visits: *visits,
             sites: Vec::new(),
-            private: false,
+            pages: Vec::new(),
+            private: None,
+            unnamed: false,
         };
         let apps: Vec<_> = apps.iter().map(app).collect();
         Figures {
             ms: apps.iter().map(|a| a.ms).sum(),
             visits: apps.iter().map(|a| a.visits).sum(),
             apps,
-            ..Figures::new(Reach::Today, &Reach::Today.days(), Default::default())
+            ..Figures::new(Reach::Today, &Reach::Today.days(), Default::default(), &Default::default())
         }
     }
 

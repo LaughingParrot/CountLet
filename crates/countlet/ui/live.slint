@@ -20,8 +20,12 @@ export struct UsageSlice {
 }
 // A line of the report. One with a higher level belongs to the line above it.
 export struct ReportRow {
-    name: string, colour: int, time: string, visits: string, part: float, level: int, opens: bool, open: bool,
+    name: string, colour: int, time: string, visits: string, part: float, level: int, opens: bool, open: bool, unnamed: bool,
 }
+// A connected browser, and whether private windows can be tracked in it.
+export struct PrivateRow { name: string, state: string, steps: string, on: bool }
+// A page of a browser itself, and its place in the list of categories.
+export struct PageWord { word: string, place: int, asks: bool }
 // Places are parts of the width.
 export struct DataColumn { name: string, from: float, width: float }
 export struct DataRow { cells: [string] }
@@ -159,6 +163,13 @@ export global Live {
     in property <int> rules-saved;
     // The browsers whose extension is connected.
     in property <string> browsers;
+    in property <[PrivateRow]> private-rows;
+    in property <string> private-text;
+    in property <bool> private-checking;
+    // Miscellaneous is the first category, and the last entry stands for a new one.
+    in property <[string]> page-places;
+    in property <[PageWord]> page-words;
+    in property <string> page-names-text;
     in property <string> extension-folder;
     in property <string> firefox-file;
     // Which text was just copied, or 0.
@@ -417,6 +428,13 @@ export global Live {
     // Puts a website into the list. Gives why it is none, or nothing.
     callback name-site(string) -> string;
     callback look-for-browsers();
+    // Asks them whether the extension may see private windows.
+    callback check-browsers();
+    callback look-at-pages();
+    // The page and the category.
+    callback place-page(int, int);
+    // Puts a page into a new category. Gives why that cannot be, or nothing.
+    callback name-page(int, string) -> string;
     // Whether it is the one for Firefox.
     callback open-extension-folder(bool);
     callback copy(int);

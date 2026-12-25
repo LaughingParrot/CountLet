@@ -16,6 +16,10 @@
   dd { margin: 0 0 6px; }
   dd:last-child { margin: 0; }
   [hidden] { display: none !important; }
+  #ask { margin: 14px 0 0; padding: 11px 12px 12px; border-left: 3px solid #eaaa14; border-radius: 8px; background: var(--box); line-height: 18px; }
+  #ask b { font-weight: 600; overflow-wrap: anywhere; }
+  #ask p { margin: 2px 0 9px; color: var(--soft); font-size: 12px; }
+  #place, #name { width: 100%; box-sizing: border-box; margin-bottom: 9px; padding: 5px 8px; border: 1px solid var(--off); border-radius: 6px; background: var(--base); color: var(--text); font: inherit; }
   #chat { margin: 14px 0 0; padding: 0; border: 0; }
   #chat legend { padding: 0; margin-bottom: 8px; font-weight: 600; }
   #days { display: flex; padding: 3px; border-radius: 7px; background: var(--box); }
@@ -27,13 +31,23 @@
   #day { width: 100%; box-sizing: border-box; margin-top: 8px; padding: 5px 8px; border: 1px solid var(--off); border-radius: 6px; background: var(--base); color: var(--text); font: inherit; }
   #preview { max-height: 170px; margin: 8px 0 0; padding: 9px 11px; overflow: auto; border-radius: 8px; background: var(--box); font: 11.5px/17px "Segoe UI", system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; }
   #note { margin: 8px 0; min-height: 18px; color: var(--soft); font-size: 12px; line-height: 18px; }
-  #acts { display: flex; justify-content: flex-end; gap: 8px; }
+  #acts, #choice { display: flex; justify-content: flex-end; gap: 8px; }
   button { padding: 6px 13px; border: 1px solid var(--off); border-radius: 6px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
-  button#add { border-color: #0d8c64; background: #0d8c64; color: #fff; }
+  button#add, button#save { border-color: #0d8c64; background: #0d8c64; color: #fff; }
   button:disabled { opacity: .45; cursor: default; }
 </style>
 <h1><img src="icon-48.png" alt="">CountLet</h1>
 <p id="state" role="status">Connecting…</p>
+<form id="ask" hidden>
+  Where should time on the browser page <b id="word"></b> count?
+  <p>CountLet knows only this word of its address.</p>
+  <select id="place" aria-label="Category"></select>
+  <input id="name" maxlength="30" placeholder="Name of the category" aria-label="Name of the category" hidden>
+  <div id="choice">
+    <button type="button" id="later">Later</button>
+    <button id="save">Save</button>
+  </div>
+</form>
 <fieldset id="chat" hidden>
   <legend id="to">Add usage</legend>
   <div id="days">
@@ -56,5 +70,6 @@
   <dd>Full address, searches, page contents</dd>
 </dl>
 <script src="popup.js"></script>
+<script src="question.js"></script>
 <script src="chat.js"></script>
 </html>

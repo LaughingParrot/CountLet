@@ -44,6 +44,7 @@ const INDEXES: [&str; 4] = [
 ];
 const SITE: &str = "site";
 const PRIVATE: &str = "private";
+const PAGE: &str = "page";
 /// No single period is longer, so older ones need not be looked at.
 const LONGEST_PERIOD: i64 = 7 * 86_400_000;
 
@@ -83,6 +84,14 @@ pub struct Break {
 pub enum Details {
     Sites,
     Private,
+}
+
+/// What belongs to a detail in the table of texts.
+fn kinds(which: &Details) -> [&'static str; 2] {
+    match which {
+        Details::Sites => [SITE, PAGE],
+        Details::Private => [PRIVATE; 2],
+    }
 }
 
 /// Something that happened beside the periods in front.
@@ -292,8 +301,8 @@ impl Store {
 
     pub fn forget_details(&mut self, which: &Details) -> Result<(), Fault> {
         remove(&damaged(&self.path))?;
-        let kind = if *which == Details::Sites { SITE } else { PRIVATE };
-        self.forget("DELETE FROM detail WHERE text IN (SELECT id FROM text WHERE kind = ?1)", &[Value::Text(kind)])
+        let kinds = kinds(which).map(Value::Text);
+        self.forget("DELETE FROM detail WHERE text IN (SELECT id FROM text WHERE kind IN (?1, ?2))", &kinds)
     }
 
     /// The names of all saved sites, without their parts.
@@ -303,6 +312,11 @@ impl Store {
         all.sort();
         all.dedup();
         Ok(all)
+    }
+
+    /// The words of all saved pages of browsers.
+    pub fn pages(&self) -> Result<Vec<String>, Fault> {
+        self.db.rows("SELECT text FROM text WHERE kind = 'page' ORDER BY text", &[], |r| r.text(0).unwrap_or_default())
     }
 
     /// Whether time was saved for this part of a site.
@@ -349,8 +363,8 @@ impl Store {
 
     /// Whether anything of this kind is saved.
     pub fn has(&self, private: bool) -> Result<bool, Fault> {
-        let kind = [Value::Text(if private { PRIVATE } else { SITE })];
-        Ok(self.db.number("SELECT 1 FROM text WHERE kind = ?1 LIMIT 1", &kind)?.is_some())
+        let which = if private { Details::Private } else { Details::Sites };
+        Ok(self.db.number("SELECT 1 FROM text WHERE kind IN (?1, ?2) LIMIT 1", &kinds(&which).map(Value::Text))?.is_some())
     }
 
     pub(super) fn forget(&mut self, sql: &str, values: &[Value]) -> Result<(), Fault> {
@@ -439,12 +453,16 @@ impl Store {
         let found = self.db.rows(
             "SELECT d.focus, d.start, d.stop, t.id, t.kind, t.text FROM detail d JOIN text t ON t.id = d.text \
              WHERE d.start > ?2 AND d.start < ?3 AND d.stop > ?1 AND d.stop > d.start \
-             AND t.kind IN ('site', 'private') ORDER BY d.start, d.id",
+             AND t.kind IN ('site', 'private', 'page') ORDER BY d.start, d.id",
             &ends.map(Value::Int),
             |r| {
                 let n = |i| r.int(i).unwrap_or(0);
-                let private = r.text(4).as_deref() == Some(PRIVATE);
-                let site = if private { Shown::Private } else { Shown::Site(r.text(5).unwrap_or_default()) };
+                let text = r.text(5).unwrap_or_default();
+                let site = match r.text(4).as_deref() {
+                    Some(PRIVATE) => Shown::Private,
+                    Some(PAGE) => Shown::Page(text),
+                    _ => Shown::Site(text),
+                };
                 (n(0), n(1), n(2), n(3), site)
             },
         )?;
@@ -547,6 +565,7 @@ impl Known {
             }
             let name = match &d.shown {
                 Shown::Site(name) => [Value::Text(SITE), Value::Text(name)],
+                Shown::Page(word) => [Value::Text(PAGE), Value::Text(word)],
                 Shown::Private => [Value::Text(PRIVATE), Value::Text("")],
             };
             db.run("INSERT INTO text (kind, text) VALUES (?1, ?2) ON CONFLICT DO NOTHING", &name)?;

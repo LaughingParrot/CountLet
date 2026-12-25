@@ -4,6 +4,7 @@
 use super::desk::{scenario, Desk, HOUR, MINUTE, SECOND};
 use crate::{
     usage::{
+        browsers::Connected,
         store::{Break, Rest, RunInfo, Store},
         AppRow, Report,
     },
@@ -44,7 +45,11 @@ fn seed(d: &Desk, all: &[Seed]) {
         runs.push(RunInfo { id: key, exe: format!("{app}.exe"), name: app.to_uppercase(), opened: start, closed: Some(stop) });
         periods.push(Period { key, start, stop, run: Some(key), ended: Ended::Switched });
         if let Some(s) = site {
-            let shown = if s.is_empty() { Shown::Private } else { Shown::Site((*s).into()) };
+            let shown = match s.strip_prefix("page:") {
+                Some(word) => Shown::Page(word.into()),
+                None if s.is_empty() => Shown::Private,
+                None => Shown::Site((*s).into()),
+            };
             details.push(Detail { key, period: key, start, stop, shown });
         }
     }
@@ -185,7 +190,23 @@ scenario!(any_program_can_send_anything_as_a_browser, closed |d| {
     send(page, br#"chrome.exe
 {"is":"site","site":"shop.example"}"#);
     d.until("the browser is known", || !d.live(|l| l.get_browsers()).is_empty());
-    assert_eq!(d.app().tracking.known.browsers.borrow()[..], ["chrome.exe"]);
+    assert_eq!(d.app().tracking.known.browsers.borrow()[..], [Connected { exe: "chrome.exe".into(), private: None }]);
+    // Only a page that waits for an answer gets one.
+    for said in [
+        &br#"{"is":"access","private":false}"#[..],
+        br#"{"is":"page","page":"wallet"}"#,
+        br#"{"is":"answer","page":"downloads","category":"X"}"#,
+        br#"{"is":"answer","page":"wallet"}"#,
+    ] {
+        send(page, &[b"chrome.exe\n", said].concat());
+    }
+    d.until("the question is put off", || d.kept().usage.pages.later().next().is_some());
+    d.until("private windows are not allowed", || d.live(|l| l.get_private_text()) == "No browser is connected yet"
+        || d.live(|l| l.get_private_text()).contains("Not allowed yet"));
+    send(page, br#"chrome.exe
+{"is":"answer","page":"wallet","category":"Money"}"#);
+    d.until("the answer is kept", || d.kept().usage.pages.category("wallet") == Some("Money"));
+    assert_eq!(d.kept().usage.pages.words().count(), 1);
     send(page + 1, b"");
     d.until("it is gone", || d.live(|l| l.get_browsers()).is_empty());
 });
@@ -253,41 +274,71 @@ scenario!(the_ring_stands_still_under_the_mouse, closed |d| {
 });
 
 /// The names in the report with how far they are moved in.
+fn unnamed(d: &Desk) -> Vec<bool> {
+    d.live(|l| l.get_report_rows()).iter().map(|r| r.unnamed).collect()
+}
+
 fn lines(d: &Desk) -> Vec<String> {
     let line = |r: crate::ReportRow| format!("{}{} {}", "- ".repeat(r.level as usize), r.name, r.time);
     d.live(|l| l.get_report_rows()).iter().map(line).collect()
 }
 
-scenario!(private_windows_are_apps_and_browsers_open_to_their_websites, closed |d| {
+scenario!(a_browser_opens_to_what_it_showed, closed |d| {
     seed(d, &[
         ("chrome", 0, 20, Some("v.org")), ("chrome", 20, 10, Some("")), ("notes", 30, 5, None),
-        ("chrome", 40, 15, Some("v.org/shorts")), ("chrome", 60, 5, None),
+        ("chrome", 40, 15, Some("v.org/shorts")), ("chrome", 60, 5, None), ("chrome", 65, 3, Some("page:newtab")),
+        ("chrome", 68, 2, Some("page:wallet")),
     ]);
     d.prepare(|s| (s.usage.sites, s.usage.private) = (true, true));
     d.open();
     look(d);
     d.live(|l| l.invoke_look_at_report());
     d.until("the report is there", || !rows(d).is_empty());
-    assert_eq!(lines(d), ["CHROME 40 min", "Incognito (Chrome) 10 min", "NOTES 5 min"]);
+    assert_eq!(lines(d), ["CHROME 55 min", "NOTES 5 min"]);
     d.live(|l| l.invoke_turn_report_line(0));
-    assert_eq!(lines(d)[..3], ["CHROME 40 min", "- v.org 35 min", "- New tab and other pages 5 min"]);
-    d.live(|l| l.invoke_turn_report_line(1));
-    assert_eq!(lines(d)[2..4], ["- - /shorts 15 min", "- - Other pages 20 min"]);
+    let whole = [
+        "CHROME 55 min", "- Websites 35 min", "- - v.org 35 min", "- Browser pages 3 min", "- - New tab 3 min",
+        "- Private windows 10 min", "- Miscellaneous 7 min", "NOTES 5 min",
+    ];
+    assert_eq!(lines(d), whole);
+    // The user says where the page counts whose name says nothing.
+    assert_eq!(unnamed(d), [false, false, false, false, false, false, true, false]);
+    d.live(|l| l.invoke_look_at_pages());
+    d.until("the pages are known", || d.live(|l| l.get_page_words()).row_count() == 2);
+    assert!(d.live(|l| l.invoke_name_page(1, " ".into())).contains("name"));
+    assert_eq!(d.live(|l| l.invoke_name_page(1, "Money".into())), "");
+    d.until("it has its own line", || {
+        d.live(|l| l.invoke_look_at_report());
+        lines(d).contains(&"- - Money 2 min".into())
+    });
+    let miscellaneous = |d: &Desk| d.live(|l| l.invoke_place_page(1, 0));
+    miscellaneous(d);
+    d.until("it is gone again", || {
+        d.live(|l| l.invoke_look_at_report());
+        lines(d) == whole
+    });
+    assert!(unnamed(d).iter().all(|u| !u));
+    for (i, place) in [(-1, 0), (9, 0), (0, -1), (0, 99), (0, d.live(|l| l.get_page_places()).row_count() as i32 - 1)] {
+        d.live(|l| l.invoke_place_page(i, place));
+    }
+    assert_eq!(d.kept().usage.pages.words().collect::<Vec<_>>(), ["wallet"]);
+    d.live(|l| l.invoke_turn_report_line(2));
+    assert_eq!(lines(d)[3..5], ["- - - /shorts 15 min", "- - - Other pages 20 min"]);
     d.draw();
     // It stays open while new figures come, and what nothing is in cannot be opened.
     d.live(|l| l.invoke_look_at_report());
-    d.live(|l| l.invoke_turn_report_line(5));
+    d.live(|l| l.invoke_turn_report_line(7));
     for wrong in [-1, 99, i32::MAX] {
         d.live(|l| l.invoke_turn_report_line(wrong));
     }
     std::thread::sleep(Duration::from_millis(100));
     d.run(SECOND);
-    assert_eq!(lines(d).len(), 7);
+    assert_eq!(lines(d).len(), 10);
     d.live(|l| l.invoke_choose_report_sites(true));
-    assert_eq!(lines(d), ["v.org 35 min"], "a private window is no website");
+    assert_eq!(lines(d), ["v.org 35 min"], "nothing else is a website");
     d.live(|l| l.invoke_choose_report_sites(false));
     d.live(|l| l.invoke_turn_report_line(0));
-    assert_eq!(lines(d).len(), 3);
+    assert_eq!(lines(d).len(), 2);
 });
 
 scenario!(a_slice_of_the_ring_opens_the_report_there, closed |d| {
@@ -298,7 +349,7 @@ scenario!(a_slice_of_the_ring_opens_the_report_there, closed |d| {
     d.live(|l| l.invoke_choose_report_sites(true));
     let turn = d.live(|l| l.get_marked_turn());
     d.live(|l| l.invoke_open_report(1));
-    assert_eq!((d.page(), lines(d)), (crate::PageName::Report, vec!["A 1 h 0 min".into(), "WEB 30 min".into(), "- shop.example 30 min".into()]));
+    assert_eq!((d.page(), lines(d)), (crate::PageName::Report, vec!["A 1 h 0 min".into(), "WEB 30 min".into(), "- Websites 30 min".into(), "- - shop.example 30 min".into()]));
     assert_eq!(d.live(|l| (l.get_report_marked(), l.get_marked_turn() - turn)), (1, 1));
     assert!(!d.live(|l| l.get_report_week() || l.get_report_sites()));
     d.draw();
@@ -547,7 +598,7 @@ scenario!(browsers_can_reach_countlet_only_while_it_is_wanted, |d| {
     let extension = d.local().join("Browser\\Extension");
     let manifest: serde_json::Value = serde_json::from_slice(&fs::read(extension.join("manifest.json")).unwrap()).unwrap();
     assert!(manifest["version"].is_string());
-    d.news(News::Usage(Report::Browsers(vec!["chrome.exe".into(), "msedge.exe".into()])));
+    d.news(News::Usage(Report::Browsers(["chrome.exe", "msedge.exe"].map(|e| Connected { exe: e.into(), private: None }).into())));
     assert!(d.live(|l| l.get_browsers()).contains(", "));
     d.live(|l| l.invoke_copy(1));
     assert_eq!(d.win.clipboard.take(), Some(extension.display().to_string()));

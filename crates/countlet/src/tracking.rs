@@ -4,7 +4,7 @@ use crate::{
     diag,
     parts::{message::Speaker, saved::Saved},
     signal::Me,
-    usage::{figures::Reach, store::KnownApp, AppRow, Ask, Report, Usage},
+    usage::{browsers::Connected, figures::Reach, store::KnownApp, AppRow, Ask, Report, Usage},
     win::{clock, hub::{self, News}, link},
 };
 use countlet_core::{
@@ -28,8 +28,8 @@ use std::{
 pub struct Known {
     pub apps: RefCell<Vec<AppRow>>,
     pub sites: RefCell<Vec<String>>,
-    /// The file names of the browsers whose extension is connected.
-    pub browsers: RefCell<Vec<String>>,
+    /// The browsers whose extension is connected.
+    pub browsers: RefCell<Vec<Connected>>,
     pub trouble: Cell<&'static str>,
     /// What the user has named, as long as nothing was recorded for it.
     named_apps: RefCell<Vec<KnownApp>>,
@@ -50,7 +50,7 @@ impl Known {
                 named.retain(|s| !names.contains(s));
                 self.sites.replace(named.iter().chain(names).cloned().collect());
             }
-            Report::Browsers(exes) => drop(self.browsers.replace(exes.clone())),
+            Report::Browsers(all) => drop(self.browsers.replace(all.clone())),
             Report::Trouble(why) => self.trouble.set(why.unwrap_or_default()),
             _ => {}
         }
@@ -228,7 +228,7 @@ impl Tracking {
 
     pub fn ask_figures(&self, reach: Reach) {
         let u = self.saved.settings().borrow().usage.clone();
-        self.ask(Ask::Figures(reach, u));
+        self.ask(Ask::Figures(reach, Box::new(u)));
     }
 
     pub fn reply(&self, a: Reply) {
