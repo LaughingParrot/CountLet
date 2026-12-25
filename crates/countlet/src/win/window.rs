@@ -90,10 +90,18 @@ unsafe extern "system" fn no_frame(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: u
 }
 
 /// Slint can only answer a right click on the tray icon with a plain menu of Windows. This takes over the right click
-/// and returns whether that worked; otherwise the plain menu stays.
+/// and returns whether that worked; otherwise the plain menu stays. It also hears when the mouse points at the icon.
 pub fn watch_tray() -> bool {
     const FROM_ICON: u32 = WM_APP + 1;
+    thread_local!(static TOLD: std::cell::Cell<u64> = const { std::cell::Cell::new(0) });
     unsafe extern "system" fn on_tray(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
+        // This comes with every movement, but what the tip says changes only slowly.
+        if msg == FROM_ICON && l.0 as u32 & 0xFFFF == WM_MOUSEMOVE {
+            let now = super::clock::now().as_secs();
+            if TOLD.replace(now) != now {
+                tell(News::TrayPointed);
+            }
+        }
         if msg == FROM_ICON && matches!(l.0 as u32 & 0xFFFF, WM_RBUTTONUP | WM_CONTEXTMENU) {
             tell(News::TrayRightClick);
             return LRESULT(0);

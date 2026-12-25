@@ -13,6 +13,7 @@ pub mod feedback;
 pub mod format;
 pub mod gaps;
 pub mod geometry;
+pub mod glance;
 pub mod gray;
 pub mod health;
 pub mod hotkey;

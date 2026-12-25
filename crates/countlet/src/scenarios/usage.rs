@@ -690,3 +690,24 @@ impl Desk {
         all.into_iter().for_each(|r| self.news(News::Usage(r)));
     }
 }
+
+scenario!(the_tray_icon_tells_the_day_when_the_mouse_points_at_it, |d| {
+    use countlet_core::glance::MOTTO;
+    let tip = || d.win.tip.borrow().clone();
+    assert_eq!(tip(), MOTTO);
+    d.app().timing.start_or_pause();
+    d.settle();
+    assert_eq!(tip(), MOTTO, "nobody looks");
+    d.news(News::TrayPointed);
+    assert!(tip().starts_with("Next: timer ends in "), "{}", tip());
+    seed(d, &[("editor", 0, 0, None)]);
+    d.open_settings();
+    d.live(|l| l.invoke_set_usage(true));
+    d.until("the day is known", || {
+        d.news(News::TrayPointed);
+        tip().contains(" today\nNext: timer ends in ")
+    });
+    d.live(|l| l.invoke_pause_usage(1));
+    d.news(News::TrayPointed);
+    d.until("the pause is told", || tip().starts_with("Usage tracking paused\n"));
+});

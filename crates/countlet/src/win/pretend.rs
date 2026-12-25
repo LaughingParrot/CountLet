@@ -81,6 +81,8 @@ pub struct Desktop {
     pub gray: Cell<bool>,
     /// The file names of apps with a window.
     pub open_apps: RefCell<Vec<String>>,
+    /// What the tray icon says.
+    pub tip: RefCell<String>,
     /// How often the window for choosing a sound was opened.
     pub chooses: Cell<u32>,
     /// What can be read of the taskbar. Nothing while Explorer does not run.
@@ -155,6 +157,7 @@ impl Desktop {
             taken: Cell::default(),
             gray: Cell::default(),
             open_apps: RefCell::default(),
+            tip: RefCell::default(),
             chooses: Cell::default(),
             taskbar: RefCell::default(),
             notes: RefCell::default(),

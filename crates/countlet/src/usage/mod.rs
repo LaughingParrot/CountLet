@@ -67,6 +67,8 @@ pub enum Report {
     Covers(Vec<(Cover, isize)>),
     /// Today's time for each limit that was asked for, in milliseconds.
     Spent(Vec<i64>),
+    /// Today's time in all apps, and in so many milliseconds each the next break and the end of the focus.
+    Glance { today: Option<i64>, rest: Option<i64>, focus: Option<i64> },
     /// The last nights, the oldest first.
     Nights(Vec<NightReport>),
     /// Whether the user corrected any night.
@@ -89,6 +91,8 @@ pub enum Ask {
     Sites,
     Has(Details),
     Spent(Vec<Limit>),
+    /// For the tray icon.
+    Glance,
     Focus,
     Nights(Schedule),
     /// The date of a night such as 20261223, and when the user slept, or nothing for the estimate.

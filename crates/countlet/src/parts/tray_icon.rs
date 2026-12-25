@@ -9,6 +9,8 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 pub struct TrayIcon {
     icon: RefCell<Option<Tray>>,
     pub clicked: Signal,
+    /// The mouse points at it.
+    pub pointed: Signal,
 }
 
 impl TrayIcon {
@@ -42,6 +44,7 @@ impl TrayIcon {
     }
 
     pub fn set_tip(&self, text: &str) {
+        pretend!(also |d| d.tip.replace(text.into()));
         if let Some(t) = self.icon.borrow().as_ref() {
             t.set_tip(text.into());
         }

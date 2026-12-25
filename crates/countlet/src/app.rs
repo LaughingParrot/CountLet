@@ -3,6 +3,7 @@
 use crate::{
     announcer::Announcer,
     browsers::BrowserWatch,
+    glance::TrayTip,
     gray::GrayScreen,
     pages::{
         addresses::AddressesPage, alerts::AlertsPage, care::CarePage, clicks::ClicksPage, clip::Clip, data::DataPage, dialogs::Dialogs,
@@ -46,6 +47,7 @@ pub struct App {
     hand: Rc<Hand>,
     shortcuts: Rc<Shortcuts>,
     tray: Rc<TrayIcon>,
+    tip: Rc<TrayTip>,
     views: Rc<Views>,
     announcer: Rc<Announcer>,
     tracking: Rc<Tracking>,
@@ -82,7 +84,8 @@ impl App {
 
         // Usage tracking, and what comes from it.
         let beside = usage_path.clone();
-        let tracking = Tracking::new(usage_path, saved.clone(), tray.clone(), speaker.clone());
+        let tracking = Tracking::new(usage_path, saved.clone(), speaker.clone());
+        let tip = TrayTip::new(saved.clone(), timing.clone(), tracking.clone(), tray.clone());
         let rest = Rest::new(stage.clone(), announcer.clone(), tracking.clone());
         let gray = GrayScreen::new(saved.clone());
         let reminders =
@@ -168,6 +171,7 @@ impl App {
             hand,
             shortcuts,
             tray,
+            tip,
             views,
             announcer,
             tracking,
@@ -305,6 +309,7 @@ impl App {
         match n {
             News::Hotkey(id) => self.shortcut(id),
             News::TrayRightClick => self.dialogs.open_menu(),
+            News::TrayPointed => self.tray.pointed.send(()),
             News::Overdue => self.timing.refresh(),
             News::OpenedAgain => match self.views.settings_in_view() {
                 Some(h) => window::focus(h),
@@ -361,6 +366,9 @@ impl App {
         if self.reminders.take(r) {
             return;
         }
+        if matches!(r, Report::Glance { .. }) {
+            return self.tip.take(r);
+        }
         self.browsers.take(r);
         self.updates.take(r);
         self.tracking.known.take(r);
@@ -412,7 +420,7 @@ mod tests {
         &["parts"],
         &["timing.rs"],
         &["widget", "announcer.rs"],
-        &["tracking.rs", "reminders.rs", "rest.rs", "gray.rs", "browsers.rs", "updates.rs"],
+        &["tracking.rs", "glance.rs", "reminders.rs", "rest.rs", "gray.rs", "browsers.rs", "updates.rs"],
         &["pages"],
     ];
 

@@ -430,6 +430,14 @@ impl Care {
         }
     }
 
+    /// In so many milliseconds the next break reminder is due, if nothing comes between.
+    pub fn next_break(&mut self, up: i64) -> Option<i64> {
+        match self.breaks.when(up) {
+            When::In(ms) if self.front.is_some() => Some(ms),
+            _ => None,
+        }
+    }
+
     pub fn reply(&mut self, r: &Reply, up: i64) {
         match r {
             Reply::More { site, name } => self.move_limit(*site, name, self.total(*site, name, up) + MORE),

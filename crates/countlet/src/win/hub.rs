@@ -25,6 +25,8 @@ pub enum News {
     Overdue,
     /// A right click on the tray icon.
     TrayRightClick,
+    /// The mouse points at the tray icon.
+    TrayPointed,
     /// Someone opened CountLet again.
     OpenedAgain,
     /// A key pressed while recording a shortcut.

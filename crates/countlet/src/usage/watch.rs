@@ -64,6 +64,8 @@ pub const NOT_SAVED: &str = "Couldn't save your usage. CountLet will try again."
 pub const NEWER: &str = "A newer version of CountLet created this usage data. Update CountLet to continue recording.";
 pub const NOT_STARTED: &str = "Couldn't start usage tracking.";
 
+const NO_GLANCE: Report = Report::Glance { today: None, rest: None, focus: None };
+
 const CLASS: PCWSTR = link::TRACKER;
 const DAY: i64 = 86_400_000;
 
@@ -964,11 +966,29 @@ impl<T: Fn(Report)> Thread<T> {
         }
     }
 
+    fn glance(&mut self) -> Report {
+        self.attend();
+        let settings = self.watcher.settings().clone();
+        let today = self.recent(Reach::Today).map(|mut rows| {
+            rows.hide(&settings);
+            let days = Reach::Today.days();
+            report::clip(&mut rows.spans, &mut rows.stays, days[0], days[1]);
+            rows.spans.iter().filter(|s| s.app.is_some()).map(|s| s.stop - s.start).sum()
+        });
+        let up = now().at.up;
+        let rest = if self.health.is_active() { self.care.next_break(up) } else { None };
+        Report::Glance { today, rest, focus: self.focus.as_mut().map(|(f, _)| f.going(up).left) }
+    }
+
     fn answer(&mut self, a: Ask) {
         if let Ask::Spent(limits) = &a {
             self.attend();
             let up = now().at.up;
             return (self.tell)(Report::Spent(limits.iter().map(|l| self.care.spent(l, up)).collect()));
+        }
+        if a == Ask::Glance {
+            let glance = self.glance();
+            return (self.tell)(glance);
         }
         if a == Ask::Focus {
             self.attend();
@@ -1051,6 +1071,7 @@ fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
             return Ok(Report::Has(d, has));
         }
         Ask::Spent(limits) => return Ok(Report::Spent(vec![0; limits.len()])),
+        Ask::Glance => return Ok(NO_GLANCE),
         Ask::Focus => return Ok(Report::Focus(None)),
         Ask::Nights(plan) => return Ok(Report::Nights(last_nights(store, &plan)?)),
         Ask::CorrectNight(day, times, plan) => {
@@ -1104,6 +1125,7 @@ pub fn answer_alone(path: &Path, a: Ask) -> Report {
         Ask::Sites => Report::Sites(Vec::new()),
         Ask::Has(d) => Report::Has(d.clone(), false),
         Ask::Spent(limits) => Report::Spent(vec![0; limits.len()]),
+        Ask::Glance => NO_GLANCE,
         Ask::Focus => Report::Focus(None),
         Ask::Nights(_) | Ask::CorrectNight(..) => Report::Nights(Vec::new()),
         Ask::HasNights => Report::HasNights(false),

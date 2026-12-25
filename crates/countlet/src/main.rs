@@ -8,6 +8,7 @@ mod announcer;
 mod app;
 mod browsers;
 mod diag;
+mod glance;
 mod gray;
 mod lists;
 mod pages;

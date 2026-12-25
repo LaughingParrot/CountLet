@@ -2,7 +2,7 @@
 
 use crate::{
     diag,
-    parts::{message::Speaker, saved::Saved, tray_icon::TrayIcon},
+    parts::{message::Speaker, saved::Saved},
     signal::Me,
     usage::{figures::Reach, store::KnownApp, AppRow, Ask, Report, Usage},
     win::{clock, hub::{self, News}, link},
@@ -97,7 +97,6 @@ pub struct Tracking {
     pub known: Known,
     usage: RefCell<Usage<fn(Report)>>,
     saved: Rc<Saved>,
-    tray: Rc<TrayIcon>,
     speaker: Rc<dyn Speaker>,
     /// Runs when a pause may be over.
     pause_end: Timer,
@@ -106,14 +105,13 @@ pub struct Tracking {
 }
 
 impl Tracking {
-    pub fn new(path: PathBuf, saved: Rc<Saved>, tray: Rc<TrayIcon>, speaker: Rc<dyn Speaker>) -> Rc<Self> {
+    pub fn new(path: PathBuf, saved: Rc<Saved>, speaker: Rc<dyn Speaker>) -> Rc<Self> {
         let usage = Usage::new(path, (|r| hub::tell(News::Usage(r))) as fn(Report));
         Rc::new_cyclic(|me| Tracking {
             me: Me::new(me),
             known: Known::default(),
             usage: usage.into(),
             saved,
-            tray,
             speaker,
             pause_end: Timer::default(),
             linked: Cell::new(None),
@@ -141,21 +139,15 @@ impl Tracking {
     /// Makes the recording follow the settings.
     pub fn sync(&self) {
         let now = clock::utc();
-        let (u, health, frozen, next) = {
+        let (u, health, next) = {
             let mut s = self.saved.settings().borrow_mut();
             forget_ended(&mut s, now);
             let (u, health) = s.to_watch(now);
             let next = next_of([u.paused_until.filter(|_| u.on), s.health.paused_until, s.frozen_until], now);
-            (u, health, s.is_frozen(now), next)
+            (u, health, next)
         };
         self.usage.borrow_mut().set(&u, now);
         self.usage.borrow().care(&health);
-        self.tray.set_tip(match (u.on, u.is_paused(now)) {
-            _ if frozen => "CountLet: frozen",
-            (false, _) => "CountLet",
-            (true, true) => "CountLet: usage tracking paused",
-            (true, false) => "CountLet: tracking usage",
-        });
         self.link_browsers(u.needs_browsers());
         match next {
             Some(until) => {

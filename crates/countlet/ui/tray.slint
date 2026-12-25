@@ -13,7 +13,7 @@ export component Tray inherits SystemTrayIcon {
         : size <= 20 ? @image-url("../assets/tray-20.png")
         : size <= 24 ? @image-url("../assets/tray-24.png")
         : size <= 28 ? @image-url("../assets/tray-28.png") : @image-url("../assets/tray-32.png");
-    in property <string> tip: "CountLet";
+    in property <string> tip: "Count what matters";
     tooltip: tip;
     clicked => { open(); }
     Menu {
