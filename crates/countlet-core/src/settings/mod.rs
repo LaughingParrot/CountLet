@@ -9,12 +9,14 @@ use std::{collections::BTreeMap, fs, io, path::Path, thread, time::Duration};
 pub mod calls;
 mod commands;
 mod health;
+mod pause;
 mod places;
 mod usage;
 
 pub(crate) use commands::second_shortcuts;
 pub use commands::{Command, Recorded};
-pub use health::{HealthSettings, Limit, SleepSettings};
+pub use health::{HealthSettings, Limit, Quiet, SleepSettings};
+pub use pause::Pause;
 pub use places::{AwaySettings, Place, SnapSettings, WhenFloating, WhenFull};
 pub use usage::{AiSettings, Keep, MAX_AWAY_MINS, MAX_KEEP, Unit, UsageSettings};
 
@@ -74,6 +76,14 @@ pub struct UpdateSettings {
     pub skip: Option<String>,
 }
 
+/// Whether the user's time is counted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tracks {
+    On,
+    /// Until then, or until the user turns it on.
+    Off(Option<Pause>),
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -113,8 +123,8 @@ pub struct Settings {
     pub seat_in_settings: Option<u8>,
     /// The size of the settings window, before display scaling. Nothing if the user never changed it.
     pub window: Option<(u16, u16)>,
-    /// Everything but the timer rests until then. UTC in milliseconds.
-    pub frozen_until: Option<i64>,
+    /// Everything rests, the timer as well.
+    pub frozen_until: Option<Pause>,
     pub diagnostics: Diagnostics,
     pub updates: UpdateSettings,
 }
@@ -207,9 +217,6 @@ impl Settings {
         s.health.repair();
         s.focus.repair();
         s.seat_in_settings = s.seat_in_settings.map(|n| n.min(100));
-        // Without tracking, nothing knows how long an app was used.
-        s.health.on &= s.usage.on;
-        s.health.sleep.on &= s.usage.on;
         Some(s)
     }
 
@@ -220,15 +227,63 @@ impl Settings {
     }
 
     pub fn is_frozen(&self, wall: i64) -> bool {
-        self.frozen_until.is_some_and(|until| wall < until)
+        self.frozen_until.is_some_and(|p| p.lasts(wall))
+    }
+
+    /// CountLet has started. What was to last until then ends, unless it was only an update that closed it.
+    /// Whether something has ended.
+    pub fn restarted(&mut self) -> bool {
+        let mut ended = false;
+        if self.updates.installing.is_none() {
+            for p in [&mut self.frozen_until, &mut self.health.paused_until] {
+                ended |= p.take_if(|p| *p == Pause::Restart).is_some();
+            }
+        }
+        ended
+    }
+
+    /// Pauses that are over leave nothing behind.
+    pub fn forget_ended(&mut self, wall: i64) {
+        self.usage.paused_until = self.usage.paused_until.filter(|t| wall < *t);
+        for p in [&mut self.frozen_until, &mut self.health.paused_until] {
+            *p = p.filter(|p| p.lasts(wall));
+        }
+    }
+
+    /// When the next pause ends that a clock can tell.
+    pub fn next_end(&self, wall: i64) -> Option<i64> {
+        let ends = [self.frozen_until, self.health.paused_until].map(|p| p.map(Pause::end));
+        let usage = self.usage.paused_until.filter(|_| self.usage.on);
+        ends.into_iter().chain([usage]).flatten().filter(|t| *t > wall && *t < i64::MAX).min()
+    }
+
+    /// Whether the user's time is counted. Freezing is told elsewhere.
+    pub fn tracks(&self, wall: i64) -> Tracks {
+        let h = &self.health;
+        match self.usage.paused_until.filter(|t| wall < *t) {
+            _ if !self.usage.on => Tracks::Off(None),
+            Some(end) => Tracks::Off(Some(Pause::Until(end))),
+            None if h.is_paused(wall) && h.stops_tracking && !h.tracks_anyway => Tracks::Off(h.paused_until),
+            None => Tracks::On,
+        }
+    }
+
+    /// The reminders and limits work. They need usage tracking, whatever the user chose for themselves.
+    pub fn reminds(&self) -> bool {
+        self.usage.on && self.health.on
+    }
+
+    /// The same for the sleep schedule.
+    pub fn sleeps(&self) -> bool {
+        self.usage.on && self.health.sleep.on
     }
 
     /// What the thread that watches the user's time has to follow now. While CountLet is frozen, nothing is watched.
     pub fn to_watch(&self, wall: i64) -> (UsageSettings, HealthSettings) {
         let (mut usage, mut health) = (self.usage.clone(), self.health.clone());
-        if self.is_frozen(wall) {
-            usage.paused_until = usage.paused_until.max(self.frozen_until);
-        }
+        let ends = [self.frozen_until, if let Tracks::Off(p) = self.tracks(wall) { p } else { None }];
+        usage.paused_until = ends.into_iter().flatten().map(Pause::end).chain(usage.paused_until).max();
+        (health.on, health.sleep.on) = (self.reminds(), self.sleeps());
         health.passes = self.alerts.in_quiet();
         health.no_limit_notices = !self.has_alert(Alert::Limit);
         (usage, health)

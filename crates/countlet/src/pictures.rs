@@ -798,7 +798,7 @@ fn typing_starts_at_once() {
     s.set_page(PageName::Tracking);
     draw();
     paper.dispatch_event(WindowEvent::PointerScrolled { position: LogicalPosition::new(500.0, 400.0), delta_x: 0.0, delta_y: -200.0 });
-    c.click(780.0, 524.0);
+    c.click(780.0, 461.0);
     draw();
     typed("ab*");
     assert_eq!(*seen.borrow(), "ab*|");

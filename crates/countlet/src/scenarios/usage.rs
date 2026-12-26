@@ -104,34 +104,22 @@ scenario!(recording_starts_only_when_it_is_wanted, |d| {
     d.live(|l| l.invoke_set_usage(true));
 });
 
-scenario!(a_pause_ends_by_itself, |d| {
+scenario!(a_pause_from_an_earlier_version_ends_at_its_time, |d| {
     d.use_real_clock();
+    d.close();
+    d.prepare(|s| (s.usage.on, s.usage.paused_until) = (true, Some(crate::win::clock::utc() + HOUR.as_millis() as i64)));
+    d.open();
     d.open_settings();
-    d.live(|l| l.invoke_set_usage(true));
-    d.live(|l| l.invoke_pause_usage(1));
-    assert!(!d.live(|l| l.get_usage_paused()).is_empty());
+    assert!(d.live(|l| l.get_usage_off()).starts_with("Tracking off until "));
     d.run(59 * MINUTE);
     assert!(d.kept().usage.paused_until.is_some());
     d.run(2 * MINUTE);
-    assert_eq!((d.kept().usage.paused_until, d.live(|l| l.get_usage_paused())), (None, "".into()));
-    d.live(|l| l.invoke_pause_usage(2));
+    assert_eq!((d.kept().usage.paused_until, d.live(|l| l.get_usage_off())), (None, "".into()));
+    d.live(|l| l.invoke_freeze(1));
     // The user puts the clock two days ahead.
     d.win.wall.set(d.win.wall.get() + 2 * DAY);
     d.run(61 * SECOND);
-    assert_eq!(d.kept().usage.paused_until, None);
-    d.live(|l| l.invoke_pause_usage(1));
-    d.live(|l| l.invoke_pause_usage(0));
-    assert!(d.kept().usage.on && d.kept().usage.paused_until.is_none());
-});
-
-scenario!(turning_usage_off_turns_health_off, closed |d| {
-    d.prepare(|s| (s.usage.on, s.health.on, s.health.sleep.on) = (true, true, true));
-    d.open();
-    d.open_settings();
-    d.live(|l| l.invoke_set_usage(false));
-    let s = d.kept();
-    assert_eq!((s.usage.on, s.health.on, s.health.sleep.on), (false, false, false));
-    assert_eq!(d.live(|l| (l.get_care_on(), l.get_sleep_on())), (false, false));
+    assert_eq!(d.kept().frozen_until, None);
 });
 
 /// The hidden window of the thread that records in this process.
@@ -386,18 +374,15 @@ scenario!(the_figures_follow_while_they_are_in_view, closed |d| {
 scenario!(a_pause_of_any_length, |d| {
     d.use_real_clock();
     d.open_settings();
-    d.live(|l| l.invoke_set_usage(true));
-    d.live(|l| l.invoke_pause_usage_for(0, 0));
-    assert_eq!(d.kept().usage.paused_until, None, "no time, no pause");
+    d.live(|l| l.invoke_pause_care_for(0, 0));
+    assert_eq!(d.kept().health.paused_until, None, "no time, no pause");
     assert!(d.live(|l| l.invoke_pause_end(3, 20)).starts_with("Until "));
-    d.live(|l| l.invoke_pause_usage_for(3, 20));
-    assert!(d.live(|l| l.get_usage_paused()).starts_with("Paused until "));
+    d.live(|l| l.invoke_pause_care_for(3, 20));
+    assert!(d.live(|l| l.get_care_paused()).starts_with("Until "));
     d.run(3 * HOUR + 19 * MINUTE);
-    assert!(d.kept().usage.paused_until.is_some());
+    assert!(d.kept().health.paused_until.is_some());
     d.run(2 * MINUTE);
-    assert_eq!(d.kept().usage.paused_until, None);
-    d.live(|l| l.invoke_pause_care_for(0, 5));
-    assert!(d.live(|l| l.get_care_paused()).starts_with("Paused until "));
+    assert_eq!(d.kept().health.paused_until, None);
     d.draw();
 });
 
@@ -743,14 +728,14 @@ impl Desk {
 }
 
 scenario!(the_tray_icon_tells_the_day_when_the_mouse_points_at_it, |d| {
-    use countlet_core::glance::MOTTO;
+    const OFF: &str = "Tracking off";
     let tip = || d.win.tip.borrow().clone();
-    assert_eq!(tip(), MOTTO);
+    assert_eq!(tip(), OFF);
     d.app().timing.start_or_pause();
     d.settle();
-    assert_eq!(tip(), MOTTO, "nobody looks");
+    assert_eq!(tip(), OFF, "nobody looks");
     d.news(News::TrayPointed);
-    assert!(tip().starts_with("Next: timer ends in "), "{}", tip());
+    assert!(tip().starts_with("Tracking off\nNext: timer ends in "), "{}", tip());
     seed(d, &[("editor", 0, 0, None)]);
     d.open_settings();
     d.live(|l| l.invoke_set_usage(true));
@@ -758,7 +743,10 @@ scenario!(the_tray_icon_tells_the_day_when_the_mouse_points_at_it, |d| {
         d.news(News::TrayPointed);
         tip().contains(" today\nNext: timer ends in ")
     });
-    d.live(|l| l.invoke_pause_usage(1));
+    d.live(|l| l.invoke_set_usage(false));
     d.news(News::TrayPointed);
-    d.until("the pause is told", || tip().starts_with("Usage tracking paused\n"));
+    d.until("it is told", || tip().starts_with("Tracking off\nNext: timer ends in "));
+    d.live(|l| l.invoke_freeze(2));
+    d.news(News::TrayPointed);
+    assert_eq!(tip(), "Frozen until restart");
 });

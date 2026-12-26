@@ -359,6 +359,7 @@ scenario!(a_short_drag_does_not_click, |d| {
 
 scenario!(the_status_names_the_length_that_was_set, |d| {
     d.open_settings();
+    d.live(|l| l.invoke_set_usage(true));
     d.live(|l| l.invoke_toggle_run());
     assert_eq!(d.live(|l| l.get_detail()), "Timer, set to 25 minutes. Ends at 10:25 AM");
     d.live(|l| l.invoke_stop());
@@ -434,6 +435,7 @@ scenario!(the_icon_follows_the_keys_that_are_held, |d| {
 scenario!(ctrl_and_shift_open_the_quick_panel_and_close_it, |d| {
     d.click(BOTH);
     assert!(d.app().views.panel.borrow().is_some());
+    d.live(|l| l.invoke_set_usage(true));
     d.live(|l| l.invoke_toggle_run());
     d.run(MINUTE);
     assert_eq!(d.live(|l| (l.get_title(), l.get_detail(), l.get_left())),

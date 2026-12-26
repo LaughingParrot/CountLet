@@ -31,9 +31,12 @@ impl Coming {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Glance {
-    pub frozen: bool,
-    /// Usage tracking is paused.
-    pub paused: bool,
+    /// "until restart", if CountLet is frozen.
+    pub frozen: Option<String>,
+    /// Do not disturb is on for the whole computer.
+    pub quiet: bool,
+    /// "Tracking off", if it is.
+    pub tracking: String,
     /// The time in all apps today, if it is known.
     pub today: Option<i64>,
     /// What lies ahead, in so many milliseconds each.
@@ -43,16 +46,21 @@ pub struct Glance {
 impl Glance {
     /// Never a name of an app or a website, because anybody may look at the screen.
     pub fn text(&self) -> String {
-        if self.frozen {
-            return "Frozen".into();
+        if let Some(until) = &self.frozen {
+            return format!("Frozen {until}");
         }
+        let off = !self.tracking.is_empty();
         let day = match self.today {
-            _ if self.paused => Some("Usage tracking paused".into()),
+            _ if off && self.quiet => Some(format!("Do not disturb\n{}", self.tracking)),
+            _ if off => Some(self.tracking.clone()),
             Some(ms) if ms < MINUTE => Some("Under a minute today".into()),
             Some(ms) => Some(format!("{} today", length(ms))),
             None => None,
         };
-        let matters = |(what, ms): &&(Coming, i64)| *ms > 0 && (*what != Coming::Bedtime || *ms <= EVENING);
+        // Without tracking, nothing but the timer comes.
+        let matters = |(what, ms): &&(Coming, i64)| {
+            *ms > 0 && (*what == Coming::TimerEnd || !off) && (*what != Coming::Bedtime || *ms <= EVENING)
+        };
         let next = self.coming.iter().filter(matters).min_by_key(|(_, ms)| *ms).map(|(what, ms)| what.text(*ms));
         let lines: Vec<_> = day.into_iter().chain(next).collect();
         if lines.is_empty() { MOTTO.into() } else { lines.join("\n") }
@@ -80,9 +88,13 @@ mod tests {
         let coming = vec![(Coming::TimerEnd, 5 * MINUTE)];
         let off = Glance { coming: coming.clone(), ..Default::default() };
         assert_eq!((Glance::default().text().as_str(), off.text().as_str()), (MOTTO, "Next: timer ends in 5 min"));
-        let paused = Glance { paused: true, today: Some(MINUTE), ..off };
-        assert_eq!(paused.text(), "Usage tracking paused\nNext: timer ends in 5 min");
-        assert_eq!(Glance { frozen: true, ..paused }.text(), "Frozen");
+        let mut none = Glance { tracking: "Tracking off".into(), today: Some(MINUTE), ..off };
+        assert_eq!(none.text(), "Tracking off\nNext: timer ends in 5 min");
+        none.coming = vec![(Coming::Break, MINUTE), (Coming::Bedtime, MINUTE), (Coming::FocusEnd, MINUTE)];
+        assert_eq!(none.text(), "Tracking off");
+        none.quiet = true;
+        assert_eq!(none.text(), "Do not disturb\nTracking off");
+        assert_eq!(Glance { frozen: Some("until restart".into()), ..none }.text(), "Frozen until restart");
     }
 
     /// Windows shows no more than 127 characters.

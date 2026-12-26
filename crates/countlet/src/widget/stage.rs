@@ -144,11 +144,10 @@ impl Stage {
         self.hidden.get()
     }
 
-    /// The user does not want it on the screen at all, or it has nothing to do while CountLet is frozen.
+    /// The user does not want it on the screen at all, or CountLet is frozen.
     pub fn is_off(&self) -> bool {
         let s = self.saved.settings().borrow();
-        let works = || matches!(self.timing.state(), State::Running | State::Paused | State::TimeUp);
-        !s.ticklet || s.is_frozen(clock::utc()) && !works()
+        !s.ticklet || s.is_frozen(clock::utc())
     }
 
     /// CountLet's own windows are no reason to hide: the widget stays as it is beside and above them.

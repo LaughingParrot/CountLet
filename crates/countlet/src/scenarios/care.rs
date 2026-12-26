@@ -69,21 +69,20 @@ fn is_free(d: &Desk) -> bool {
 
 // ---- The page ----
 
-scenario!(reminders_need_usage_tracking_and_ask_for_it, |d| {
+scenario!(turning_tracking_on_brings_reminders_and_sleep_back, closed |d| {
+    d.prepare(|s| (s.usage.on, s.health.on, s.health.sleep.on) = (true, true, true));
+    d.open();
     d.open_settings();
-    assert!(d.live(|l| l.get_care_state()).starts_with("Off. Usage tracking"));
-    d.live(|l| l.invoke_set_care(true));
-    assert_eq!(d.question(), "Turn on usage tracking too?");
-    d.answer(0);
+    let health = |d: &Desk| d.app().saved.settings().borrow().to_watch(clock::utc()).1;
+    assert!(health(d).on && health(d).sleep.on);
+    d.live(|l| l.invoke_set_usage(false));
     let s = d.kept();
-    assert!(!s.health.on && !s.usage.on);
-    d.live(|l| l.invoke_set_care(true));
-    d.answer(1);
-    let s = d.kept();
-    assert!(s.health.on && s.usage.on);
-    d.live(|l| l.invoke_pause_usage(1));
-    assert_eq!(d.live(|l| l.get_care_state()), "Paused together with usage tracking");
-    d.live(|l| l.invoke_pause_usage(0));
+    assert!(s.health.on && s.health.sleep.on, "the user's choice stays");
+    assert!(!health(d).on && !health(d).sleep.on && !s.reminds() && !s.sleeps(), "but nothing of it happens");
+    assert_eq!(d.live(|l| (l.get_usage_on(), l.get_usage_off())), (false, "Tracking off".into()));
+    d.live(|l| l.invoke_set_usage(true));
+    assert!(health(d).on && health(d).sleep.on);
+    d.live(|l| l.invoke_look_at_care());
     d.win.notes_blocked.set(true);
     d.live(|l| l.invoke_look_at_care());
     d.until("it is said", || d.live(|l| l.get_care_state()) == "Notifications for CountLet are turned off in Windows");
@@ -137,6 +136,46 @@ scenario!(reminders_pause_until_the_time_is_over, closed |d| {
     d.run(HOUR + MINUTE);
     d.live(|l| l.invoke_look_at_care());
     assert_eq!((d.kept().health.paused_until, d.live(|l| l.get_care_paused())), (None, "".into()));
+});
+
+scenario!(do_not_disturb_brings_tracking_back, closed |d| {
+    d.prepare(|s| (s.usage.on, s.health.stops_tracking) = (true, true));
+    d.open();
+    d.open_settings();
+    let off = |d: &Desk| (d.live(|l| l.get_usage_off().to_string()), d.app().tracking.is_running());
+    assert_eq!(off(d), (String::new(), true));
+    d.live(|l| l.invoke_pause_care(1));
+    assert_eq!(off(d), ("Tracking off until 11:00 AM".into(), false));
+    d.run(HOUR + MINUTE);
+    assert_eq!(off(d), (String::new(), true));
+    // The user can have it back earlier, and only until the next time.
+    d.live(|l| l.invoke_pause_care(2));
+    assert_eq!(off(d), ("Tracking off until restart".into(), false));
+    d.live(|l| l.invoke_set_usage(true));
+    assert_eq!((off(d), d.live(|l| l.get_care_paused())), ((String::new(), true), "Until restart".into()));
+    d.live(|l| l.invoke_pause_care(0));
+    d.live(|l| l.invoke_pause_care(3));
+    assert!(!off(d).1);
+    d.live(|l| l.invoke_set_stops_tracking(false));
+    assert!(off(d).1);
+});
+
+scenario!(do_not_disturb_has_three_states, |d| {
+    use countlet_core::settings::Quiet;
+    d.open_settings();
+    let quiet = |d: &Desk| d.app().saved.settings().borrow().health.quiet(clock::utc());
+    let held = |d: &Desk| d.app().announcer.is_held(Alert::Break);
+    assert_eq!((quiet(d), held(d)), (Quiet::Places, false));
+    d.win.in_game.set(true);
+    assert!(held(d));
+    d.live(|l| l.invoke_turn_quiet());
+    assert_eq!((quiet(d), held(d)), (Quiet::Off, false), "off means off, also in a game");
+    d.live(|l| l.invoke_pause_care(1));
+    assert_eq!((quiet(d), held(d)), (Quiet::Everywhere, true));
+    d.live(|l| l.invoke_turn_quiet());
+    assert_eq!(quiet(d), Quiet::Off, "as it was before");
+    d.live(|l| l.invoke_turn_quiet());
+    assert_eq!((quiet(d), held(d)), (Quiet::Places, true));
 });
 
 scenario!(limits_are_added_changed_and_removed, closed |d| {
@@ -406,8 +445,8 @@ scenario!(the_covered_app_is_moved_minimised_or_gone, |d| {
 scenario!(a_sleep_schedule, |d| {
     d.use_real_clock();
     d.open_settings();
+    d.live(|l| l.invoke_set_usage(true));
     d.live(|l| l.invoke_set_sleep(true));
-    d.answer(1);
     d.until("the nights are there", || d.live(|l| l.get_nights()).row_count() == 7);
     d.live(|l| l.invoke_choose_bed(92));
     d.live(|l| l.invoke_choose_wake(24));

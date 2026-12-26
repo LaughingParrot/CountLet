@@ -96,7 +96,7 @@ fn each_alert_has_one_switch() {
 
 #[test]
 fn frozen_means_that_nothing_is_watched_for_the_longer_time() {
-    let mut s = Settings { frozen_until: Some(100), ..Default::default() };
+    let mut s = Settings { frozen_until: Some(Pause::Until(100)), ..Default::default() };
     s.usage.on = true;
     let runs = |s: &Settings, at| s.to_watch(at).0.runs_at(at);
     assert!(!runs(&s, 99) && runs(&s, 100) && s.usage.runs_at(99), "the settings themselves stay as they are");
@@ -106,6 +106,66 @@ fn frozen_means_that_nothing_is_watched_for_the_longer_time() {
     assert_eq!((h.passes, h.no_limit_notices), ([Alert::TimeUp, Alert::Interval].into(), false));
     s.turn_alert(Alert::Limit, false);
     assert!(s.to_watch(0).1.no_limit_notices);
+}
+
+#[test]
+fn restart_ends_only_what_waits_for_it() {
+    let with = |p| {
+        let mut s = Settings { frozen_until: Some(p), ..Default::default() };
+        s.health.pause(Some(p));
+        s
+    };
+    let both = |s: &Settings| (s.frozen_until, s.health.paused_until);
+    let until = Some(Pause::Until(100));
+    let (mut a, mut b) = (with(Pause::Restart), with(Pause::Until(100)));
+    a.forget_ended(i64::MAX - 1);
+    assert_eq!((both(&a), a.next_end(0), b.next_end(0)), ((Some(Pause::Restart), Some(Pause::Restart)), None, Some(100)));
+    a.restarted();
+    b.restarted();
+    assert_eq!((both(&a), both(&b)), ((None, None), (until, until)));
+    // An update closes CountLet and opens it again.
+    let mut c = with(Pause::Restart);
+    c.updates.installing = Some("9.9.9".into());
+    c.restarted();
+    assert!(c.is_frozen(5) && c.health.is_paused(5));
+}
+
+#[test]
+fn do_not_disturb_takes_tracking_along_only_if_wanted() {
+    let mut s = Settings::default();
+    assert_eq!(s.tracks(0), Tracks::Off(None));
+    s.usage.on = true;
+    s.health.pause(Some(Pause::Until(100)));
+    assert_eq!(s.tracks(0), Tracks::On, "tracking goes on by default");
+    s.health.stops_tracking = true;
+    assert_eq!((s.tracks(0), s.tracks(100)), (Tracks::Off(Some(Pause::Until(100))), Tracks::On));
+    assert!(!s.to_watch(0).0.runs_at(0) && s.to_watch(100).0.runs_at(100));
+    s.health.tracks_anyway = true;
+    assert!(s.to_watch(0).0.runs_at(0) && s.health.is_paused(0));
+    s.health.pause(Some(Pause::Restart));
+    assert_eq!(s.tracks(i64::MAX - 1), Tracks::Off(Some(Pause::Restart)));
+    // Places alone never do that.
+    s.health.pause(None);
+    assert_eq!((s.health.quiet(0), s.tracks(0)), (Quiet::Places, Tracks::On));
+}
+
+#[test]
+fn without_tracking_nothing_reminds_but_the_choice_stays() {
+    let mut s = Settings::default();
+    (s.health.on, s.health.sleep.on) = (true, true);
+    let h = s.to_watch(0).1;
+    assert!(!h.is_active() && !s.reminds() && !s.sleeps() && s.health.on);
+    s.usage.on = true;
+    assert!(s.to_watch(0).1.is_active() && s.reminds() && s.sleeps());
+}
+
+#[test]
+fn everywhere_goes_back_to_what_was_before() {
+    for (on, before) in [(true, Quiet::Places), (false, Quiet::Off)] {
+        let mut h = HealthSettings { quiet_on: on, ..Default::default() };
+        h.pause(Some(Pause::Until(100)));
+        assert_eq!((h.quiet(99), h.quiet(100), h.waits_for_calls()), (Quiet::Everywhere, before, on));
+    }
 }
 
 #[test]

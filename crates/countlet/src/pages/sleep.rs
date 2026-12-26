@@ -1,7 +1,6 @@
 //! The page for the sleep schedule and the last nights.
 
 use super::{
-    care::needs_tracking,
     questions::{Question, Questions},
     strings, Page, HOUR,
 };
@@ -140,12 +139,6 @@ impl SleepPage {
     }
 
     fn turn(&self, on: bool) {
-        if on && !self.tracking.is_on() {
-            return self.questions.ask(needs_tracking("The sleep schedule needs"), self.me.call(|p| {
-                p.tracking.change(|u| (u.on, u.paused_until) = (true, None));
-                p.turn(true);
-            }));
-        }
         self.tracking.change_care(|h| h.sleep.on = on);
         if on {
             self.look();

@@ -266,10 +266,13 @@ scenario!(each_alert_has_one_switch_wherever_it_is_shown, closed |d| {
 scenario!(an_alert_that_cannot_come_says_what_is_missing, |d| {
     d.open_settings();
     for (a, why) in [
+        (Alert::Break, "Turn on usage tracking first"),
+        (Alert::Focus, "Turn on usage tracking first"),
         (Alert::Break, "Turn on Health reminders first"),
         (Alert::Bedtime, "Turn on the sleep schedule first"),
         (Alert::Browser, "Turn on website tracking first"),
     ] {
+        d.live(|l| l.invoke_set_usage(!why.contains("usage")));
         let was = d.kept().has_alert(a);
         d.live(|l| l.invoke_turn_alert(place(a), !was));
         assert_eq!((d.said().as_str(), d.kept().has_alert(a)), (why, was));
@@ -470,7 +473,7 @@ scenario!(do_not_disturb_for_a_while, closed |d| {
         assert_eq!((d.live(|l| l.get_care_paused()), d.kept().health.paused_until), ("".into(), None), "by itself");
     }
     d.live(|l| l.invoke_pause_care_for(2, 30));
-    assert_eq!(d.live(|l| l.get_care_paused()), "Paused until 1:47 PM");
+    assert_eq!(d.live(|l| l.get_care_paused()), "Until 1:47 PM");
     d.live(|l| l.invoke_pause_care(0));
     assert_eq!(d.kept().health.paused_until, None);
 });

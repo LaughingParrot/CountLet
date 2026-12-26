@@ -97,7 +97,7 @@ pub fn serve(settings: &Path, data: &Path) {
     while let Some(line) = next_line(&mut from) {
         let answer = server.answer(&line, &mut |tool, given| {
             // The user can turn things off at any moment.
-            let said = answer(&Settings::peek(settings).usage, data, tool, given);
+            let said = answer(&watched(settings), data, tool, given);
             if said.is_ok() {
                 note_reading(data);
             }
@@ -113,8 +113,13 @@ pub fn serve(settings: &Path, data: &Path) {
 
 /// The same as text for the message box of a chat, under the same switches.
 pub fn for_chat(settings: &Path, data: &Path, ask: &chat::Ask) -> String {
-    let u = Settings::peek(settings).usage;
+    let u = watched(settings);
     chat::answer(if u.ai.on { chat_text(&u, data, ask) } else { Err(chat::Refused::Off) })
+}
+
+/// Usage tracking as it is now, and not only as it is set.
+fn watched(settings: &Path) -> UsageSettings {
+    Settings::peek(settings).to_watch(clock::utc()).0
 }
 
 fn chat_text(u: &UsageSettings, data: &Path, ask: &chat::Ask) -> Result<String, chat::Refused> {
@@ -191,11 +196,7 @@ fn answer(u: &UsageSettings, data: &Path, tool: &str, given: &Map<String, Value>
 
     let mut all = if is_summary { summary(&days, &rows, &u.pages) } else { timeline(from, to, rows, marks, u, offset, limit) };
     let kind = |on: bool| if on { "shared" } else { "not shared" };
-    let recording = match (u.on, u.is_paused(clock::utc())) {
-        (false, _) => "off",
-        (true, true) => "paused",
-        (true, false) => "on",
-    };
+    let recording = if u.runs_at(clock::utc()) { "on" } else { "off" };
     all["recording"] = recording.into();
     all["now"] = time_text(clock::utc()).into();
     all["first_day_with_data"] = first.map(day_text).into();

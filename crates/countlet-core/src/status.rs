@@ -4,6 +4,7 @@ use crate::{
     engine::{Mode, State, View},
     format::time_text,
     report::length,
+    settings::{Pause, Tracks},
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -12,33 +13,80 @@ pub struct Status {
     pub detail: String,
     /// "16:42 left" or the time of the stopwatch, for whoever shows no digits. Empty when nothing is under way.
     pub time: String,
+    /// What is not as usual: TickLet is hidden.
+    pub aside: &'static str,
+    /// "Tracking off", if it is.
+    pub tracking: String,
+}
+
+/// How things are around the timer.
+#[derive(Debug, Clone, Default)]
+pub struct Around {
+    /// TickLet is a disc, which has no digits.
+    pub disc: bool,
+    pub hidden: bool,
+    /// Do not disturb is on for the whole computer.
+    pub quiet: bool,
+    /// From `tracking_text`.
+    pub tracking: String,
+}
+
+/// "Tracking off", or until when. Nothing while it is on.
+pub fn tracking_text(t: Tracks, wall: i64, local_secs_of_day: u32) -> String {
+    match t {
+        Tracks::On => String::new(),
+        Tracks::Off(None) => "Tracking off".into(),
+        Tracks::Off(Some(p)) => format!("Tracking off {}", pause_text(p, wall, local_secs_of_day)),
+    }
+}
+
+/// "until 7:45 PM" or "until restart".
+pub fn pause_text(p: Pause, wall: i64, local_secs_of_day: u32) -> String {
+    match p {
+        Pause::Until(end) => until_text(end.saturating_sub(wall).max(0) as u64 / 1000, local_secs_of_day),
+        Pause::Restart => "until restart".into(),
+    }
 }
 
 /// What stands beside TickLet. The pill shows the time itself, so the title says it only beside the disc.
 /// `run_secs` is the length of the current run, or of the next one when ready, or the stopwatch's interval.
 /// `local_secs_of_day` is the clock on the wall, used only to say when the timer ends.
-pub fn status(v: &View, mode: Mode, run_secs: u32, local_secs_of_day: u32, disc: bool) -> Status {
+///
+/// The line below it gets shorter when there is more to say, so that nothing is cut.
+pub fn status(v: &View, mode: Mode, run_secs: u32, local_secs_of_day: u32, around: &Around) -> Status {
+    let words = around.disc || around.hidden;
+    let more = around.hidden || !around.tracking.is_empty();
     let time = time_text(v.secs);
     let time = if time.unit.is_empty() { time.digits } else { format!("{} {}", time.digits, time.unit) };
     let time = if mode == Mode::Timer { format!("{time} left") } else { time };
     let setup = match mode {
+        Mode::Timer if more => length_text(run_secs),
+        Mode::Stopwatch if more => format!("Alert {}", every_text(run_secs)),
         Mode::Timer => format!("Timer, set to {}", length_text(run_secs)),
         Mode::Stopwatch => format!("Stopwatch, alert {}", every_text(run_secs)),
     };
-    let going = |word: &str| if disc { time.clone() } else { word.to_owned() };
+    let going = |word: &str| if words { time.clone() } else { word.to_owned() };
     let (title, detail) = match v.state {
         State::Ready if v.final_time.is_some() => (going("Stopped"), "Stopwatch stopped".into()),
         State::Ready => ("Ready to start".into(), setup),
         State::Running if mode == Mode::Timer => {
             let end = clock_text(u64::from(local_secs_of_day) + v.secs);
-            (going("Running"), format!("{setup}. Ends at {end}"))
+            (going("Running"), if more { format!("Ends at {end}") } else { format!("{setup}. Ends at {end}") })
         }
         State::Running => (going("Running"), setup),
-        State::Paused => (going("Paused"), if disc { format!("{setup}, paused") } else { setup }),
+        State::Paused => (going("Paused"), if words { format!("{setup}, paused") } else { setup }),
         State::TimeUp => ("Time is up".into(), format!("{} finished", length_text(run_secs))),
     };
     let under_way = matches!(v.state, State::Running | State::Paused);
-    Status { title, detail, time: if under_way { time } else { String::new() } }
+    let rests = v.state == State::Ready && around.quiet && !around.tracking.is_empty();
+    let detail = if rests { "Do not disturb".into() } else { detail };
+    Status {
+        title,
+        detail,
+        time: if under_way { time } else { String::new() },
+        aside: if around.hidden { "TickLet hidden" } else { "" },
+        tracking: around.tracking.clone(),
+    }
 }
 
 /// "40 minutes", or "1:30:45" when it is not a round number.
@@ -96,11 +144,6 @@ pub fn recorded_text(ms: i64, visits: u32) -> String {
     }
 }
 
-/// `left` is the rest of the pause in seconds.
-pub fn paused_text(left: u64, local_secs_of_day: u32) -> String {
-    format!("Paused {}", until_text(left, local_secs_of_day))
-}
-
 /// "until 7:45 PM". `left` is in seconds, and at most a day.
 pub fn until_text(left: u64, local_secs_of_day: u32) -> String {
     let end = u64::from(local_secs_of_day) + left;
@@ -148,9 +191,9 @@ mod tests {
 
     #[test]
     fn how_long_the_pause_lasts() {
-        assert_eq!(paused_text(3600, 16 * 3600 + 29 * 60), "Paused until 5:29 PM");
-        assert_eq!(paused_text(3600, 23 * 3600), "Paused until tomorrow");
-        assert_eq!(paused_text(3590, 23 * 3600), "Paused until tomorrow");
+        assert_eq!(until_text(3600, 16 * 3600 + 29 * 60), "until 5:29 PM");
+        assert_eq!(until_text(3600, 23 * 3600), "until tomorrow");
+        assert_eq!(until_text(3590, 23 * 3600), "until tomorrow");
         assert_eq!(until_text(3 * 3600, 23 * 3600), "until 2:00 AM", "past midnight");
     }
 
@@ -162,10 +205,38 @@ mod tests {
 
     /// The title beside the pill, the one beside the disc, and the detail beside the pill.
     fn check(v: View, mode: Mode, run_secs: u32, clock: u32, want: [&str; 3]) {
-        let [pill, disc] = [false, true].map(|disc| status(&v, mode, run_secs, clock, disc));
+        let [pill, disc] = [false, true].map(|disc| status(&v, mode, run_secs, clock, &Around { disc, ..Default::default() }));
         assert_eq!([pill.title.as_str(), disc.title.as_str(), pill.detail.as_str()], want);
         let under_way = matches!(v.state, State::Running | State::Paused);
         assert_eq!(pill.time, if under_way { want[1] } else { "" }, "the menu shows only what is under way");
+    }
+
+    #[test]
+    fn tracking_off_is_said_beside_the_timer() {
+        let text = |t| tracking_text(t, 0, 16 * 3600);
+        assert_eq!(text(Tracks::On), "", "nothing is said while it is on");
+        assert_eq!(text(Tracks::Off(None)), "Tracking off");
+        assert_eq!(text(Tracks::Off(Some(Pause::Until(1_800_000)))), "Tracking off until 4:30 PM");
+        assert_eq!(text(Tracks::Off(Some(Pause::Restart))), "Tracking off until restart");
+        let off = Around { tracking: text(Tracks::Off(None)), ..Default::default() };
+        let of = |state, mode, around: &Around| {
+            let s = status(&view(state, 600), mode, 1500, NOON, around);
+            (s.title, s.detail, s.aside, s.tracking)
+        };
+        let want = |a: &str, b: &str, c, d: &str| (a.to_owned(), b.to_owned(), c, d.to_owned());
+        assert_eq!(of(State::Running, Mode::Timer, &off), want("Running", "Ends at 12:10 PM", "", "Tracking off"));
+        assert_eq!(of(State::Ready, Mode::Timer, &off), want("Ready to start", "25 minutes", "", "Tracking off"));
+        assert_eq!(of(State::Running, Mode::Stopwatch, &off), want("Running", "Alert every 25 minutes", "", "Tracking off"));
+        let quiet = Around { quiet: true, ..off };
+        assert_eq!(of(State::Ready, Mode::Timer, &quiet), want("Ready to start", "Do not disturb", "", "Tracking off"));
+        assert_eq!(of(State::Running, Mode::Timer, &quiet).1, "Ends at 12:10 PM");
+    }
+
+    #[test]
+    fn without_ticklet_the_title_says_the_time() {
+        let hidden = Around { hidden: true, ..Default::default() };
+        let s = status(&view(State::Running, 1040), Mode::Timer, 1500, NOON, &hidden);
+        assert_eq!((s.title.as_str(), s.detail.as_str(), s.aside), ("17:20 left", "Ends at 12:17 PM", "TickLet hidden"));
     }
 
     #[test]
@@ -182,7 +253,7 @@ mod tests {
     fn paused_timer() {
         let v = view(State::Paused, 1458);
         check(v, Mode::Timer, 2400, NOON, ["Paused", "24:18 left", "Timer, set to 40 minutes"]);
-        assert_eq!(status(&v, Mode::Timer, 2400, NOON, true).detail, "Timer, set to 40 minutes, paused");
+        assert_eq!(status(&v, Mode::Timer, 2400, NOON, &Around { disc: true, ..Default::default() }).detail, "Timer, set to 40 minutes, paused");
     }
 
     #[test]

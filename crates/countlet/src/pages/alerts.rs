@@ -56,6 +56,9 @@ fn note(a: Alert, s: &Settings) -> String {
 /// What must be turned on before this alert can come at all.
 fn missing(a: Alert, s: &Settings) -> Option<&'static str> {
     match a {
+        Alert::Break | Alert::Spent | Alert::Limit | Alert::Focus | Alert::Bedtime if !s.usage.on => {
+            Some("Turn on usage tracking first")
+        }
         Alert::Break | Alert::Spent | Alert::Limit if !s.health.on => Some("Turn on Health reminders first"),
         Alert::Bedtime if !s.health.sleep.on => Some("Turn on the sleep schedule first"),
         Alert::Browser if !s.usage.needs_browsers() => Some("Turn on website tracking first"),

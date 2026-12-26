@@ -14,6 +14,14 @@
 - Focus is called **Target** now, and has a sign of its own. Your saved lists, the shortcut and the settings stay
 - The app icon has no grey line around it any more, and a larger ring
 
+**Freeze, Do not disturb and tracking**
+- **Freeze** stops everything now, also a running timer. It goes on by itself when the freeze ends
+- Freeze and Do not disturb last 15 minutes, 1 hour, as long as you say, or until CountLet starts again
+- **Do not disturb** has a switch for all of it: off, in apps and games, or everywhere for a time. If you like, it turns off tracking too, and both come back together
+- While usage tracking is off, Reminders, Sleep and Target are grey and say what they need. Turn it on again, and they are as you left them
+- The status bar and the tray icon say when tracking is off, when TickLet is hidden, and when CountLet is frozen
+- The Pause of usage tracking is gone. Turn tracking off and on instead
+
 **TickLet**
 - A click counts anywhere on TickLet, no longer only on its dot
 - Its digits change at once instead of sliding

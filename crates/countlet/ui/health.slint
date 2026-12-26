@@ -1,22 +1,24 @@
 import { Glyph, Theme } from "theme.slint";
 import { Live, NightRow, PageName } from "live.slint";
 import { DropDown, DurationBoxes, Icon, IconButton, Label, MinuteBoxes, Stepper, TextButton, TimeBoxes, Toggle } from "controls.slint";
-import { Heading, Page, PageSwitch, Row } from "page.slint";
+import { Heading, NeedsTracking, Page, PageSwitch, Row } from "page.slint";
 import { Overlay, Sheet } from "overlay.slint";
 import { Picker } from "picker.slint";
 
 export component Reminders inherits Page {
     callback edit-rules();
     callback add-limit();
-    property <bool> on: Live.care-on;
+    property <bool> on: Live.care-on && Live.usage-on;
     property <length> after: 576px + Live.limits.length * 63px;
     out property <length> needed: after + 142px;
     title: "Reminders";
     detail: "Notice long screen time without being interrupted.";
     init => { Live.look-at-care(); }
+    changed on => { if (on) { Live.look-at-care(); } }
     Timer { interval: 10s; running: root.on; triggered => { Live.look-at-care(); } }
 
-    PageSwitch {
+    if !Live.usage-on: NeedsTracking { y: 84px; }
+    if Live.usage-on: PageSwitch {
         y: 84px;
         glyph: Glyph.reminders;
         name: "Health reminders";
@@ -169,13 +171,15 @@ component LegendItem inherits Rectangle {
 
 export component Sleep inherits Page {
     callback correct(int);
-    property <bool> on: Live.sleep-on;
+    property <bool> on: Live.sleep-on && Live.usage-on;
     out property <length> needed: 906px;
     title: "Sleep";
     detail: "Keep regular sleep times and see how late you use this computer.";
     init => { Live.look-at-nights(); }
+    changed on => { if (on) { Live.look-at-nights(); } }
 
-    PageSwitch {
+    if !Live.usage-on: NeedsTracking { y: 84px; }
+    if Live.usage-on: PageSwitch {
         y: 84px;
         glyph: Glyph.sleep;
         name: "Sleep schedule";
@@ -230,7 +234,7 @@ export component Sleep inherits Page {
         height: 84px;
         border-radius: 8px;
         background: Theme.box;
-        Label { text: on ? "Nothing yet. The first night appears after your next wake time" : "Turn on the sleep schedule to see your nights"; font-size: 13px; color: Theme.text2; }
+        Label { text: on ? "Nothing yet. The first night appears after your next wake time" : !Live.usage-on ? "Turn on usage tracking to see your nights" : "Turn on the sleep schedule to see your nights"; font-size: 13px; color: Theme.text2; }
     }
     if on && Live.nights.length > 0: Rectangle {
         y: 518px;

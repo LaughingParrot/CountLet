@@ -47,6 +47,19 @@ fn every_page() {
             d.scroll_down();
             take(d, &format!("{page:?}-below").to_lowercase(), (860, 690), |_| {});
         }
+        d.live(|l| l.invoke_set_usage(false));
+        for page in [crate::PageName::General, crate::PageName::Reminders, crate::PageName::Focus] {
+            d.app().views.open_page(page);
+            take(d, &format!("{page:?}-off").to_lowercase(), (860, 690), |_| {});
+        }
+        d.live(|l| l.invoke_turn_ticklet(false));
+        d.app().views.open_page(crate::PageName::General);
+        take(d, "general-hidden", (860, 690), |_| {});
+        d.live(|l| l.invoke_freeze(1));
+        take(d, "general-frozen", (860, 690), |_| {});
+        d.live(|l| l.invoke_freeze(0));
+        d.live(|l| l.invoke_turn_ticklet(true));
+        d.live(|l| l.invoke_set_usage(true));
         let connect = |on| d.app().views.settings.borrow().as_ref().unwrap().set_connecting(on);
         connect(true);
         take(d, "connect", (860, 690), |_| {});
@@ -89,6 +102,15 @@ fn small_windows() {
         d.live(|l| l.invoke_toggle_run());
         d.run(8 * MINUTE);
         take(d, "panel", (384, 524), |_| {});
+        d.live(|l| l.invoke_set_usage(false));
+        take(d, "panel-off", (384, 420), |_| {});
+        d.live(|l| l.invoke_turn_ticklet(false));
+        take(d, "panel-hidden", (384, 420), |_| {});
+        d.live(|l| l.invoke_freeze(2));
+        take(d, "panel-frozen", (384, 420), |_| {});
+        d.live(|l| l.invoke_freeze(0));
+        d.live(|l| l.invoke_turn_ticklet(true));
+        d.live(|l| l.invoke_set_usage(true));
         d.call(true);
         take(d, "panel-call", (384, 524), |_| {});
         d.call(false);

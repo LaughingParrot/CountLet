@@ -201,7 +201,7 @@ scenario!(a_copy_without_the_installer_only_leads_to_the_website, |d| {
 scenario!(frozen_or_turned_off_it_stays_quiet, closed |d| {
     open(d, |s| {
         looks(s);
-        s.frozen_until = Some(i64::MAX);
+        s.frozen_until = Some(countlet_core::settings::Pause::Until(i64::MAX));
     });
     d.run(HOUR);
     assert_eq!(d.win.lookups.get(), 0);

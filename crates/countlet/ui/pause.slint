@@ -3,14 +3,15 @@ import { Live } from "live.slint";
 import { Label, TextButton, TimeBoxes } from "controls.slint";
 import { Row } from "page.slint";
 
-// A pause for an hour, until tomorrow, or for as long as the user says.
+// A pause for a while, until CountLet starts again, or for as long as the user says.
 export component PauseRow inherits Row {
     in property <string> about;
     // What the button after a time of one's own does.
-    in property <string> verb: "Pause";
+    in property <string> verb;
+    in property <string> end: "Resume";
     // Until when it is paused, or nothing.
     in property <string> paused;
-    // 0 for no pause, 1 for an hour, 2 until tomorrow.
+    // 0 for no pause, 1 for an hour, 2 until CountLet starts again, 3 for a quarter of an hour.
     callback pause(int);
     callback pause-for(int, int);
     property <bool> custom;
@@ -18,17 +19,17 @@ export component PauseRow inherits Row {
     property <int> minutes;
     detail: paused != "" ? paused : custom ? Live.pause-end(hours, minutes) : about;
     changed paused => { if (paused != "") { custom = false; } }
-    changed enabled => { if (!self.enabled) { custom = false; } }
 
     if paused == "" && !custom: Rectangle {
         property <length> gap: 6px;
         x: parent.width - self.width;
         y: 15px;
         height: 30px;
-        width: one.width + two.width + three.width + 2 * gap;
-        one := TextButton { x: 0px; text: "For 1 hour"; enabled: root.enabled; clicked => { root.pause(1); } }
-        two := TextButton { x: one.width + gap; text: "Until tomorrow"; enabled: root.enabled; clicked => { root.pause(2); } }
-        three := TextButton { x: parent.width - self.width; text: "Custom…"; enabled: root.enabled; clicked => { custom = true; } }
+        width: one.width + two.width + three.width + four.width + 3 * gap;
+        one := TextButton { x: 0px; text: "15 minutes"; clicked => { root.pause(3); } }
+        two := TextButton { x: one.width + gap; text: "1 hour"; clicked => { root.pause(1); } }
+        three := TextButton { x: two.x + two.width + gap; text: "Custom…"; clicked => { custom = true; } }
+        four := TextButton { x: parent.width - self.width; text: "Until restart"; clicked => { root.pause(2); } }
     }
     if paused == "" && custom: Rectangle {
         x: parent.width - self.width;
@@ -45,5 +46,5 @@ export component PauseRow inherits Row {
         start := TextButton { x: boxes.preferred-width + 6px; text: verb; main: true; enabled: root.hours + root.minutes > 0; clicked => { root.pause-for(root.hours, root.minutes); } }
         back := TextButton { x: parent.width - self.width; text: "Cancel"; clicked => { custom = false; } }
     }
-    if paused != "": TextButton { x: parent.width - self.width; y: 15px; text: "Resume"; enabled: root.enabled; clicked => { root.pause(0); } }
+    if paused != "": TextButton { x: parent.width - self.width; y: 15px; text: end; clicked => { root.pause(0); } }
 }

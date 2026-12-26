@@ -2,8 +2,6 @@
 
 use super::{
     boxes,
-    care::needs_tracking,
-    questions::Questions,
     strings, typed_secs, Page, Place,
 };
 use crate::{
@@ -12,6 +10,7 @@ use crate::{
     signal::Me,
     tracking::Tracking,
     usage::{Ask, Report},
+    win::clock,
     Live, NamedRow, PageName,
 };
 use countlet_core::{
@@ -29,7 +28,6 @@ pub struct FocusPage {
     me: Me<FocusPage>,
     saved: Rc<Saved>,
     tracking: Rc<Tracking>,
-    questions: Rc<Questions>,
     views: Rc<Views>,
     speaker: Rc<dyn Speaker>,
     /// Hours and minutes of the duration, and minutes and seconds away, as they are being typed.
@@ -58,7 +56,6 @@ impl FocusPage {
     pub fn new(
         saved: Rc<Saved>,
         tracking: Rc<Tracking>,
-        questions: Rc<Questions>,
         views: Rc<Views>,
         speaker: Rc<dyn Speaker>,
     ) -> Rc<Self> {
@@ -66,7 +63,6 @@ impl FocusPage {
             me: Me::new(me),
             saved,
             tracking,
-            questions,
             views,
             speaker,
             typed: Cell::default(),
@@ -87,14 +83,8 @@ impl FocusPage {
             return self.speaker.say("First add an app or website that you want to use");
         }
         if !self.tracking.is_running() {
-            // The menu of the tray has closed, so the question needs another window.
-            if !self.views.any_open() {
-                self.views.open_page(PageName::Focus);
-            }
-            return self.questions.ask(needs_tracking("A target needs"), self.me.call(|p| {
-                p.tracking.run();
-                p.turn(true);
-            }));
+            let frozen = self.saved.settings().borrow().is_frozen(clock::utc());
+            return self.speaker.say(if frozen { "CountLet is frozen" } else { "A target needs usage tracking" });
         }
         self.tracking.focus(Some(list));
     }

@@ -75,6 +75,9 @@ pub struct App {
 impl App {
     pub fn new(path: PathBuf, usage_path: PathBuf) -> Result<Rc<Self>, Box<dyn std::error::Error>> {
         let saved = Saved::open(path);
+        if saved.settings().borrow_mut().restarted() {
+            saved.save();
+        }
         let sounds = Sounds::new(saved.clone());
         let timing = Timing::new(saved.clone(), sounds.clone());
         let (views, tray, shortcuts) = (Rc::<Views>::default(), Rc::<TrayIcon>::default(), Rc::<Shortcuts>::default());
@@ -130,7 +133,7 @@ impl App {
             QuietPage::new(saved.clone(), tracking.clone()),
             CallsPage::new(saved.clone(), tracking.clone()),
             FreezePage::new(saved.clone(), tracking.clone()),
-            FocusPage::new(saved.clone(), tracking.clone(), questions.clone(), views.clone(), speaker.clone()),
+            FocusPage::new(saved.clone(), tracking.clone(), views.clone(), speaker.clone()),
             shortcuts_page.clone(),
             ClicksPage::new(saved.clone(), views.clone()),
             PlacesPage::new(saved.clone(), snap.clone(), away.clone()),
@@ -147,7 +150,6 @@ impl App {
             CarePage::new(
                 saved.clone(),
                 tracking.clone(),
-                questions.clone(),
                 rules,
                 views.clone(),
                 speaker.clone(),
@@ -207,6 +209,7 @@ impl App {
     /// What one part tells and others need to know.
     fn connect(&self) {
         self.timing.told.connect(self.me.link(App::timer_told));
+        self.tracking.frozen_changed.connect(self.me.link(|a, on| a.timing.freeze(on)));
         self.saved.change.connect(self.me.link(|a, ()| {
             a.reminders.follow_theme();
             a.stage.show_or_hide();

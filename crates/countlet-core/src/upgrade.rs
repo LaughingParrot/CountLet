@@ -6,10 +6,10 @@ use crate::{
 };
 
 /// The version of the settings file that this CountLet writes.
-pub const NOW: u32 = 3;
+pub const NOW: u32 = 4;
 
 /// One step for each version, in order. A file of a later CountLet stays as it is.
-const STEPS: [fn(&mut Settings); NOW as usize] = [to_1, to_2, to_3];
+const STEPS: [fn(&mut Settings); NOW as usize] = [to_1, to_2, to_3, to_4];
 
 pub fn bring_up_to_date(s: &mut Settings) {
     for step in STEPS.iter().skip(s.version as usize) {
@@ -46,6 +46,13 @@ fn to_3(s: &mut Settings) {
     }
 }
 
+/// Up to 1.2.0, turning usage tracking off turned off what needs it. Now that keeps its own switch, so nothing may begin
+/// by itself that was off.
+fn to_4(s: &mut Settings) {
+    s.health.on &= s.usage.on;
+    s.health.sleep.on &= s.usage.on;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -65,6 +72,15 @@ mod tests {
     #[test]
     fn an_empty_file_gives_the_defaults() {
         assert_eq!(old("{}"), Settings::default());
+    }
+
+    #[test]
+    fn an_update_turns_nothing_on() {
+        let health = r#""health":{"on":true,"sleep":{"on":true}}"#;
+        let s = old(&format!("{{{health}}}"));
+        assert!(!s.health.on && !s.health.sleep.on);
+        let s = old(&format!(r#"{{{health},"usage":{{"on":true}}}}"#));
+        assert!(s.health.on && s.health.sleep.on && s.health.quiet_on && !s.health.stops_tracking);
     }
 
     #[test]

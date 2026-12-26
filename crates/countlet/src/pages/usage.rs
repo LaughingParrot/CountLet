@@ -2,7 +2,6 @@
 
 use super::{
     clip::Clip,
-    connect_pauses, pause_length, pause_until,
     questions::{Question, Questions},
     Page,
 };
@@ -19,7 +18,7 @@ use crate::{
 use countlet_core::{
     browser, mcp,
     settings::{Keep, Unit, MAX_AWAY_MINS, MAX_KEEP},
-    status::{paused_text, recorded_text},
+    status::{recorded_text, tracking_text},
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -114,7 +113,7 @@ impl UsagePage {
     fn connect_recording(&self, l: &Live<'_>) {
         l.on_set_usage(self.me.link(|p, on| {
             p.tracking.known.trouble.set("");
-            p.tracking.change(|u| (u.on, u.paused_until) = (on, None));
+            p.tracking.turn(on);
             p.tracking.ask_figures(Reach::Today);
         }));
         l.on_look_at_usage(self.me.call(|p| {
@@ -122,14 +121,6 @@ impl UsagePage {
                 p.tracking.ask(Ask::Apps);
             }
         }));
-        l.on_pause_usage(self.me.link(|p, how| p.tracking.change(|u| u.paused_until = pause_until(how))));
-        let f = self.me.link(|p, long| {
-            if let Some(ms) = pause_length(long) {
-                p.tracking.change(|u| u.paused_until = Some(clock::utc() + ms));
-            }
-        });
-        l.on_pause_usage_for(move |h, m| f((h, m)));
-        connect_pauses(l);
         l.on_set_away(self.me.link(|p, n: i32| {
             p.tracking.change(|u| u.away_mins = n.clamp(1, MAX_AWAY_MINS.into()) as u8);
         }));
@@ -276,16 +267,16 @@ impl Page for UsagePage {
     fn fill(&self, views: &Views) {
         let s = self.saved.settings().borrow();
         let (u, known) = (&s.usage, &self.tracking.known);
-        let left = u.paused_until.map_or(0, |until| (until - clock::utc()).max(0)) as u64;
-        let paused = if u.on && left > 0 { paused_text(left / 1000, clock::secs_of_day()) } else { String::new() };
+        let now = clock::utc();
+        let off = tracking_text(s.tracks(now), now, clock::secs_of_day());
         let browsers = known.browsers.borrow().iter().map(|b| browser::title(&b.exe)).collect::<Vec<_>>().join(", ");
         let (count, unit) = match u.keep {
             Keep::For(n, unit) => (n.into(), UNITS.iter().position(|x| *x == unit).unwrap_or(0) as i32),
             Keep::Forever => (1, UNITS.len() as i32),
         };
         views.each(|l| {
-            l.set_usage_on(u.on);
-            l.set_usage_paused(paused.as_str().into());
+            l.set_usage_on(off.is_empty());
+            l.set_usage_off(off.as_str().into());
             l.set_usage_today(self.today.borrow().as_str().into());
             l.set_usage_trouble(known.trouble.get().into());
             l.set_away_mins(u.away_mins.into());

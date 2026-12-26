@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
-import { Icon, Label, Toggle } from "controls.slint";
+import { Icon, Label, TextButton, Toggle } from "controls.slint";
+import { Live } from "live.slint";
 
 export component Row inherits Rectangle {
     in property <string> name;
@@ -34,6 +35,18 @@ export component Heading inherits Label {
     font-size: 11px;
     strong: true;
     color: Theme.text3;
+}
+
+// In the place of the switch below, while usage tracking is off.
+export component NeedsTracking inherits Rectangle {
+    height: 74px;
+    border-radius: 8px;
+    background: Theme.amber.with-alpha(0.14);
+    border-width: 1px;
+    border-color: Theme.amber.with-alpha(0.45);
+    Label { x: 18px; y: 14px; height: 24px; text: "Needs usage tracking"; font-size: 17px; strong: true; }
+    Label { x: 18px; y: 39px; width: parent.width - 130px; height: 18px; text: Live.usage-off + ". What you set here is kept"; font-size: 13px; color: Theme.text; overflow: elide; }
+    TextButton { x: parent.width - self.width - 18px; text: "Turn on"; main: true; clicked => { Live.set-usage(true); } }
 }
 
 // Turns all of a page on and off, so it looks unlike its rows.

@@ -22,7 +22,7 @@ export component Tray inherits SystemTrayIcon {
     }
 }
 
-component Line inherits Rectangle {
+export component Line inherits Rectangle {
     in property <string> glyph;
     in property <string> text;
     in property <string> note;
@@ -32,19 +32,21 @@ component Line inherits Rectangle {
     in property <color> ink: Theme.text;
     callback clicked();
     callback entered();
+    callback left();
     height: 32px;
     border-radius: 5px;
     background: pointed && enabled ? Theme.picked : transparent;
     accessible-role: button;
     accessible-label: text;
-    accessible-action-default => { clicked(); }
+    accessible-enabled: enabled;
+    accessible-action-default => { if (enabled) { clicked(); } }
     if glyph != "": Icon { x: 11px; width: 16px; text: glyph; font-size: 14px; color: enabled ? ink : Theme.disabled; }
     label := Label { x: glyph != "" ? 40px : 14px; text: root.text; font-size: 13.5px; color: enabled ? ink : Theme.disabled; }
     if note != "": Label { x: parent.width - self.width - 12px; text: note; font-size: 12px; color: Theme.text2; }
     if more: Icon { x: parent.width - 24px; width: 12px; text: "\u{E76C}"; font-size: 9px; color: Theme.text2; }
     touch := TouchArea {
         enabled: root.enabled;
-        changed has-hover => { if (self.has-hover) { entered(); } }
+        changed has-hover => { if (self.has-hover) { entered(); } else { left(); } }
         clicked => { root.clicked(); }
     }
 }
@@ -66,7 +68,7 @@ export component MenuWindow inherits Window {
     property <int> sub: -1;
     property <length> open-y;
     property <bool> frozen: Live.frozen != "";
-    property <[string]> times: ["15 minutes", "1 hour", "Until tomorrow", "Custom …"];
+    property <[string]> times: ["15 minutes", "1 hour", "Until restart", "Custom …"];
     property <[string]> list: open == 6 ? Live.focus-lists : open == 7 ? times : open == 9 ? times : [];
     title: "CountLet menu";
     no-frame: true;
@@ -77,10 +79,11 @@ export component MenuWindow inherits Window {
     default-font-family: Theme.font;
     init => { keys.focus(); }
 
-    pure function opens(i: int) -> bool { return (i == 6 && !Live.focus-on) || (i == 7 && Live.care-paused == "") || (i == 9 && !frozen); }
-    pure function possible(i: int) -> bool { return i != 1 || Live.busy || Live.state == WidgetState.time-up; }
+    pure function opens(i: int) -> bool { return (i == 6 && !Live.focus-on && possible(6)) || (i == 7 && Live.care-paused == "") || (i == 9 && !frozen); }
+    pure function possible(i: int) -> bool { return i == 0 ? !frozen : i == 1 ? !frozen && (Live.busy || Live.state == WidgetState.time-up) : i == 6 ? !frozen && Live.usage-on : true; }
     function enter(i: int, y: length) { at = i; sub = -1; open = opens(i) ? i : -1; open-y = y; }
     function run(i: int) {
+        if (!possible(i)) { return; }
         if (opens(i)) { open = i; sub = 0; return; }
         // It closes first, because some of these open another window.
         dismiss();
@@ -100,13 +103,14 @@ export component MenuWindow inherits Window {
     function choose(i: int) {
         dismiss();
         if (open == 6) { Live.choose-focus(i); Live.turn-focus(true); }
-        // 1 for an hour, 2 until tomorrow and 3 for a quarter of an hour.
+        // 1 for an hour, 2 until CountLet starts again and 3 for a quarter of an hour.
         if (open == 7) { if (i == 3) { Live.open-page(PageName.alerts); } else { Live.pause-care(i == 0 ? 3 : i); } }
         if (open == 9) { if (i == 3) { Live.open-page(PageName.general); } else { Live.freeze(i == 0 ? 3 : i); } }
     }
     function move(by: int) {
         if (sub >= 0) { sub = mod(sub + by + list.length, list.length); return; }
         at = mod(at + by + 12, 12);
+        if (!possible(at)) { at = mod(at + by + 12, 12); }
         if (!possible(at)) { at = mod(at + by + 12, 12); }
         open = -1;
         open-y = lines.y + at * 32px + (at < 2 ? 0px : at < 7 ? 11px : at < 10 ? 22px : 33px);
@@ -157,14 +161,14 @@ export component MenuWindow inherits Window {
             y: 6px;
             width: parent.width - 12px;
             height: self.preferred-height;
-            Line { glyph: Live.state == WidgetState.running ? Glyph.pause : Glyph.play; text: Live.state == WidgetState.running ? "Pause TickLet" : Live.state == WidgetState.paused ? "Resume TickLet" : "Start TickLet"; note: Live.left; pointed: at == 0; entered => { enter(0, 0px); } clicked => { run(0); } }
+            Line { glyph: Live.state == WidgetState.running ? Glyph.pause : Glyph.play; text: Live.state == WidgetState.running ? "Pause TickLet" : Live.state == WidgetState.paused ? "Resume TickLet" : "Start TickLet"; note: Live.left; enabled: possible(0); pointed: at == 0; entered => { enter(0, 0px); } clicked => { run(0); } }
             Line { glyph: Glyph.stop; text: "Stop"; enabled: possible(1); pointed: at == 1; entered => { enter(1, 0px); } clicked => { run(1); } }
             Gap { }
             Line { glyph: Glyph.report; text: "Usage report"; pointed: at == 2; entered => { enter(2, 0px); } clicked => { run(2); } }
             Line { glyph: Glyph.reminders; text: "Reminders"; pointed: at == 3; entered => { enter(3, 0px); } clicked => { run(3); } }
             Line { glyph: Glyph.alerts; text: "Alerts"; pointed: at == 4; entered => { enter(4, 0px); } clicked => { run(4); } }
             Line { glyph: Glyph.shortcuts; text: "Shortcuts"; pointed: at == 5; entered => { enter(5, 0px); } clicked => { run(5); } }
-            Line { glyph: Glyph.target; text: Live.focus-on ? "End target" : "Start target"; more: opens(6); pointed: at == 6; entered => { enter(6, 209px); } clicked => { run(6); } }
+            Line { glyph: Glyph.target; text: Live.focus-on ? "End target" : "Start target"; more: opens(6); enabled: possible(6); note: Live.usage-on ? "" : "Needs tracking"; pointed: at == 6; entered => { enter(6, 209px); } clicked => { run(6); } }
             Gap { }
             Line { glyph: Glyph.quiet; text: Live.care-paused != "" ? "End do not disturb" : "Do not disturb"; more: opens(7); pointed: at == 7; entered => { enter(7, 252px); } clicked => { run(7); } }
             Line { glyph: Glyph.ticklet; text: Live.ticklet ? "Hide TickLet" : "Show TickLet"; pointed: at == 8; entered => { enter(8, 0px); } clicked => { run(8); } }

@@ -10,7 +10,16 @@ export component General inherits Page {
     detail: "Your day at a glance, and what CountLet does for you.";
     out property <length> needed: 812px;
     property <int> pointed: -1;
+    property <string> needs: Live.usage-on ? "" : "Needs tracking";
     property <length> tile: (self.width - 3 * 10px) / 4;
+    if Live.ticklet && Live.frozen == "": Label {
+        x: 0px;
+        y: 6px;
+        height: 16px;
+        text: "This is a live TickLet. Drag it into the title bar of this window to try snapping.";
+        font-size: 12px;
+        color: Theme.text3;
+    }
     if Live.usage-on: TwoRings {
         y: 84px;
         width: parent.width;
@@ -22,15 +31,15 @@ export component General inherits Page {
         border-radius: 8px;
         background: Theme.box;
         init => { root.pointed = -1; }
-        Label { y: 44px; text: "See how long you use each app and website"; font-size: 14px; strong: true; }
+        Label { y: 44px; text: Live.usage-off == "Tracking off" ? "See how long you use each app and website" : Live.usage-off; font-size: 14px; strong: true; }
         Label { y: 68px; text: "Your data stays on this computer."; font-size: 13px; color: Theme.text2; }
         TextButton { y: 100px; text: "Turn on usage tracking"; clicked => { Live.set-usage(true); } }
     }
     Heading { y: 252px; text: "WHAT COUNTLET DOES"; }
     Tile { x: 0px; y: 274px; width: tile; glyph: Glyph.ticklet; name: "TickLet"; on: Live.ticklet; text: Live.ticklet ? "On" : "Off"; clicked => { Live.turn-ticklet(!Live.ticklet); } }
-    Tile { x: tile + 10px; y: 274px; width: tile; glyph: Glyph.tracking; name: "Usage tracking"; on: Live.usage-on; text: !Live.usage-on ? "Off" : Live.usage-paused != "" ? "Paused" : "On"; clicked => { Live.set-usage(!Live.usage-on); } }
-    Tile { x: 2 * (tile + 10px); y: 274px; width: tile; glyph: Glyph.reminders; name: "Reminders"; on: Live.care-on; text: Live.care-on ? "On" : "Off"; clicked => { Live.set-care(!Live.care-on); } }
-    Tile { x: 3 * (tile + 10px); y: 274px; width: tile; glyph: Glyph.sleep; name: "Sleep"; on: Live.sleep-on; text: Live.sleep-on ? "On" : "Off"; clicked => { Live.set-sleep(!Live.sleep-on); } }
+    Tile { x: tile + 10px; y: 274px; width: tile; glyph: Glyph.tracking; name: "Usage tracking"; on: Live.usage-on; text: Live.usage-on ? "On" : "Off"; clicked => { Live.set-usage(!Live.usage-on); } }
+    Tile { x: 2 * (tile + 10px); y: 274px; width: tile; glyph: Glyph.reminders; name: "Reminders"; needs: needs; on: Live.care-on && Live.usage-on; text: Live.care-on ? "On" : "Off"; clicked => { Live.set-care(!Live.care-on); } }
+    Tile { x: 3 * (tile + 10px); y: 274px; width: tile; glyph: Glyph.sleep; name: "Sleep"; needs: needs; on: Live.sleep-on && Live.usage-on; text: Live.sleep-on ? "On" : "Off"; clicked => { Live.set-sleep(!Live.sleep-on); } }
     Heading { y: 366px; text: "APP"; }
     Row {
         y: 383px;
@@ -46,8 +55,8 @@ export component General inherits Page {
     }
     PauseRow {
         y: 509px;
-        name: "Freeze CountLet";
-        about: "Stop all but a running timer";
+        name: Live.frozen == "" ? "Freeze CountLet" : "CountLet is frozen";
+        about: "Everything stops, also the timer";
         verb: "Freeze";
         last: true;
         paused: Live.frozen;

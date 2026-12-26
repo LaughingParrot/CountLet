@@ -2,7 +2,6 @@
 
 use super::{
     boxes, typed_secs,
-    questions::{Question, Questions},
     rules::{rules_text, RulesPage},
     strings, Page, Place,
 };
@@ -34,7 +33,6 @@ pub struct CarePage {
     me: Me<CarePage>,
     saved: Rc<Saved>,
     tracking: Rc<Tracking>,
-    questions: Rc<Questions>,
     rules: Rc<RulesPage>,
     views: Rc<Views>,
     speaker: Rc<dyn Speaker>,
@@ -71,12 +69,6 @@ fn limit_row(l: &Limit, spent: i64, now: i64) -> LimitRow {
     LimitRow { name: l.title.as_str().into(), used: used.into(), part, choice: closest(&LIMITS, l.mins), pause: l.pause, free }
 }
 
-/// `what` is what cannot work without usage tracking.
-pub(super) fn needs_tracking(what: &str) -> Question {
-    let detail = format!("{what} to know when you use this computer and which app is in front. This data stays on this computer.");
-    Question::new("Turn on usage tracking too?", &detail, "Turn on")
-}
-
 /// What the lists on this page offer.
 pub fn set_choices(l: &Live<'_>) {
     l.set_limit_choices(strings(LIMITS.map(|m| format!("{} a day", minutes_text(m)))));
@@ -86,7 +78,6 @@ impl CarePage {
     pub fn new(
         saved: Rc<Saved>,
         tracking: Rc<Tracking>,
-        questions: Rc<Questions>,
         rules: Rc<RulesPage>,
         views: Rc<Views>,
         speaker: Rc<dyn Speaker>,
@@ -95,7 +86,6 @@ impl CarePage {
             me: Me::new(me),
             saved,
             tracking,
-            questions,
             rules,
             views,
             speaker,
@@ -109,12 +99,6 @@ impl CarePage {
     }
 
     fn turn(&self, on: bool) {
-        if on && !self.tracking.is_on() {
-            return self.questions.ask(needs_tracking("Reminders need"), self.me.call(|p| {
-                p.tracking.change(|u| (u.on, u.paused_until) = (true, None));
-                p.turn(true);
-            }));
-        }
         self.tracking.change_care(|h| h.on = on);
         if on {
             self.look();
@@ -256,10 +240,8 @@ impl Page for CarePage {
         let s = self.saved.settings().borrow();
         let (h, now) = (&s.health, clock::utc());
         let state = match h.on {
-            false if s.usage.on => "Off",
-            false => "Off. Usage tracking turns on with this",
-            true if s.is_frozen(now) => "Paused while CountLet is frozen",
-            true if s.usage.is_paused(now) => "Paused together with usage tracking",
+            false => "Off",
+            true if s.is_frozen(now) => "On, but CountLet is frozen",
             true if self.blocked.get() => "Notifications for CountLet are turned off in Windows",
             true => "On. Uses your usage data on this computer",
         };

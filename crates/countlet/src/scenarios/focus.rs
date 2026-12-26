@@ -98,15 +98,14 @@ scenario!(a_focus_needs_something_to_focus_on_and_tracking, |d| {
     some_apps(d);
     d.live(|l| l.invoke_add_target(0, 0));
     d.live(|l| l.invoke_turn_focus(true));
-    assert_eq!(d.question(), "Turn on usage tracking too?");
-    d.answer(0);
-    assert!(!d.kept().usage.on && !d.live(|l| l.get_focus_on()));
+    assert_eq!((d.said().as_str(), d.kept().usage.on), ("A target needs usage tracking", false));
+    d.live(|l| l.invoke_set_usage(true));
     d.live(|l| l.invoke_freeze(1));
     d.live(|l| l.invoke_turn_focus(true));
-    d.answer(1);
+    assert_eq!((d.said().as_str(), d.live(|l| l.get_focus_on())), ("CountLet is frozen", false));
+    d.live(|l| l.invoke_freeze(0));
+    d.live(|l| l.invoke_turn_focus(true));
     d.until("it runs", || d.live(|l| l.get_focus_on()));
-    let s = d.kept();
-    assert_eq!((s.usage.on, s.frozen_until), (true, None));
     // The thread that counts has a real clock, so a moment may be gone.
     let left = d.live(|l| l.get_focus_short());
     assert!(["1 h 0 min left", "59 min left"].contains(&left.as_str()), "{left}");
@@ -116,11 +115,14 @@ scenario!(a_focus_needs_something_to_focus_on_and_tracking, |d| {
     assert_eq!((d.kept().focus.list().targets.len(), d.kept().focus.list().name.as_str()), (1, "Target"));
     d.live(|l| l.invoke_turn_focus(false));
     d.until("it has ended", || !d.live(|l| l.get_focus_on()));
-    // Freezing ends it as well.
-    d.live(|l| l.invoke_turn_focus(true));
-    d.until("it runs", || d.live(|l| l.get_focus_on()));
-    d.live(|l| l.invoke_freeze(1));
-    d.until("it has ended", || !d.live(|l| l.get_focus_on()));
+    // Freezing ends it as well, and turning tracking off.
+    for end in [|l: &crate::Live<'_>| l.invoke_freeze(1), |l: &crate::Live<'_>| l.invoke_set_usage(false)] {
+        d.live(|l| l.invoke_freeze(0));
+        d.live(|l| l.invoke_turn_focus(true));
+        d.until("it runs", || d.live(|l| l.get_focus_on()));
+        d.live(end);
+        d.until("it has ended", || !d.live(|l| l.get_focus_on()));
+    }
 });
 
 scenario!(whoever_leaves_a_focus_is_asked_back, closed |d| {
@@ -149,7 +151,7 @@ scenario!(a_frozen_countlet_says_nothing_until_it_goes_on, closed |d| {
     let due = || Report::Notice(Notice::Break { used: 50 * MIN });
     d.app().dialogs.open_panel();
     d.live(|l| l.invoke_freeze(1));
-    assert!(d.live(|l| l.get_frozen()).ends_with("11:00 AM") && hidden(d));
+    assert!(d.live(|l| l.get_frozen()).eq("Until 11:00 AM") && hidden(d));
     assert!(!d.app().tracking.is_running());
     tell(d, due());
     assert!(d.card().is_none() && d.win.rung.get() == 0);
@@ -168,30 +170,63 @@ scenario!(a_frozen_countlet_says_nothing_until_it_goes_on, closed |d| {
     assert!(!hidden(d));
 });
 
-scenario!(a_timer_goes_on_while_countlet_is_frozen, closed |d| {
-    d.prepare(|s| s.duration_secs = 120);
+scenario!(freezing_stops_a_running_timer_and_the_end_of_it_resumes_it, closed |d| {
+    d.prepare(|s| s.duration_secs = 600);
+    d.open();
+    d.click((false, false));
+    d.run(MINUTE);
+    d.app().dialogs.open_panel();
+    d.live(|l| l.invoke_freeze(1));
+    d.run(30 * MINUTE);
+    let left = |d: &Desk| (d.app().timing.view().secs, d.state(), d.win.concealed.get());
+    assert_eq!(left(d), (540, State::Paused, true));
+    // Nothing gets through meanwhile.
+    d.live(|l| l.invoke_toggle_run());
+    assert_eq!((d.said().as_str(), d.state()), ("CountLet is frozen", State::Paused));
+    d.live(|l| l.invoke_stop());
+    d.live(|l| l.invoke_restart());
+    assert_eq!(left(d), (540, State::Paused, true));
+    d.run(30 * MINUTE + SECOND);
+    assert_eq!((d.state(), d.win.concealed.get()), (State::Running, false));
+    // One that the user has paused stays paused.
+    d.live(|l| l.invoke_toggle_run());
+    d.live(|l| l.invoke_freeze(1));
+    d.live(|l| l.invoke_freeze(0));
+    assert_eq!(d.state(), State::Paused);
+});
+
+scenario!(freezing_ends_a_ringing_alert, closed |d| {
+    d.prepare(|s| s.duration_secs = 60);
     d.open();
     d.click((false, false));
     d.app().dialogs.open_panel();
-    d.live(|l| l.invoke_freeze(1));
-    assert!(!d.win.concealed.get(), "it is in use");
-    d.run(2 * MINUTE);
+    d.run(MINUTE);
     assert_eq!((d.state(), d.win.rung.get()), (State::TimeUp, 1));
-    d.run(10 * SECOND);
-    assert_eq!((d.state(), d.win.concealed.get()), (State::Ready, true), "and then it rests as well");
-    d.live(|l| l.invoke_toggle_run());
-    assert!(!d.win.concealed.get());
+    d.live(|l| l.invoke_freeze(1));
+    assert_eq!((d.state(), d.win.concealed.get()), (State::Ready, true));
+    d.live(|l| l.invoke_freeze(0));
+    assert_eq!((d.state(), d.win.concealed.get()), (State::Ready, false));
 });
 
-scenario!(a_freeze_outlives_a_restart, |d| {
+scenario!(frozen_until_restart_lasts_over_midnight, |d| {
     d.app().dialogs.open_panel();
     d.live(|l| l.invoke_freeze(2));
+    assert_eq!(d.live(|l| l.get_frozen()), "Until restart");
+    d.run(24 * HOUR);
+    assert!(d.win.concealed.get());
+    d.kept();
+    d.close();
+    d.open();
+    assert!(!d.app().stage.is_off() && d.kept().frozen_until.is_none());
+    // A time stays, whoever opens CountLet.
+    d.app().dialogs.open_panel();
+    d.live(|l| l.invoke_freeze(1));
     d.kept();
     d.close();
     d.open();
     assert!(d.win.concealed.get());
-    d.sleep(24 * HOUR);
-    assert!(!d.win.concealed.get(), "the next day");
+    d.sleep(2 * HOUR);
+    assert!(!d.win.concealed.get());
 });
 
 // ---- TickLet turned off ----

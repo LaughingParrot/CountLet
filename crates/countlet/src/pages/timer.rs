@@ -16,7 +16,7 @@ use crate::{
 use countlet_core::{
     engine::{Action, Mode, View},
     settings::{duration_from_parts, MAX_ALERT_SECS},
-    status::status,
+    status::{status, tracking_text, Around},
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -81,10 +81,21 @@ impl TimerPage {
         if !self.views.any_open() {
             return;
         }
-        let s = status(v, self.timing.mode(), self.timing.run_secs(), clock::secs_of_day(), self.stage.wants_disc());
+        let (now, clock) = (clock::utc(), clock::secs_of_day());
+        let around = {
+            let s = self.saved.settings().borrow();
+            Around {
+                disc: self.stage.wants_disc(),
+                hidden: !s.ticklet,
+                quiet: s.health.is_paused(now),
+                tracking: tracking_text(s.tracks(now), now, clock),
+            }
+        };
+        let s = status(v, self.timing.mode(), self.timing.run_secs(), clock, &around);
         self.views.each(|l| {
             l.set_title(s.title.as_str().into());
             l.set_detail(s.detail.as_str().into());
+            l.set_aside(s.aside.into());
             l.set_left(s.time.as_str().into());
             l.set_fraction((v.fraction * 720.0).round() / 720.0);
             l.set_state(WidgetState::from(v.state));
@@ -111,7 +122,7 @@ impl TimerPage {
             p.asked.set(None);
             p.typed.set(None);
             if yes {
-                p.timing.act(Action::Stop);
+                p.timing.end();
                 then(p);
             }
         });

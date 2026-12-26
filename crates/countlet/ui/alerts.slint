@@ -51,7 +51,8 @@ export component Alerts inherits Page {
     pure function group(i: int) -> int { return i < 2 ? 0 : i < 7 ? 1 : 2; }
     property <length> rest: 124px + 10 * 46px + 2 * 26px + 20px;
     property <length> box: 58px + max(1, Live.quiet.length) * 33px;
-    property <length> end: rest + 17px + 4 * 63px + 8px + box + 20px;
+    property <length> places: rest + 17px + 2 * 63px;
+    property <length> end: places + 4 * 63px + 8px + box + 20px;
     out property <length> needed: end + 286px;
     Heading { x: 0px; y: 86px; text: "ALERT"; }
     Heading { x: 222px; y: 86px; text: "APPEARS AS"; }
@@ -68,43 +69,66 @@ export component Alerts inherits Page {
     Heading { y: rest; text: "DO NOT DISTURB"; }
     PauseRow {
         y: rest + 17px;
-        name: "Do not disturb now";
+        name: Live.care-paused == "" ? "Do not disturb now" : "Do not disturb is on";
         about: "Hold all alerts for a while";
         verb: "Start";
+        end: "End";
         paused: Live.care-paused;
         pause(how) => { Live.pause-care(how); }
         pause-for(h, m) => { Live.pause-care-for(h, m); }
     }
     Row {
         y: rest + 80px;
+        name: "Turn off tracking too";
+        detail: "Both come back together. Never for calls, games and full screen";
+        kept: 48px;
+        sub: true;
+        Toggle { x: parent.width - self.width; name: "Turn off tracking too"; on: Live.stops-tracking; switched(on) => { Live.set-stops-tracking(on); } }
+    }
+    Row {
+        y: places;
+        name: "Do not disturb in apps and games";
+        detail: "By itself, while one of these is in front";
+        kept: 48px;
+        Toggle { x: parent.width - self.width; name: "Do not disturb in apps and games"; on: Live.quiet-on; switched(on) => { Live.set-quiet-on(on); } }
+    }
+    Row {
+        y: places + 63px;
+        sub: true;
+        enabled: Live.quiet-on;
         name: "In full screen";
         detail: "Films and presentations";
-        Toggle { x: parent.width - self.width; name: "In full screen"; on: Live.care-full; switched(on) => { Live.set-care-full(on); } }
+        Toggle { x: parent.width - self.width; name: "In full screen"; enabled: Live.quiet-on; on: Live.care-full; switched(on) => { Live.set-care-full(on); } }
     }
     Row {
-        y: rest + 143px;
+        y: places + 126px;
+        sub: true;
+        enabled: Live.quiet-on;
         name: "During calls";
-        detail: "Breaks and limits never cover a call or cut its sound";
+        detail: Live.quiet-on ? "Reminders wait until the call is over" : "Breaks and limits never cover a call or cut its sound";
+        kept: 150px;
         TextButton { x: parent.width - 38px - 12px - self.width; text: "Call apps…"; clicked => { edit-callers(); } }
-        Toggle { x: parent.width - self.width; name: "During calls"; on: Live.care-calls; switched(on) => { Live.set-care-calls(on); } }
+        Toggle { x: parent.width - self.width; name: "During calls"; enabled: Live.quiet-on; on: Live.care-calls; switched(on) => { Live.set-care-calls(on); } }
     }
     Row {
-        y: rest + 206px;
+        y: places + 189px;
+        sub: true;
+        enabled: Live.quiet-on;
         name: "In games";
         detail: "Games are recognized by themselves";
         last: true;
-        Toggle { x: parent.width - self.width; name: "In games"; on: Live.care-games; switched(on) => { Live.set-care-games(on); } }
+        Toggle { x: parent.width - self.width; name: "In games"; enabled: Live.quiet-on; on: Live.care-games; switched(on) => { Live.set-care-games(on); } }
     }
     Rectangle {
-        y: rest + 17px + 4 * 63px;
+        y: places + 4 * 63px;
         height: box;
         border-radius: 8px;
         background: Theme.box;
-        Label { x: 14px; y: 11px; height: 30px; text: "Quiet apps and games"; font-size: 14px; strong: true; }
-        TextButton { x: add.x - self.width - 6px; y: 11px; text: "Edit rules"; clicked => { edit-rules(); } }
-        add := TextButton { x: parent.width - self.width - 12px; y: 11px; text: "Add…"; clicked => { add-quiet(); } }
-        for q[i] in Live.quiet: EntryRow { y: 48px + i * 33px; name: q.name; note: q.note; remove => { Live.remove-quiet(i); } }
-        if Live.quiet.length == 0: Label { x: 14px; y: 48px; height: 26px; text: "No alerts come while one of these is in front"; font-size: 13px; color: Theme.text2; }
+        Label { x: 14px; y: 11px; height: 30px; text: "Quiet apps and games"; font-size: 14px; strong: true; color: Live.quiet-on ? Theme.text : Theme.disabled; }
+        TextButton { x: add.x - self.width - 6px; y: 11px; text: "Edit rules"; enabled: Live.quiet-on; clicked => { edit-rules(); } }
+        add := TextButton { x: parent.width - self.width - 12px; y: 11px; text: "Add…"; enabled: Live.quiet-on; clicked => { add-quiet(); } }
+        for q[i] in Live.quiet: EntryRow { y: 48px + i * 33px; name: q.name; note: q.note; enabled: Live.quiet-on; remove => { Live.remove-quiet(i); } }
+        if Live.quiet.length == 0: Label { x: 14px; y: 48px; height: 26px; text: "No alerts come while one of these is in front"; font-size: 13px; color: Live.quiet-on ? Theme.text2 : Theme.disabled; }
     }
     Heading { y: end; text: "FOR ALL ALERTS"; }
     Row {

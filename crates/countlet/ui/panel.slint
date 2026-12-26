@@ -4,6 +4,7 @@ import { DropDown, DurationBoxes, Icon, Label, Question, Tile } from "controls.s
 import { StatusBanner } from "status.slint";
 import { PanelUsage } from "ring.slint";
 import { CallRow } from "calls.slint";
+import { Line } from "tray.slint";
 
 component FooterButton inherits Rectangle {
     in property <string> glyph;
@@ -50,10 +51,14 @@ export component PanelWindow inherits Window {
     property <bool> asking: Live.question-title != "";
     changed asking => { if (!asking) { keys.focus(); } }
     changed height => { Theme.window-height = self.height; }
+    property <string> needs: Live.usage-on ? "" : "Needs tracking";
+    // The times for Do not disturb, after a right click on its tile.
+    property <bool> timing;
     property <length> tile: (self.width - 2 * 18px - 2 * 8px) / 3;
 
     keys := FocusScope {
         key-pressed(e) => {
+            if (e.text == Key.Escape && timing) { timing = false; return accept; }
             if (e.text == Key.Escape) { root.dismiss(); return accept; }
             return reject;
         }
@@ -75,10 +80,10 @@ export component PanelWindow inherits Window {
         }
 
         Tile { x: 18px; y: 140px; width: tile; glyph: Glyph.ticklet; name: "TickLet"; on: Live.ticklet; text: Live.ticklet ? "On" : "Off"; clicked => { Live.turn-ticklet(!Live.ticklet); } }
-        Tile { x: 18px + tile + 8px; y: 140px; width: tile; glyph: Glyph.quiet; name: "Do not disturb"; on: Live.care-paused != ""; text: Live.care-paused != "" ? Live.care-paused : "Off"; clicked => { Live.pause-care(Live.care-paused != "" ? 0 : 1); } }
-        Tile { x: 18px + 2 * (tile + 8px); y: 140px; width: tile; glyph: Glyph.target; name: "Target"; on: Live.focus-on; text: Live.focus-short; clicked => { Live.turn-focus(!Live.focus-on); } }
-        Tile { x: 18px; y: 224px; width: tile; glyph: Glyph.reminders; name: "Reminders"; on: Live.care-on; text: Live.care-on ? "On" : "Off"; clicked => { Live.set-care(!Live.care-on); } }
-        Tile { x: 18px + tile + 8px; y: 224px; width: tile; glyph: Glyph.tracking; name: "Tracking"; on: Live.usage-on; text: !Live.usage-on ? "Off" : Live.usage-paused != "" ? "Paused" : "On"; clicked => { Live.set-usage(!Live.usage-on); } }
+        Tile { x: 18px + tile + 8px; y: 140px; width: tile; glyph: Glyph.quiet; name: "Do not disturb"; on: Live.quiet-on || Live.care-paused != ""; text: Live.care-paused != "" ? Live.care-paused : Live.quiet-on ? "Apps and games" : "Off"; clicked => { Live.turn-quiet(); } more => { timing = true; } }
+        Tile { x: 18px + 2 * (tile + 8px); y: 140px; width: tile; glyph: Glyph.target; name: "Target"; needs: needs; on: Live.focus-on; text: Live.focus-short; clicked => { Live.turn-focus(!Live.focus-on); } }
+        Tile { x: 18px; y: 224px; width: tile; glyph: Glyph.reminders; name: "Reminders"; needs: needs; on: Live.care-on && Live.usage-on; text: Live.care-on ? "On" : "Off"; clicked => { Live.set-care(!Live.care-on); } }
+        Tile { x: 18px + tile + 8px; y: 224px; width: tile; glyph: Glyph.tracking; name: "Tracking"; on: Live.usage-on; text: Live.usage-on ? "On" : "Off"; clicked => { Live.set-usage(!Live.usage-on); } }
         Tile { x: 18px + 2 * (tile + 8px); y: 224px; width: tile; glyph: Glyph.gray; name: "Grayscale"; on: Live.gray-now; text: Live.gray-now ? "On" : "Off"; clicked => { Live.turn-gray(!Live.gray-now); } }
 
         CallRow { x: 18px; y: 308px; width: parent.width - 36px; }
@@ -93,6 +98,35 @@ export component PanelWindow inherits Window {
             FooterButton { x: 10px; width: 118px; glyph: Glyph.general; text: "Settings"; clicked => { Live.open-settings(); } }
             FooterButton { x: 133px; width: 118px; glyph: Glyph.shortcuts; text: "Shortcuts"; clicked => { Live.open-page(PageName.shortcuts); } }
             FooterButton { x: 256px; width: 118px; glyph: Live.frozen != "" ? Glyph.play : Glyph.pause; text: Live.frozen != "" ? "Resume" : "Freeze"; clicked => { Live.freeze(Live.frozen != "" ? 0 : 1); } }
+        }
+    }
+    if timing: TouchArea {
+        clicked => { timing = false; }
+        Rectangle {
+            x: 18px + tile + 8px;
+            y: 220px;
+            width: 156px;
+            height: 5 * 32px + 12px;
+            border-radius: 8px;
+            background: Theme.popup;
+            border-width: 1px;
+            border-color: Theme.field-edge;
+            for name[i] in ["15 minutes", "1 hour", "Until restart", "Custom …", "Off"]: Line {
+                x: 6px;
+                y: 6px + i * 32px;
+                width: parent.width - 12px;
+                text: name;
+                pointed: over;
+                property <bool> over;
+                entered => { over = true; }
+                left => { over = false; }
+                clicked => {
+                    timing = false;
+                    if (i == 3) { Live.open-page(PageName.alerts); return; }
+                    if (i == 4) { Live.set-quiet-on(false); }
+                    Live.pause-care(i == 0 ? 3 : i == 4 ? 0 : i);
+                }
+            }
         }
     }
     if Live.question-title != "": Question {

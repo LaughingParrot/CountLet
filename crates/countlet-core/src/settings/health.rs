@@ -1,6 +1,6 @@
 //! Limits, breaks, reminders and sleep.
 
-use super::calls::CallSettings;
+use super::{calls::CallSettings, pause::Pause};
 use crate::{alerts::Alert, nights::Schedule, rules::{self, Kind, Rules}};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -73,6 +73,15 @@ impl SleepSettings {
     }
 }
 
+/// Where alerts are held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Quiet {
+    Off,
+    /// While a chosen app, a game, a call or something in full screen is in front.
+    Places,
+    Everywhere,
+}
+
 /// Reminders about long screen time and late nights.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -86,8 +95,14 @@ pub struct HealthSettings {
     #[serde(deserialize_with = "rules::read_apps", serialize_with = "rules::write")]
     pub regular_except: Rules,
     pub limits: Vec<Limit>,
-    /// UTC in milliseconds.
-    pub paused_until: Option<i64>,
+    /// Do not disturb on the whole computer.
+    pub paused_until: Option<Pause>,
+    /// Usage tracking is off as well while that lasts.
+    pub stops_tracking: bool,
+    /// But the user has turned it on again meanwhile.
+    pub tracks_anyway: bool,
+    /// Do not disturb in the places below. Without this, none of them counts.
+    pub quiet_on: bool,
     pub quiet_in_full: bool,
     pub quiet_in_calls: bool,
     pub calls: CallSettings,
@@ -124,6 +139,9 @@ impl Default for HealthSettings {
             regular_except: Rules::new(Kind::Apps, ""),
             limits: Vec::new(),
             paused_until: None,
+            stops_tracking: false,
+            tracks_anyway: false,
+            quiet_on: true,
             quiet_in_full: true,
             quiet_in_calls: true,
             calls: CallSettings::default(),
@@ -155,7 +173,25 @@ impl HealthSettings {
     }
 
     pub fn is_paused(&self, wall: i64) -> bool {
-        self.paused_until.is_some_and(|until| wall < until)
+        self.paused_until.is_some_and(|p| p.lasts(wall))
+    }
+
+    /// Do not disturb on the whole computer for so long, or no longer.
+    pub fn pause(&mut self, p: Option<Pause>) {
+        (self.paused_until, self.tracks_anyway) = (p, false);
+    }
+
+    pub fn quiet(&self, wall: i64) -> Quiet {
+        match self.quiet_on {
+            _ if self.is_paused(wall) => Quiet::Everywhere,
+            true => Quiet::Places,
+            false => Quiet::Off,
+        }
+    }
+
+    /// Reminders wait for the end of a call. That nothing covers one holds always, whatever this says.
+    pub fn waits_for_calls(&self) -> bool {
+        self.quiet_on && self.quiet_in_calls
     }
 
     /// One limit for each app or website.

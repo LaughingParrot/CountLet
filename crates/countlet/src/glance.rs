@@ -11,6 +11,7 @@ use crate::{
 use countlet_core::{
     engine::{Mode, State},
     glance::{Coming, Glance},
+    status::{pause_text, tracking_text},
 };
 use std::rc::Rc;
 
@@ -53,13 +54,14 @@ impl TrayTip {
         let (now, view) = (clock::utc(), self.timing.view());
         let timer = (self.timing.mode() == Mode::Timer && view.state == State::Running).then_some(view.secs as i64 * 1000);
         let s = self.saved.settings().borrow();
-        let bed = s.health.sleep.on.then(|| {
+        let bed = s.sleeps().then(|| {
             (i64::from(s.health.sleep.bed) * MINUTE - i64::from(clock::secs_of_day()) * 1000).rem_euclid(DAY)
         });
         let all = [(Coming::TimerEnd, timer), (Coming::FocusEnd, focus), (Coming::Break, rest), (Coming::Bedtime, bed)];
         let glance = Glance {
-            frozen: s.is_frozen(now),
-            paused: s.usage.on && s.usage.is_paused(now),
+            frozen: s.frozen_until.filter(|p| p.lasts(now)).map(|p| pause_text(p, now, clock::secs_of_day())),
+            quiet: s.health.is_paused(now),
+            tracking: tracking_text(s.tracks(now), now, clock::secs_of_day()),
             today,
             coming: all.into_iter().filter_map(|(what, ms)| Some((what, ms?))).collect(),
         };

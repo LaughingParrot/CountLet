@@ -134,7 +134,7 @@ export component PanelUsage inherits Area {
     chosen: pointed;
     height: 94px;
     ring := Donut { x: 14px; y: 11px; size: 72px; thick: 11px; pointed: root.pointed; }
-    if pointed < 0: Label { x: 102px; y: 15px; height: 20px; text: Live.usage-paused != "" ? Live.usage-paused : Live.usage-slices.length == 0 ? "Today" : Live.usage-total + " today"; font-size: 14.5px; strong: true; }
+    if pointed < 0: Label { x: 102px; y: 15px; height: 20px; text: Live.usage-slices.length == 0 ? "Today" : Live.usage-total + " today"; font-size: 14.5px; strong: true; }
     if pointed < 0: Rectangle {
         x: 102px;
         y: 38px;
@@ -167,7 +167,7 @@ export component TwoRings inherits Area {
         thick: 14px;
         pointed: root.pointed;
         title: pointed >= 0 ? Live.usage-slices[pointed].share : Live.usage-total;
-        detail: pointed >= 0 ? "of today" : Live.usage-paused != "" ? "paused" : "today";
+        detail: pointed >= 0 ? "of today" : "today";
     }
     visits := Donut {
         x: parent.width - 38px - self.width;
@@ -177,7 +177,7 @@ export component TwoRings inherits Area {
         visits: true;
         pointed: root.pointed;
         title: pointed >= 0 ? Live.usage-slices[pointed].visit-share : Live.usage-visits;
-        detail: pointed >= 0 ? "of today" : Live.usage-paused != "" ? "paused" : "today";
+        detail: pointed >= 0 ? "of today" : "today";
     }
     for s[i] in Live.usage-slices: Rectangle {
         x: names;

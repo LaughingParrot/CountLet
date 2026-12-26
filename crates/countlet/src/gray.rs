@@ -50,7 +50,7 @@ impl GrayScreen {
     pub fn sync(&self) {
         let (plan, frozen) = {
             let s = self.saved.settings().borrow();
-            (s.health.sleep.gray_at(clock::secs_of_day()), s.is_frozen(clock::utc()))
+            (s.sleeps().then(|| s.health.sleep.gray_at(clock::secs_of_day())).flatten(), s.is_frozen(clock::utc()))
         };
         match plan {
             Some((_, until)) => {

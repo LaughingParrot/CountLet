@@ -1,20 +1,25 @@
 //! Whether the user must not be disturbed now.
 
 use super::{bars, call, clock, games, program::{behind, Seen}, screens, window};
-use countlet_core::settings::HealthSettings;
+use countlet_core::settings::{HealthSettings, Quiet};
 use windows::Win32::Foundation::HWND;
 
 /// All reasons but a call. `exe` is the app in front, and `front` its window.
 pub fn is_on_without_call(s: &HealthSettings, exe: Option<&str>, front: HWND) -> bool {
-    s.is_paused(clock::utc())
-        || exe.is_some_and(|e| s.quiet_apps.matches(e))
-        || s.quiet_in_full && is_full(front)
-        || s.quiet_in_games && is_game(s, front)
+    match s.quiet(clock::utc()) {
+        Quiet::Off => false,
+        Quiet::Everywhere => true,
+        Quiet::Places => {
+            exe.is_some_and(|e| s.quiet_apps.matches(e))
+                || s.quiet_in_full && is_full(front)
+                || s.quiet_in_games && is_game(s, front)
+        }
+    }
 }
 
 /// Told from the same rules by whoever wants to say something.
 pub fn is_on(s: &HealthSettings, exe: Option<&str>, front: HWND) -> bool {
-    s.quiet_in_calls && call::is_on() || is_on_without_call(s, exe, front)
+    s.waits_for_calls() && call::is_on() || is_on_without_call(s, exe, front)
 }
 
 /// The same for the window in front, whichever it is.

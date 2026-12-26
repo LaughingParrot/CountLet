@@ -3,7 +3,7 @@
 use crate::{
     diag,
     parts::{message::Speaker, saved::Saved},
-    signal::Me,
+    signal::{Me, Signal},
     usage::{browsers::Connected, figures::Reach, store::KnownApp, AppRow, Ask, Report, Usage},
     win::{call, clock, hub::{self, News}, link},
 };
@@ -12,7 +12,7 @@ use countlet_core::{
     focus::FocusList,
     health::Problem,
     log::{Deed, What},
-    settings::{HealthSettings, Settings, UsageSettings},
+    settings::{HealthSettings, Pause, UsageSettings},
     usage::Ended,
 };
 use slint::{Timer, TimerMode};
@@ -87,11 +87,6 @@ impl Known {
     }
 }
 
-/// The earliest of these moments that is still to come.
-fn next_of(ends: [Option<i64>; 3], now: i64) -> Option<i64> {
-    ends.into_iter().flatten().filter(|t| *t > now).min()
-}
-
 pub struct Tracking {
     me: Me<Tracking>,
     pub known: Known,
@@ -102,6 +97,9 @@ pub struct Tracking {
     pause_end: Timer,
     /// Whether browsers were told where CountLet is.
     linked: Cell<Option<bool>>,
+    frozen: Cell<bool>,
+    /// CountLet is frozen from now on, or no longer.
+    pub frozen_changed: Signal<bool>,
 }
 
 impl Tracking {
@@ -115,6 +113,8 @@ impl Tracking {
             speaker,
             pause_end: Timer::default(),
             linked: Cell::new(None),
+            frozen: Cell::default(),
+            frozen_changed: Signal::default(),
         })
     }
 
@@ -128,10 +128,10 @@ impl Tracking {
         self.saved.settings().borrow().to_watch(now).0.runs_at(now)
     }
 
-    /// Turns it on and ends every pause of it.
-    pub fn run(&self) {
-        self.saved.settings().borrow_mut().frozen_until = None;
-        self.change(|u| (u.on, u.paused_until) = (true, None));
+    /// The user turns it on or off. That counts also while Do not disturb has turned it off.
+    pub fn turn(&self, on: bool) {
+        self.saved.settings().borrow_mut().health.tracks_anyway = on;
+        self.change(|u| (u.on, u.paused_until) = (on, None));
     }
 
     // ---- What the settings say ----
@@ -139,12 +139,11 @@ impl Tracking {
     /// Makes the recording follow the settings.
     pub fn sync(&self) {
         let now = clock::utc();
-        let (u, health, next) = {
+        let (u, health, next, frozen) = {
             let mut s = self.saved.settings().borrow_mut();
-            forget_ended(&mut s, now);
+            s.forget_ended(now);
             let (u, health) = s.to_watch(now);
-            let next = next_of([u.paused_until.filter(|_| u.on), s.health.paused_until, s.frozen_until], now);
-            (u, health, next)
+            (u, health, s.next_end(now), s.is_frozen(now))
         };
         call::set_apps(self.saved.settings().borrow().health.calls.all(false));
         self.usage.borrow_mut().set(&u, now);
@@ -158,15 +157,18 @@ impl Tracking {
             }
             None => self.pause_end.stop(),
         }
+        if self.frozen.replace(frozen) != frozen {
+            self.frozen_changed.send(frozen);
+        }
     }
 
     pub fn check_pause(&self) {
         let pauses = || {
             let s = self.saved.settings().borrow();
-            [s.usage.paused_until, s.health.paused_until, s.frozen_until]
+            (s.usage.paused_until, s.health.paused_until, s.frozen_until)
         };
         let before = pauses();
-        if before != [None; 3] {
+        if before != (None, None, None) {
             self.sync();
             if pauses() != before {
                 self.saved.changed();
@@ -176,14 +178,7 @@ impl Tracking {
 
     pub fn change(&self, change: impl FnOnce(&mut UsageSettings)) {
         let was = self.is_on();
-        {
-            let mut s = self.saved.settings().borrow_mut();
-            change(&mut s.usage);
-            if !s.usage.on {
-                // Nothing knows any more how long an app was used.
-                (s.health.on, s.health.sleep.on) = (false, false);
-            }
-        }
+        change(&mut self.saved.settings().borrow_mut().usage);
         let on = self.is_on();
         if on != was {
             diag::note(if on { What::TrackingOn } else { What::TrackingOff });
@@ -199,8 +194,8 @@ impl Tracking {
         self.saved.changed();
     }
 
-    /// Everything but the timer rests until then, or goes on.
-    pub fn freeze(&self, until: Option<i64>) {
+    /// Everything rests until then, or goes on.
+    pub fn freeze(&self, until: Option<Pause>) {
         self.saved.settings().borrow_mut().frozen_until = until;
         self.sync();
         self.saved.changed();
@@ -294,29 +289,12 @@ impl Tracking {
     }
 }
 
-/// Pauses that are over leave nothing behind.
-fn forget_ended(s: &mut Settings, now: i64) {
-    for until in [&mut s.usage.paused_until, &mut s.health.paused_until, &mut s.frozen_until] {
-        *until = until.filter(|t| now < *t);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn app(exe: &str) -> KnownApp {
         KnownApp { exe: exe.into(), name: exe.into() }
-    }
-
-    #[test]
-    fn pauses_end_one_after_another() {
-        let mut s = Settings::default();
-        (s.usage.paused_until, s.health.paused_until, s.frozen_until) = (Some(50), Some(100), Some(150));
-        assert_eq!(next_of([Some(50), Some(100), Some(150)], 60), Some(100));
-        assert_eq!(next_of([Some(50), None, None], 50), None);
-        forget_ended(&mut s, 100);
-        assert_eq!((s.usage.paused_until, s.health.paused_until, s.frozen_until), (None, None, Some(150)));
     }
 
     #[test]

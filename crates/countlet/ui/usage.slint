@@ -2,7 +2,6 @@ import { Glyph, Theme } from "theme.slint";
 import { Live } from "live.slint";
 import { CountBox, DropDown, Stepper, TextButton, Toggle } from "controls.slint";
 import { Heading, Page, PageSwitch, Row } from "page.slint";
-import { PauseRow } from "pause.slint";
 
 export component UsageTracking inherits Page {
     callback choose-apps();
@@ -12,7 +11,7 @@ export component UsageTracking inherits Page {
     callback allow-private();
     callback choose-pages();
     callback view-data();
-    out property <length> needed: 879px;
+    out property <length> needed: 816px;
     property <bool> on: Live.usage-on;
     title: "Usage tracking";
     detail: "See how long you use each app. Your data stays on this computer.";
@@ -23,30 +22,21 @@ export component UsageTracking inherits Page {
         y: 84px;
         glyph: Glyph.tracking;
         name: "Usage tracking";
-        detail: !on ? "Off. Nothing is being recorded." : Live.usage-paused != "" ? Live.usage-paused : Live.usage-trouble != "" ? Live.usage-trouble : Live.usage-today;
-        faulty: on && Live.usage-paused == "" && Live.usage-trouble != "";
+        detail: !on ? Live.usage-off + ". Nothing is being recorded" : Live.usage-trouble != "" ? Live.usage-trouble : Live.usage-today;
+        faulty: on && Live.usage-trouble != "";
         on: on;
         switched(on) => { Live.set-usage(on); }
     }
-    PauseRow {
-        y: 170px;
-        name: "Pause";
-        about: "Stop recording temporarily";
-        paused: Live.usage-paused;
-        enabled: on;
-        pause(how) => { Live.pause-usage(how); }
-        pause-for(h, m) => { Live.pause-usage-for(h, m); }
-    }
     Row {
-        y: 233px;
+        y: 170px;
         name: "Mark as away after";
         detail: "When there is no input and the active app is silent";
         enabled: on;
         Stepper { x: parent.width - self.width; value: Live.away-mins; minimum: 1; maximum: 60; unit: "min"; enabled: on; changed-to(n) => { Live.set-away(n); } }
     }
-    Heading { y: 307px; text: "OPTIONAL DATA"; }
+    Heading { y: 244px; text: "OPTIONAL DATA"; }
     Row {
-        y: 324px;
+        y: 261px;
         name: "Websites";
         detail: !on || !Live.save-sites ? "Website names only, never full addresses. Requires the extension" : Live.browsers != "" ? "Connected to " + Live.browsers : "No browser is connected yet";
         kept: on && Live.save-sites ? 196px : 50px;
@@ -55,7 +45,7 @@ export component UsageTracking inherits Page {
         Toggle { x: parent.width - self.width; on: Live.save-sites; enabled: on; switched(on) => { Live.set-save-sites(on); } }
     }
     Row {
-        y: 387px;
+        y: 324px;
         name: "Tracked addresses";
         detail: Live.addresses-text;
         kept: 62px;
@@ -64,7 +54,7 @@ export component UsageTracking inherits Page {
         TextButton { x: parent.width - self.width; y: 15px; text: "Edit"; enabled: on && Live.save-sites; clicked => { choose-addresses(); } }
     }
     Row {
-        y: 450px;
+        y: 387px;
         name: "Browser pages";
         detail: Live.page-names-text;
         kept: 62px;
@@ -73,7 +63,7 @@ export component UsageTracking inherits Page {
         TextButton { x: parent.width - self.width; y: 15px; text: "Edit"; enabled: on && Live.save-sites; clicked => { choose-pages(); } }
     }
     Row {
-        y: 513px;
+        y: 450px;
         name: "Private windows";
         detail: !on || !Live.save-private ? "Time only, never what is in them. Requires the extension" : Live.private-text;
         kept: on && Live.save-private ? 116px : 50px;
@@ -82,9 +72,9 @@ export component UsageTracking inherits Page {
         if on && Live.save-private: TextButton { x: parent.width - self.width - 48px; y: 15px; text: "Set up"; clicked => { allow-private(); } }
         Toggle { x: parent.width - self.width; on: Live.save-private; enabled: on; switched(on) => { Live.set-save-private(on); } }
     }
-    Heading { y: 588px; text: "YOUR DATA"; }
+    Heading { y: 525px; text: "YOUR DATA"; }
     Row {
-        y: 605px;
+        y: 542px;
         name: "Excluded apps";
         detail: Live.excepted-text;
         kept: 96px;
@@ -92,7 +82,7 @@ export component UsageTracking inherits Page {
         TextButton { x: parent.width - self.width; y: 15px; text: "Edit rules"; enabled: on; clicked => { choose-apps(); } }
     }
     Row {
-        y: 668px;
+        y: 605px;
         name: "Excluded websites";
         detail: Live.excepted-sites-text;
         kept: 96px;
@@ -100,7 +90,7 @@ export component UsageTracking inherits Page {
         TextButton { x: parent.width - self.width; y: 15px; text: "Edit rules"; enabled: on && Live.save-sites; clicked => { choose-sites(); } }
     }
     Row {
-        y: 731px;
+        y: 668px;
         name: "Keep data for";
         detail: "Older data is deleted automatically";
         enabled: on;
@@ -108,7 +98,7 @@ export component UsageTracking inherits Page {
         DropDown { x: parent.width - self.width; width: 112px; choices: ["Days", "Months", "Years", "Forever"]; current: Live.keep-unit; enabled: on; chosen(i) => { Live.set-keep(Live.keep-count, i); } }
     }
     Row {
-        y: 794px;
+        y: 731px;
         name: "Your data";
         detail: "Not encrypted. Other apps could read it";
         kept: 320px;

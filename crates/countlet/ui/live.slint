@@ -48,7 +48,8 @@ export struct ClickRow { name: string, keys: [string], cells: [ClickCell], is-ch
 export global Live {
     in property <string> title;
     in property <string> detail;
-    in property <string> short-detail;
+    // "TickLet hidden", or nothing.
+    in property <string> aside;
     in property <float> fraction;
     in property <WidgetState> state;
     in property <bool> stopwatch;
@@ -82,7 +83,7 @@ export global Live {
     in property <bool> ticklet;
     // Where TickLet sits in the title bar of the settings window, in hundredths from the left, or -1.
     in property <int> seat: -1;
-    // Until when all of CountLet rests, or nothing.
+    // "Until 7:45 PM" while all of CountLet rests, or nothing.
     in property <string> frozen;
 
     // The alerts.
@@ -136,7 +137,8 @@ export global Live {
     in property <string> update-button: "Check now";
     in property <bool> update-ready: true;
     in property <bool> usage-on;
-    in property <string> usage-paused;
+    // "Tracking off", or until when, or nothing.
+    in property <string> usage-off;
     in property <string> usage-today;
     in property <string> usage-trouble;
     in property <int> away-mins;
@@ -205,7 +207,11 @@ export global Live {
     in property <string> regular-text;
     in property <[LimitRow]> limits;
     in property <[string]> limit-choices;
+    // "Until 7:45 PM" while nothing disturbs on the whole computer, or nothing.
     in property <string> care-paused;
+    in property <bool> stops-tracking;
+    // Do not disturb in apps and games.
+    in property <bool> quiet-on;
     in property <bool> care-full;
     in property <bool> care-calls;
     in property <bool> care-games;
@@ -391,8 +397,6 @@ export global Live {
     callback look-at-usage();
     // Asks for fresh figures of today.
     callback look-at-rings();
-    callback pause-usage(int);
-    callback pause-usage-for(int, int);
     // When a pause of so many hours and minutes would end, in words.
     pure callback pause-end(int, int) -> string;
     // Keeps the rings as they are while the mouse is on them.
@@ -480,6 +484,10 @@ export global Live {
     callback add-limit(int, int, int, bool);
     callback pause-care(int);
     callback pause-care-for(int, int);
+    // From off to apps and games and back.
+    callback turn-quiet();
+    callback set-quiet-on(bool);
+    callback set-stops-tracking(bool);
     callback set-care-full(bool);
     callback set-care-calls(bool);
     callback say-call(bool);

@@ -1,11 +1,10 @@
-//! A rest for all of CountLet. A timer that is running goes on, and still tells when its time is up.
+//! A rest for all of CountLet, the timer as well.
 
-use super::{pause_length, pause_until, paused_until, Page};
+use super::{pause_end, pause_for, pause_until, paused_until, Page};
 use crate::{
     parts::{saved::Saved, views::Views},
     signal::Me,
     tracking::Tracking,
-    win::clock,
     Live,
 };
 use std::rc::Rc;
@@ -26,10 +25,11 @@ impl Page for FreezePage {
     fn connect(&self, l: &Live<'_>) {
         l.on_freeze(self.me.link(|p, how| p.tracking.freeze(pause_until(how))));
         let f = self.me.link(|p, long| {
-            if let Some(ms) = pause_length(long) {
-                p.tracking.freeze(Some(clock::utc() + ms));
+            if let Some(until) = pause_for(long) {
+                p.tracking.freeze(Some(until));
             }
         });
+        l.on_pause_end(pause_end);
         l.on_freeze_for(move |h, m| f((h, m)));
     }
 

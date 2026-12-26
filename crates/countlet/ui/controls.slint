@@ -473,8 +473,12 @@ export component Tile inherits Rectangle {
     in property <string> name;
     in property <string> text;
     in property <bool> on;
-    in property <bool> enabled: true;
+    // What must be turned on before this can be.
+    in property <string> needs;
+    property <bool> enabled: needs == "";
+    property <string> said: enabled ? text : needs;
     callback clicked();
+    callback more();
     height: 76px;
     border-radius: 7px;
     background: touch.has-hover && enabled ? (on ? Theme.tint.with-alpha(0.27) : Theme.picked) : on ? Theme.tint : Theme.box;
@@ -482,9 +486,10 @@ export component Tile inherits Rectangle {
     border-color: keys.has-focus ? Theme.text2 : on ? Theme.tint-edge : Theme.field-edge;
     opacity: enabled ? 1 : 0.5;
     accessible-role: switch;
-    accessible-label: name + ", " + text;
+    accessible-label: enabled ? name + ", " + text : name + ", needs tracking";
+    accessible-enabled: enabled;
     accessible-checked: on;
-    accessible-action-default => { clicked(); }
+    accessible-action-default => { if (enabled) { clicked(); } }
     keys := FocusScope {
         enabled: root.enabled;
         focus-on-click: false;
@@ -496,8 +501,12 @@ export component Tile inherits Rectangle {
     }
     Icon { x: 11px; y: 10px; width: 18px; height: 18px; text: glyph; font-size: 17px; color: on ? Theme.accent-text : Theme.text2; }
     Label { x: 12px; y: 34px; width: parent.width - 18px; height: 18px; text: name; font-size: 13.5px; strong: true; overflow: elide; }
-    Label { x: 12px; y: 52px; width: parent.width - 18px; height: 16px; text: root.text; font-size: 12px; color: Theme.text2; overflow: elide; }
-    touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+    Label { x: 12px; y: 52px; width: parent.width - 18px; height: 16px; text: said; font-size: 12px; color: Theme.text2; overflow: elide; }
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+        pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) { root.more(); } }
+    }
 }
 
 // An entry with a cross that removes it.

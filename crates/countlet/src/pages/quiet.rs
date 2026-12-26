@@ -1,6 +1,6 @@
 //! Do not disturb: for a while, by itself, and for some apps and games.
 
-use super::{pause_length, pause_until, paused_until, Page, Place};
+use super::{pause_for, pause_until, paused_until, Page, Place};
 use crate::{
     lists::put_all,
     parts::{saved::Saved, views::Views},
@@ -10,7 +10,7 @@ use crate::{
     win::{clock, games},
     Live, NamedRow,
 };
-use countlet_core::settings::HealthSettings;
+use countlet_core::settings::{HealthSettings, Quiet};
 use slint::VecModel;
 use std::{cell::RefCell, rc::Rc};
 
@@ -87,13 +87,24 @@ impl QuietPage {
 impl Page for QuietPage {
     fn connect(&self, l: &Live<'_>) {
         l.set_quiet(self.rows.clone().into());
-        l.on_pause_care(self.me.link(|p, how| p.tracking.change_care(|h| h.paused_until = pause_until(how))));
+        l.on_pause_care(self.me.link(|p, how| p.tracking.change_care(|h| h.pause(pause_until(how)))));
         let f = self.me.link(|p, long| {
-            if let Some(ms) = pause_length(long) {
-                p.tracking.change_care(|h| h.paused_until = Some(clock::utc() + ms));
+            if let Some(until) = pause_for(long) {
+                p.tracking.change_care(|h| h.pause(Some(until)));
             }
         });
         l.on_pause_care_for(move |h, m| f((h, m)));
+        l.on_turn_quiet(self.me.call(|p| {
+            // On the whole computer, it ends and leaves what was before.
+            p.tracking.change_care(|h| match h.quiet(clock::utc()) {
+                Quiet::Everywhere => h.pause(None),
+                was => h.quiet_on = was == Quiet::Off,
+            });
+        }));
+        l.on_set_quiet_on(self.me.link(|p, on| p.tracking.change_care(|h| h.quiet_on = on)));
+        l.on_set_stops_tracking(self.me.link(|p, on| {
+            p.tracking.change_care(|h| (h.stops_tracking, h.tracks_anyway) = (on, false));
+        }));
         l.on_set_care_full(self.me.link(|p, on| p.tracking.change_care(|h| h.quiet_in_full = on)));
         l.on_set_care_calls(self.me.link(|p, on| p.tracking.change_care(|h| h.quiet_in_calls = on)));
         l.on_set_care_games(self.me.link(|p, on| p.tracking.change_care(|h| h.quiet_in_games = on)));
@@ -110,6 +121,8 @@ impl Page for QuietPage {
         put_all(&self.rows, rows);
         views.each(|l| {
             l.set_care_paused(paused.clone());
+            l.set_quiet_on(h.quiet_on);
+            l.set_stops_tracking(h.stops_tracking);
             l.set_care_full(h.quiet_in_full);
             l.set_care_calls(h.quiet_in_calls);
             l.set_care_games(h.quiet_in_games);

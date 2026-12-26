@@ -273,7 +273,7 @@ impl Care {
             let front = self.told_limits.iter().find(|k| self.front.as_ref().is_some_and(|(f, _)| if k.0 { f.site.is_some() } else { f.exe.eq_ignore_ascii_case(&k.1) }));
             step.calls.extend(front.or(self.told_limits.iter().next()).map(|k| CallNotice::Opened { site: k.0 }));
         }
-        let waits_for_call = in_call && self.settings.quiet_in_calls;
+        let waits_for_call = in_call && self.settings.waits_for_calls();
         let mut asked = None;
         let mut disturb = Some(disturbed);
         let passes = self.settings.passes.clone();

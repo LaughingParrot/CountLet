@@ -42,6 +42,9 @@ pub struct Timing {
     pub told: Signal<Told>,
     /// The state that the log knows.
     noted: Cell<State>,
+    frozen: Cell<bool>,
+    /// It was the freeze that has paused it, and not the user.
+    halted: Cell<bool>,
 }
 
 fn secs(n: impl Into<u64>) -> Duration {
@@ -66,6 +69,8 @@ impl Timing {
             due: Cell::new(None),
             told: Signal::default(),
             noted: Cell::new(State::Ready),
+            frozen: Cell::default(),
+            halted: Cell::default(),
         })
     }
 
@@ -155,12 +160,53 @@ impl Timing {
     // ---- What the user does ----
 
     pub fn act(&self, a: Action) {
+        if !self.refuses() {
+            self.apply(a);
+        }
+    }
+
+    /// Ends the current run, also while CountLet is frozen.
+    pub fn end(&self) {
+        self.apply(Action::Stop);
+    }
+
+    /// While CountLet is frozen, nothing begins and nothing ends.
+    pub fn freeze(&self, on: bool) {
+        self.frozen.set(on);
+        let state = self.state();
+        if on {
+            self.sounds.silence();
+            match state {
+                State::Running => {
+                    self.halted.set(true);
+                    self.apply(Action::Pause);
+                }
+                State::TimeUp => self.end(),
+                _ => {}
+            }
+        } else if self.halted.take() && state == State::Paused {
+            self.apply(Action::Resume);
+        }
+        self.refresh();
+    }
+
+    fn refuses(&self) -> bool {
+        if self.frozen.get() {
+            self.told.send(Told::Refused("CountLet is frozen"));
+        }
+        self.frozen.get()
+    }
+
+    fn apply(&self, a: Action) {
         let was = self.view();
         let result = self.engine.borrow_mut().apply(a, clock::now());
         self.finish(was, result);
     }
 
     pub fn start_or_pause(&self) {
+        if self.refuses() {
+            return;
+        }
         let was = self.view();
         let result = self.engine.borrow_mut().start_or_pause(clock::now());
         self.finish(was, result);

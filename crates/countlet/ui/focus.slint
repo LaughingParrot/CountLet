@@ -2,19 +2,20 @@ import { Glyph, Theme } from "theme.slint";
 import { Live } from "live.slint";
 import { DropDown, EntryRow, Label, MinuteBoxes, TextButton, TextField, TimeBoxes } from "controls.slint";
 import { Overlay, Sheet } from "overlay.slint";
-import { Heading, Page, PageSwitch, Row } from "page.slint";
+import { Heading, NeedsTracking, Page, PageSwitch, Row } from "page.slint";
 import { Picker } from "picker.slint";
 
 export component Focus inherits Page {
     callback add-target();
-    property <bool> free: !Live.focus-on;
+    property <bool> free: !Live.focus-on && Live.usage-on;
     property <length> box: 58px + max(1, Live.focus-targets.length) * 33px;
     out property <length> needed: 457px + box + 60px;
     title: "Target";
     detail: "Stay with a few apps and websites. CountLet reminds you when you drift away.";
     init => { Live.look-at-focus(); }
     Timer { interval: 1s; running: Live.focus-on; triggered => { Live.look-at-focus(); } }
-    PageSwitch {
+    if !Live.usage-on: NeedsTracking { y: 84px; }
+    if Live.usage-on: PageSwitch {
         y: 84px;
         glyph: Glyph.target;
         name: Live.focus-on ? "Target runs" : "Start target";

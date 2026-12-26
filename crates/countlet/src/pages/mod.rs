@@ -28,7 +28,8 @@ pub mod updates;
 pub mod usage;
 
 use crate::{parts::views::Views, usage::Report, win::clock, Live};
-use countlet_core::status::{paused_text, until_text};
+use countlet_core::settings::Pause;
+use countlet_core::status::{pause_text, until_text};
 use slint::{ModelRc, SharedString, VecModel};
 
 /// The two windows that show pages. The menu of the tray icon only shows how things are.
@@ -63,14 +64,19 @@ pub trait Page {
 const MINUTE: i64 = 60_000;
 const HOUR: i64 = 60 * MINUTE;
 
-/// The choices of a pause: an hour, until midnight, a quarter of an hour, or no pause.
-fn pause_until(choice: i32) -> Option<i64> {
+/// The choices of a pause: an hour, until CountLet starts again, a quarter of an hour, or no pause.
+fn pause_until(choice: i32) -> Option<Pause> {
     match choice {
-        1 => Some(clock::utc() + HOUR),
-        2 => Some(clock::next_day()),
-        3 => Some(clock::utc() + 15 * MINUTE),
+        1 => Some(Pause::Until(clock::utc() + HOUR)),
+        2 => Some(Pause::Restart),
+        3 => Some(Pause::Until(clock::utc() + 15 * MINUTE)),
         _ => None,
     }
+}
+
+/// A pause of one's own length. Nothing for none.
+fn pause_for(long: (i32, i32)) -> Option<Pause> {
+    pause_length(long).map(|ms| Pause::Until(clock::utc() + ms))
 }
 
 /// The longest pause of one's own, a minute short of a day, so that its end is one time of the clock.
@@ -85,18 +91,17 @@ fn pause_length((h, m): (i32, i32)) -> Option<i64> {
 /// "Until 7:45 PM", or what to do.
 fn pause_end(h: i32, m: i32) -> SharedString {
     let end = pause_length((h, m)).map(|ms| until_text(ms as u64 / 1000, clock::secs_of_day()));
-    end.map_or("Enter how long to pause".into(), |t| t.replacen('u', "U", 1).into())
+    end.map_or("Enter a time".into(), |t| capital(&t))
 }
 
-/// Connects what pages with a pause of any length share.
-fn connect_pauses(l: &Live<'_>) {
-    l.on_pause_end(pause_end);
+fn capital(text: &str) -> SharedString {
+    text.replacen('u', "U", 1).into()
 }
 
-/// Until when a pause lasts, as the user reads it. Nothing if there is none.
-fn paused_until(until: Option<i64>) -> SharedString {
-    let left = until.map_or(0, |until| (until - clock::utc()).max(0)) as u64;
-    if left > 0 { paused_text(left / 1000, clock::secs_of_day()).into() } else { SharedString::default() }
+/// "Until 7:45 PM" or "Until restart". Nothing if there is no pause.
+fn paused_until(p: Option<Pause>) -> SharedString {
+    let now = clock::utc();
+    p.filter(|p| p.lasts(now)).map(|p| capital(&pause_text(p, now, clock::secs_of_day()))).unwrap_or_default()
 }
 
 /// What was typed in the boxes as seconds.
@@ -126,7 +131,7 @@ mod tests {
         assert_eq!(pause_length((1, 30)), Some(HOUR * 3 / 2));
         assert_eq!(pause_length((0, 90)), Some(HOUR * 3 / 2));
         assert_eq!((pause_length((24, 0)), pause_length((i32::MAX, i32::MAX))), (Some(LONGEST_PAUSE), Some(LONGEST_PAUSE)));
-        assert_eq!(pause_end(0, 0), "Enter how long to pause");
+        assert_eq!(pause_end(0, 0), "Enter a time");
         assert!(pause_end(2, 0).starts_with("Until "));
     }
 }

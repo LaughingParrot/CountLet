@@ -5,10 +5,10 @@ use crate::{
     parts::{self, views::Views},
     signal::Me,
     widget::stage::Stage,
-    win::{dialog, input, screens, window},
+    win::{clock, dialog, input, screens, window},
     Live, MenuWindow, PanelWindow, SettingsWindow,
 };
-use countlet_core::geometry::{self, Rect};
+use countlet_core::{geometry::{self, Rect}, settings::Tracks};
 use slint::{
     winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor},
     CloseRequestResponse, ComponentHandle, PhysicalPosition, PhysicalSize, Timer,
@@ -135,7 +135,7 @@ impl Dialogs {
         let px = |v: f32| (v * scale).round() as i32;
         let margin = px(12.0);
         // On a low screen the report is still in the settings window.
-        let ring = self.stage.saved.settings().borrow().usage.on && px(PANEL.1 + RING) + margin <= area.h;
+        let ring = self.stage.saved.settings().borrow().tracks(clock::utc()) == Tracks::On && px(PANEL.1 + RING) + margin <= area.h;
         let height = PANEL.1 + if ring { RING } else { 0.0 };
         (geometry::panel_spot((px(PANEL.0), px(height)), area, margin), ring)
     }

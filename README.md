@@ -168,7 +168,7 @@ The extension mutes its tabs, and other tabs play on. The video itself isn't pau
 <details>
 <summary><b>How do I stop everything for a while?</b></summary>
 <br>
-Choose <b>Freeze</b> in the quick panel, or in the menu of the icon next to the clock. Tracking, reminders, limits and target rest until the time you choose. A running timer goes on.
+Choose <b>Freeze</b> in the quick panel, or in the menu of the icon next to the clock. Everything rests until the time you choose, or until CountLet starts again. A running timer is paused, and goes on afterwards.
 </details>
 
 <details>

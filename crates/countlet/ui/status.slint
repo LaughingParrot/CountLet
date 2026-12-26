@@ -1,6 +1,6 @@
 import { Glyph, Theme } from "theme.slint";
 import { Live } from "live.slint";
-import { Icon, Label } from "controls.slint";
+import { Icon, Label, TextButton } from "controls.slint";
 import { WidgetFace, WidgetState } from "widget.slint";
 
 component RoundButton inherits Rectangle {
@@ -28,16 +28,34 @@ component RoundButton inherits Rectangle {
     touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
 
+// What belongs to the title, with what is not as usual.
+component SmallLine inherits HorizontalLayout {
+    in property <string> first;
+    property <color> ink: Theme.dark ? #cdd4dc : Theme.text2;
+    alignment: start;
+    spacing: 7px;
+    if first != "": Label { text: first; font-size: 13px; color: ink; vertical-alignment: center; }
+    if Live.aside != "" && first != "": Label { text: "·"; font-size: 13px; color: ink; vertical-alignment: center; }
+    if Live.aside != "": Label { text: Live.aside; font-size: 13px; color: ink; vertical-alignment: center; }
+    if Live.usage-off != "" && (first != "" || Live.aside != ""): Label { text: "·"; font-size: 13px; color: ink; vertical-alignment: center; }
+    if Live.usage-off != "": Rectangle { width: 7px; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.dark ? #9aa3b2 : #7b8494; } }
+    if Live.usage-off != "": Label { text: Live.usage-off; font-size: 13px; color: ink; vertical-alignment: center; }
+}
+
 // TickLet itself, in the colour of its state. In the settings window it can be dragged into the title bar.
 export component StatusBanner inherits Rectangle {
     in property <bool> compact;
     // Red near the end, as on TickLet.
-    property <color> state-colour: Live.state == WidgetState.running ? (Live.low ? Theme.red : Theme.green)
+    property <bool> frozen: Live.frozen != "";
+    property <bool> shown: Live.ticklet && !frozen;
+    // In the quick panel, only what is not as usual has a line of its own.
+    property <bool> lined: compact && !frozen && (Live.aside != "" || Live.usage-off != "");
+    property <color> state-colour: frozen ? Theme.red : Live.state == WidgetState.running ? (Live.low ? Theme.red : Theme.green)
         : Live.state == WidgetState.paused ? #f5a623
         : Live.state == WidgetState.time-up ? Theme.red : #828c9c;
     property <length> button: compact ? 34px : 34px;
     property <length> step: 44px;
-    property <length> middle: compact ? 42px : 57px;
+    property <length> middle: compact ? (lined ? 34px : 42px) : 57px;
 
     // The place of TickLet: at home here, in the title bar, or in the hand of the user.
     property <length> home-x: compact ? 18px : 32px;
@@ -45,7 +63,7 @@ export component StatusBanner inherits Rectangle {
     property <length> seat-from: 16px;
     property <length> seat-room: max(1px, root.width - 88px - 16px - seat-from - seat-width);
     property <length> seat-width: face.full-width * 27 / 44;
-    property <bool> seated: !compact && Live.seat >= 0;
+    property <bool> seated: !compact && shown && Live.seat >= 0;
     property <bool> pressed;
     property <bool> moving;
     property <length> drag-x;
@@ -107,18 +125,22 @@ export component StatusBanner inherits Rectangle {
     }
 
     text := Rectangle {
-        x: home-x + (seated && !moving ? 0px : face.full-width + 24px);
+        x: home-x + (!shown || (seated && !moving) ? 0px : face.full-width + 24px);
         y: middle - 25px;
         width: root.width - self.x - (compact ? 145px : 165px);
         height: 50px;
         animate x { duration: 200ms; easing: ease-in-out; }
-        if !compact: Label { x: 0px; y: 0px; height: 27px; width: 100%; text: Live.title; font-size: 21px; strong: true; overflow: elide; }
-        if !compact: Label { x: 0px; y: 28px; height: 20px; width: 100%; text: Live.detail; font-size: 13px; color: Theme.dark ? #cdd4dc : Theme.text2; overflow: elide; }
-        // The disc has no digits.
-        if compact && Live.shape == 1: Label { x: 0px; width: 100%; text: Live.title; font-size: 17px; strong: true; overflow: elide; }
+        if !compact: Label { x: 0px; y: 0px; height: 27px; width: 100%; text: frozen ? "CountLet is frozen" : Live.title; font-size: 21px; strong: true; overflow: elide; }
+        if !compact && !frozen: SmallLine { x: 0px; y: 28px; height: 20px; width: 100%; first: Live.detail; }
+        if frozen: Label { x: 0px; y: compact ? 30px : 28px; height: 20px; width: 100%; text: Live.frozen; font-size: 13px; color: Theme.dark ? #cdd4dc : Theme.text2; }
+        if compact && frozen: Label { x: 0px; y: 4px; height: 24px; width: 100%; text: "Frozen"; font-size: 17px; strong: true; }
+        // The disc has no digits, and a hidden TickLet even less.
+        if compact && !frozen && (Live.shape == 1 || !shown): Label { x: 0px; width: 100%; text: Live.title; font-size: 17px; strong: true; overflow: elide; }
     }
+    if lined: SmallLine { x: home-x; y: 58px; width: root.width - 2 * home-x; height: 18px; }
 
     face := WidgetFace {
+        visible: shown;
         out property <length> full-width: self.disc ? 44px : 63px + Live.time-width + self.unit-w;
         x: moving ? drag-x : seated ? seat-from + Live.seat / 100 * seat-room : home-x;
         y: moving ? drag-y : seated ? (strip - self.height) / 2 : middle - self.height / 2 - (self.label ? 12px : 0px);
@@ -147,7 +169,13 @@ export component StatusBanner inherits Rectangle {
         function tell() { if (!compact) { Live.face-placed(root.x + self.x, root.y + self.y, self.width, self.height); } }
     }
 
-    for b[i] in [
+    if frozen: TextButton {
+        x: root.width - self.width - (compact ? 18px : 32px);
+        y: middle - self.height / 2 + (compact ? 0px : 6px);
+        text: "Resume";
+        clicked => { Live.freeze(0); }
+    }
+    for b[i] in frozen ? [] : [
         { glyph: Live.state == WidgetState.running ? Glyph.pause : Glyph.play, name: Live.state == WidgetState.running ? "Pause" : "Start", on: true },
         { glyph: Glyph.restart, name: "Restart", on: Live.busy },
         { glyph: Glyph.stop, name: "Stop", on: Live.busy || Live.state == WidgetState.time-up },
