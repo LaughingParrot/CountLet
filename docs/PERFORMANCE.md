@@ -32,9 +32,23 @@ Measured once on the same PC, with the windows that were open. This runs beside 
 | Positions in the taskbar | 44 ms |
 | Positions in an app of Windows itself | up to 286 ms, looked at seldom |
 
-The table at the top was not measured again for 1.3.0.
+## Version 1.3.0 with much of it on
+
+Measured once on the same PC for 10 to 12 seconds each, with tracking, reminders, sleep schedule, moving out of the way and snapping
+to title bars and the taskbar on. Websites were off. Other programs were open and in use.
+
+| | Processor, whole PC | Memory only it uses | Memory in use |
+| --- | --- | --- | --- |
+| Timer ready | 0.25 % | 4 MB | 40 MB |
+| Running a timer | 0.51 % | 4 MB | 41 MB |
+| The same with the Settings window open | 0.39 % | 10 MB | 52 MB |
+
+- Most of the processor time comes from **Snap to taskbar**: 5 to 10 % of one core in short tests. Version 1.1.1 needed 5 to 15 %
+  there. In a title bar it was under 2 %, and with snapping and moving out of the way off, nothing could be measured.
+- The program is 22 MB, and the installer 9 MB.
+- The rest of the table at the top was not measured again for 1.3.0.
 
 ## What was not measured
 
 Battery use, slower PCs, and Windows 10. The usage tracking figures are for the app alone, without the browser extension.
-The open Settings window, focus, break screens and grayscale were not measured either.
+Targets, break screens, the tour and its examples, and grayscale were not measured either.
