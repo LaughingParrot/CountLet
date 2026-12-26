@@ -1,12 +1,13 @@
 # CountLet privacy policy
 
-Last updated: 25 December 2026
+Last updated: 26 December 2026
 
 ## In short
 CountLet works on your computer only. It has no account, no advertising and no analytics, and it sends nothing to the developer by itself. It goes online only to look for updates, and only if you allow that.
 
 ## What CountLet stores on your computer
 - **Settings**, such as the timer length, shortcuts, your exclusion rules, and the apps and websites you name for a focus, a limit or Do not disturb.
+- **Places of TickLet**: when you drag TickLet to a place in an app's title bar or over a full screen app, the file name of that app and the place, so that TickLet finds it again. This is part of the settings, also when usage tracking is off.
 - **Usage data**, only if you turn on usage tracking: which app was in front and for how long, when apps were opened and closed, and when the computer was locked or asleep. Never window titles, file names, what you type or what is on your screen.
 - **Websites**, only if you turn this on and add the browser extension: the name of the website, never the full address. If you name a part of a website yourself, such as `video.example/shorts`, CountLet also saves when that part was in front. Of a page of the browser itself, such as `chrome://downloads`, it is only the first word, here `downloads`. If CountLet doesn't know the word, the extension asks you where that time should count. Nothing else of an address leaves the browser. The extension sends this to CountLet on this computer and to nobody else, together with a number that the browser gives to the window. The number is not saved.
 - **Private browsing time**, only if you turn this on: that a private window was in use and when, never the website. The browser extension tells CountLet, and only if you allow it in private windows of that browser. For Firefox, CountLet also looks at the taskbar group of the window, and forgets it at once.
@@ -16,6 +17,14 @@ CountLet works on your computer only. It has no account, no advertising and no a
 - **A note about sound**, only while a pause screen or a break keeps apps muted: the file names of those apps. Windows remembers a muted app, so CountLet needs the note to turn its sound on again after a crash. It is deleted when the sound is back.
 - **A diagnostic log**: when CountLet was opened and closed, and which component failed, with an error number. If you turn on **Detailed log**, also what you did with CountLet, such as starting a timer or changing a kind of setting. It holds no names of apps, no websites and nothing you typed. Lines are deleted after 14 days.
 - **A crash note**, if CountLet closes unexpectedly: the place in the program and the error message. It stays until you decide about the report.
+
+To find free space for TickLet, CountLet looks at small pictures of the screen:
+- With **Snap to title bar** or **Snap to taskbar** on, the strip at the top of a window or the taskbar. The strip of a window can show titles of tabs and part of a web address.
+- With **Fade and move** on, a smaller picture of the screen without the taskbar. Large text in it can be readable.
+
+CountLet looks only for empty places in these pictures and doesn't read text. They are in memory for a moment, and are never saved or sent. To take no pictures at all, turn off both snap settings on the Position page and choose **Fade only**. For the taskbar, CountLet also asks Windows where its buttons are, not what they are called.
+
+To fade TickLet when you come near, CountLet looks at where the mouse and the text cursor are, never at what you type. It doesn't save this.
 
 For Do not disturb and before a break, CountLet asks Windows whether an app is using the microphone. It never listens, and it doesn't save the answer. To recognize a game, it looks at where the program in front is installed, and whether Windows reports a game in full screen. It doesn't search your computer for games. The names of games you played while CountLet was open are kept in memory for the list on the Alerts page.
 
