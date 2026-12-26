@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3.0
+
+**Calls**
+- A break or a time limit never covers a call, cuts its sound or takes your keyboard, whatever the settings say. A short silent note says what waits, and it comes after the call
+- When a call begins during a break or under a pause screen, both open at once and everything can be heard again
+- Every alert is silent during a call. You only see it
+- CountLet notices a call by the microphone, and by sound in apps and websites you call with. The best known ones are listed. Change the list with **Call apps** on the Alerts page. Websites need the browser extension
+- Muting yourself doesn't end the call. It ends two minutes after its last sign
+- **In a call** in the quick panel shows what CountLet noticed, and lets you correct it
+
 ## 1.2.0
 
 **Browsers in the usage report**

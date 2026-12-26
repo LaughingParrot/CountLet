@@ -4,6 +4,7 @@ pub mod alerts;
 pub mod away;
 mod breaks;
 pub mod browser;
+pub mod call;
 pub mod care;
 pub mod chat;
 pub mod clicks;

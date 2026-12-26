@@ -45,6 +45,7 @@ component AlertLine inherits Rectangle {
 export component Alerts inherits Page {
     callback add-quiet();
     callback edit-rules();
+    callback edit-callers();
     title: "Alerts";
     detail: "Every notification in one place. Select a row to change it.";
     pure function group(i: int) -> int { return i < 2 ? 0 : i < 7 ? 1 : 2; }
@@ -83,7 +84,8 @@ export component Alerts inherits Page {
     Row {
         y: rest + 143px;
         name: "During calls";
-        detail: "While an app uses the microphone";
+        detail: "Breaks and limits never cover a call or cut its sound";
+        TextButton { x: parent.width - 38px - 12px - self.width; text: "Call apps…"; clicked => { edit-callers(); } }
         Toggle { x: parent.width - self.width; name: "During calls"; on: Live.care-calls; switched(on) => { Live.set-care-calls(on); } }
     }
     Row {

@@ -5,7 +5,7 @@ use crate::{
     parts::{message::Speaker, saved::Saved},
     signal::Me,
     usage::{browsers::Connected, figures::Reach, store::KnownApp, AppRow, Ask, Report, Usage},
-    win::{clock, hub::{self, News}, link},
+    win::{call, clock, hub::{self, News}, link},
 };
 use countlet_core::{
     care::Reply,
@@ -146,6 +146,7 @@ impl Tracking {
             let next = next_of([u.paused_until.filter(|_| u.on), s.health.paused_until, s.frozen_until], now);
             (u, health, next)
         };
+        call::set_apps(self.saved.settings().borrow().health.calls.all(false));
         self.usage.borrow_mut().set(&u, now);
         self.usage.borrow().care(&health);
         self.link_browsers(u.needs_browsers());
@@ -238,6 +239,11 @@ impl Tracking {
     /// A break covers the screens from now on, or no longer.
     pub fn in_break(&self, on: bool) {
         self.usage.borrow().in_break(on);
+    }
+
+    /// A call has begun or ended.
+    pub fn in_call(&self, on: bool) {
+        self.usage.borrow().in_call(on);
     }
 
     /// The app of this window under a pause screen is about to be asked to close.

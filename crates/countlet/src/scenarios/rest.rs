@@ -146,14 +146,15 @@ scenario!(a_break_begins_by_itself_if_nobody_says_no, closed |d| {
     d.rests()[0].invoke_skip();
     d.settle();
     // Nobody covers a call, whether it runs already or begins now.
-    d.win.in_call.set(true);
+    d.call(true);
     due(d);
     assert!(d.card().is_none());
-    d.win.in_call.set(false);
+    d.call(false);
     due(d);
-    d.win.in_call.set(true);
+    d.call(true);
+    assert_eq!(d.card_name(), "Call started", "instead of the countdown");
     d.run(MINUTE);
-    assert!(d.rests().is_empty());
+    assert!(d.rests().is_empty() && d.card().is_none());
 });
 
 scenario!(a_break_that_begins_by_itself_is_told_where_the_user_wants, closed |d| {
@@ -290,4 +291,42 @@ scenario!(grayscale_by_hand_and_for_a_try, |d| {
     assert!(d.win.gray.get());
     d.live(|l| l.invoke_turn_gray(false));
     assert!(!d.win.gray.get());
+});
+
+scenario!(a_break_that_is_wanted_in_a_call_waits, closed |d| {
+    open(d, |s| s.alerts.of_mut(Alert::Break).way = Way::Banner);
+    due(d);
+    d.call(true);
+    let rung = d.win.rung.get();
+    d.answer_card(true);
+    assert!(d.rests().is_empty() && !d.win.keys_kept.get() && !d.win.calm.get());
+    assert_eq!(d.card_name(), "On a call");
+    d.run(9 * SECOND);
+    assert!(d.card().is_none(), "nothing to answer");
+    assert_eq!(d.win.rung.get(), rung);
+});
+
+scenario!(a_call_opens_a_break, closed |d| {
+    open(d, |s| s.alerts.of_mut(Alert::Break).way = Way::Banner);
+    due(d);
+    d.answer_card(true);
+    assert!(d.rests().len() == 1 && d.win.keys_kept.get());
+    d.call(true);
+    assert!(d.rests().is_empty() && !d.win.keys_kept.get() && !d.win.calm.get());
+    assert_eq!(d.card_name(), "Call started");
+});
+
+scenario!(no_alert_is_heard_in_a_call, closed |d| {
+    open(d, |_| {});
+    let sounds = |d: &Desk, a| d.app().ring(a);
+    sounds(d, Alert::TimeUp);
+    assert!(d.win.heard().is_some());
+    d.call(true);
+    assert!(d.win.heard().is_none(), "one that rings falls silent");
+    let rung = d.win.rung.get();
+    Alert::ALL.into_iter().for_each(|a| sounds(d, a));
+    assert_eq!(d.win.rung.get(), rung);
+    d.call(false);
+    sounds(d, Alert::TimeUp);
+    assert!(d.win.rung.get() > rung);
 });

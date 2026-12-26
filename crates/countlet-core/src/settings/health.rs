@@ -1,5 +1,6 @@
 //! Limits, breaks, reminders and sleep.
 
+use super::calls::CallSettings;
 use crate::{alerts::Alert, nights::Schedule, rules::{self, Kind, Rules}};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -89,6 +90,7 @@ pub struct HealthSettings {
     pub paused_until: Option<i64>,
     pub quiet_in_full: bool,
     pub quiet_in_calls: bool,
+    pub calls: CallSettings,
     /// Nothing is said while one of these is in front.
     #[serde(deserialize_with = "rules::read_apps", serialize_with = "rules::write")]
     pub quiet_apps: Rules,
@@ -124,6 +126,7 @@ impl Default for HealthSettings {
             paused_until: None,
             quiet_in_full: true,
             quiet_in_calls: true,
+            calls: CallSettings::default(),
             quiet_apps: Rules::new(Kind::Apps, ""),
             quiet_in_games: true,
             not_games: BTreeSet::new(),

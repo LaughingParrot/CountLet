@@ -64,6 +64,7 @@ impl Reminders {
             Report::Pill { secs, window } => self.spent(*secs, HWND(*window as *mut c_void)),
             Report::PillOver => self.announcer.close_pill(),
             Report::Notice(n) => self.notice(n.clone()),
+            Report::CallNotice(n) => self.announcer.tell_in_call(*n),
             Report::FocusNotice(n, window) => self.focus_notice(n, *window),
             Report::Covers(all) => self.cover(all),
             _ => return false,

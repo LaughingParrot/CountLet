@@ -10,7 +10,7 @@ use crate::{
     pages::{
         addresses::AddressesPage, alerts::AlertsPage, browser::BrowserPage, care::CarePage, clicks::ClicksPage, clip::Clip, data::DataPage, dialogs::Dialogs,
         failures::Failures, focus::FocusPage, freeze::FreezePage, help::HelpPage,
-        looks::LooksPage, picking::Picking, places::PlacesPage, questions::Questions, quiet::QuietPage, rings::RingsPage, rules::RulesPage,
+        looks::LooksPage, calls::CallsPage, picking::Picking, places::PlacesPage, questions::Questions, quiet::QuietPage, rings::RingsPage, rules::RulesPage,
         shortcuts::ShortcutsPage, sleep::SleepPage, timer::TimerPage, updates::UpdatesPage, usage::UsagePage, Page,
     },
     parts::{
@@ -26,6 +26,7 @@ use crate::{
     usage::Report,
     widget::{away::Away, hand::Hand, snap::Snap, stage::Stage, travel::Travel},
     win::{
+        call,
         hub::{self, News},
         toast, window,
     },
@@ -53,6 +54,7 @@ pub struct App {
     tip: Rc<TrayTip>,
     views: Rc<Views>,
     announcer: Rc<Announcer>,
+    sounds: Rc<Sounds>,
     tracking: Rc<Tracking>,
     reminders: Rc<Reminders>,
     rest: Rc<Rest>,
@@ -105,7 +107,7 @@ impl App {
             TimerPage::new(sounds.clone(), stage.clone(), hand.clone(), questions.clone(), views.clone());
         let alerts_page = AlertsPage::new(
             saved.clone(),
-            sounds,
+            sounds.clone(),
             announcer.clone(),
             tracking.clone(),
             views.clone(),
@@ -126,6 +128,7 @@ impl App {
             LooksPage::new(stage.clone(), hand.clone(), views.clone()),
             alerts_page.clone(),
             QuietPage::new(saved.clone(), tracking.clone()),
+            CallsPage::new(saved.clone(), tracking.clone()),
             FreezePage::new(saved.clone(), tracking.clone()),
             FocusPage::new(saved.clone(), tracking.clone(), questions.clone(), views.clone(), speaker.clone()),
             shortcuts_page.clone(),
@@ -180,6 +183,7 @@ impl App {
             tip,
             views,
             announcer,
+            sounds,
             tracking,
             reminders,
             rest,
@@ -254,6 +258,7 @@ impl App {
         self.gray.sync();
         self.rest.repair();
         self.failures.start(last);
+        call::start(|on| hub::tell(News::Call(on)));
         self.updates.start();
         self.vitals.start();
         Ok(())
@@ -332,6 +337,7 @@ impl App {
             News::KeysLost => self.shortcuts_page.stop(),
             News::Release(r) => self.updates.take_release(r),
             News::Installer(file) => self.updates.take_installer(file),
+            News::Call(on) => self.call_changed(on),
             News::LeaveBreak => self.rest.skip(),
             News::OwnSound(result) => self.alerts_page.take_own(result),
             News::AppChosen(chosen) => self.picking.take_app(chosen),
@@ -357,6 +363,21 @@ impl App {
             News::Bar(found) => self.snap.bar_found(found),
             News::QuietPlace { front, spot } => self.away.go_to_quiet_place(front, spot),
         }
+    }
+
+    #[cfg(test)]
+    pub fn ring(&self, a: countlet_core::alerts::Alert) {
+        self.sounds.ring(a, None);
+    }
+
+    /// Nothing may cover a call or be heard in it.
+    fn call_changed(&self, on: bool) {
+        if on {
+            self.rest.call_began();
+            self.sounds.end_ringing();
+        }
+        self.tracking.in_call(on);
+        self.views.fill();
     }
 
     fn shortcut(&self, id: i32) {

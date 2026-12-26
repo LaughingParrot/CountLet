@@ -260,7 +260,7 @@ fn pictures_of_websites_in_the_report() {
 #[test]
 #[ignore = "makes pictures to look at"]
 fn pictures_of_websites_in_the_panel() {
-    const PANEL: (u32, u32) = (384, 464);
+    const PANEL: (u32, u32) = (384, 524);
     let paper = sharp_paper();
     let p = PanelWindow::new().unwrap();
     let l = p.global::<Live>();
@@ -620,11 +620,11 @@ fn pictures_of_the_panel_in_use() {
     show_running(&p.global::<Live>());
     p.set_ring(true);
     p.show().unwrap();
-    resize(&paper, (384, 464));
+    resize(&paper, (384, 524));
     show_example(&p.global::<Live>(), &example_day(), false);
     for (look, dark) in [("dark", true), ("light", false)] {
         p.set_dark(dark);
-        take_sharp(&paper, &format!("use-panel-{look}"), (384, 464));
+        take_sharp(&paper, &format!("use-panel-{look}"), (384, 524));
     }
 }
 

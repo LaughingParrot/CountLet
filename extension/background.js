@@ -4,6 +4,7 @@
 // such as "downloads". Nothing else of any address leaves the browser. Of a private window it says only that it is in
 // use, and that only if the user has allowed the extension there.
 // While CountLet's pause screen covers a site, it mutes the tabs of that site and no others.
+// It says whether one of the sites that the user calls with can be heard, but not which one, so that no call is covered.
 // For "Add to chat" it asks CountLet for the usage and hands it to the extension's own small window.
 "use strict";
 
@@ -28,6 +29,9 @@ let again = false;
 // The sites under a pause screen, and the parts of sites that the user has named.
 let quiet = [];
 let parts = [];
+// The sites that the user calls with, and whether CountLet was told that one of them can be heard.
+let calls = [];
+let calling = false;
 // The pages of the browser for which the user has to say where their time counts, those of them that wait until the user
 // looks, and the categories. Nothing if this CountLet does not know such pages.
 let asks = null;
@@ -82,7 +86,9 @@ function connect(now) {
     }
     mark();
     quiet = words(m?.quiet);
+    calls = words(m?.calls);
     hushAll();
+    lookForCall();
     tellPopup();
   });
   mine.onDisconnect.addListener(() => {
@@ -95,6 +101,8 @@ function connect(now) {
     last = "";
     told.clear();
     quiet = [];
+    calls = [];
+    calling = false;
     asks = null;
     mark();
     hushAll();
@@ -194,6 +202,19 @@ function hushAll() {
   api.tabs.query({}).then((tabs) => tabs.forEach(hush)).catch(() => {});
 }
 
+// A call may go on in a tab in the background.
+async function lookForCall() {
+  const tabs = calls.length ? await api.tabs.query({ audible: true }).catch(() => null) : [];
+  if (!tabs || !port) return;
+  const on = tabs.some((t) => {
+    const place = t.audible && !t.incognito && placeOf(t.url);
+    return !!place && calls.some((c) => isWithin(place, c));
+  });
+  if (on === calling) return;
+  calling = on;
+  port.postMessage({ is: "call", on });
+}
+
 async function inFront() {
   let w;
   try {
@@ -265,12 +286,14 @@ api.tabs.onActivated.addListener(({ tabId }) => {
   api.tabs.get(tabId).then(lookBehind).catch(() => {});
 });
 api.tabs.onReplaced?.addListener(look);
+api.tabs.onRemoved.addListener(lookForCall);
 api.tabs.onUpdated.addListener((id, change, tab) => {
   if (tab.active && (change.url || change.status)) {
     look();
     if (change.url) lookBehind(tab);
   }
   if (change.url || change.audible) hush(tab);
+  if (change.url || change.audible !== undefined) lookForCall();
 });
 api.runtime.onStartup.addListener(() => connect(true));
 api.runtime.onInstalled.addListener(() => connect(true));

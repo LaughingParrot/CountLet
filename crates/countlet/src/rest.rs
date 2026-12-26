@@ -11,11 +11,12 @@ use crate::{
     signal::Me,
     tracking::Tracking,
     widget::stage::Stage,
-    win::{calm::{self, Calm}, clock, mic},
+    win::{call, calm::{self, Calm}, clock},
 };
 use countlet_core::{
     log::Deed,
     alerts::Alert,
+    call::CallNotice,
     care::Reply,
     format::plain,
     status::{length_text, short_length},
@@ -86,6 +87,9 @@ impl Rest {
             let h = &self.stage.saved.settings().borrow().health;
             (Duration::from_secs(u64::from(h.rest_mins) * 60), h.rest_covers)
         };
+        if covers && call::is_on() {
+            return self.wait_for_call(CallNotice::BreakAsked);
+        }
         self.tracking.reply(Reply::BreakSeen);
         let ends = self.me.link(Rest::end_early);
         if !covers || !self.screens.open(Rc::new(ends)) {
@@ -107,7 +111,7 @@ impl Rest {
         if self.is_on() || self.soon.running() {
             return;
         }
-        if self.announcer.has_card() || mic::is_in_use() {
+        if self.announcer.has_card() || call::is_on() {
             return self.tracking.reply(Reply::BreakLater(BUSY));
         }
         // So long the user can still say no.
@@ -115,11 +119,8 @@ impl Rest {
         let notice = Duration::from_secs(secs.into());
         self.announcer.ring(Alert::Break);
         self.soon.start(TimerMode::SingleShot, notice, self.me.call(|r| {
-            if mic::is_in_use() {
-                return r.tracking.reply(Reply::BreakLater(BUSY));
-            }
-            r.begin();
             r.announcer.take_back(Alert::Break);
+            r.begin();
         }));
         let title = format!("Your break starts in {}", length_text(secs));
         // It appears where the user wants break reminders, as long as the countdown runs.
@@ -137,6 +138,24 @@ impl Rest {
                 _ => r.tracking.reply(Reply::BreakLater(NOT_NOW)),
             }
         })));
+    }
+
+    /// A call has begun. What covers the screens goes at once, and what is about to does not come.
+    pub fn call_began(&self) {
+        if self.is_on() {
+            self.finish(false);
+        } else if self.soon.running() {
+            self.soon.stop();
+            self.announcer.take_back(Alert::Break);
+        } else {
+            return;
+        }
+        self.wait_for_call(CallNotice::BreakEnded);
+    }
+
+    fn wait_for_call(&self, n: CallNotice) {
+        self.tracking.reply(Reply::BreakLater(BUSY));
+        self.announcer.tell_in_call(n);
     }
 
     fn look(&self) {

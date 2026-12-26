@@ -6,6 +6,7 @@ use commands::first_shortcuts;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io, path::Path, thread, time::Duration};
 
+pub mod calls;
 mod commands;
 mod health;
 mod places;

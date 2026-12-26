@@ -4,6 +4,7 @@
 
 use super::{
     audible::{is_audible, runs, sessions, sessions_of},
+    call,
     media,
     program::{all, behind, Seen},
 };
@@ -48,6 +49,8 @@ pub struct Scene {
 
 /// What this needs from Windows.
 trait Sound {
+    /// Then nothing may be made quiet.
+    fn in_call(&self) -> bool;
     fn exe_of(&self, window: isize) -> Option<String>;
     fn is_shown(&self, window: isize) -> bool;
     fn is_running(&self, exe: &str) -> bool;
@@ -90,6 +93,12 @@ impl<S: Sound> Quiet<S> {
 
     /// Does what the scene asks for. Gives the time until it must be done again.
     fn act(&mut self) -> Option<Duration> {
+        if self.sound.in_call() {
+            self.end();
+            self.covered.clear();
+            self.leaving.clear();
+            return (!self.scene.covered.is_empty() || !self.muted.is_empty()).then_some(WHILE_COVERED);
+        }
         let sound = &self.sound;
         let (open, closed): (Vec<_>, _) = std::mem::take(&mut self.covered).into_iter().partition(|(_, w)| sound.is_shown(*w));
         self.covered = open;
@@ -187,6 +196,10 @@ fn set_mute(s: &IAudioSessionControl2, on: bool) -> bool {
 }
 
 impl Sound for Windows {
+    fn in_call(&self) -> bool {
+        call::is_on()
+    }
+
     fn exe_of(&self, window: isize) -> Option<String> {
         match behind(HWND(window as *mut c_void)) {
             Seen::App(p) => Some(p.exe.clone()),
@@ -244,6 +257,9 @@ impl AllQuiet {
 
     /// Mutes what plays now. Leaves alone what is muted already.
     pub fn quieten(&mut self) {
+        if call::is_on() {
+            return;
+        }
         let programs = all();
         let loud = sessions(eRender).unwrap_or_default().into_iter().filter(|s| runs(s) && !is_mute(s));
         let loud = loud.filter_map(|s| unsafe { s.GetProcessId() }.ok()).filter(|pid| *pid != std::process::id());
@@ -320,6 +336,7 @@ mod tests {
 
     #[derive(Default)]
     struct Fake {
+        in_call: bool,
         loud: bool,
         there: bool,
         closed: bool,
@@ -329,6 +346,9 @@ mod tests {
     }
 
     impl Sound for Fake {
+        fn in_call(&self) -> bool {
+            self.in_call
+        }
         fn exe_of(&self, window: isize) -> Option<String> {
             (window > 0).then(|| format!("App{window}.exe"))
         }
@@ -385,6 +405,19 @@ mod tests {
         let (tell, scenes) = channel();
         drop(tell);
         work(quiet("idle", true), &scenes);
+    }
+
+    #[test]
+    fn everything_is_heard_in_a_call() {
+        let mut q = quiet("call", true);
+        see(&mut q, covered(&[1, 2]));
+        q.sound.in_call = true;
+        q.sound.paused.clear();
+        assert_eq!(q.act(), Some(WHILE_COVERED));
+        assert!(q.sound.mute.is_empty() && q.sound.paused.is_empty() && !q.file.exists());
+        q.sound.in_call = false;
+        q.act();
+        assert_eq!(q.sound.mute.len(), 2, "quiet again after it, if they are still covered");
     }
 
     #[test]

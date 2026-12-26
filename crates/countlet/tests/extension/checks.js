@@ -201,6 +201,44 @@ check("only covered websites are muted, and the sound comes back", async () => {
   same(b.muted.slice(2), [[1, false], [5, false]], "CountLet has ended");
 });
 
+check("a call website is said without its name, also in the background", async () => {
+  const b = await background([
+    tab(1, "https://b.example/", { audible: true }),
+    tab(2, "https://talk.example/room/secret", { audible: false, active: false }),
+    tab(3, "https://talk.example/", { audible: true, active: false, incognito: true }),
+  ], ON);
+  const said = () => pages(b).filter((m) => m.is === "call");
+  b.tabs[1].audible = true;
+  b.chrome.tabs.onUpdated.fire(2, { audible: true }, b.tabs[1]);
+  await soon();
+  same(said(), [], "an earlier CountLet does not ask for it");
+  b.tabs[1].audible = false;
+  b.port().onMessage.fire({ ...ON, calls: ["talk.example"] });
+  await soon();
+  same(said(), [], "another website, and a private window");
+  const turn = async (on) => {
+    b.tabs[1].audible = on;
+    b.chrome.tabs.onUpdated.fire(2, { audible: on }, b.tabs[1]);
+    await soon();
+  };
+  await turn(true);
+  same(said(), [{ is: "call", on: true }]);
+  await turn(false);
+  await turn(true);
+  same(said().map((m) => m.on), [true, false, true]);
+  b.tabs.splice(1, 1);
+  b.chrome.tabs.onRemoved.fire(2);
+  await soon();
+  same(said().pop(), { is: "call", on: false }, "the tab was closed");
+});
+
+check("nothing stays muted when nothing is covered any more", async () => {
+  const b = await background([tab(1, "https://a.example/", { audible: true, active: false })], { ...ON, quiet: ["a.example"] });
+  b.port().onMessage.fire(ON);
+  await soon();
+  same(b.muted, [[1, true], [1, false]]);
+});
+
 check("the usage goes to those who asked, in their order", async () => {
   const b = await background([], ON);
   const got = [];

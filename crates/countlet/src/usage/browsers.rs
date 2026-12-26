@@ -17,6 +17,8 @@ struct Relay {
     number: Option<u32>,
     /// Whether the extension may see private windows, once it has said so.
     private: Option<bool>,
+    /// A website that the user calls with can be heard there.
+    calling: bool,
 }
 
 /// A browser with the extension.
@@ -60,7 +62,7 @@ impl Browsers {
             return false;
         }
         let (page, number) = page.unwrap_or((Page::Elsewhere, None));
-        self.relays.push(Relay { window, exe: exe.into(), page, number, private: None });
+        self.relays.push(Relay { window, exe: exe.into(), page, number, private: None, calling: false });
         true
     }
 
@@ -80,6 +82,15 @@ impl Browsers {
     pub fn allows(&mut self, window: isize, private: bool) -> bool {
         let relay = self.relays.iter_mut().find(|r| r.window == window);
         relay.is_some_and(|r| r.private.replace(private) != Some(private))
+    }
+
+    pub fn calls(&mut self, window: isize, on: bool) {
+        self.relays.iter_mut().filter(|r| r.window == window).for_each(|r| r.calling = on);
+    }
+
+    /// A website that the user calls with can be heard in one of them.
+    pub fn is_calling(&self) -> bool {
+        self.relays.iter().any(|r| r.calling)
     }
 
     /// The connected browsers, each once.

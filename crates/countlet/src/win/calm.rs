@@ -1,7 +1,7 @@
 //! Keeps the whole computer quiet during a break: pauses what plays, and mutes the rest. During a call it does nothing.
 //! What is muted is noted in a file until its sound is back, as `hush` does it.
 
-use super::{hush::AllQuiet, media::Paused, mic};
+use super::{call, hush::AllQuiet, media::Paused};
 use std::{
     path::PathBuf,
     sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender},
@@ -57,7 +57,7 @@ impl Calm {
 fn keep(file: PathBuf, end: &Receiver<()>) {
     let (mut quiet, mut paused) = (AllQuiet::new(file), Paused::default());
     loop {
-        if mic::is_in_use() {
+        if call::is_on() {
             quiet.end();
         } else {
             paused.pause_all();
@@ -68,7 +68,10 @@ fn keep(file: PathBuf, end: &Receiver<()>) {
         }
     }
     quiet.end();
-    paused.resume();
+    // Music must not begin in the middle of a call.
+    if !call::is_on() {
+        paused.resume();
+    }
 }
 
 /// Gives back the sound of what was muted when CountLet ended without a word.

@@ -6,6 +6,8 @@ export enum PageName { general, alerts, shortcuts, ticklet, position, clicks, tr
 export struct AlertRow { name: string, note: string, way: int, way-name: string, sound: string, on: bool, ready: bool }
 // An entry of a list with a cross.
 export struct NamedRow { name: string, note: string }
+// An app or website that the user calls with. A known one stays in the list when it is off.
+export struct CallerRow { name: string, note: string, known: bool, on: bool }
 export struct ShortcutRow { name: string, detail: string, keys: [string], warning: string, is-changed: bool }
 export struct AppEntry { name: string, file: string, excepted: bool }
 // 0 works, 1 is turned off, 2 needs attention.
@@ -209,6 +211,8 @@ export global Live {
     in property <bool> care-games;
     in property <string> quiet-rules;
     in property <[NamedRow]> quiet;
+    in property <bool> in-call;
+    in property <[CallerRow]> callers;
 
     // Focus.
     in property <bool> focus-on;
@@ -478,6 +482,10 @@ export global Live {
     callback pause-care-for(int, int);
     callback set-care-full(bool);
     callback set-care-calls(bool);
+    callback say-call(bool);
+    callback turn-caller(int, bool);
+    // Apps or websites, and the place in that list.
+    callback add-caller(int, int);
     callback set-care-games(bool);
     callback turn-focus(bool);
     callback look-at-focus();

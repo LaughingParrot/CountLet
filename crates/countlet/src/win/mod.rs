@@ -19,6 +19,7 @@ macro_rules! pretend {
 
 pub mod audible;
 pub mod bars;
+pub mod call;
 pub mod calm;
 pub mod choose;
 pub mod clipboard;
@@ -37,7 +38,6 @@ pub mod hush;
 pub mod input;
 pub mod keep_keys;
 pub mod media;
-pub mod mic;
 pub mod own_sound;
 #[cfg(test)]
 pub mod pretend;

@@ -29,6 +29,7 @@ struct Bench {
     care: Care,
     idle: i64,
     disturbed: bool,
+    in_call: bool,
     start: i64,
 }
 
@@ -36,7 +37,7 @@ impl Bench {
     fn new(s: HealthSettings) -> Bench {
         let mut care = Care::default();
         care.set(s);
-        Bench { care, idle: 60_000, disturbed: false, start: NOON }
+        Bench { care, idle: 60_000, disturbed: false, in_call: false, start: NOON }
     }
 
     fn front(&mut self, f: Front, up: i64) {
@@ -46,7 +47,7 @@ impl Bench {
     fn look(&mut self, up: i64) -> Step {
         let m = Moment { up, wall: up, of_day: (self.start + up).rem_euclid(DAY) };
         let disturbed = self.disturbed;
-        self.care.look(m, self.idle, || disturbed)
+        self.care.look(m, self.idle, self.in_call, || disturbed)
     }
 
     fn notice(&mut self, up: i64) -> Option<Notice> {
@@ -679,4 +680,64 @@ fn every_notice_has_a_short_text() {
 fn the_time_on_a_pill_is_short() {
     assert_eq!(spent_text(4110), "1 h 8 min 30 s");
     assert_eq!([spent_text(3600), spent_text(1200), spent_text(5)], ["1 h", "20 min", "5 s"]);
+}
+
+/// "No app limit or break can bring an overlay in between": no setting changes that.
+#[test]
+fn a_call_is_never_covered_whatever_the_settings() {
+    for quiet in [false, true] {
+        let mut b = Bench::new(on(|s| {
+            s.limits = vec![Limit { pause: true, ..limit("a.exe", 45) }];
+            (s.break_on, s.break_mins, s.quiet_in_calls) = (true, 50, quiet);
+            s.passes = Alert::ALL.into();
+        }));
+        b.front(app("a.exe"), 0);
+        b.look(0);
+        b.in_call = true;
+        let step = b.look(45 * MIN);
+        assert!(step.covers.is_empty());
+        assert_eq!(step.calls, [CallNotice::Limit { mins: 45 }]);
+        assert!(b.look(46 * MIN).calls.is_empty(), "once is enough");
+        let step = b.look(50 * MIN);
+        assert_eq!((step.calls, step.notice), (vec![CallNotice::BreakDue], None));
+        assert_eq!(b.look(60 * MIN), Step { next: Some(HELD), ..Step::default() });
+        b.in_call = false;
+        let step = b.look(61 * MIN);
+        assert!(step.is_covered(), "after the call");
+        assert!(matches!(step.notice, Some(Notice::Break { .. })), "{:?}", step.notice);
+    }
+}
+
+#[test]
+fn a_call_opens_what_is_covered() {
+    let mut b = Bench::new(on(|s| s.limits = vec![Limit { pause: true, ..limit("a.exe", 45) }]));
+    b.front(app("a.exe"), 0);
+    assert!(b.look(45 * MIN).is_covered());
+    b.in_call = true;
+    let step = b.look(45 * MIN + 1);
+    assert!(step.covers.is_empty());
+    assert_eq!(step.calls, [CallNotice::Opened { site: false }]);
+    assert!(b.look(46 * MIN).calls.is_empty(), "its limit is not said as well");
+}
+
+#[test]
+fn a_break_that_a_call_has_ended_is_not_said_twice() {
+    let mut b = Bench::new(on(|s| (s.break_on, s.break_mins) = (true, 50)));
+    b.front(app("a.exe"), 0);
+    b.look(50 * MIN);
+    b.care.reply(&Reply::BreakLater(2), 50 * MIN);
+    b.in_call = true;
+    b.look(50 * MIN + 100);
+    assert!(b.look(53 * MIN).calls.is_empty());
+}
+
+#[test]
+fn a_break_that_was_refused_in_a_call_is_not_said_again() {
+    let mut b = Bench::new(on(|s| (s.break_on, s.break_mins) = (true, 50)));
+    b.front(app("a.exe"), 0);
+    b.look(0);
+    b.in_call = true;
+    b.look(MIN);
+    b.care.reply(&Reply::BreakLater(2), 50 * MIN);
+    assert!(b.look(53 * MIN).calls.is_empty());
 }

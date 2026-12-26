@@ -1,7 +1,7 @@
 //! The talk with browsers: what they show, what they have to know, and which of their pages nobody has named yet.
 
 use super::{events::now, link, Thread, SETTLE};
-use crate::{usage::{browsers::{Now as Showing, SETTLE_MS}, Report}, win::{group, program::{behind, Seen}, window}};
+use crate::{usage::{browsers::{Now as Showing, SETTLE_MS}, Report}, win::{call, group, program::{behind, Seen}, window}};
 use countlet_core::browser::{Message, Page, Shown, Wishes};
 use std::collections::BTreeSet;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
@@ -30,11 +30,17 @@ impl<T: Fn(Report)> Thread<T> {
                 }
                 false
             }
+            Some((exe, Message::Call(on))) => {
+                let new = self.browsers.heard(news.relay, &exe, None);
+                self.browsers.calls(news.relay, on);
+                new
+            }
             Some((_, Message::Left(number))) => {
                 self.browsers.left(news.relay, number);
                 false
             }
         };
+        call::set_site(self.browsers.is_calling());
         if changed {
             (self.tell)(Report::Browsers(self.browsers.connected()));
             let there = self.browsers.relays();
@@ -91,6 +97,7 @@ impl<T: Fn(Report)> Thread<T> {
             asks: self.open_pages().into_iter().collect(),
             later: names.later().cloned().collect(),
             pages: names.categories(),
+            calls: self.health.calls.all(true),
         };
         for relay in relays {
             let old = self.wished.get(&relay);

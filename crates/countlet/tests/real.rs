@@ -94,10 +94,10 @@ impl Place {
         self.folder.join("Local\\CountLet")
     }
 
-    /// The kinds of the entries in the log.
+    /// How CountLet opened and ended, from the log.
     fn log(&self) -> Vec<String> {
         let text = fs::read_to_string(self.data().join("Logs\\countlet.log")).unwrap_or_default();
-        text.lines().filter_map(|l| l.split_whitespace().nth(3)).map(str::to_owned).collect()
+        text.lines().filter_map(|l| l.split_whitespace().nth(3)).filter(|k| k.ends_with("OPENED") || k.ends_with("CLOSED")).map(str::to_owned).collect()
     }
 }
 

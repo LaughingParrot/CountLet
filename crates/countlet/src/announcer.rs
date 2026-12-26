@@ -14,6 +14,7 @@ use crate::{
 };
 use countlet_core::{
     log::Deed,
+    call::CallNotice,
     alerts::{way_now, Alert, Can, Fitting, Look, Way},
     engine::{Action, Event},
     spots::Place,
@@ -30,6 +31,8 @@ use windows::Win32::Foundation::HWND;
 
 /// While another card is open.
 const NEXT_CARD: Duration = Duration::from_secs(10);
+/// So long a notice in a call can be seen.
+const IN_CALL: Duration = Duration::from_secs(8);
 
 /// True for the main button, false for the other one, nothing if the user only closed it.
 type Answered = Rc<dyn Fn(Option<bool>)>;
@@ -160,6 +163,20 @@ impl Announcer {
         }
         self.sounds.ring(t.alert, None);
         self.show(t, over, None, Rc::new(then));
+    }
+
+    /// What waits for the end of a call. It comes where the user wants the reminder it is about.
+    pub fn tell_in_call(&self, n: CallNotice) {
+        let alert = if n.is_about_break() { Alert::Break } else { Alert::Limit };
+        let wanted = {
+            let s = self.stage.saved.settings().borrow();
+            s.has_alert(alert) && !s.is_frozen(clock::utc())
+        };
+        if wanted {
+            let texts = n.texts();
+            let line = texts.join(" · ");
+            self.show(Telling::new(alert, texts, ["", ""]).with_short("", line), None, Some(IN_CALL), Rc::new(|_| {}));
+        }
     }
 
     /// Only the sound of an alert.

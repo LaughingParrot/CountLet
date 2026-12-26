@@ -1,6 +1,6 @@
 //! Whether a program is playing sound, so that watching a video does not count as being away.
 
-use super::program::{all, Listed};
+use super::program::{self, all, Listed, Place};
 use std::{collections::HashMap, thread::sleep, time::Duration};
 use windows::{
     core::{Interface, Result},
@@ -57,7 +57,7 @@ pub fn runs(s: &IAudioSessionControl2) -> bool {
 pub fn sessions_of(exe: &str) -> Result<Vec<IAudioSessionControl2>> {
     let programs = all();
     let mut found = sessions(eRender)?;
-    found.retain(|s| unsafe { s.GetProcessId() }.is_ok_and(|pid| belongs(pid, exe, &programs)));
+    found.retain(|s| unsafe { s.GetProcessId() }.is_ok_and(|pid| chain(pid, &programs, &program::place).iter().any(|e| e.eq_ignore_ascii_case(exe))));
     Ok(found)
 }
 
@@ -87,21 +87,35 @@ unsafe fn find_sessions(way: EDataFlow) -> Result<Vec<IAudioSessionControl2>> {
 }
 
 /// Apps built on Windows' browser play their sound in this helper, which they started.
-/// Any other program that an app started, such as a game from its shop, is an app of its own.
 const HELPER: &str = "msedgewebview2.exe";
+const DEEPEST: usize = 8;
 
-fn belongs(mut pid: u32, exe: &str, programs: &HashMap<u32, Listed>) -> bool {
-    for _ in 0..4 {
-        let Some(p) = programs.get(&pid) else { return false };
-        if p.exe.eq_ignore_ascii_case(exe) {
-            return true;
-        }
-        if !p.exe.eq_ignore_ascii_case(HELPER) {
-            return false;
-        }
+/// The file name of the app that a program works for, which is often the program itself.
+pub fn owner(pid: u32, programs: &HashMap<u32, Listed>, place: &dyn Fn(u32) -> Place) -> Option<String> {
+    chain(pid, programs, place).pop()
+}
+
+/// The program and those it works for, the app last. A helper works for the app that has started it: another copy of
+/// the same file, Windows' browser, or a program right beside it. Any other program that an app has started, such as a
+/// game from its shop, is an app of its own.
+fn chain(mut pid: u32, programs: &HashMap<u32, Listed>, place: &dyn Fn(u32) -> Place) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut now = programs.get(&pid);
+    while let Some(p) = now.filter(|_| found.len() < DEEPEST) {
+        found.push(p.exe.clone());
+        now = programs.get(&p.parent).filter(|above| {
+            if p.parent == pid || above.exe.eq_ignore_ascii_case("explorer.exe") {
+                return false;
+            }
+            let (own, its) = (place(pid), place(p.parent));
+            // Windows gives the number of an ended program to a new one.
+            let reused = own.opened.zip(its.opened).is_some_and(|(own, its)| its > own);
+            let beside = own.folder.is_some() && own.folder == its.folder;
+            !reused && (above.exe.eq_ignore_ascii_case(&p.exe) || p.exe.eq_ignore_ascii_case(HELPER) || beside)
+        });
         pid = p.parent;
     }
-    false
+    found
 }
 
 #[cfg(test)]
@@ -132,15 +146,43 @@ mod tests {
         assert!(!is_audible("no-such-program.exe"));
     }
 
+    fn owner_of(pid: u32, items: &[(u32, u32, &str, &str, i64)]) -> Option<String> {
+        let all = items.iter().map(|&(pid, parent, exe, ..)| (pid, Listed { exe: exe.into(), parent })).collect();
+        owner(pid, &all, &|pid| {
+            let i = items.iter().find(|i| i.0 == pid);
+            let folder = i.filter(|i| !i.3.is_empty()).map(|i| i.3.into());
+            Place { folder, opened: i.map(|i| i.4) }
+        })
+    }
+
     #[test]
     fn a_helper_belongs_to_its_app() {
-        let list = |items: &[(u32, u32, &str)]| -> HashMap<u32, Listed> {
-            items.iter().map(|&(pid, parent, exe)| (pid, Listed { exe: exe.into(), parent })).collect()
-        };
-        let all = list(&[(1, 0, "explorer.exe"), (2, 1, "Teams.exe"), (3, 2, "msedgewebview2.exe"), (4, 4, "msedgewebview2.exe"), (5, 1, "Spotify.exe")]);
-        assert!(belongs(3, "teams.exe", &all) && belongs(2, "teams.exe", &all));
-        // Nearly every app was started by Explorer.
-        assert!(!belongs(5, "explorer.exe", &all) && !belongs(3, "explorer.exe", &all));
-        assert!(!belongs(1, "teams.exe", &all) && !belongs(4, "teams.exe", &all) && !belongs(9, "teams.exe", &all));
+        let all = [
+            (1, 0, "explorer.exe", "", 0),
+            (2, 1, "Teams.exe", "t", 1),
+            (3, 2, "msedgewebview2.exe", "w", 2),
+            (4, 3, "msedgewebview2.exe", "w", 3),
+            (5, 5, "msedgewebview2.exe", "w", 1),
+            (6, 1, "Spotify.exe", "s", 1),
+            (7, 6, "Spotify.exe", "s", 2),
+            (8, 6, "sound.exe", "s", 2),
+        ];
+        let owners = [2, 3, 4, 5, 6, 7, 8, 9].map(|pid| owner_of(pid, &all));
+        let owners = owners.each_ref().map(|o| o.as_deref().unwrap_or_default());
+        let (t, s) = ("Teams.exe", "Spotify.exe");
+        assert_eq!(owners, [t, t, t, "msedgewebview2.exe", s, s, s, ""]);
+    }
+
+    #[test]
+    fn a_game_does_not_belong_to_its_shop() {
+        let all = [(1, 0, "shop.exe", "shop", 0), (2, 1, "game.exe", "shop/games/one", 1), (3, 1, "tool.exe", "", 1)];
+        assert_eq!(owner_of(2, &all).as_deref(), Some("game.exe"));
+        assert_eq!(owner_of(3, &all).as_deref(), Some("tool.exe"));
+    }
+
+    #[test]
+    fn a_reused_number_is_no_parent() {
+        let all = [(1, 0, "new.exe", "a", 9), (2, 1, "old.exe", "a", 1)];
+        assert_eq!(owner_of(2, &all).as_deref(), Some("old.exe"));
     }
 }

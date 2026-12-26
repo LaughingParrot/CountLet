@@ -3,7 +3,7 @@
 
 use super::popup;
 use crate::{
-    win::{bars, follow::Under, screens, window},
+    win::{bars, call, follow::Under, screens, window},
     CoverWindow,
 };
 use countlet_core::{
@@ -47,6 +47,7 @@ struct PauseScreen {
     under: isize,
     limit: Cover,
     _watch: Under,
+    _covering: call::Covering,
 }
 
 /// What to cover of a window with this frame. `page` is where a browser shows the website.
@@ -63,8 +64,9 @@ fn title_height(found: i32, usual: i32) -> i32 {
 }
 
 impl PauseScreens {
-    /// Opens and closes them so that exactly these windows are covered.
+    /// Opens and closes them so that exactly these windows are covered. In a call none is.
     pub fn show(&self, wanted: &[(Cover, isize)], dark: bool, chosen: Chosen) {
+        let wanted = if call::is_on() { &[] } else { wanted };
         let same = |p: &PauseScreen, c: &Cover, window: isize| p.under == window && is_same(&p.limit, c);
         self.keep(|p| wanted.iter().any(|(c, window)| same(p, c, *window)));
         for (c, window) in wanted {
@@ -133,7 +135,7 @@ impl PauseScreen {
             return None;
         }
         pretend!(also |d| d.covers.borrow_mut().push(w.as_weak()));
-        Some(PauseScreen { screen: w, under, limit: c.clone(), _watch: Under::new(under) })
+        Some(PauseScreen { screen: w, under, limit: c.clone(), _watch: Under::new(under), _covering: call::Covering::new() })
     }
 }
 

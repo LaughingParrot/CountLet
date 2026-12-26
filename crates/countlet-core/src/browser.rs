@@ -57,6 +57,8 @@ pub enum Message {
     Access(bool),
     /// Where the user wants the time of this page to count, or nothing to decide later.
     Answer(String, Option<String>),
+    /// Whether a website that the user calls with can be heard, in whatever tab. Not which one.
+    Call(bool),
 }
 
 /// What the extension needs to know to do its part. It compares addresses by itself.
@@ -76,6 +78,9 @@ pub struct Wishes {
     /// The categories to choose from.
     #[serde(default)]
     pub pages: Vec<String>,
+    /// The sites that the user calls with. The extension says only whether one of them can be heard.
+    #[serde(default)]
+    pub calls: Vec<String>,
 }
 
 impl Wishes {
@@ -85,7 +90,7 @@ impl Wishes {
         let fine = |all: Vec<String>| all.into_iter().filter(|a| typed_address(a).as_ref() == Some(a)).collect();
         let words = |all: Vec<String>| all.into_iter().filter(|w| is_word(w)).collect();
         let pages = raw.pages.into_iter().filter(|p| category_name(p).as_ref() == Some(p)).collect();
-        Some(Wishes { parts: fine(raw.parts), quiet: fine(raw.quiet), asks: words(raw.asks), later: words(raw.later), pages })
+        Some(Wishes { parts: fine(raw.parts), quiet: fine(raw.quiet), asks: words(raw.asks), later: words(raw.later), pages, calls: fine(raw.calls) })
     }
 }
 
@@ -117,6 +122,7 @@ impl State {
             text["asks"] = wishes.asks.clone().into();
             text["later"] = wishes.later.clone().into();
             text["pages"] = wishes.pages.clone().into();
+            text["calls"] = wishes.calls.clone().into();
         }
         if self.running && self.private {
             // An earlier CountLet would not understand the answer, so the extension waits for this.
@@ -142,6 +148,7 @@ enum Raw {
     Page { page: String, window: Option<u32> },
     Access { private: bool },
     Answer { page: String, category: Option<String> },
+    Call { on: bool },
 }
 
 impl Message {
@@ -166,6 +173,7 @@ impl Message {
             Raw::Page { page, window } => {
                 Message::Page(Page::Shown(Shown::Page(Some(page).filter(|p| is_word(p))?)), window)
             }
+            Raw::Call { on } => Message::Call(on),
             Raw::Access { private } => Message::Access(private),
             Raw::Answer { page, category } => {
                 let category = match category {

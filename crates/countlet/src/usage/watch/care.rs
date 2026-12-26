@@ -1,7 +1,7 @@
 //! Health reminders and the focus: what is due, and what a pause screen covers and makes quiet.
 
 use super::{events::{last_input, now}, Thread, CARE};
-use crate::{usage::{store::Rows, watcher::Now, Report}, win::{clock, hush::{self, Hush, Scene}, link, program::{behind, each_window, Seen}, quiet}};
+use crate::{usage::{store::Rows, watcher::Now, Report}, win::{call, clock, hush::{self, Hush, Scene}, link, program::{behind, each_window, Seen}, quiet}};
 use countlet_core::{
     alerts::Alert,
     browser::{is_within, Shown},
@@ -93,10 +93,14 @@ impl<T: Fn(Report)> Thread<T> {
         }
         let m = Moment { up: t.at.up, wall: t.at.wall, of_day: i64::from(clock::secs_of_day()) * 1000 };
         let (health, exe, front) = (&self.health, self.watcher.exe(), self.front);
-        let step = self.care.look(m, clock::since_input().as_millis() as i64, || quiet::is_on(health, exe, front));
+        let step = self.care.look(m, clock::since_input().as_millis() as i64, call::is_on(), || quiet::is_on_without_call(health, exe, front));
         if let Some(secs) = step.spent {
             self.pill = self.watcher.exe().map(|exe| (exe.to_owned(), t.at.up));
             (self.tell)(Report::Pill { secs, window: self.front.0 as isize });
+        }
+        // Whoever turned reminders off for now is told nothing, also not in a call.
+        if !step.calls.is_empty() && !quiet::is_on_without_call(&self.health, self.watcher.exe(), self.front) {
+            step.calls.iter().for_each(|n| (self.tell)(Report::CallNotice(*n)));
         }
         self.quiet = quiet_sites(&step.covers, step.lifted, self.watcher.in_front().and_then(|f| f.site));
         self.cover(if step.lifted { Vec::new() } else { step.covers });
@@ -134,6 +138,14 @@ impl<T: Fn(Report)> Thread<T> {
         };
         if let Some(h) = &mut self.hush {
             h.show(scene);
+        }
+    }
+
+    /// In a call everything can be used and heard, also in the background. What is due after it comes by itself.
+    pub(super) fn call_changed(&mut self, on: bool) {
+        if on {
+            self.cover(Vec::new());
+            self.give_sound_back();
         }
     }
 
@@ -246,7 +258,7 @@ mod tests {
         let cover = |site, name: &str| Cover { site, name: name.into(), title: String::new(), spent: 0 };
         let all = [cover(true, "a.org"), cover(false, "game.exe"), cover(true, "b.org/x")];
         assert_eq!(quiet_sites(&all, false, Some("m.a.org".into())), ["a.org", "b.org/x"]);
-        assert_eq!(quiet_sites(&all, true, Some("m.a.org".into())), ["b.org/x"], "a call: only what is in front may be heard");
+        assert_eq!(quiet_sites(&all, true, Some("m.a.org".into())), ["b.org/x"], "lifted: only what is in front may be heard");
         assert_eq!(quiet_sites(&all, true, None).len(), 2);
         assert!(quiet_sites(&[], false, None).is_empty());
     }

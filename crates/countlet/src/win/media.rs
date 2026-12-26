@@ -1,6 +1,6 @@
 //! Pauses what one app plays, and nothing else. Windows knows which app plays. What it plays is not looked at.
 
-use super::program::{behind, Program, Seen};
+use super::{call, program::{behind, Program, Seen}};
 use windows::{
     core::{Result, HSTRING, PWSTR},
     Media::Control::{
@@ -58,6 +58,9 @@ pub struct Paused(Vec<Session>);
 impl Paused {
     /// Pauses everything that plays now. Waits for the apps.
     pub fn pause_all(&mut self) {
+        if call::is_on() {
+            return;
+        }
         for s in playing().unwrap_or_default() {
             if s.TryPauseAsync().and_then(|o| o.join()) == Ok(true) {
                 self.0.push(s);
@@ -79,6 +82,9 @@ impl Paused {
 /// Pauses what the app of this window plays.
 /// Waits for the app, so call it on a thread of its own.
 pub fn pause(window: HWND) -> Result<bool> {
+    if call::is_on() {
+        return Ok(false);
+    }
     let Seen::App(p) = behind(window) else { return Ok(false) };
     let ids = ids_of(window, &p);
     let mut any = false;

@@ -3,6 +3,7 @@
 pub mod addresses;
 pub mod alerts;
 pub mod browser;
+pub mod calls;
 pub mod care;
 pub mod clicks;
 pub mod clip;

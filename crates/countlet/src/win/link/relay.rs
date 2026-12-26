@@ -263,7 +263,7 @@ mod tests {
         assert_eq!(r.wish_text(w.clone()), None);
         r.told = Some(State { running: true, sites: true, private: false });
         let text: serde_json::Value = serde_json::from_str(&r.wish_text(w).unwrap()).unwrap();
-        let want = serde_json::json!({ "running": true, "sites": true, "private": false, "parts": ["b.org/x"], "quiet": ["a.org"], "asks": [], "later": [], "pages": [] });
+        let want = serde_json::json!({ "running": true, "sites": true, "private": false, "parts": ["b.org/x"], "quiet": ["a.org"], "asks": [], "later": [], "pages": [], "calls": [] });
         assert_eq!(text, want);
         r.told = Some(State::default());
         assert!(!r.wish_text(r.wishes.clone()).unwrap().contains("org"), "website tracking is off");

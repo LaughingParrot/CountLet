@@ -4,6 +4,7 @@ use crate::{
     alerts::Alert,
     breaks::{Breaks, When},
     browser::is_within,
+    call::CallNotice,
     nights::Schedule,
     settings::{HealthSettings, Limit},
     status::clock_text,
@@ -24,6 +25,8 @@ const PATIENCE: i64 = 3 * MINUTE;
 const SWITCHED: i64 = SECOND;
 /// A window that comes up for a moment is no change of app yet.
 const SETTLED: i64 = 700;
+/// A call that begins has put a break off so long ago at most.
+const JUST_NOW: i64 = 5 * SECOND;
 /// How often to look whether the user may be disturbed again.
 const HELD: i64 = MINUTE;
 const MORE: i64 = 15 * MINUTE;
@@ -101,6 +104,8 @@ pub struct Step {
     pub covers: Vec<Cover>,
     /// Only not now, because the user must not be disturbed.
     pub lifted: bool,
+    /// What a call holds back.
+    pub calls: Vec<CallNotice>,
     /// Look again after this many milliseconds.
     pub next: Option<i64>,
 }
@@ -141,6 +146,12 @@ pub struct Care {
     tonight: Tonight,
     due_since: Option<i64>,
     held: bool,
+    /// A call goes on. What the user was told about it: that a break is due, and which limits are reached.
+    in_call: bool,
+    told_break: bool,
+    told_limits: HashSet<Key>,
+    /// When the user or a call last put off a break.
+    put_off: Option<i64>,
     /// When it came, and whether it was about a break.
     last_notice: Option<(i64, bool)>,
 }
@@ -251,15 +262,29 @@ impl Care {
     }
 
     /// Call it after every change, and again after the time it gives. `idle` is how long the user has not
-    /// touched mouse or keyboard. `disturbed` is asked only when something is due.
-    pub fn look(&mut self, m: Moment, idle: i64, disturbed: impl FnOnce() -> bool) -> Step {
+    /// touched mouse or keyboard. `disturbed` is asked only when something is due. In a call nothing is ever covered,
+    /// whatever the settings say, and no break begins.
+    pub fn look(&mut self, m: Moment, idle: i64, in_call: bool, disturbed: impl FnOnce() -> bool) -> Step {
         let mut step = Step::default();
+        if std::mem::replace(&mut self.in_call, in_call) != in_call {
+            // One that the call has just put off was told already.
+            self.told_break = in_call && self.put_off.is_some_and(|t| m.up - t < JUST_NOW);
+            self.told_limits = std::mem::take(&mut self.covered);
+            let front = self.told_limits.iter().find(|k| self.front.as_ref().is_some_and(|(f, _)| if k.0 { f.site.is_some() } else { f.exe.eq_ignore_ascii_case(&k.1) }));
+            step.calls.extend(front.or(self.told_limits.iter().next()).map(|k| CallNotice::Opened { site: k.0 }));
+        }
+        let waits_for_call = in_call && self.settings.quiet_in_calls;
         let mut asked = None;
         let mut disturb = Some(disturbed);
         let passes = self.settings.passes.clone();
         let mut held =
-            |a: Alert| !passes.contains(&a) && *asked.get_or_insert_with(|| disturb.take().is_some_and(|f| f()));
-        step.covers = self.covers(&m, idle, &mut || held(Alert::Limit), &mut step.next);
+            |a: Alert| !passes.contains(&a) && (waits_for_call || *asked.get_or_insert_with(|| disturb.take().is_some_and(|f| f())));
+        if in_call {
+            self.to_cover.clear();
+            self.limits_in_call(&m, &mut step);
+        } else {
+            step.covers = self.covers(&m, idle, &mut || held(Alert::Limit), &mut step.next);
+        }
         step.lifted = !step.covers.is_empty() && held(Alert::Limit);
         let Some((front, _)) = &self.front else { return step };
         let is_covered = cover_of(&step.covers, &front.exe, front.site.as_deref()).is_some();
@@ -273,7 +298,14 @@ impl Care {
             }
             sooner(&mut step.next, (reached.max(told) + 1) * each - total);
         }
-        let due = self.due(&m, &mut step.next);
+        let mut due = self.due(&m, &mut step.next);
+        if in_call && due.iter().any(|d| matches!(d.notice, Notice::Break { .. })) {
+            due.retain(|d| !matches!(d.notice, Notice::Break { .. }));
+            sooner(&mut step.next, HELD);
+            if !std::mem::replace(&mut self.told_break, true) {
+                step.calls.push(CallNotice::BreakDue);
+            }
+        }
         let Some(first) = due.first() else {
             self.due_since = None;
             self.held = false;
@@ -304,6 +336,19 @@ impl Care {
             step.next = Some(1);
         }
         step
+    }
+
+    /// What would be covered without the call is only said, once for each limit.
+    fn limits_in_call(&mut self, m: &Moment, step: &mut Step) {
+        let limits: Vec<_> = self.settings.limits.iter().filter(|l| self.settings.on && l.pause && !l.is_free(m.wall) && self.is_front(l)).cloned().collect();
+        for l in limits {
+            let left = self.at(&l) - self.spent(&l, m.up);
+            if left > 0 {
+                sooner(&mut step.next, left);
+            } else if self.told_limits.insert(key(&l)) {
+                step.calls.push(CallNotice::Limit { mins: l.mins });
+            }
+        }
     }
 
     /// How long to wait for a good moment, which must come before `last`.
@@ -441,7 +486,12 @@ impl Care {
     pub fn reply(&mut self, r: &Reply, up: i64) {
         match r {
             Reply::More { site, name } => self.move_limit(*site, name, self.total(*site, name, up) + MORE),
-            Reply::BreakLater(mins) => self.breaks.later(*mins, up),
+            Reply::BreakLater(mins) => {
+                self.breaks.later(*mins, up);
+                // The user knows already that it waits for the call.
+                self.told_break |= self.in_call;
+                self.put_off = Some(up);
+            }
             Reply::BreakSeen => self.breaks.seen(up),
             Reply::BreakTaken => self.breaks.taken(up),
             Reply::NotTonight => self.tonight.off = true,

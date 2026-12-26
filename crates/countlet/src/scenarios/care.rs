@@ -458,3 +458,48 @@ scenario!(a_night_is_corrected_and_the_correction_deleted, closed |d| {
     d.live(|l| l.invoke_set_sleep(true));
     d.until("the correction is gone", || row(2).is_some_and(|r| !r.corrected));
 });
+
+scenario!(the_user_says_what_is_a_call, closed |d| {
+    d.prepare(|s| s.usage.on = true);
+    d.open();
+    d.open_settings();
+    d.live(|l| {
+        assert!(!l.get_in_call());
+        l.invoke_say_call(true);
+    });
+    d.settle();
+    d.live(|l| {
+        assert!(l.get_in_call());
+        l.invoke_say_call(false);
+    });
+    d.settle();
+    assert!(!d.live(|l| l.get_in_call()));
+    let row = |d: &Desk, name: &str| d.live(|l| {
+        let all = l.get_callers();
+        all.iter().position(|c| c.name == name).map(|i| (i as i32, all.row_data(i).unwrap()))
+    });
+    let (i, zoom) = row(d, "Zoom").unwrap();
+    assert!(zoom.on && zoom.known);
+    d.live(|l| l.invoke_turn_caller(i, false));
+    d.settle();
+    assert!(!row(d, "Zoom").unwrap().1.on && !d.kept().health.calls.has(false, "zoom.exe"));
+    tell(d, Report::Sites(vec!["talk.example".into()]));
+    d.live(|l| l.invoke_add_caller(1, 0));
+    d.settle();
+    let (i, talk) = row(d, "talk.example").unwrap();
+    assert!(!talk.known && d.kept().health.calls.has(true, "talk.example"));
+    d.live(|l| l.invoke_turn_caller(i, false));
+    d.settle();
+    assert!(row(d, "talk.example").is_none());
+});
+
+scenario!(no_pause_screen_opens_in_a_call, closed |d| {
+    with_a_limit(d);
+    d.win.show_other(Rect::new(200, 100, 800, 600), None);
+    d.call(true);
+    cover(d, false);
+    assert!(d.cover().is_none());
+    d.call(false);
+    cover(d, false);
+    assert!(d.cover().is_some());
+});

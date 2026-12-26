@@ -37,7 +37,7 @@ function makeBrowser() {
       onRemoved: event(),
     },
     tabs: {
-      query: async (q) => b.tabs.filter((t) => (!q.active || t.active) && (q.windowId === undefined || t.windowId === q.windowId)),
+      query: async (q) => b.tabs.filter((t) => (!q.active || t.active) && (!q.audible || t.audible) && (q.windowId === undefined || t.windowId === q.windowId)),
       get: async (id) => b.tabs.find((t) => t.id === id),
       update: async (id, change) => {
         b.muted.push([id, change.muted]);
@@ -49,6 +49,7 @@ function makeBrowser() {
       },
       onActivated: event(),
       onReplaced: event(),
+      onRemoved: event(),
       onUpdated: event(),
     },
     extension: { isAllowedIncognitoAccess: async () => b.allowed },

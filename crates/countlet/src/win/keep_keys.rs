@@ -3,6 +3,7 @@
 //! Ctrl+Alt+Del always works, because Windows gives it to nobody.
 
 use super::{
+    call,
     hub::{tell, News},
     window,
 };
@@ -41,7 +42,11 @@ fn judge(key: u16, down: bool, with: bool, ours: bool) -> Verdict {
     }
 }
 
+/// Not in a call, whoever asks.
 pub fn start() {
+    if call::is_on() {
+        return;
+    }
     pretend!(|d| d.keys_kept.set(true));
     if HOOK.get().is_none() {
         let hook = unsafe {

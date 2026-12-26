@@ -1,7 +1,7 @@
 //! The usage thread. It listens to Windows through a hidden window and writes about once a minute.
 
 use super::{browsers::Browsers, store::Store, watcher::{App, Presence, Watcher}, Order, Report};
-use crate::{diag, win::{audible::is_audible, hush::Hush, link, program::{in_front, Seen}}};
+use crate::{diag, win::{audible::is_audible, call, hush::Hush, link, program::{in_front, Seen}}};
 use countlet_core::{
     browser::{State, Wishes},
     care::Care,
@@ -76,6 +76,7 @@ pub fn run(path: PathBuf, tell: impl Fn(Report), orders: Receiver<Order>, place:
                 tell(Report::Trouble(Some(NOT_STARTED)));
             }
             Thread::new(window, path, tell, orders).work();
+            call::set_site(false);
             drop(front);
             place.store(0, Ordering::SeqCst);
             WINDOW.set(HWND::default());
@@ -255,6 +256,7 @@ impl<T: Fn(Report)> Thread<T> {
         match id {
             WRITE => {
                 if self.browsers.check(link::exists) {
+                    call::set_site(self.browsers.is_calling());
                     (self.tell)(Report::Browsers(self.browsers.connected()));
                 }
                 // Also finds a change that Windows did not report.
@@ -423,6 +425,7 @@ impl<T: Fn(Report)> Thread<T> {
                 Ok(Order::Reply(a)) => self.care.reply(&a, now().at.up),
                 Ok(Order::Focus(list)) => self.begin_focus(list),
                 Ok(Order::Break(on)) => self.take_break(on),
+                Ok(Order::Call(on)) => self.call_changed(on),
                 Ok(Order::Closing(window)) => self.closing = Some((window, now().at.up + CLOSING_MS)),
                 Ok(Order::Ask(a)) => self.answer(a),
                 Ok(Order::End(why)) => {

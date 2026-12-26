@@ -2,7 +2,7 @@
 
 use super::popup;
 use crate::{
-    win::{keep_keys, screens, window},
+    win::{call, keep_keys, screens, window},
     RestWindow,
 };
 use slint::{ComponentHandle, PhysicalSize};
@@ -24,11 +24,15 @@ pub struct RestScreens {
     all: RefCell<Vec<RestWindow>>,
     /// The window that had the keyboard before.
     before: Cell<Option<HWND>>,
+    covering: Cell<Option<call::Covering>>,
 }
 
 impl RestScreens {
-    /// Covers every monitor. False if not even one could be covered.
+    /// Covers every monitor. False if not even one could be covered, and in every call.
     pub fn open(&self, ends: Rc<dyn Fn(Early)>) -> bool {
+        if call::is_on() {
+            return false;
+        }
         self.shut();
         if self.before.get().is_none() && !window::ours_in_front() {
             self.before.set(Some(window::front_window()));
@@ -58,6 +62,7 @@ impl RestScreens {
         }
         if self.is_open() {
             keep_keys::start();
+            self.covering.set(Some(call::Covering::new()));
         }
         self.is_open()
     }
@@ -94,6 +99,7 @@ impl RestScreens {
 
     pub fn close(&self) {
         keep_keys::end();
+        self.covering.take();
         // The user goes on where they were.
         if let Some(before) = self.before.take().filter(|h| self.is_open() && window::is_open(*h)) {
             window::give_back(before);

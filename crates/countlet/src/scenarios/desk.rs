@@ -310,6 +310,11 @@ impl Desk {
 
     // ---- What Windows and the user do ----
 
+    pub fn call(&self, on: bool) {
+        self.win.in_call.set(on);
+        self.news(News::Call(on));
+    }
+
     pub fn news(&self, n: News) {
         self.app().news(n);
         self.settle();

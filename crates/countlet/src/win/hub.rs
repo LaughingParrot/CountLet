@@ -50,6 +50,8 @@ pub enum News {
     Release(Option<countlet_core::update::Release>),
     /// Its installer, or nothing if it could not be loaded.
     Installer(Option<std::path::PathBuf>),
+    /// A call has begun or ended.
+    Call(bool),
     /// Esc was pressed in a break.
     LeaveBreak,
     /// The settings window lost the keyboard while recording.

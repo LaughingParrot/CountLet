@@ -4,7 +4,7 @@ use super::saved::Saved;
 use crate::{
     signal::Signal,
     win::{
-        own_sound,
+        call, own_sound,
         sound::{self, Long},
     },
 };
@@ -93,8 +93,11 @@ impl Sounds {
         Some(sound::play(sound, &self.own(a), long, s.alerts.volume))
     }
 
-    /// The alert itself: repeated for some time, or once.
+    /// The alert itself: repeated for some time, or once. In a call every alert is only seen.
     pub fn ring(&self, a: Alert, repeat: Option<Duration>) {
+        if call::is_on() {
+            return;
+        }
         self.stop_trying();
         self.play(a, repeat);
     }
@@ -128,6 +131,13 @@ impl Sounds {
     pub fn silence(&self) {
         sound::stop();
         self.stop_trying();
+    }
+
+    /// An alert falls silent. What the user listens to goes on.
+    pub fn end_ringing(&self) {
+        if !self.is_trying() {
+            sound::stop();
+        }
     }
 
     /// A real alert that is sounding goes on.

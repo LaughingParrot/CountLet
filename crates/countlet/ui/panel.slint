@@ -3,6 +3,7 @@ import { Live, PageName } from "live.slint";
 import { DropDown, DurationBoxes, Icon, Label, Question, Tile } from "controls.slint";
 import { StatusBanner } from "status.slint";
 import { PanelUsage } from "ring.slint";
+import { CallRow } from "calls.slint";
 
 component FooterButton inherits Rectangle {
     in property <string> glyph;
@@ -42,7 +43,7 @@ export component PanelWindow inherits Window {
     width: 384px;
     // Usage tracking is on, and the screen is high enough.
     in-out property <bool> ring;
-    property <length> foot: ring ? 412px : 308px;
+    property <length> foot: ring ? 472px : 368px;
     height: foot + 52px;
     default-font-family: Theme.font;
     init => { Theme.window-height = self.height; keys.focus(); }
@@ -80,7 +81,9 @@ export component PanelWindow inherits Window {
         Tile { x: 18px + tile + 8px; y: 224px; width: tile; glyph: Glyph.tracking; name: "Tracking"; on: Live.usage-on; text: !Live.usage-on ? "Off" : Live.usage-paused != "" ? "Paused" : "On"; clicked => { Live.set-usage(!Live.usage-on); } }
         Tile { x: 18px + 2 * (tile + 8px); y: 224px; width: tile; glyph: Glyph.gray; name: "Grayscale"; on: Live.gray-now; text: Live.gray-now ? "On" : "Off"; clicked => { Live.turn-gray(!Live.gray-now); } }
 
-        if ring: PanelUsage { x: 18px; y: 308px; width: parent.width - 36px; }
+        CallRow { x: 18px; y: 308px; width: parent.width - 36px; }
+
+        if ring: PanelUsage { x: 18px; y: 368px; width: parent.width - 36px; }
 
         Rectangle {
             y: foot;

@@ -9,6 +9,7 @@ mod watch;
 mod watcher;
 
 use countlet_core::{
+    call::CallNotice,
     care::{Cover, Notice, Reply},
     focus::{FocusList, FocusNotice, Going},
     nights::{NightReport, Schedule},
@@ -64,6 +65,8 @@ pub enum Report {
     /// Another app is in front now, so the pill no longer fits.
     PillOver,
     Notice(Notice),
+    /// Something waits for the end of a call.
+    CallNotice(CallNotice),
     /// The focus that is running, or nothing.
     Focus(Option<Going>),
     /// With the window of the focus where the user was last, or 0.
@@ -145,6 +148,8 @@ enum Order {
     Focus(Option<FocusList>),
     /// A break covers the screens from now on, or no longer.
     Break(bool),
+    /// A call has begun or ended.
+    Call(bool),
     /// The app of this window under a pause screen is about to be asked to close.
     Closing(isize),
     Ask(Ask),
@@ -230,6 +235,12 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
     pub fn in_break(&self, on: bool) {
         if let Some(r) = &self.running {
             r.order(Order::Break(on));
+        }
+    }
+
+    pub fn in_call(&self, on: bool) {
+        if let Some(r) = &self.running {
+            r.order(Order::Call(on));
         }
     }
 

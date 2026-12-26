@@ -52,6 +52,10 @@ fn every_page() {
         take(d, "connect", (860, 690), |_| {});
         connect(false);
         let log = |on| d.app().views.settings.borrow().as_ref().unwrap().set_showing_log(on);
+        let calls = |on| d.app().views.settings.borrow().as_ref().unwrap().set_calling(on);
+        calls(true);
+        take(d, "calls", (860, 690), |_| {});
+        calls(false);
         log(true);
         take(d, "log", (860, 690), |_| {});
         log(false);
@@ -84,7 +88,10 @@ fn small_windows() {
         d.app().dialogs.open_panel();
         d.live(|l| l.invoke_toggle_run());
         d.run(8 * MINUTE);
-        take(d, "panel", (384, 464), |_| {});
+        take(d, "panel", (384, 524), |_| {});
+        d.call(true);
+        take(d, "panel-call", (384, 524), |_| {});
+        d.call(false);
         d.app().dialogs.open_panel();
         d.win.mouse.set((1700, TASKBAR.y + 10));
         d.app().dialogs.open_menu();

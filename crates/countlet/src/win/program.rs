@@ -311,6 +311,24 @@ fn description(file: &Path) -> Option<String> {
     }
 }
 
+/// Where a program lies and since when it runs, as far as Windows tells.
+#[derive(Debug, Default)]
+pub struct Place {
+    /// Nothing for the many tools of Windows, which only happen to lie side by side.
+    pub folder: Option<PathBuf>,
+    pub opened: Option<i64>,
+}
+
+pub fn place(pid: u32) -> Place {
+    let Ok(h) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else { return Place::default() };
+    let h = unsafe { OwnedHandle::from_raw_handle(h.0) };
+    let h = HANDLE(h.as_raw_handle());
+    let folder = image_path(h).and_then(|p| p.parent().map(Path::to_path_buf));
+    let windows = std::env::var_os("SystemRoot").map(PathBuf::from);
+    let folder = folder.filter(|f| !windows.is_some_and(|w| f.starts_with(w)));
+    Place { folder, opened: start_time(h) }
+}
+
 pub struct Listed {
     pub exe: String,
     pub parent: u32,

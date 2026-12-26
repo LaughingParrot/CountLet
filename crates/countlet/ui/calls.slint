@@ -1,0 +1,67 @@
+import { Glyph, Theme } from "theme.slint";
+import { Live } from "live.slint";
+import { CloseCross, Icon, Label, TextButton, Toggle } from "controls.slint";
+import { Overlay, ScrollMark, Sheet } from "overlay.slint";
+import { Picker } from "picker.slint";
+
+// Says whether there is a call, and lets the user correct it.
+export component CallRow inherits Rectangle {
+    height: 52px;
+    border-radius: 7px;
+    background: Live.in-call ? Theme.tint : Theme.box;
+    border-width: 1px;
+    border-color: Live.in-call ? Theme.tint-edge : Theme.field-edge;
+    Icon { x: 13px; width: 20px; text: Glyph.call; font-size: 17px; color: Live.in-call ? Theme.accent-text : Theme.text2; }
+    Label { x: 44px; y: 8px; height: 18px; text: "In a call"; font-size: 13.5px; strong: true; }
+    Label { x: 44px; y: 27px; width: parent.width - 110px; height: 16px; text: Live.in-call ? "Alerts are silent, nothing is covered" : "Turn on if CountLet misses your call"; font-size: 12px; color: Theme.text2; overflow: elide; }
+    Toggle { x: parent.width - self.width - 14px; name: "In a call"; on: Live.in-call; switched(on) => { Live.say-call(on); } }
+}
+
+// The apps and websites in which sound alone is a call.
+export component CallList inherits Rectangle {
+    callback done();
+    property <bool> adding;
+    Overlay {
+        done => { if (adding) { adding = false; } else { root.done(); } }
+        Sheet {
+            width: 500px;
+            height: min(root.height - 40px, 520px);
+            Label { x: 24px; y: 20px; text: adding ? "Add an app or website" : "Apps and websites you call with"; font-size: 17px; strong: true; }
+            Label { x: 24px; y: 47px; width: parent.width - 48px; text: adding ? "When it plays sound for a while, CountLet takes it for a call." : "Sound in one of these counts as a call. The microphone always does."; font-size: 13px; color: Theme.text2; overflow: elide; }
+            if !adding: Rectangle {
+                x: 24px;
+                y: 78px;
+                width: parent.width - 48px;
+                height: parent.height - 78px - 62px;
+                border-radius: 8px;
+                background: Theme.box;
+                clip: true;
+                list := Flickable {
+                    x: 0px;
+                    y: 4px;
+                    width: parent.width;
+                    height: parent.height - 8px;
+                    content-width: self.width;
+                    content-height: Live.callers.length * 40px;
+                    for c[i] in Live.callers: Rectangle {
+                        y: i * 40px;
+                        height: 40px;
+                        Label { x: 14px; width: 210px; text: c.name; font-size: 14px; strong: true; overflow: elide; color: c.on ? Theme.text : Theme.text2; }
+                        Label { x: 232px; width: parent.width - 300px; text: c.note; font-size: 12.5px; color: Theme.text2; overflow: elide; }
+                        if c.known: Toggle { x: parent.width - self.width - 14px; name: c.name + ", " + c.note; on: c.on; switched(on) => { Live.turn-caller(i, on); } }
+                        if !c.known: CloseCross { x: parent.width - 38px; accessible-label: "Remove " + c.name; clicked => { Live.turn-caller(i, false); } }
+                        if i > 0: Rectangle { x: 14px; y: 0px; width: parent.width - 28px; height: 1px; background: Theme.line; }
+                    }
+                }
+                ScrollMark { x: parent.width - 7px; y: 3px; height: parent.height - 6px; content: list.content-height; at: list.content-y; }
+            }
+            if adding: Rectangle {
+                picker := Picker { x: 24px; y: 78px; width: parent.width - 48px; height: parent.height - 78px - 62px; about-sites: "Websites need the browser extension"; }
+                TextButton { x: save.x - self.width - 8px; y: parent.height - 48px; text: "Cancel"; clicked => { adding = false; } }
+                save := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Add"; main: true; enabled: picker.picked >= 0; clicked => { Live.add-caller(picker.kind, picker.picked); adding = false; } }
+            }
+            if !adding: TextButton { x: 24px; y: parent.height - 48px; text: "Add…"; clicked => { adding = true; } }
+            if !adding: TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Done"; main: true; clicked => { root.done(); } }
+        }
+    }
+}

@@ -19,7 +19,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const PANEL: (f32, f32) = (384.0, 360.0);
+const PANEL: (f32, f32) = (384.0, 420.0);
 /// How much higher the panel is with the ring.
 const RING: f32 = 104.0;
 const SETTINGS: (u16, u16) = (860, 690);
