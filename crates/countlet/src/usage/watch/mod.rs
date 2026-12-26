@@ -11,9 +11,9 @@ use countlet_core::{
     settings::{HealthSettings, UsageSettings},
     usage::{Ended, Stamp},
 };
-use events::{hidden_window, last_input, now, post, Ending, Hook, BROWSER, FRONT, HEARD, NEWS, ORDERS, POWER, PROGRAM_ENDED, SESSION, STATE, WINDOW};
+use events::{hidden_window, last_input, now, post, Ending, Hook, BROWSER, FRONT, HEARD, ORDERS, POWER, PROGRAM_ENDED, SESSION, STATE, WINDOW};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::HashMap,
     ffi::c_void,
     path::PathBuf,
     sync::{atomic::{AtomicIsize, Ordering}, mpsc::Receiver},
@@ -227,11 +227,7 @@ impl<T: Fn(Report)> Thread<T> {
                 }
                 SESSION => self.session(m.wParam.0 as u32),
                 POWER => self.power(m.wParam.0 as u32),
-                BROWSER => {
-                    while let Some(news) = NEWS.with_borrow_mut(VecDeque::pop_front) {
-                        self.browser(news);
-                    }
-                }
+                BROWSER => self.hear_browsers(),
                 WM_TIMER => self.timer(m.wParam.0),
                 _ => {
                     unsafe { DispatchMessageW(&m) };

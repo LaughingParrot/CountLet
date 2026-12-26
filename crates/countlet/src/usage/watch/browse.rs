@@ -1,13 +1,20 @@
 //! The talk with browsers: what they show, what they have to know, and which of their pages nobody has named yet.
 
-use super::{events::now, link, Thread, SETTLE};
+use super::{events::{now, NEWS}, link, Thread, SETTLE};
 use crate::{usage::{browsers::{Now as Showing, SETTLE_MS}, locked, Report}, win::{group, program::{behind, Seen}, window}};
 use countlet_core::browser::{Message, Shown, Wishes};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, VecDeque};
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 impl<T: Fn(Report)> Thread<T> {
-    pub(super) fn browser(&mut self, news: link::News) {
+    /// Takes in everything that browsers have said until now.
+    pub(super) fn hear_browsers(&mut self) {
+        while let Some(news) = NEWS.with_borrow_mut(VecDeque::pop_front) {
+            self.browser(news);
+        }
+    }
+
+    fn browser(&mut self, news: link::News) {
         let changed = match news.said {
             None => self.browsers.gone(news.relay),
             Some((_, Message::Ask)) if !self.ready => false,

@@ -60,6 +60,8 @@ impl<T: Fn(Report)> Thread<T> {
             return self.browsers.relays().into_iter().for_each(link::check);
         }
         if let Ask::Shown(look) = a {
+            // What the browser said before the question may still wait behind it.
+            self.hear_browsers();
             let is_there = self.browsers.said(look.relay).is_some_and(|s| s.key() == look.name);
             let times = is_there.then(|| self.times_of(&look));
             return (self.tell)(Report::Shown(look, times));
