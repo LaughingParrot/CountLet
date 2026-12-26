@@ -41,7 +41,7 @@ fn every_page() {
             take(d, &format!("{page:?}").to_lowercase(), (860, 690), |_| {});
         }
         // Their lower ends.
-        for page in [crate::PageName::General, crate::PageName::Ticklet, crate::PageName::Alerts] {
+        for page in [crate::PageName::General, crate::PageName::Ticklet, crate::PageName::Alerts, crate::PageName::Reminders] {
             d.app().views.open_page(page);
             d.settle();
             d.scroll_down();
@@ -75,6 +75,8 @@ fn every_page() {
         d.app().views.open_page(crate::PageName::Alerts);
         d.live(|l| l.invoke_open_alert(0));
         take(d, "alert", (860, 690), |_| {});
+        d.live(|l| l.invoke_open_alert(2));
+        take(d, "alert-break", (860, 690), |_| {});
         d.live(|l| l.invoke_close_alert());
         d.live(|l| l.invoke_place_seat(30));
         take(d, "seated", (860, 690), |_| {});

@@ -89,8 +89,14 @@ impl<K: PartialEq, T: Clone> Queue<K, T> {
     /// What happens now. `held` is whether the mouse is on the message, or something else is in its place.
     pub fn step(&mut self, now: Duration, held: bool) -> Step<T> {
         self.waiting.retain(|i| i.until.is_none_or(|end| end > now));
+        // A countdown goes on whether it is seen or not, so it waits for nobody.
+        let hurries = self.waiting.iter().position(|i| i.until.is_some());
+        if let Some(i) = hurries.filter(|i| *i > 0) {
+            let first = self.waiting.remove(i);
+            first.into_iter().for_each(|i| self.waiting.push_front(i));
+        }
         let Some((item, since)) = &self.now else {
-            if held || now < self.free {
+            if held || now < self.free && hurries.is_none() {
                 return Step::Nothing;
             }
             let Some(next) = self.waiting.pop_front() else { return Step::Nothing };
@@ -106,7 +112,7 @@ impl<K: PartialEq, T: Clone> Queue<K, T> {
             let looked = self.held.map_or(Duration::ZERO, |h| h.saturating_add(LINGERS));
             since.saturating_add(stays).max(looked)
         });
-        if now < end {
+        if now < end && (hurries.is_none() || item.until.is_some()) {
             return Step::Nothing;
         }
         let what = item.what.clone();
@@ -212,10 +218,12 @@ mod tests {
         let mut q = Queue::default();
         q.add(item("a"));
         q.step(S(0), false);
-        q.add(Item { until: Some(S(4)), ..item("b") });
         q.add(Item { until: Some(S(30)), ..item("c") });
-        q.step(S(5), false);
-        assert_eq!(q.step(S(6), false), Step::Show("c"));
+        q.add(Item { until: Some(S(4)), ..item("b") });
+        assert_eq!(q.step(S(1), true), Step::Leave("a"), "a countdown waits for nobody");
+        assert_eq!(q.step(S(1), false), Step::Show("c"), "also not for the gap");
+        assert_eq!(q.step(S(5), false), Step::Nothing);
+        assert_eq!(q.all().count(), 1, "the other countdown is over");
         q.add(item("d"));
         assert_eq!(q.step(S(29), false), Step::Nothing, "a countdown is seen to its end");
         assert_eq!(q.step(S(30), true), Step::Leave("c"), "and no longer");

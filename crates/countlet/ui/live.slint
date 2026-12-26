@@ -97,6 +97,9 @@ export global Live {
     // The one that is being changed, or -1, and how it is.
     in property <int> alert: -1;
     in property <int> alert-way;
+    // Something begins by itself after this one, and where the countdown before it appears.
+    in property <bool> alert-counts;
+    in property <int> alert-countdown;
     in property <[string]> tones;
     // A place among the tones, or -1 for another sound, whose name follows.
     in property <int> alert-tone;
@@ -212,6 +215,9 @@ export global Live {
     // The countdown before a break that starts by itself.
     in property <int> notice-minutes;
     in property <int> notice-seconds;
+    // The same before an app or website is paused.
+    in property <int> warn-minutes;
+    in property <int> warn-seconds;
     in property <string> regular-rules;
     in property <string> regular-site-rules;
     in property <string> regular-text;
@@ -359,6 +365,7 @@ export global Live {
     callback turn-alert(int, bool);
     callback open-alert(int);
     callback close-alert();
+    callback choose-countdown(int);
     callback choose-way(int);
     // Also lets the user hear it.
     callback choose-tone(int);
@@ -491,6 +498,8 @@ export global Live {
     callback set-rest-alone(bool);
     callback type-notice(int, int);
     callback end-notice();
+    callback type-warn(int, int);
+    callback end-warn();
     callback choose-limit(int, int);
     callback set-limit-pause(int, bool);
     callback restore-limit(int);

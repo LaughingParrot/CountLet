@@ -19,8 +19,15 @@ impl From<Sign> for NoteSign {
     }
 }
 
-/// The buttons come last. An empty one is left out.
-pub fn text(b: &Brief, [first, second]: [&str; 2]) -> NoteText {
+/// How far a countdown is: its text such as "0:20", and what is left of it from 1 to 0.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Left {
+    pub text: String,
+    pub part: f32,
+}
+
+/// The buttons come last. An empty one is left out. In a countdown the first one says no and runs down.
+pub fn text(b: &Brief, [first, second]: [&str; 2], left: Option<&Left>) -> NoteText {
     NoteText {
         sign: b.sign.into(),
         mood: match b.mood {
@@ -28,9 +35,10 @@ pub fn text(b: &Brief, [first, second]: [&str; 2]) -> NoteText {
             Mood::Warn => 1,
             Mood::Bad => 2,
         },
-        line: b.line.as_str().into(),
+        line: left.map_or_else(|| b.line.clone(), |l| format!("{} {}", b.line, l.text)).into(),
         more: b.more.as_str().into(),
         first: first.into(),
         second: second.into(),
+        left: left.map_or(-1.0, |l| l.part),
     }
 }

@@ -8,7 +8,7 @@ use crate::{
         message::Speaker,
         pause_screen::{Choice, PauseScreens},
     },
-    rest::Rest,
+    rest::{countdown, Rest},
     signal::Me,
     tracking::Tracking,
     usage::Report,
@@ -18,7 +18,8 @@ use crate::{
 use countlet_core::{
     log::Deed,
     alerts::Alert,
-    care::{in_words, spent_text, Cover, Notice, Reply},
+    care::{about, in_words, spent_text, Cover, Notice, Reply, Warning},
+    countdown::Countdown,
     focus::FocusNotice,
     note::Brief,
 };
@@ -26,9 +27,18 @@ use slint::Timer;
 use std::{ffi::c_void, rc::Rc, time::Duration};
 use windows::Win32::Foundation::HWND;
 
+/// What a question about being away from the target is about.
+const AWAY: &str = "away";
 const SOUND_BACK: Duration = Duration::from_millis(200);
 /// Minutes until a break that the user has put off.
 const LATER: u8 = 10;
+
+/// Before an app or website is paused. The first button says no.
+pub fn warning(title: &str, spent: i64) -> Telling {
+    let texts = [format!("{title} pauses in"), format!("You have used it for {} today.", about(spent))];
+    let brief = Brief::new(Alert::Limit, "Pausing in", format!("{} today · {title}", spent_text(spent / 60_000 * 60)));
+    Telling::new(Alert::Limit, texts, ["15 more minutes", "Unlimited for today"]).with_brief(brief)
+}
 
 pub struct Reminders {
     me: Me<Reminders>,
@@ -61,10 +71,16 @@ impl Reminders {
 
     /// Shows what is meant for this moment. False if the report is about something else.
     pub fn take(&self, r: &Report) -> bool {
+        if matches!(r, Report::Focus(None)) {
+            // Nothing is left to go back to, or to end.
+            self.announcer.take_back_about(Alert::Focus, AWAY);
+        }
         match r {
             Report::Pill { secs, window } => self.spent(*secs, HWND(*window as *mut c_void)),
             Report::PillOver => self.announcer.app_is_left(),
             Report::Notice(n) => self.notice(n.clone()),
+            Report::Warning(w) => self.warn(w.as_ref()),
+            Report::Locked => self.rest.nobody_is_there(),
             Report::CallNotice(n) => self.announcer.tell_in_call(*n),
             Report::FocusNotice(n, window) => self.focus_notice(n, *window),
             Report::Covers(all) => self.cover(all),
@@ -92,24 +108,46 @@ impl Reminders {
     }
 
     fn notice(&self, n: Notice) {
-        let buttons = match n {
-            Notice::Limit { .. } => ["Unlimited for today", "15 more minutes"],
-            Notice::Break { .. } => ["In 10 minutes", "Start break"],
-            Notice::Bedtime { .. } => ["Not tonight", "OK"],
-            Notice::BedtimeSoon { .. } => ["", "OK"],
-        };
         let now = clock::secs_of_day();
-        let alone = {
-            let h = &self.stage.saved.settings().borrow().health;
-            h.rest_covers && h.rest_alone
-        };
+        let alone = self.stage.saved.settings().borrow().health.starts_alone();
         if alone && matches!(n, Notice::Break { .. }) {
-            let [_, why] = n.texts(now);
-            return self.rest.begin_soon(&why, &n.brief(now).more);
+            return self.rest.begin_soon(countdown(&n));
         }
         let subject = if let Notice::Limit { name, .. } = &n { name.as_str() } else { "" };
-        let t = Telling::new(n.alert(), n.texts(now), buttons).with_brief(n.brief(now)).about(subject);
-        self.announcer.tell(t, None, self.me.link(move |r, answer| r.answered(&n, answer)));
+        let t = Telling::new(n.alert(), n.texts(now), n.buttons()).with_brief(n.brief(now)).about(subject);
+        let today = clock::next_day();
+        self.announcer.tell(t, None, self.me.link(move |r, answer| {
+            // What was asked yesterday says nothing about today.
+            if clock::next_day() == today || !matches!(n, Notice::Limit { .. }) {
+                r.answered(&n, answer);
+            }
+        }));
+    }
+
+    /// An app or website is about to be paused, or no longer.
+    fn warn(&self, w: Option<&(Warning, i64)>) {
+        self.announcer.end_countdown(Alert::Limit);
+        let Some((w, left)) = w else { return };
+        let (c, now) = (&w.cover, clock::now());
+        let ms = |n: i64| Duration::from_millis(n.max(0) as u64);
+        let count = Countdown { end: now + ms(*left), long: ms(w.long) };
+        let (site, name) = (c.site, c.name.clone());
+        self.announcer.count_down(warning(&c.title, c.spent).about(&c.name), count, false, self.me.link(move |r, answer| {
+            match answer {
+                Some(true) => r.tracking.set_free(site, &name, true),
+                _ => r.tracking.reply(Reply::More { site, name: name.clone() }),
+            }
+        }));
+    }
+
+    /// A question about a limit that is gone, or that was lifted for today, is out of date.
+    pub fn follow_settings(&self) {
+        let now = clock::utc();
+        let left: Vec<String> = {
+            let h = &self.stage.saved.settings().borrow().health;
+            h.limits.iter().filter(|l| !l.is_free(now)).map(|l| l.name.clone()).collect()
+        };
+        self.announcer.take_back_others(Alert::Limit, &left);
     }
 
     /// `answer` is whether the main button was chosen, or nothing if the notice was only closed.
@@ -129,26 +167,39 @@ impl Reminders {
                 self.tracking.reply(Reply::NotTonight);
                 self.gray.choose(false);
             }
-            (Notice::Bedtime { .. } | Notice::BedtimeSoon { .. }, _) => {}
+            (Notice::BedtimeSoon { .. }, false) => self.tracking.reply(Reply::NotTonight),
+            (Notice::Bedtime { .. } | Notice::BedtimeSoon { .. }, true) => {}
         }
     }
 
     /// `window` is where the user was last with the focus, or 0.
     fn focus_notice(&self, n: &FocusNotice, window: isize) {
-        let buttons = match n {
-            FocusNotice::Away { .. } => ["End target", "Back to target"],
-            FocusNotice::Over { .. } => ["", "OK"],
-        };
         let away = matches!(n, FocusNotice::Away { .. });
         if !away {
             diag::did(Deed::FocusEnded);
         }
-        let t = Telling::new(Alert::Focus, n.texts(), buttons).with_brief(n.brief());
+        let [first, main] = n.buttons();
+        // Without an open window there is nothing to go back to.
+        let main = if away && self.target_window(window).is_none() { "" } else { main };
+        let t = Telling::new(Alert::Focus, n.texts(), [first, main]).with_brief(n.brief()).about(if away { AWAY } else { "" });
         self.announcer.tell(t, None, self.me.link(move |r, answer| match answer {
             Some(false) => r.tracking.focus(None),
-            Some(true) if away && window != 0 => window::focus(HWND(window as *mut c_void)),
+            Some(true) if away => r.target_window(window).into_iter().for_each(window::focus),
             _ => {}
         }));
+    }
+
+    /// Where the user was last with the target, or another window of an app that belongs to it.
+    fn target_window(&self, last: isize) -> Option<HWND> {
+        let h = HWND(last as *mut c_void);
+        if last != 0 && window::is_there(h) {
+            return Some(h);
+        }
+        let apps: Vec<String> = {
+            let s = self.stage.saved.settings().borrow();
+            s.focus.list().targets.iter().filter(|t| !t.site).map(|t| t.name.to_lowercase()).collect()
+        };
+        program::window_of(&apps)
     }
 
     // ---- The pause screens ----

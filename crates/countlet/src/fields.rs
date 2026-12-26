@@ -43,7 +43,9 @@ where
         l.on_type_duration(move |h, m, s| {
             let ui = weak.unwrap();
             let l = ui.global::<Live>();
-            (l.set_hours(h), l.set_minutes(m), l.set_seconds(s));
+            l.set_hours(h);
+            l.set_minutes(m);
+            l.set_seconds(s);
             told.borrow_mut().push(format!("{h}:{m}:{s}"));
         });
         let told = h.told.clone();
@@ -160,7 +162,8 @@ fn another_window_ends_typing_and_coming_back_marks_nothing() {
 fn the_days_to_keep_count_when_the_field_is_left() {
     let h = Hands::new(|| SettingsWindow::new().unwrap(), (860, 1000));
     let l = h.ui.global::<Live>();
-    (l.set_usage_on(true), l.set_keep_count(30));
+    l.set_usage_on(true);
+    l.set_keep_count(30);
     let told = h.told.clone();
     l.on_set_keep(move |n, _| told.borrow_mut().push(format!("keep {n}")));
     h.ui.set_page(PageName::Tracking);

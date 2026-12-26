@@ -5,7 +5,7 @@ use crate::{usage::{store::Rows, watcher::Now, Report}, win::{call, clock, hush:
 use countlet_core::{
     alerts::Alert,
     browser::{is_within, Shown},
-    care::{cover_of, Care, Cover, Moment, REST},
+    care::{cover_of, Care, Cover, Moment, Warning, REST},
     focus::{Focus, FocusList, FocusNotice},
     report,
     settings::HealthSettings,
@@ -102,6 +102,7 @@ impl<T: Fn(Report)> Thread<T> {
         if !step.calls.is_empty() && !quiet::is_on_without_call(&self.health, self.watcher.exe(), self.front) {
             step.calls.iter().for_each(|n| (self.tell)(Report::CallNotice(*n)));
         }
+        self.warn(step.warning);
         self.quiet = quiet_sites(&step.covers, step.lifted, self.watcher.in_front().and_then(|f| f.site));
         self.cover(if step.lifted { Vec::new() } else { step.covers });
         self.closing = self.closing.filter(|(_, until)| t.at.up < *until);
@@ -141,6 +142,18 @@ impl<T: Fn(Report)> Thread<T> {
         }
     }
 
+    /// Tells what is about to be paused, once for each change.
+    fn warn(&mut self, new: Option<Warning>) {
+        let about = |w: &Option<Warning>| w.as_ref().map(|w| (w.cover.site, w.cover.name.clone(), w.since, w.long));
+        if about(&self.warning) != about(&new) {
+            self.warning = new.clone();
+            (self.tell)(Report::Warning(new.map(|w| {
+                let left = w.since + w.long - now().at.up;
+                (w, left)
+            })));
+        }
+    }
+
     /// In a call everything can be used and heard, also in the background. What is due after it comes by itself.
     pub(super) fn call_changed(&mut self, on: bool) {
         if on {
@@ -151,6 +164,7 @@ impl<T: Fn(Report)> Thread<T> {
 
     /// Nothing is covered any more, whatever is in front.
     pub(super) fn give_sound_back(&mut self) {
+        self.warn(None);
         self.quiet.clear();
         self.wish();
         if let Some(h) = self.hush.take() {

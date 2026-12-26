@@ -10,7 +10,7 @@ export component Reminders inherits Page {
     callback add-limit();
     property <bool> on: Live.care-on && Live.usage-on;
     property <length> after: 576px + Live.limits.length * 63px;
-    out property <length> needed: after + 142px;
+    out property <length> needed: after + 205px;
     title: "Reminders";
     detail: "Notice long screen time without being interrupted.";
     init => { Live.look-at-care(); }
@@ -140,11 +140,28 @@ export component Reminders inherits Page {
         name: "Add a time limit";
         detail: "Choose an app or website";
         enabled: on;
-        last: true;
         TextButton { x: parent.width - self.width; y: 15px; text: "Add limit"; enabled: on; clicked => { add-limit(); } }
     }
     Row {
-        y: after + 74px;
+        y: after + 63px;
+        name: "Warn before pausing";
+        detail: "A countdown in which you can ask for more time";
+        kept: 160px;
+        enabled: on;
+        last: true;
+        MinuteBoxes {
+            x: parent.width - self.width;
+            y: 15px;
+            height: 30px;
+            minutes: Live.warn-minutes;
+            seconds: Live.warn-seconds;
+            enabled: on;
+            typed(m, s) => { Live.type-warn(m, s); }
+            done => { Live.end-warn(); }
+        }
+    }
+    Row {
+        y: after + 137px;
         name: "How they appear and sound";
         detail: "Also when CountLet must not disturb you";
         last: true;

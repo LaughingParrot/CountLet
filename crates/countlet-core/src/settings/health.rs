@@ -124,6 +124,8 @@ pub struct HealthSettings {
     pub rest_alone: bool,
     /// How long that countdown is.
     pub rest_notice_secs: u16,
+    /// The same before an app or website is paused.
+    pub limit_warn_secs: u16,
     /// Alerts that are told also during do not disturb. Only for the thread that watches, see `Settings::to_watch`.
     #[serde(skip)]
     pub passes: BTreeSet<Alert>,
@@ -156,7 +158,8 @@ impl Default for HealthSettings {
             rest_mins: 5,
             rest_covers: true,
             rest_alone: false,
-            rest_notice_secs: 20,
+            rest_notice_secs: 10,
+            limit_warn_secs: 10,
             passes: BTreeSet::new(),
             no_limit_notices: false,
         }
@@ -164,6 +167,11 @@ impl Default for HealthSettings {
 }
 
 impl HealthSettings {
+    /// A break covers the screens without being asked for.
+    pub fn starts_alone(&self) -> bool {
+        self.rest_covers && self.rest_alone
+    }
+
     pub const REGULAR: std::ops::RangeInclusive<u32> = 5..=12 * 3600;
     /// Minutes.
     pub const BREAK: std::ops::RangeInclusive<u16> = 1..=12 * 60;
@@ -217,6 +225,7 @@ impl HealthSettings {
         self.regular_secs = self.regular_secs.clamp(*Self::REGULAR.start(), *Self::REGULAR.end());
         self.rest_mins = self.rest_mins.clamp(*Self::REST.start(), *Self::REST.end());
         self.rest_notice_secs = self.rest_notice_secs.clamp(*Self::NOTICE.start(), *Self::NOTICE.end());
+        self.limit_warn_secs = self.limit_warn_secs.clamp(*Self::NOTICE.start(), *Self::NOTICE.end());
         for mut l in std::mem::take(&mut self.limits) {
             l.name = l.name.trim().to_lowercase();
             l.mins = l.mins.clamp(1, 24 * 60);

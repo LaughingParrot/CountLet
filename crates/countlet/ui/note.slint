@@ -13,6 +13,32 @@ export struct NoteText {
     // The buttons, which are there while the mouse is on the message. An empty one is left out.
     first: string,
     second: string,
+    // What is left of a countdown, from 1 to 0. Below 0 there is none. The first button says no to what comes after it.
+    left: float,
+}
+
+// Says no to something that begins by itself. Its colour runs out with the time.
+export component DrainButton inherits Rectangle {
+    in property <string> text;
+    in property <float> left;
+    in property <bool> warns;
+    callback clicked();
+    preferred-width: label.preferred-width + 26px;
+    height: 26px;
+    border-radius: self.height / 2;
+    clip: true;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    background: Theme.dark ? #14161b : #5a6170;
+    Rectangle {
+        x: 0px;
+        width: parent.width * clamp(left, 0, 1);
+        background: warns ? #a15c07 : #0d8c64;
+    }
+    Rectangle { border-radius: parent.border-radius; border-width: 1px; border-color: touch.has-hover ? #ffffff80 : #ffffff28; background: touch.has-hover ? #ffffff14 : transparent; }
+    label := Text { text: root.text; font-size: 12.5px; font-weight: 600; color: white; vertical-alignment: center; }
+    touch := TouchArea { clicked => { root.clicked(); } }
 }
 
 component RoundButton inherits Rectangle {
@@ -56,16 +82,20 @@ export component NoteFace inherits Rectangle {
         : note.sign == NoteSign.down ? Glyph.down : Glyph.call;
     property <length> most: 290px * zoom;
     property <length> text-start: 14px + (17px + 9px) * zoom;
-    out property <bool> spread: open && (note.first != "" || note.second != "");
+    property <bool> counting: note.left >= 0;
+    out property <bool> spread: open && ((note.first != "" && !counting) || note.second != "");
     out property <length> buttons-height: 38px;
     property <length> top: up && spread ? buttons-height : 0px;
-    property <length> closed: text-start + (in-line && note.more != "" ? line.width + 9px + more.width : max(line.width, more.width)) + 16px;
+    // In one line there is no room for more than the button.
+    property <bool> has-more: note.more != "" && !(in-line && counting);
+    property <length> text-end: text-start + (in-line && has-more ? line.width + 9px + more.width : max(line.width, more.width));
+    property <length> closed: text-end + (counting ? 14px + drain.width + 9px : 16px);
     out property <length> full-width: spread ? max(closed, buttons.preferred-width) : closed;
     out property <length> full-height: head + (spread ? buttons-height : 0px);
     width: full-width;
     height: full-height;
 
-    property <bool> stacked: note.more != "" && !in-line;
+    property <bool> stacked: has-more && !in-line;
     Icon { x: 14px; y: top; width: 17px * zoom; height: head; text: glyph; font-size: 16px * zoom; color: tint; }
     line := Text {
         x: text-start;
@@ -80,11 +110,23 @@ export component NoteFace inherits Rectangle {
     more := Text {
         x: stacked ? text-start : text-start + line.width + 9px;
         y: top + (stacked ? head / 2 - 0.5px : (head - self.height) / 2);
-        width: note.more == "" ? 0px : min(self.preferred-width, most);
+        visible: has-more;
+        width: !has-more ? 0px : min(self.preferred-width, most);
         text: note.more;
         overflow: elide;
         font-size: 12px * zoom;
         color: Theme.mute;
+    }
+    drain := DrainButton {
+        visible: counting;
+        x: text-end + 14px;
+        y: top + (head - self.height) / 2;
+        width: counting ? self.preferred-width : 0px;
+        height: min(26px, head - 6px);
+        text: note.first;
+        left: note.left;
+        warns: note.mood == 1;
+        clicked => { answered(0); }
     }
     buttons := HorizontalLayout {
         visible: spread;
@@ -96,7 +138,7 @@ export component NoteFace inherits Rectangle {
         padding-left: 14px * max(1, zoom);
         padding-right: 14px;
         spacing: 8px;
-        if note.first != "": RoundButton { text: note.first; clicked => { answered(0); } }
-        if note.second != "": RoundButton { text: note.second; main: true; clicked => { answered(1); } }
+        if note.first != "" && !counting: RoundButton { text: note.first; clicked => { answered(0); } }
+        if note.second != "": RoundButton { text: note.second; main: !counting; clicked => { answered(1); } }
     }
 }

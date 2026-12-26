@@ -174,6 +174,7 @@ pub fn ignore_raw_input() {
 
 /// Brings a window to the front and gives it the keyboard.
 pub fn focus(h: HWND) {
+    pretend!(|d| d.return_to(h));
     unsafe {
         if IsIconic(h).as_bool() {
             let _ = ShowWindow(h, SW_RESTORE);
@@ -210,6 +211,12 @@ pub fn conceal(h: HWND, on: bool) {
     pretend!(|d| d.concealed.set(on && h == d.own()));
     let on = windows::core::BOOL::from(on);
     let _ = unsafe { DwmSetWindowAttribute(h, DWMWA_CLOAK, (&raw const on).cast(), size_of_val(&on) as u32) };
+}
+
+/// The window has not been closed, but may be minimised.
+pub fn is_there(h: HWND) -> bool {
+    pretend!(|d| d.is_other(h));
+    unsafe { IsWindow(Some(h)).as_bool() }
 }
 
 /// Whether the user can see this window: it is shown and not minimised.

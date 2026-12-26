@@ -174,6 +174,13 @@ impl Pill {
         }
     }
 
+    /// The countdown in it goes on.
+    pub fn count(&self, note: NoteText) {
+        if let Some(s) = self.shown.borrow().as_ref().filter(|s| !s.leaving.get()) {
+            s.window.set_note(note);
+        }
+    }
+
     /// The mouse is on it, or drags it.
     pub fn is_held(&self) -> bool {
         self.shown.borrow().as_ref().is_some_and(|s| !s.leaving.get() && (s.window.get_held() || self.grip.is_pressed()))

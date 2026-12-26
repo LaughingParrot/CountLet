@@ -83,6 +83,15 @@ pub struct Cover {
     pub spent: i64,
 }
 
+/// This is about to be covered, unless the user says no or leaves it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Warning {
+    pub cover: Cover,
+    /// On the clock of `Moment::up`.
+    pub since: i64,
+    pub long: i64,
+}
+
 /// What the user chose in a notice.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reply {
@@ -103,6 +112,8 @@ pub struct Step {
     pub notice: Option<Notice>,
     /// They belong on the screen as long as they are given.
     pub covers: Vec<Cover>,
+    /// It stands on the screen as long as it is given.
+    pub warning: Option<Warning>,
     /// Only not now, because the user must not be disturbed.
     pub lifted: bool,
     /// What a call holds back.
@@ -141,8 +152,8 @@ pub struct Care {
     limits: HashMap<Key, i64>,
     /// The limits whose pause screen is up. It stays, whatever is in front.
     covered: HashSet<Key>,
-    /// The limits that wait for their pause screen, and since when.
-    to_cover: HashMap<Key, i64>,
+    /// The limits that are about to be covered, and since when the user is warned.
+    warned: HashMap<Key, i64>,
     breaks: Breaks,
     tonight: Tonight,
     due_since: Option<i64>,
@@ -229,6 +240,8 @@ impl Care {
     /// Nobody is there since `up`, which may lie in the past.
     pub fn stop(&mut self, up: i64) {
         self.credit(up);
+        // Nobody sees a warning now, so it begins again when somebody is back.
+        self.warned.clear();
         if self.front.take().is_some() {
             self.breaks.away(up);
         }
@@ -281,10 +294,10 @@ impl Care {
         let mut held =
             |a: Alert| !passes.contains(&a) && (waits_for_call || *asked.get_or_insert_with(|| disturb.take().is_some_and(|f| f())));
         if in_call {
-            self.to_cover.clear();
+            self.warned.clear();
             self.limits_in_call(&m, &mut step);
         } else {
-            step.covers = self.covers(&m, idle, &mut || held(Alert::Limit), &mut step.next);
+            self.pause(&m, &mut || held(Alert::Limit), &mut step);
         }
         step.lifted = !step.covers.is_empty() && held(Alert::Limit);
         let Some((front, _)) = &self.front else { return step };
@@ -367,10 +380,12 @@ impl Care {
         self.limits.get(&key(l)).copied().unwrap_or(i64::from(l.mins) * MINUTE)
     }
 
-    /// The limits whose pause screens belong on the screen, also while another app is in front.
-    fn covers(&mut self, m: &Moment, idle: i64, held: &mut impl FnMut() -> bool, next: &mut Option<i64>) -> Vec<Cover> {
-        let mut all = Vec::new();
-        let mut waiting = std::mem::take(&mut self.to_cover);
+    /// The limits whose pause screens belong on the screen, also while another app is in front, and the one whose
+    /// screen is about to come.
+    fn pause(&mut self, m: &Moment, held: &mut impl FnMut() -> bool, step: &mut Step) {
+        let next = &mut step.next;
+        let mut warned = std::mem::take(&mut self.warned);
+        let long = i64::from(self.settings.limit_warn_secs) * SECOND;
         let limits = self.settings.limits.clone();
         for l in limits.into_iter().filter(|l| self.settings.on && l.pause && !l.is_free(m.wall)) {
             let spent = self.spent(&l, m.up);
@@ -382,24 +397,31 @@ impl Care {
                 continue;
             }
             let key = key(&l);
+            let cover = Cover { site: l.site, name: l.name.clone(), title: l.title.clone(), spent };
             if !self.covered.contains(&key) {
                 if !self.is_front(&l) {
                     continue;
                 }
-                let since = waiting.remove(&key).unwrap_or(m.up);
-                let wait = self.wait(since + PATIENCE, idle, m.up).or_else(|| held().then_some(HELD));
+                let here = self.switched.map_or(i64::MAX, |t| m.up - t);
+                let wait = if here < SETTLED { Some(SETTLED - here) } else { held().then_some(HELD) };
                 if let Some(wait) = wait {
-                    self.to_cover.insert(key, since);
                     sooner(next, wait);
+                    continue;
+                }
+                let since = warned.remove(&key).unwrap_or(m.up);
+                let left = since + long - m.up;
+                if left > 0 {
+                    self.warned.insert(key, since);
+                    sooner(next, left);
+                    step.warning.get_or_insert(Warning { cover, since, long });
                     continue;
                 }
                 self.covered.insert(key);
             }
             // Also while it is up, because a call may begin.
             sooner(next, HELD);
-            all.push(Cover { site: l.site, name: l.name, title: l.title, spent });
+            step.covers.push(cover);
         }
-        all
     }
 
     fn is_front(&self, l: &Limit) -> bool {
@@ -543,6 +565,15 @@ impl Notice {
             Notice::Limit { .. } => Alert::Limit,
             Notice::Bedtime { .. } | Notice::BedtimeSoon { .. } => Alert::Bedtime,
             Notice::Break { .. } => Alert::Break,
+        }
+    }
+
+    /// The other one, and the main one. An empty one is left out.
+    pub fn buttons(&self) -> [&'static str; 2] {
+        match self {
+            Notice::Limit { .. } => ["Unlimited for today", "15 more minutes"],
+            Notice::Break { .. } => ["In 10 minutes", "Start break"],
+            Notice::Bedtime { .. } | Notice::BedtimeSoon { .. } => ["Not tonight", "OK"],
         }
     }
 

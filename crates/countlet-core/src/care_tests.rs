@@ -343,11 +343,19 @@ fn it_sleeps_long_after_a_notice() {
 fn pausing(change: impl FnOnce(&mut HealthSettings)) -> Bench {
     let mut l = limit("a.exe", 60);
     l.pause = true;
-    let mut s = on(|s| s.limits = vec![l]);
+    // Most tests need no warning.
+    let mut s = on(|s| (s.limits, s.limit_warn_secs) = (vec![l], 0));
     change(&mut s);
     let mut b = Bench::new(s);
     b.front(app("a.exe"), 0);
     b
+}
+
+/// The end of the warning, which begins with the first look.
+fn is_covered_after_a_warning(b: &mut Bench, up: i64) -> bool {
+    let first = b.look(up);
+    assert!(first.covers.is_empty() && first.warning.is_some_and(|w| w.since == up && w.long == 10_000), "at {up}");
+    !b.look(up + 9_999).is_covered() && b.look(up + 10_000).is_covered()
 }
 
 fn is_covered(b: &mut Bench, up: i64) -> bool {
@@ -365,19 +373,69 @@ fn the_pause_screen_comes_at_the_limit_instead_of_a_notice() {
 }
 
 #[test]
-fn the_pause_screen_waits_for_a_pause_the_first_time() {
-    let mut b = pausing(|_| {});
-    b.idle = 1000;
-    let step = b.look(60 * MIN);
-    assert_eq!((step.covers.len(), step.next), (0, Some(4000)));
-    assert!(!is_covered(&mut b, 62 * MIN));
-    assert!(is_covered(&mut b, 63 * MIN), "three minutes at most");
+fn the_pause_screen_is_announced_the_first_time() {
+    let mut b = pausing(|s| s.limit_warn_secs = 10);
+    // Working on doesn't put it off.
+    b.idle = 0;
+    assert_eq!(b.look(60 * MIN).next, Some(10_000));
+    assert!(is_covered(&mut b, 60 * MIN + 10_000));
     assert!(is_covered(&mut b, 64 * MIN), "it does not go because the mouse moves");
     // It stays while another app is used, and coming back does not give more time.
     b.front(app("b.exe"), 65 * MIN);
     assert!(is_covered(&mut b, 65 * MIN));
     b.front(app("a.exe"), 66 * MIN);
     assert!(is_covered(&mut b, 66 * MIN));
+}
+
+#[test]
+fn leaving_the_app_stops_the_warning_and_coming_back_begins_it_again() {
+    let mut b = pausing(|s| s.limit_warn_secs = 10);
+    assert!(b.look(60 * MIN).warning.is_some());
+    b.front(app("b.exe"), 60 * MIN + 5000);
+    let step = b.look(60 * MIN + 5000);
+    assert_eq!((step.warning, step.covers.len()), (None, 0));
+    assert!(!is_covered(&mut b, 62 * MIN));
+    b.front(app("a.exe"), 63 * MIN);
+    assert!(is_covered_after_a_warning(&mut b, 63 * MIN + SETTLED));
+}
+
+#[test]
+fn nothing_is_covered_at_waking() {
+    let mut b = pausing(|s| s.limit_warn_secs = 10);
+    assert!(b.look(60 * MIN).warning.is_some());
+    // The computer slept from here.
+    b.care.stop(60 * MIN + 2000);
+    b.front(app("a.exe"), 90 * MIN);
+    assert!(is_covered_after_a_warning(&mut b, 90 * MIN + SETTLED));
+}
+
+#[test]
+fn saying_no_ends_the_warning() {
+    let mut b = pausing(|s| s.limit_warn_secs = 10);
+    assert!(b.look(60 * MIN).warning.is_some());
+    b.care.reply(&Reply::More { site: false, name: "a.exe".into() }, 60 * MIN + 5000);
+    let step = b.look(60 * MIN + 5000);
+    assert_eq!((step.warning, step.covers.len(), step.next), (None, 0, Some(15 * MIN)));
+    // A call and do not disturb end it too.
+    for quiet in [false, true] {
+        let mut b = pausing(|s| s.limit_warn_secs = 10);
+        assert!(b.look(60 * MIN).warning.is_some());
+        (b.in_call, b.disturbed) = (!quiet, quiet);
+        assert_eq!(b.look(60 * MIN + 5000).warning, None);
+        (b.in_call, b.disturbed) = (false, false);
+        assert!(is_covered_after_a_warning(&mut b, 62 * MIN));
+    }
+}
+
+#[test]
+fn a_new_length_of_the_warning_counts_at_once() {
+    let mut b = pausing(|s| s.limit_warn_secs = 60);
+    b.look(60 * MIN);
+    let mut s = b.care.settings().clone();
+    s.limit_warn_secs = 5;
+    b.care.set(s);
+    assert_eq!(b.look(60 * MIN + 2000).warning.unwrap().long, 5000);
+    assert!(is_covered(&mut b, 60 * MIN + 5000));
 }
 
 #[test]
@@ -430,7 +488,7 @@ fn a_website_obeys_its_limit_and_that_of_the_browser() {
         if turned {
             limits.reverse();
         }
-        let mut b = Bench::new(on(|s| s.limits = limits));
+        let mut b = Bench::new(on(|s| (s.limits, s.limit_warn_secs) = (limits, 0)));
         let shown = |b: &mut Bench, up: i64, exe: &str, site: Option<&str>| {
             let step = b.look(up);
             cover_of(&step.covers, exe, site).map(|c| c.name.clone())
@@ -460,7 +518,7 @@ fn a_website_obeys_its_limit_and_that_of_the_browser() {
 fn one_notifies_and_the_other_covers() {
     let mut site = site_limit("v.example", 30);
     site.pause = false;
-    let mut b = Bench::new(on(|s| s.limits = vec![Limit { pause: true, ..limit("web.exe", 30) }, site]));
+    let mut b = Bench::new(on(|s| (s.limits, s.limit_warn_secs) = (vec![Limit { pause: true, ..limit("web.exe", 30) }, site], 0)));
     b.front(page("web.exe", "v.example"), 0);
     let step = b.look(30 * MIN);
     assert_eq!((step.covers.len(), step.notice.is_some()), (1, true));
@@ -476,7 +534,7 @@ fn a_private_window_counts_only_for_the_browser() {
 
 #[test]
 fn a_limit_for_an_address_holds_for_everything_below_it() {
-    let mut b = Bench::new(on(|s| s.limits = vec![site_limit("g.example", 30), site_limit("g.example/images", 10)]));
+    let mut b = Bench::new(on(|s| (s.limits, s.limit_warn_secs) = (vec![site_limit("g.example", 30), site_limit("g.example/images", 10)], 0)));
     let time = |b: &Bench, name: &str, up: i64| b.care.spent(&site_limit(name, 1), up) / MIN;
     b.front(page("web.exe", "mail.g.example"), 0);
     b.front(page("fox.exe", "g.example/images/a"), 10 * MIN);
@@ -496,10 +554,7 @@ fn more_minutes_lift_the_pause_screen() {
     assert!(is_covered(&mut b, 60 * MIN));
     b.care.reply(&Reply::More { site: false, name: "a.exe".into() }, 62 * MIN);
     assert_eq!(b.look(62 * MIN), Step { next: Some(15 * MIN), ..Step::default() });
-    b.idle = 0;
-    assert!(!is_covered(&mut b, 77 * MIN), "it waits for a pause again");
-    b.idle = 5000;
-    assert!(is_covered(&mut b, 77 * MIN + 1));
+    assert!(is_covered(&mut b, 77 * MIN));
 }
 
 #[test]
@@ -661,6 +716,7 @@ fn notices_of_limits_can_be_turned_off_but_not_the_pause_screen() {
     let mut b = Bench::new(on(|s| {
         s.no_limit_notices = true;
         s.limits = vec![limit("a.exe", 1), Limit { pause: true, ..limit("b.exe", 1) }];
+        s.limit_warn_secs = 0;
     }));
     b.front(app("a.exe"), 0);
     assert_eq!(b.notice(9 * MIN), None);
@@ -690,7 +746,7 @@ fn a_call_is_never_covered_whatever_the_settings() {
     for quiet in [false, true] {
         let mut b = Bench::new(on(|s| {
             s.limits = vec![Limit { pause: true, ..limit("a.exe", 45) }];
-            (s.break_on, s.break_mins, s.quiet_in_calls) = (true, 50, quiet);
+            (s.break_on, s.break_mins, s.quiet_in_calls, s.limit_warn_secs) = (true, 50, quiet, 0);
             s.passes = Alert::ALL.into();
         }));
         b.front(app("a.exe"), 0);
@@ -712,7 +768,7 @@ fn a_call_is_never_covered_whatever_the_settings() {
 
 #[test]
 fn a_call_opens_what_is_covered() {
-    let mut b = Bench::new(on(|s| s.limits = vec![Limit { pause: true, ..limit("a.exe", 45) }]));
+    let mut b = Bench::new(on(|s| (s.limits, s.limit_warn_secs) = (vec![Limit { pause: true, ..limit("a.exe", 45) }], 0)));
     b.front(app("a.exe"), 0);
     assert!(b.look(45 * MIN).is_covered());
     b.in_call = true;

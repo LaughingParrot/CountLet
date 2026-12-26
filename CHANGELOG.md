@@ -43,6 +43,22 @@
 - A time that you type counts as soon as you press anything else, and that press also does what it is meant for. Nothing stays marked
 - Esc brings the old time back, and an empty field keeps it. A click anywhere in the field starts typing
 
+**Before a break or a pause**
+- A break that starts by itself, and an app or website that is about to be paused, count down first. The button that says no runs out of colour with the time, and one click is enough
+- **Warn before pausing** on the Reminders page sets how long you are warned before a limit pauses something. Without an answer it pauses, as before
+- **Countdown appears** in the settings of both alerts puts the countdown in TickLet, in a small pill or in a banner
+- If your alerts go to Windows, its note says when the break starts, and the last ten seconds count down where you can see them
+- A countdown stops when you lock the computer, when it sleeps, when a call begins, and when you turn breaks off
+
+**Buttons of the alerts**
+- Every button was checked in every way an alert can appear. An old button in the notification center can't touch a newer timer, target or limit any more
+- **Not tonight** is there 30 minutes before bedtime too, and **Back to target** only if there is a window to go back to
+- A click on a notification beside its buttons shows the question again instead of closing it
+
+**Settings count at once**
+- Volume, sound, the length of a countdown and of a break change also what is ringing, counting or running at that moment
+- The example of an alert has the buttons of the real one
+
 **Opening CountLet**
 - Opening CountLet while it runs opens its settings. It only shook TickLet before
 

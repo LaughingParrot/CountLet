@@ -126,6 +126,18 @@ pub fn has_window(exe: &str) -> bool {
     found
 }
 
+/// The window that was used last of one of these apps.
+pub fn window_of(exes: &[String]) -> Option<HWND> {
+    pretend!(|d| d.open_apps.borrow().iter().any(|e| exes.contains(e)).then(|| d.others()));
+    let mut found = None;
+    each_window(|_| false, |h, p| {
+        if exes.contains(&p.exe.to_lowercase()) {
+            found.get_or_insert(h);
+        }
+    });
+    found
+}
+
 /// Every window of an app that the user could go to, the front one first. `hidden` also lets through what Windows
 /// keeps out of sight, for example on another virtual desktop.
 pub fn each_window(hidden: impl Fn(HWND) -> bool, mut look: impl FnMut(HWND, Program)) {

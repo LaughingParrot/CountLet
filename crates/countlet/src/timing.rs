@@ -27,6 +27,8 @@ pub enum Told {
     Shows(View),
     /// The timer has ended, or the stopwatch has reached an interval.
     Reached(Event),
+    /// The user has started, stopped or changed something.
+    Used,
     /// This cannot be done now, and why.
     Refused(&'static str),
 }
@@ -211,6 +213,7 @@ impl Timing {
     fn finish(&self, was: View, result: Result<Option<Event>, Refused>) {
         match result {
             Ok(event) => {
+                self.told.send(Told::Used);
                 if was.state == State::TimeUp || was.alerting {
                     self.sounds.silence();
                 }
@@ -242,6 +245,7 @@ impl Timing {
     pub fn set_mode(&self, m: Mode) {
         self.sounds.silence();
         self.engine.borrow_mut().set_mode(m);
+        self.told.send(Told::Used);
         self.saved.settings().borrow_mut().mode = m;
         self.refresh();
         self.saved.changed();

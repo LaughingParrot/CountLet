@@ -4,7 +4,7 @@ use super::saved::Saved;
 use crate::{
     signal::Signal,
     win::{
-        call, own_sound,
+        call, clock, own_sound,
         sound::{self, Long},
     },
 };
@@ -21,6 +21,9 @@ use windows::Win32::Foundation::HWND;
 /// A sound that is not repeated ends after this, however long its file is.
 const LONGEST: Duration = Duration::from_secs(10);
 
+/// The sound, the user's file and the volume.
+type Heard = (Option<String>, Option<String>, u8);
+
 pub struct Sounds {
     saved: Rc<Saved>,
     /// File names of the Windows sounds with the names to show. Read when they are first needed.
@@ -29,6 +32,8 @@ pub struct Sounds {
     /// The alert that was heard last.
     rings: Cell<Option<Alert>>,
     end: Timer,
+    /// Until when that rings, and how it was chosen.
+    ringing: RefCell<Option<(Duration, Heard)>>,
     /// The window for choosing a file is open, or its file is being read.
     choosing: Cell<Option<Alert>>,
     /// Whether one is being listened to has changed.
@@ -43,6 +48,7 @@ impl Sounds {
             trying: Cell::default(),
             rings: Cell::default(),
             end: Timer::default(),
+            ringing: RefCell::default(),
             choosing: Cell::default(),
             trying_changed: Signal::default(),
         })
@@ -103,8 +109,31 @@ impl Sounds {
         }
         self.stop_trying();
         let long = self.saved.settings().borrow().alerts.of(a).ring();
-        if self.play(a, long).is_some() {
+        if let Some(time) = self.play(a, long) {
             self.rings.set(Some(a));
+            self.ringing.replace(Some((clock::now() + long.unwrap_or(time), self.heard(a))));
+        }
+    }
+
+    fn heard(&self, a: Alert) -> Heard {
+        let s = self.saved.settings().borrow();
+        let look = s.alerts.of(a);
+        (look.sound.clone(), look.own.clone(), s.alerts.volume)
+    }
+
+    /// Another volume or sound counts at once, also for an alert that is ringing.
+    pub fn follow_settings(&self) {
+        let Some(a) = self.rings.get().filter(|_| !self.is_trying()) else { return };
+        let Some((until, was)) = self.ringing.borrow().clone() else { return };
+        let left = until.saturating_sub(clock::now());
+        let heard = self.heard(a);
+        if left.is_zero() || heard == was {
+            return;
+        }
+        sound::stop();
+        let long = self.saved.settings().borrow().alerts.of(a).ring().map(|_| left);
+        if self.play(a, long).is_some() {
+            self.ringing.replace(Some((until, heard)));
         }
     }
 
@@ -144,12 +173,14 @@ impl Sounds {
     /// Stops whatever can be heard.
     pub fn silence(&self) {
         sound::stop();
+        self.ringing.take();
         self.stop_trying();
     }
 
     /// An alert falls silent. What the user listens to goes on.
     pub fn end_ringing(&self) {
         if !self.is_trying() {
+            self.ringing.take();
             sound::stop();
         }
     }

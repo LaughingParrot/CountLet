@@ -205,7 +205,7 @@ fn a_message_knows_the_mouse_on_its_buttons() {
     slint::platform::set_platform(Box::new(Still(paper.clone(), Rc::new(Cell::new(LONG))))).unwrap();
     let p = crate::PillWindow::new().unwrap();
     let (line, first, second) = ("Time for a break?".into(), "In 10 minutes".into(), "Start break".into());
-    p.set_note(crate::NoteText { line, more: "50 min".into(), first, second, ..Default::default() });
+    p.set_note(crate::NoteText { line, more: "50 min".into(), first, second, left: -1.0, ..Default::default() });
     p.set_still(true);
     p.set_shown(true);
     p.show().unwrap();

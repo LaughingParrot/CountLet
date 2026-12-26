@@ -44,7 +44,9 @@ impl Message {
 struct Waiting {
     id: u32,
     message: Message,
-    until: Duration,
+    since: Duration,
+    /// It stays at least so long, whatever the settings say.
+    stays: Duration,
     then: Answered,
 }
 
@@ -77,15 +79,15 @@ impl Inbox {
         })
     }
 
-    /// Keeps a message for so long. Another one that says the same is out of date.
-    pub fn add(&self, message: Message, time: Duration, then: Answered) -> u32 {
+    /// Keeps a message, at least for as long as it `stays` where it can be seen. Another one that says the same is out of date.
+    pub fn add(&self, message: Message, stays: Duration, then: Answered) -> u32 {
         let id = self.last.get().wrapping_add(1);
         self.last.set(id);
         self.forget_old();
         {
             let mut all = self.all.borrow_mut();
             all.retain(|w| !w.message.is_replaced_by(&message));
-            all.insert(0, Waiting { id, message, until: clock::now() + time, then });
+            all.insert(0, Waiting { id, message, since: clock::now(), stays, then });
             all.truncate(MOST);
         }
         self.sync();
@@ -107,7 +109,8 @@ impl Inbox {
     fn forget_old(&self) {
         if self.beside.get().is_none() {
             let now = clock::now();
-            self.all.borrow_mut().retain(|w| w.until > now);
+            let wanted = Duration::from_secs(self.stage.saved.settings().borrow().alerts.keep_secs.into());
+            self.all.borrow_mut().retain(|w| w.since + wanted.max(w.stays) > now);
         }
     }
 

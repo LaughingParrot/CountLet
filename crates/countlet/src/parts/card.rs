@@ -21,6 +21,7 @@ impl Card {
         self: &Rc<Self>,
         texts: [&str; 4],
         dark: bool,
+        left: Option<(f32, bool)>,
         screen: Rect,
         time: Option<Duration>,
         then: impl Fn(Option<bool>) + 'static,
@@ -33,6 +34,10 @@ impl Card {
         c.set_detail(detail);
         c.set_first(first);
         c.set_second(second);
+        if let Some((left, warns)) = left {
+            c.set_left(left);
+            c.set_warns(warns);
+        }
         let me = Rc::downgrade(self);
         c.on_answered(move |answer| {
             if let Some(me) = me.upgrade() {
@@ -65,6 +70,20 @@ impl Card {
                     me.close();
                 }
             });
+        }
+    }
+
+    /// The countdown in it goes on.
+    pub fn count(&self, name: &str, left: f32) {
+        if let Some(c) = self.window.borrow().as_ref() {
+            c.set_name(name.into());
+            c.set_left(left);
+        }
+    }
+
+    pub fn set_dark(&self, dark: bool) {
+        if let Some(c) = self.window.borrow().as_ref() {
+            c.set_dark(dark);
         }
     }
 

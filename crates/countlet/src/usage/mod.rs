@@ -10,7 +10,7 @@ mod watcher;
 
 use countlet_core::{
     call::CallNotice,
-    care::{Cover, Notice, Reply},
+    care::{Cover, Notice, Reply, Warning},
     focus::{FocusList, FocusNotice, Going},
     nights::{NightReport, Schedule},
     rules::Kind,
@@ -65,12 +65,16 @@ pub enum Report {
     /// Another app is in front now, so the pill no longer fits.
     PillOver,
     Notice(Notice),
+    /// Nobody can see the screen any more.
+    Locked,
     /// Something waits for the end of a call.
     CallNotice(CallNotice),
     /// The focus that is running, or nothing.
     Focus(Option<Going>),
     /// With the window of the focus where the user was last, or 0.
     FocusNotice(FocusNotice, isize),
+    /// The app or website in front is about to be paused after so many milliseconds, or no longer.
+    Warning(Option<(Warning, i64)>),
     /// The pause screens belong over these windows, and nowhere else.
     Covers(Vec<(Cover, isize)>),
     /// Today's time for each limit that was asked for, in milliseconds.

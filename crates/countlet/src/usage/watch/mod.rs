@@ -4,7 +4,7 @@ use super::{browsers::Browsers, store::Store, watcher::{App, Presence, Watcher},
 use crate::{diag, win::{audible::is_audible, call, hush::Hush, link, program::{in_front, Seen}}};
 use countlet_core::{
     browser::{State, Wishes},
-    care::Care,
+    care::{Care, Warning},
     focus::{Focus, FocusList},
     health::Problem,
     log::Deed,
@@ -135,6 +135,8 @@ struct Thread<T> {
     pill: Option<(String, i64)>,
     /// What was told to be covered: website or app, its name, and the window.
     covers: Vec<(bool, String, isize)>,
+    /// What was told to be paused soon.
+    warning: Option<Warning>,
     /// Works once there was something to make quiet.
     hush: Option<Hush>,
     /// The sites whose tabs are to be quiet.
@@ -178,6 +180,7 @@ impl<T: Fn(Report)> Thread<T> {
             stops: 0,
             pill: None,
             covers: Vec::new(),
+            warning: None,
             hush: None,
             quiet: Vec::new(),
             focus: None,
@@ -390,6 +393,7 @@ impl<T: Fn(Report)> Thread<T> {
         match change {
             WTS_SESSION_LOCK | WTS_CONSOLE_DISCONNECT | WTS_REMOTE_DISCONNECT => {
                 diag::did(Deed::Locked);
+                (self.tell)(Report::Locked);
                 self.watcher.locked(true, now().at);
                 self.save();
                 for id in [PRESENCE, WRITE, AGAIN] {

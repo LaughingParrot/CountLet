@@ -164,6 +164,14 @@ impl FocusNotice {
         }
     }
 
+    /// The other one, and the main one. An empty one is left out.
+    pub fn buttons(&self) -> [&'static str; 2] {
+        match self {
+            FocusNotice::Away { .. } => ["End target", "Back to target"],
+            FocusNotice::Over { .. } => ["", "OK"],
+        }
+    }
+
     /// For TickLet and the small pill.
     pub fn brief(&self) -> Brief {
         let of = |line: &str, more: String| Brief::new(Alert::Focus, line, more);

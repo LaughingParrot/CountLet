@@ -83,6 +83,9 @@ pub struct Look {
     /// The name of the file that the user chose. Its sound is kept beside the settings file.
     #[serde(default)]
     pub own: Option<String>,
+    /// Where the countdown before a break or a pause appears, if not in the way of the alert itself.
+    #[serde(default)]
+    pub countdown: Option<Way>,
     /// Without it, Windows only lists the alert.
     pub pop_up: bool,
     /// While another message waits.
@@ -107,6 +110,11 @@ const LEAST: u16 = 5;
 impl Look {
     fn untold() -> u16 {
         u16::MAX
+    }
+
+    /// Windows can't show a button that runs down.
+    pub fn countdown_way(&self) -> Way {
+        self.countdown.filter(|w| *w != Way::Windows).unwrap_or(if self.way == Way::Windows { Way::Pill } else { self.way })
     }
 
     pub fn stay(&self) -> Stay {
@@ -226,6 +234,7 @@ impl Alert {
             way,
             sound: sound.map(|t| t.id().into()),
             own: None,
+            countdown: None,
             pop_up: true,
             least_secs: LEAST.min(most_secs),
             most_secs,
@@ -318,6 +327,18 @@ mod tests {
         assert!(Alert::ALL.iter().all(|x| Look::STAYS.contains(&a.of(*x).least_secs)));
         let tags: BTreeSet<_> = Alert::ALL.into_iter().map(Alert::tag).collect();
         assert_eq!(tags.len(), Alert::ALL.len());
+    }
+
+    #[test]
+    fn a_countdown_comes_where_it_can_be_seen() {
+        let mut l = Alert::Limit.usual();
+        assert_eq!(l.countdown_way(), Way::Banner);
+        l.way = Way::Windows;
+        assert_eq!(l.countdown_way(), Way::Pill);
+        l.countdown = Some(Way::Windows);
+        assert_eq!(l.countdown_way(), Way::Pill);
+        l.countdown = Some(Way::TickLet);
+        assert_eq!(l.countdown_way(), Way::TickLet);
     }
 
     #[test]

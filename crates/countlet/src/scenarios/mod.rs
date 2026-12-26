@@ -3,6 +3,7 @@
 mod alerts;
 mod around;
 mod care;
+mod countdown;
 mod desk;
 mod files;
 mod focus;

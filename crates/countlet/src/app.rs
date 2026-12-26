@@ -227,6 +227,9 @@ impl App {
             a.reminders.follow_theme();
             a.stage.show_or_hide();
             a.announcer.restyle();
+            a.sounds.follow_settings();
+            a.rest.follow_settings();
+            a.reminders.follow_settings();
             a.gray.sync();
             a.vitals.follow();
             a.views.fill();
@@ -253,6 +256,7 @@ impl App {
                 self.timer_page.show(&v);
             }
             Told::Reached(e) => self.announcer.time_told(e),
+            Told::Used => self.announcer.timer_is_used(),
             Told::Refused(why) => self.stage.refuse(why),
         }
     }

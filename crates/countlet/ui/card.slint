@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { CloseCross, Label, TextButton } from "controls.slint";
+import { DrainButton } from "note.slint";
 
 // A small card of CountLet in full screen: the one-time question, or that time is up. It never takes the keyboard.
 export component CardWindow inherits Window {
@@ -9,6 +10,10 @@ export component CardWindow inherits Window {
     in property <string> first;
     // The main button.
     in property <string> second;
+    // What is left of a countdown, see `NoteText`. Its button comes last then.
+    in property <float> left: -1;
+    // A pause of an app, not a break.
+    in property <bool> warns;
     // 0 and 1 for the buttons, 2 if it was only closed.
     callback answered(int);
     title: "CountLet note";
@@ -37,8 +42,9 @@ export component CardWindow inherits Window {
             height: 30px;
             spacing: 8px;
             alignment: end;
-            if first != "": TextButton { text: first; clicked => { answered(0); } }
-            if second != "": TextButton { text: second; main: true; clicked => { answered(1); } }
+            if first != "" && left < 0: TextButton { text: first; clicked => { answered(0); } }
+            if second != "": TextButton { text: second; main: left < 0; clicked => { answered(1); } }
+            if left >= 0: DrainButton { height: 30px; text: first; left: root.left; warns: root.warns; clicked => { answered(0); } }
         }
     }
 }

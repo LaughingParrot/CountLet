@@ -129,7 +129,7 @@ scenario!(countlet_closes_in_a_break, closed |d| {
 scenario!(a_break_begins_by_itself_if_nobody_says_no, closed |d| {
     open(d, |s| s.health.rest_alone = true);
     due(d);
-    assert_eq!(d.card_name(), "Your break starts in 20 seconds");
+    assert_eq!(d.card_name(), "Your break starts in 0:10");
     d.answer_card(false);
     d.run(MINUTE);
     assert!(d.rests().is_empty());
@@ -139,8 +139,8 @@ scenario!(a_break_begins_by_itself_if_nobody_says_no, closed |d| {
     d.rests()[0].invoke_skip();
     d.settle();
     due(d);
-    d.run(19 * SECOND);
-    assert!(d.rests().is_empty());
+    d.run(9 * SECOND);
+    assert_eq!((d.rests().len(), d.card_name()), (0, "Your break starts in 0:01".into()));
     d.run(2 * SECOND);
     assert!(d.rests().len() == 1 && d.card().is_none());
     d.rests()[0].invoke_skip();
@@ -165,7 +165,7 @@ scenario!(a_break_that_begins_by_itself_is_told_where_the_user_wants, closed |d|
     let said = |d: &Desk| d.win.tail.borrow().upgrade().map(|t| t.get_note().line.to_string());
     // Nobody answers.
     due(d);
-    assert_eq!((said(d).as_deref(), d.card().is_none()), (Some("Break in 20 sec"), true));
+    assert_eq!((said(d).as_deref(), d.card().is_none()), (Some("Break in 0:10"), true));
     d.run(21 * SECOND);
     assert!(d.rests().len() == 1 && said(d).is_none() && d.card().is_none());
     d.rests()[0].invoke_skip();
@@ -185,7 +185,7 @@ scenario!(a_break_that_begins_by_itself_is_told_where_the_user_wants, closed |d|
 scenario!(the_countdown_before_a_break_is_the_users, closed |d| {
     open(d, |s| (s.health.rest_alone, s.health.rest_notice_secs) = (true, 60));
     due(d);
-    assert_eq!(d.card_name(), "Your break starts in 1 minute");
+    assert_eq!(d.card_name(), "Your break starts in 1:00");
     d.run(58 * SECOND);
     assert!(d.rests().is_empty());
     d.run(4 * SECOND);

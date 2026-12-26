@@ -41,6 +41,7 @@ pub struct CarePage {
     typed_break: Cell<Option<(i32, i32)>>,
     /// The minutes and seconds before a break that starts by itself.
     typed_notice: Cell<Option<(i32, i32)>>,
+    typed_warn: Cell<Option<(i32, i32)>>,
     /// Today's milliseconds for each limit.
     spent: RefCell<Vec<i64>>,
     rows: Rc<VecModel<LimitRow>>,
@@ -91,6 +92,7 @@ impl CarePage {
             typed: Cell::new(None),
             typed_break: Cell::new(None),
             typed_notice: Cell::new(None),
+            typed_warn: Cell::new(None),
             spent: RefCell::default(),
             rows: Rc::default(),
             blocked: Cell::new(false),
@@ -126,10 +128,15 @@ impl CarePage {
     }
 
     fn end_notice(&self) {
-        let Some((m, s)) = self.typed_notice.take() else { return };
-        let range = HealthSettings::NOTICE;
-        let secs = typed_secs((0, m, s)).clamp((*range.start()).into(), (*range.end()).into());
-        self.tracking.change_care(|h| h.rest_notice_secs = secs as u16);
+        if let Some(typed) = self.typed_notice.take() {
+            self.tracking.change_care(|h| h.rest_notice_secs = countdown_secs(typed));
+        }
+    }
+
+    fn end_warn(&self) {
+        if let Some(typed) = self.typed_warn.take() {
+            self.tracking.change_care(|h| h.limit_warn_secs = countdown_secs(typed));
+        }
     }
 
     fn save_rules(&self, which: i32, apps: &str, sites: &str) {
@@ -207,7 +214,19 @@ impl CarePage {
         });
         l.on_type_notice(move |m, s| f((m, s)));
         l.on_end_notice(self.me.call(CarePage::end_notice));
+        let f = self.me.link(|p, typed| {
+            p.typed_warn.set(Some(typed));
+            p.views.fill();
+        });
+        l.on_type_warn(move |m, s| f((m, s)));
+        l.on_end_warn(self.me.call(CarePage::end_warn));
     }
+}
+
+/// The typed length of a countdown.
+fn countdown_secs((m, s): (i32, i32)) -> u16 {
+    let range = HealthSettings::NOTICE;
+    typed_secs((0, m, s)).clamp((*range.start()).into(), (*range.end()).into()) as u16
 }
 
 impl Page for CarePage {
@@ -247,8 +266,12 @@ impl Page for CarePage {
         let (hr, min, sec) = self.typed.get().unwrap_or(boxes(h.regular_secs));
         let (long, _, _) = boxes(u32::from(h.break_mins) * 60);
         let (break_hr, break_min) = self.typed_break.get().unwrap_or((long, i32::from(h.break_mins % 60)));
-        let (_, notice_min, notice_sec) = boxes(h.rest_notice_secs.into());
-        let (notice_min, notice_sec) = self.typed_notice.get().unwrap_or((notice_min, notice_sec));
+        let shown = |typed: &Cell<Option<(i32, i32)>>, secs: u16| {
+            let (_, m, s) = boxes(secs.into());
+            typed.get().unwrap_or((m, s))
+        };
+        let (notice_min, notice_sec) = shown(&self.typed_notice, h.rest_notice_secs);
+        let (warn_min, warn_sec) = shown(&self.typed_warn, h.limit_warn_secs);
         let spent = self.spent.borrow();
         let of = |i: usize| spent.get(i).copied().unwrap_or(0);
         put_all(&self.rows, h.limits.iter().enumerate().map(|(i, l)| limit_row(l, of(i), now)).collect());
@@ -275,6 +298,8 @@ impl Page for CarePage {
             l.set_rest_alone(h.rest_alone);
             l.set_notice_minutes(notice_min);
             l.set_notice_seconds(notice_sec);
+            l.set_warn_minutes(warn_min);
+            l.set_warn_seconds(warn_sec);
         });
     }
 
@@ -288,6 +313,7 @@ impl Page for CarePage {
         self.end_regular();
         self.end_break();
         self.end_notice();
+        self.end_warn();
     }
 }
 

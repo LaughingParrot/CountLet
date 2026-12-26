@@ -212,6 +212,17 @@ impl Tail {
         }
     }
 
+    /// The countdown in it goes on.
+    pub fn count(&self, note: NoteText) {
+        if let Some(s) = self.now.borrow().as_ref().filter(|s| !s.leaving) {
+            let before = s.window.get_needed();
+            s.window.set_note(note);
+            if s.window.get_needed() != before {
+                self.place(&s.window, s.form);
+            }
+        }
+    }
+
     pub fn is_held(&self) -> bool {
         self.now.borrow().as_ref().is_some_and(|s| !s.leaving && s.window.get_held())
     }

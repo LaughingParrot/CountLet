@@ -457,8 +457,12 @@ fn pictures_of_the_pause_screen() {
 /// Every sign, colour and length that a small message can have.
 fn notes() -> Vec<(&'static str, NoteText)> {
     use countlet_core::{alerts::Alert, note::Brief};
-    let of = |b: Brief, first: &str, second: &str| crate::parts::note::text(&b, [first, second]);
+    use crate::parts::note::{text, Left};
+    let of = |b: Brief, first: &str, second: &str| text(&b, [first, second], None);
+    let counts = |b: Brief, buttons, time: &str, part| text(&b, buttons, Some(&Left { text: time.into(), part }));
     vec![
+        ("break-soon", counts(Brief::new(Alert::Break, "Break in", "50 min at the computer"), ["Not now", "Start now"], "0:07", 0.7)),
+        ("pause-soon", counts(Brief::new(Alert::Limit, "Pausing in", "1 h today · Video player"), ["15 more minutes", "Unlimited for today"], "0:04", 0.4)),
         ("spent", of(Brief::new(Alert::Spent, "Spent 1 h 20 min", ""), "", "")),
         ("time", of(Brief::new(Alert::TimeUp, "Time is up: 25 min", ""), "", "Start again")),
         ("break", of(Brief::new(Alert::Break, "Time for a break?", "50 min at the computer"), "In 10 minutes", "Start break")),
@@ -805,7 +809,15 @@ fn pictures_of_notes() {
         ("spent", ["5 seconds spent here today", "Regular reminder", "", ""]),
         ("failure", [failure.title(), failure.detail(), "Dismiss", "Open Settings"]),
         ("crash", CRASH_CARD),
+        ("break-soon", ["Your break starts in 0:07", &detail, "Not now", "Start now"]),
+        ("pause-soon", ["Video player pauses in 0:04", "You have used it for 1 hour today.", "15 more minutes", "Unlimited for today"]),
     ] {
+        card.set_left(match name {
+            "break-soon" => 0.7,
+            "pause-soon" => 0.4,
+            _ => -1.0,
+        });
+        card.set_warns(name == "pause-soon");
         let [title, detail, first, second] = texts.map(SharedString::from);
         card.set_name(title);
         card.set_detail(detail);

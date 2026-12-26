@@ -16,11 +16,11 @@ use crate::{
 use countlet_core::{
     log::Deed,
     alerts::Alert,
+    countdown::Countdown,
     call::CallNotice,
-    care::Reply,
+    care::{Notice, Reply},
     format::plain,
     note::Brief,
-    status::{length_text, short_length},
 };
 use slint::{Timer, TimerMode};
 use std::{
@@ -31,10 +31,34 @@ use std::{
 };
 
 const LOOK: Duration = Duration::from_millis(500);
+/// In Windows only the last seconds are counted down.
+const LAST: Duration = Duration::from_secs(10);
+/// Of a break that begins by itself. The first one says no.
+const BUTTONS: [&str; 2] = ["Not now", "Start now"];
 /// Minutes until the break comes back: after "Not now", after "Postpone", and while there is no good moment for it.
 const NOT_NOW: u8 = 10;
 const POSTPONED: u8 = 5;
 const BUSY: u8 = 2;
+
+/// What stands beside the time that is left until a break begins by itself.
+pub fn countdown(n: &Notice) -> Telling {
+    let now = clock::secs_of_day();
+    let [_, why] = n.texts(now);
+    let brief = Brief::new(Alert::Break, "Break in", n.brief(now).more);
+    Telling::new(Alert::Break, ["Your break starts in".into(), why], BUTTONS).with_brief(brief)
+}
+
+/// A break that is about to begin by itself.
+struct Soon {
+    count: Countdown,
+    /// When it was looked at last.
+    seen: Duration,
+    telling: Telling,
+    /// The countdown is shown.
+    counts: bool,
+    /// Windows has told it before.
+    told: bool,
+}
 
 pub struct Rest {
     me: Me<Rest>,
@@ -46,8 +70,8 @@ pub struct Rest {
     /// When it is over, and how long it is.
     end: Cell<Option<(Duration, Duration)>>,
     tick: Timer,
-    /// Runs before one that begins by itself.
-    soon: Timer,
+    soon: RefCell<Option<Soon>>,
+    next: Timer,
 }
 
 impl Rest {
@@ -61,7 +85,8 @@ impl Rest {
             calm: RefCell::default(),
             end: Cell::default(),
             tick: Timer::default(),
-            soon: Timer::default(),
+            soon: RefCell::default(),
+            next: Timer::default(),
         })
     }
 
@@ -80,7 +105,7 @@ impl Rest {
 
     /// Begins the break that the user has agreed to.
     pub fn begin(&self) {
-        self.soon.stop();
+        self.stop_soon();
         if self.is_on() {
             return;
         }
@@ -108,45 +133,140 @@ impl Rest {
     }
 
     /// Tells that a break is about to begin by itself. Without an answer it does.
-    pub fn begin_soon(&self, why: &str, short: &str) {
-        if self.is_on() || self.soon.running() {
+    pub fn begin_soon(&self, telling: Telling) {
+        if self.is_on() || self.soon.borrow().is_some() {
             return;
         }
-        if self.announcer.has_card() || call::is_on() {
+        // A question or another countdown is in the way.
+        if self.announcer.is_asking() || self.announcer.is_counting() || call::is_on() {
             return self.tracking.reply(Reply::BreakLater(BUSY));
         }
-        // So long the user can still say no.
-        let secs = u32::from(self.stage.saved.settings().borrow().health.rest_notice_secs);
-        let notice = Duration::from_secs(secs.into());
-        self.soon.start(TimerMode::SingleShot, notice, self.me.call(|r| {
-            r.announcer.take_back(Alert::Break);
-            r.begin();
-        }));
-        let title = format!("Your break starts in {}", length_text(secs));
-        // It appears where the user wants break reminders, as long as the countdown runs.
-        let t = Telling::new(Alert::Break, [title, why.into()], ["Not now", "Start now"])
-            .with_brief(Brief::new(Alert::Break, format!("Break in {}", short_length(secs)), short));
-        let may_vanish = self.announcer.is_for_windows(Alert::Break);
-        self.announcer.count_down(t, notice, self.me.link(move |r: &Rest, answer: Option<bool>| {
-            if !r.soon.running() || (may_vanish && answer.is_none()) {
-                return;
+        let now = clock::now();
+        let count = Countdown::new(now, self.notice());
+        self.soon.replace(Some(Soon { count, seen: now, telling, counts: false, told: false }));
+        if self.announcer.is_for_windows(Alert::Break) && count.long > LAST {
+            self.tell_when(count.long);
+        }
+        self.look_soon();
+    }
+
+    fn notice(&self) -> Duration {
+        Duration::from_secs(self.stage.saved.settings().borrow().health.rest_notice_secs.into())
+    }
+
+    /// Windows can't show a countdown, so its note says the time. The last seconds are seen elsewhere.
+    fn tell_when(&self, long: Duration) {
+        let at = clock::text_at(clock::utc() + long.as_millis() as i64);
+        let why = {
+            let mut soon = self.soon.borrow_mut();
+            let Some(s) = soon.as_mut() else { return };
+            s.told = true;
+            s.telling.text.clone()
+        };
+        let t = Telling::new(Alert::Break, [format!("Your break starts at {at}"), why], BUTTONS);
+        self.announcer.tell(t, None, self.me.link(Rest::answered_soon));
+    }
+
+    fn answered_soon(&self, answer: Option<bool>) {
+        if self.soon.borrow().is_none() {
+            return;
+        }
+        self.stop_soon();
+        match answer {
+            Some(true) => self.begin(),
+            _ => self.tracking.reply(Reply::BreakLater(NOT_NOW)),
+        }
+    }
+
+    /// The countdown goes on, and at its end the break begins.
+    fn look_soon(&self) {
+        let now = clock::now();
+        let (count, last) = {
+            let mut soon = self.soon.borrow_mut();
+            let Some(s) = soon.as_mut() else { return };
+            (s.count, std::mem::replace(&mut s.seen, now))
+        };
+        if Countdown::has_slept(last, now) {
+            return self.put_off_soon();
+        }
+        if count.is_over(now) {
+            self.stop_soon();
+            return self.begin();
+        }
+        let waits = self.announcer.is_for_windows(Alert::Break) && count.left(now) > LAST;
+        if !waits {
+            self.show_soon();
+        }
+        self.next.start(TimerMode::SingleShot, count.left(now).min(LOOK), self.me.call(Rest::look_soon));
+    }
+
+    /// Once for each countdown.
+    fn show_soon(&self) {
+        let (t, count, told) = {
+            let mut soon = self.soon.borrow_mut();
+            let Some(s) = soon.as_mut().filter(|s| !s.counts) else { return };
+            s.counts = true;
+            (s.telling.clone(), s.count, s.told)
+        };
+        self.announcer.count_down(t, count, told, self.me.link(Rest::answered_soon));
+    }
+
+    fn stop_soon(&self) {
+        self.next.stop();
+        if self.soon.take().is_some() {
+            self.announcer.take_back(Alert::Break);
+        }
+    }
+
+    /// It comes again, when somebody can see it.
+    fn put_off_soon(&self) {
+        if self.soon.borrow().is_some() {
+            self.stop_soon();
+            self.tracking.reply(Reply::BreakLater(BUSY));
+        }
+    }
+
+    /// Windows is locked.
+    pub fn nobody_is_there(&self) {
+        self.put_off_soon();
+    }
+
+    /// The settings are different, which counts also for a countdown and a break that go on.
+    pub fn follow_settings(&self) {
+        let (wanted, stops, long) = {
+            let s = self.stage.saved.settings().borrow();
+            let h = &s.health;
+            let wanted = s.usage.on && h.on && h.break_on && h.starts_alone();
+            (wanted, s.is_frozen(clock::utc()), Duration::from_secs(u64::from(h.rest_mins) * 60))
+        };
+        if self.soon.borrow().is_some() {
+            if !wanted || stops || self.announcer.is_held(Alert::Break) {
+                return self.put_off_soon();
             }
-            r.soon.stop();
-            r.announcer.take_back(Alert::Break);
-            match answer {
-                Some(true) => r.begin(),
-                _ => r.tracking.reply(Reply::BreakLater(NOT_NOW)),
+            let notice = self.notice();
+            let changed = self.soon.borrow_mut().as_mut().is_some_and(|s| {
+                let differs = s.count.long != notice;
+                if differs {
+                    (s.count, s.counts) = (s.count.of_length(notice), false);
+                }
+                differs
+            });
+            if changed {
+                self.look_soon();
             }
-        }));
+        }
+        if let Some((end, was)) = self.end.get().filter(|(_, was)| *was != long) {
+            self.end.set(Some(((end + long).saturating_sub(was), long)));
+            self.look();
+        }
     }
 
     /// A call has begun. What covers the screens goes at once, and what is about to does not come.
     pub fn call_began(&self) {
         if self.is_on() {
             self.finish(false);
-        } else if self.soon.running() {
-            self.soon.stop();
-            self.announcer.take_back(Alert::Break);
+        } else if self.soon.borrow().is_some() {
+            self.stop_soon();
         } else {
             return;
         }
@@ -207,7 +327,7 @@ impl Rest {
 
     /// CountLet closes.
     pub fn end(&self) {
-        self.soon.stop();
+        self.next.stop();
         self.finish(true);
     }
 }

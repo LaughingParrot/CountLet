@@ -5,19 +5,22 @@ use crate::{
     announcer::{Announcer, Telling},
     lists::{at, put_all},
     parts::{message::Speaker, saved::Saved, sounds::Sounds, views::Views},
+    reminders, rest,
     signal::Me,
     tracking::Tracking,
     AlertRow, Live, Minutes,
 };
 use countlet_core::{
     alerts::{Alert, Alerts, Fitting, Look, Way},
+    care::{spent_text, Notice},
+    focus::FocusNotice,
     note::Brief,
     settings::{Settings, OWN_SOUND},
     spots::Place as PillPlace,
     tones::Tone,
 };
 use slint::VecModel;
-use std::{cell::Cell, rc::Rc};
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 pub struct AlertsPage {
     me: Me<AlertsPage>,
@@ -104,43 +107,49 @@ fn missing(a: Alert, s: &Settings) -> Option<&'static str> {
 
 /// Something of this kind, as it would really look.
 fn example(a: Alert, s: &Settings) -> Telling {
-    use countlet_core::{
-        care::{spent_text, Notice},
-        focus::FocusNotice,
-    };
     const MINUTE: i64 = 60_000;
     let now = crate::win::clock::secs_of_day();
-    let of = |n: Notice, buttons| Telling::new(a, n.texts(now), buttons).with_brief(n.brief(now));
-    let plain = |title: &str, text: &str, main| Telling::new(a, [title.into(), text.into()], ["", main]);
+    let of = |n: Notice| Telling::new(a, n.texts(now), n.buttons()).with_brief(n.brief(now));
+    let plain = |title: &str, text: &str, buttons| Telling::new(a, [title.into(), text.into()], buttons);
     match a {
-        Alert::TimeUp => plain("Time is up: 25 min timer", "", "OK").with_brief(Brief::new(a, "Time is up: 25 min", "")),
-        Alert::Interval => plain("Another 5 min on the stopwatch", "", "").with_brief(Brief::new(a, "Another 5 min", "")),
-        Alert::Break => of(Notice::Break { used: i64::from(s.health.break_mins) * MINUTE }, ["In 10 minutes", "Start break"]),
+        Alert::TimeUp => plain("Time is up: 25 min timer", "", ["", "Start again"]).with_brief(Brief::new(a, "Time is up: 25 min", "")),
+        Alert::Interval => plain("Another 5 min on the stopwatch", "", ["", ""]).with_brief(Brief::new(a, "Another 5 min", "")),
+        Alert::Break => of(Notice::Break { used: i64::from(s.health.break_mins) * MINUTE }),
         Alert::Spent => {
             let secs = s.health.regular_secs.into();
             let title = format!("{} spent here today", countlet_core::care::in_words(secs));
             let time = spent_text(secs);
             let brief = Brief { time: time.clone(), ..Brief::new(a, format!("Spent {time}"), "") };
-            plain(&title, "Regular reminder", "").with_brief(brief)
+            plain(&title, "Regular reminder", ["", ""]).with_brief(brief)
         }
         Alert::Limit => {
             let (name, title) = ("example.exe".into(), "an app".into());
-            of(Notice::Limit { site: false, name, title, spent: 60 * MINUTE }, ["Unlimited for today", "15 more minutes"])
+            of(Notice::Limit { site: false, name, title, spent: 60 * MINUTE })
         }
         Alert::Focus => {
             let n = FocusNotice::Away { ms: i64::from(s.focus.list().away_secs) * 1000 };
-            Telling::new(a, n.texts(), ["End target", "Back to target"]).with_brief(n.brief())
+            Telling::new(a, n.texts(), n.buttons()).with_brief(n.brief())
         }
         Alert::Bedtime => {
             let (bed, wake) = (s.health.sleep.bed, s.health.sleep.wake);
-            of(Notice::Bedtime { bed, wake, late: false }, ["Not tonight", "OK"])
+            of(Notice::Bedtime { bed, wake, late: false })
         }
-        Alert::Failure => plain("This is only a test", "CountLet tells you here when something doesn't work.", "OK")
+        Alert::Failure => plain("This is only a test", "CountLet tells you here when something doesn't work.", ["Dismiss", "Open Settings"])
             .with_brief(Brief::new(a, "Something went wrong", "This is only a test")),
-        Alert::Browser => plain("The extension in your browser has stopped", "This is only a test.", "OK")
+        Alert::Browser => plain("The extension in your browser has stopped", "This is only a test.", ["", "Open"])
             .with_brief(Brief::new(a, "Extension stopped", "This is only a test")),
-        Alert::Update => plain("A new version is available", "This is only a test.", "OK")
+        Alert::Update => plain("A new version is available", "This is only a test.", ["Later", "Install"])
             .with_brief(Brief::new(a, "New version", "This is only a test")),
+    }
+}
+
+/// The countdown before what this alert is about begins by itself, and how long it is.
+fn countdown(a: Alert, s: &Settings) -> Option<(Telling, u16)> {
+    let used = i64::from(s.health.break_mins) * 60_000;
+    match a {
+        Alert::Break => Some((rest::countdown(&Notice::Break { used }), s.health.rest_notice_secs)),
+        Alert::Limit => Some((reminders::warning("An app", 3_600_000), s.health.limit_warn_secs)),
+        _ => None,
     }
 }
 
@@ -279,6 +288,21 @@ impl AlertsPage {
         }
     }
 
+    fn choose_countdown(&self, way: Way) {
+        let Some(a) = self.open.get() else { return };
+        self.change(|l| l.countdown = Some(way));
+        if !self.announcer.is_live(a) {
+            self.show_countdown(a);
+        }
+    }
+
+    fn show_countdown(&self, a: Alert) {
+        let found = countdown(a, &self.saved.settings().borrow());
+        if let Some((t, secs)) = found {
+            self.announcer.show_countdown(t, Duration::from_secs(secs.into()));
+        }
+    }
+
     /// The same for what all alerts share. A short reminder is the example.
     fn choose_for_all(&self, way: Way, change: impl FnOnce(&mut Alerts)) {
         self.saved.set(|s| change(&mut s.alerts));
@@ -291,6 +315,10 @@ impl AlertsPage {
     fn try_it(&self) {
         let Some(a) = self.open.get() else { return };
         self.hear(a);
+        // A break that begins by itself only counts down.
+        if a == Alert::Break && self.saved.settings().borrow().health.starts_alone() {
+            return self.show_countdown(a);
+        }
         let way = self.saved.settings().borrow().alerts.of(a).way;
         let by_itself = a.is_of_ticklet() && way == Way::TickLet;
         // The TickLet above the page shows that itself.
@@ -313,6 +341,11 @@ impl Page for AlertsPage {
         l.on_choose_way(self.me.link(|p, i| {
             if let Some(way) = at(&Way::ALL, i) {
                 p.choose_way(way);
+            }
+        }));
+        l.on_choose_countdown(self.me.link(|p, i| {
+            if let Some(way) = at(&Way::ALL, i) {
+                p.choose_countdown(way);
             }
         }));
         l.on_choose_tone(self.me.link(|p, i| {
@@ -397,6 +430,8 @@ impl Page for AlertsPage {
             let tone = look.sound.as_deref().and_then(Tone::find);
             let place = |found: Option<usize>| found.map_or(-1, |i| i as i32);
             l.set_alert_way(look.way as i32);
+            l.set_alert_counts(countdown(a, &s).is_some());
+            l.set_alert_countdown(look.countdown_way() as i32);
             l.set_alert_tone(place(tone.and_then(|t| Tone::ALL.iter().position(|o| *o == t))));
             l.set_alert_sound(self.sounds.name(a).into());
             let of_windows = self.sounds.of_windows();

@@ -202,13 +202,15 @@ export component EditAlert inherits Rectangle {
         done => { Live.close-alert(); }
         Sheet {
             width: min(root.width - 40px, 640px);
-            height: min(root.height - 24px, 616px);
+            height: min(root.height - 24px, 616px + body.lower);
             body := Flickable {
                 x: 26px;
                 y: 0px;
                 width: parent.width - 52px;
                 height: parent.height - 62px;
-                content-height: 554px;
+                content-height: 554px + lower;
+                // Room for the row about the countdown.
+                property <length> lower: Live.alert-counts ? 50px : 0px;
                 interactive: self.height < self.content-height;
                 property <length> card: (self.width - 30px) / 4;
                 property <length> chip: (self.width - 32px) / 5;
@@ -250,10 +252,19 @@ export component EditAlert inherits Rectangle {
                     Label { x: 9px; y: 79px; width: parent.width - 12px; height: 16px; text: w.text; font-size: 11px; color: Theme.text2; overflow: elide; }
                 }
 
-                Label { x: 0px; y: 190px; height: 18px; text: "Sound"; font-size: 13px; color: Theme.text2; }
+                if Live.alert-counts: Row {
+                    y: 184px;
+                    height: 46px;
+                    name: "";
+                    last: true;
+                    Label { x: 0px; y: 3px; height: 20px; text: "Countdown appears"; font-size: 14px; strong: true; }
+                    Label { x: 0px; y: 22px; height: 16px; text: "The last seconds before it covers the screen"; font-size: 12px; color: Theme.text2; }
+                    DropDown { x: parent.width - self.width; y: 6px; width: 130px; choices: ["In TickLet", "Small pill", "Banner"]; current: Live.alert-countdown; chosen(i) => { Live.choose-countdown(i); } }
+                }
+                Label { x: 0px; y: 190px + body.lower; height: 18px; text: "Sound"; font-size: 13px; color: Theme.text2; }
                 for name[i] in Live.tones: Choice {
                     x: mod(i, 5) * (body.chip + 8px);
-                    y: 212px + floor(i / 5) * 38px;
+                    y: 212px + body.lower + floor(i / 5) * 38px;
                     width: body.chip;
                     height: 31px;
                     name: name;
@@ -262,13 +273,13 @@ export component EditAlert inherits Rectangle {
                     Icon { x: 9px; width: 12px; text: Glyph.play; font-size: 9px; color: Theme.text2; }
                     Label { x: 26px; width: parent.width - 30px; text: name; font-size: 12.5px; overflow: elide; }
                 }
-                Link { x: 0px; y: 292px; height: 26px; text: "Windows sounds …"; clicked => { list.show(); } }
-                Link { x: 124px; y: 292px; height: 26px; text: "Choose file …"; clicked => { Live.own-sound(); } }
-                Link { x: 220px; y: 292px; height: 26px; text: "No sound"; clicked => { Live.no-sound(); } }
-                Label { x: 300px; y: 292px; width: parent.width - 300px; height: 26px; horizontal-alignment: right; text: Live.alert-tone >= 0 ? "" : Live.alert-sound == "None" ? "Silent" : "Chosen: " + Live.alert-sound; font-size: 12.5px; color: Theme.text2; overflow: elide; }
+                Link { x: 0px; y: 292px + body.lower; height: 26px; text: "Windows sounds …"; clicked => { list.show(); } }
+                Link { x: 124px; y: 292px + body.lower; height: 26px; text: "Choose file …"; clicked => { Live.own-sound(); } }
+                Link { x: 220px; y: 292px + body.lower; height: 26px; text: "No sound"; clicked => { Live.no-sound(); } }
+                Label { x: 300px; y: 292px + body.lower; width: parent.width - 300px; height: 26px; horizontal-alignment: right; text: Live.alert-tone >= 0 ? "" : Live.alert-sound == "None" ? "Silent" : "Chosen: " + Live.alert-sound; font-size: 12.5px; color: Theme.text2; overflow: elide; }
                 list := PopupWindow {
                     x: 0px;
-                    y: 60px;
+                    y: 60px + body.lower;
                     width: 230px;
                     height: 232px;
                     Rectangle {
@@ -295,7 +306,7 @@ export component EditAlert inherits Rectangle {
                 }
 
                 Row {
-                    y: 322px;
+                    y: 322px + body.lower;
                     height: 46px;
                     name: "";
                     enabled: sounds;
@@ -315,7 +326,7 @@ export component EditAlert inherits Rectangle {
                     how := DropDown { x: parent.width - self.width; y: 6px; width: 112px; enabled: sounds; choices: ["Once", "For a time"]; current: Live.alert-rings-long ? 1 : 0; chosen(i) => { Live.ring-long(i == 1); } }
                 }
                 Row {
-                    y: 368px;
+                    y: 368px + body.lower;
                     height: 46px;
                     enabled: windows;
                     name: "";
@@ -327,7 +338,7 @@ export component EditAlert inherits Rectangle {
                     { name: "Stays at least", detail: "While another message waits", time: Live.alert-least },
                     { name: "Stays at most", detail: "While nothing else waits", time: Live.alert-most },
                 ]: Row {
-                    y: 414px + i * 46px;
+                    y: 414px + body.lower + i * 46px;
                     height: 46px;
                     name: "";
                     enabled: !windows;
@@ -346,7 +357,7 @@ export component EditAlert inherits Rectangle {
                     }
                 }
                 Row {
-                    y: 506px;
+                    y: 506px + body.lower;
                     height: 46px;
                     name: "";
                     last: true;
