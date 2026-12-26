@@ -350,6 +350,8 @@ impl Snap {
             (Some(0), _) => self.float_again(),
             (Some(id), _) => {
                 self.stay_above_taskbar();
+                // The app may have changed between dark and light.
+                self.stage.show_look();
                 // Windows does not tell when the window in front becomes large enough.
                 if self.read(|s| s.follow) {
                     let before = self.asked.get().map(|a| a.0);

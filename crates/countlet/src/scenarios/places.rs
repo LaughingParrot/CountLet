@@ -11,7 +11,7 @@ use countlet_core::{
     finding::{Finding, Level},
     gaps::Bar,
     geometry::{Anchor, Rect},
-    settings::{Place, Shape, WhenFloating, WhenFull},
+    settings::{Place, Shape, Theme, WhenFloating, WhenFull},
 };
 use slint::Model;
 use std::time::Duration;
@@ -648,8 +648,22 @@ scenario!(an_app_is_asked_and_nothing_else, |d| {
     front(d, WINDOW, bar(&[(300, 1000)]));
     d.run(10 * SECOND);
     assert!(sits(d) && d.win.ways.borrow().iter().all(|w| *w == Level::Ask || *w == Level::Positions));
-    assert!(!d.win.ways.borrow().contains(&Level::Picture) && d.app().stage.body.ui.get_backed());
+    assert!(!d.win.ways.borrow().contains(&Level::Picture));
     assert!(d.kept().snap.levels.is_empty(), "nobody has decided anything");
+});
+
+scenario!(its_text_suits_the_title_bar_below_it, closed |d| {
+    d.prepare(|s| s.theme = Theme::Light);
+    d.open();
+    let dark = || d.app().stage.body.ui.get_dark();
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    assert!(sits(d) && dark(), "a light TickLet in a dark title bar");
+    d.win.light_titles.set(true);
+    d.run(4 * SECOND);
+    assert!(!dark(), "the app has changed its theme");
+    d.win.light_titles.set(false);
+    d.drag((0, 300));
+    assert!(!sits(d) && !dark(), "floating, it has its own body and its own theme");
 });
 
 scenario!(no_goes_one_step_further_until_it_floats, |d| {

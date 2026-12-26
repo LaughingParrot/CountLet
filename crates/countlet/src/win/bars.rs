@@ -3,9 +3,10 @@
 use super::{
     program::{class, owner},
     screens::{scale_at, screen_at},
-    window::{bounds, frame},
+    theme,
+    window::{above_contents, bounds, frame},
 };
-use countlet_core::geometry::Rect;
+use countlet_core::{geometry::Rect, settings::Theme};
 use windows::{
     core::{w, BOOL, PCWSTR},
     Win32::{
@@ -17,6 +18,8 @@ use windows::{
 
 /// Narrower windows are dialogs and tools.
 const LEAST_WIDTH: f32 = 360.0;
+/// With less than this above its contents, a window draws its title bar itself.
+const LEAST_TITLE: i32 = 16;
 
 // ---- Which windows ----
 
@@ -55,6 +58,17 @@ pub fn is_cloaked(window: HWND) -> bool {
     let size = size_of_val(&cloaked) as u32;
     let _ = unsafe { DwmGetWindowAttribute(window, DWMWA_CLOAKED, (&raw mut cloaked).cast(), size) };
     cloaked != 0
+}
+
+/// Whether light text is needed in the title bar of this window. Windows knows which windows want a dark one. An app that
+/// draws its title bar itself may not say so, and then most likely follows the theme of Windows.
+pub fn has_dark_title(window: HWND) -> bool {
+    pretend!(|d| !d.light_titles.get());
+    let mut dark = BOOL::default();
+    let size = size_of_val(&dark) as u32;
+    let _ = unsafe { DwmGetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE, (&raw mut dark).cast(), size) };
+    let draws_itself = || frame(window).is_some_and(|f| above_contents(window, f) < LEAST_TITLE);
+    dark.as_bool() || draws_itself() && theme::is_dark(Theme::System)
 }
 
 /// An ordinary window of another app, large enough to have free space in its title bar.

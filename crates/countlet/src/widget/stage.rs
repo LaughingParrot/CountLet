@@ -90,8 +90,6 @@ impl Stage {
         ui.set_largest(self.floating_size());
         ui.set_minimal(self.saved.settings().borrow().snapped_look == SnappedLook::Minimal);
         ui.set_quiet(quiet);
-        // Nobody knows the colour of a title bar, so there it brings its own.
-        ui.set_backed(self.seat.dark_bar().is_none());
         ui.set_disc(self.is_disc());
         ui.set_dark(self.seat.dark_bar().filter(|_| quiet).unwrap_or_else(|| self.is_dark()));
         ui.set_faint(!noticed && self.sight.is_faint());

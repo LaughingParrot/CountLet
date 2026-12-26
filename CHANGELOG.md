@@ -3,6 +3,7 @@
 ## Next version
 
 - TickLet stays visible in the taskbar while Start or Search is open. Windows lifts the taskbar above every other window then, and TickLet now goes with it
+- The **Minimal** look is only the time and the dot in title bars too, without a background. No look has one there any more
 - The **Position** and **AI access** pages scroll to their end
 - The panel around TickLet is rounded and follows its shape
 - Messages that wait below TickLet are small cards, each with its own buttons and a cross to close it

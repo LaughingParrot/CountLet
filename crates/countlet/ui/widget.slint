@@ -176,8 +176,6 @@ export component WidgetFace inherits Rectangle {
     in property <float> size: 1;
     // The look in a title bar: no dot and no body, and it fills like a battery.
     in property <bool> quiet;
-    // It has a thin body of its own then, because nobody knows the colour below it.
-    in property <bool> backed;
     // Only the time and the dot are left then.
     in property <bool> minimal;
     // Over a film or a game nothing moves.
@@ -264,19 +262,6 @@ export component WidgetFace inherits Rectangle {
         height: shape-h + p * 32px * k;
         border-radius: self.height / 2;
         background: (time-up ? Theme.red : Theme.green).with-alpha(0.4 * (1 - p));
-    }
-
-    // Its own body in a title bar, with the fine line around it.
-    if backed && q > 0: Rectangle {
-        property <length> out: disc ? -1px * k : 0px;
-        x: -out - self.border-width;
-        y: -out - self.border-width;
-        width: shape-w + 2 * out + 2 * self.border-width;
-        height: shape-h + 2 * out + 2 * self.border-width;
-        border-radius: self.height / 2;
-        border-width: disc ? 0px : 1px;
-        border-color: (Theme.dark ? white : black).with-alpha((Theme.dark ? 0.17 : 0.15) * q);
-        background: Theme.body.with-alpha(q);
     }
 
     // The quiet look.
@@ -453,7 +438,6 @@ export component WidgetWindow inherits Window {
     in property <bool> left;
     in property <float> size: 1;
     in property <bool> quiet;
-    in property <bool> backed;
     in property <bool> minimal;
     // The largest size that it can have now. The window has room for it, so that it need not change with each move.
     in property <float> largest: 1;
@@ -506,7 +490,6 @@ export component WidgetWindow inherits Window {
         opacity: (1 - gone) * strength;
         size: root.size;
         quiet: root.quiet;
-        backed: root.backed;
         minimal: root.minimal;
         still: root.still;
         digits: root.digits;

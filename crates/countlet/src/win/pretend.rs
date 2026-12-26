@@ -52,6 +52,8 @@ pub struct Desktop {
     pub concealed: Cell<bool>,
     /// Whether the widget belongs to the taskbar.
     pub in_taskbar: Cell<bool>,
+    /// The other apps have light title bars.
+    pub light_titles: Cell<bool>,
     /// Start or Search is open, so Windows holds the taskbar above everything.
     pub taskbar_lifted: Cell<bool>,
     pub other: RefCell<Option<Other>>,
@@ -170,6 +172,7 @@ impl Desktop {
             settings_minimised: Cell::default(),
             concealed: Cell::default(),
             in_taskbar: Cell::default(),
+            light_titles: Cell::default(),
             taskbar_lifted: Cell::default(),
             other: RefCell::default(),
             behind: RefCell::default(),

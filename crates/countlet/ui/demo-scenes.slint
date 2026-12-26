@@ -38,7 +38,6 @@ export component SnapScene inherits Rectangle {
         y: Go.mid(Go.mid(112px, 25px, drag), 65px, move) - (Go.during(t, 4.7, 5.2) ? 8px : 0px);
         size: t < 2.6 ? 1 : 0.58;
         quiet: t >= 2.6;
-        backed: true;
         secs: 1000 - t;
     }
     Mouse {
@@ -73,7 +72,6 @@ export component FitScene inherits Rectangle {
         y: 23px;
         size: 0.58;
         quiet: true;
-        backed: true;
         secs: 1000 - t;
     }
     if t >= 5.4: Message { x: 130px; y: 90px; glyph: "\u{E73E}"; text: "This place is remembered"; }
@@ -334,7 +332,6 @@ export component AwayScene inherits Rectangle {
         animate opacity { duration: 300ms; }
         size: t < 4.7 ? 1 : 0.58;
         quiet: t >= 4.7;
-        backed: true;
         secs: 1000 - t;
     }
 }

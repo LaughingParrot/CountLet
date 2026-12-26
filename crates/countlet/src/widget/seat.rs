@@ -107,9 +107,9 @@ impl Seat {
         self.with(|s| s.disc).unwrap_or(false)
     }
 
-    /// Whether the bar it sits in is dark, if that is known.
+    /// Whether the bar it sits in is dark.
     pub fn dark_bar(&self) -> Option<bool> {
-        self.with(|s| s.bar.dark).flatten()
+        self.with(|s| s.bar.dark.unwrap_or_else(|| bars::has_dark_title(hwnd(s.window))))
     }
 
     pub fn taskbar(&self) -> Option<HWND> {
