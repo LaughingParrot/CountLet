@@ -1,5 +1,5 @@
 use super::*;
-use crate::{browser::Shown, clicks::{Click, ClickAction, Column}};
+use crate::{browser::Shown, clicks::{Click, ClickAction, Column}, finding::Level};
 use std::path::PathBuf;
 
 fn file(name: &str, text: Option<&str>) -> PathBuf {
@@ -486,4 +486,44 @@ fn the_size_and_the_snapped_look() {
     let of = |json: &str| Settings::parse(json.as_bytes()).unwrap();
     assert_eq!((of("{}").size, of("{}").snapped_look), (100, SnappedLook::Battery));
     assert_eq!([r#"{"size":10}"#, r#"{"size":250}"#, r#"{"size":130}"#].map(|j| of(j).size), [75, 200, 130]);
+}
+
+#[test]
+fn the_same_name_in_two_folders_are_two_apps() {
+    let (a, b) = (app_key(r"C:\Program Files\Browser\chrome.exe"), app_key(r"C:\Users\someone\Other\Chrome.exe"));
+    assert!(a != b && a.starts_with("chrome.exe#") && !b.contains("someone"), "{a} {b}");
+    assert_eq!(app_key(r"C:\Apps\tool-1.2.3\tool.exe"), app_key(r"C:\Apps\tool-1.10.0\tool.exe"), "an update");
+    let mut s = SnapSettings::default();
+    s.set_level(&a, Level::Hand);
+    s.remember(&a, 50);
+    assert_eq!((s.level(&a), s.level(&b), s.spot(&b)), (Some(Level::Hand), None, None));
+    s.except(&a, true);
+    assert!(s.is_excepted("chrome.exe") && s.is_excepted(&b), "a rule of the user is about the name that is seen");
+    assert_eq!(s.known().len(), 1);
+    s.start_again(&a);
+    assert!(s.known().is_empty() && !s.is_excepted(&a));
+}
+
+#[test]
+fn an_old_place_is_still_found() {
+    let mut s = SnapSettings::default();
+    s.spots.insert("editor.exe".into(), 70);
+    let key = app_key(r"D:\Apps\Editor.exe");
+    assert_eq!(s.spot(&key), Some(70));
+    s.forget_spot(&key);
+    assert_eq!(s.spot(&key), None);
+}
+
+#[test]
+fn nothing_is_remembered_when_it_is_off() {
+    let mut s = SnapSettings::default();
+    s.remember("a.exe", 5);
+    s.set_level("a.exe", Level::Positions);
+    s.set_remember_places(false);
+    s.remember("b.exe", 5);
+    assert!(s.spots.is_empty() && s.level("a.exe") == Some(Level::Positions), "choices stay, places do not");
+    for i in 0..500 {
+        s.set_level(&format!("{i}.exe"), Level::Ask);
+    }
+    assert!(s.levels.len() <= 200);
 }

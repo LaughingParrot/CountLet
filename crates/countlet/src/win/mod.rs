@@ -17,6 +17,7 @@ macro_rules! pretend {
     };
 }
 
+pub mod ask;
 pub mod audible;
 pub mod bars;
 pub mod call;
@@ -28,6 +29,7 @@ pub mod crash;
 pub mod dialog;
 pub mod follow;
 pub mod games;
+pub mod glimpse;
 pub mod gray;
 pub mod group;
 pub mod hotkeys;
@@ -39,10 +41,12 @@ pub mod input;
 pub mod keep_keys;
 pub mod media;
 pub mod own_sound;
+pub mod positions;
 #[cfg(test)]
 pub mod pretend;
 pub mod program;
 pub mod quiet;
+pub mod reader;
 pub mod rights;
 pub mod screens;
 pub mod shell;

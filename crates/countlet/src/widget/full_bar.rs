@@ -129,7 +129,7 @@ mod tests {
 
     #[test]
     fn another_height_or_colour_is_no_title_bar() {
-        let bar = |height, dark| Bar { width: 1920, top: 0, height, free: vec![(300, 900)], dark };
+        let bar = |height, dark| Bar { width: 1920, top: 0, height, free: vec![(300, 900)], dark: Some(dark) };
         assert!(is_same_bar(&bar(35, true), &bar(35, true)) && is_same_bar(&bar(35, true), &bar(37, true)));
         assert!(!is_same_bar(&bar(41, true), &bar(56, true)) && !is_same_bar(&bar(35, true), &bar(35, false)));
     }

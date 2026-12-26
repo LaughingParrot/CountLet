@@ -1,7 +1,7 @@
 //! The place of the widget in a title bar or in the taskbar.
 
 use crate::win::{bars, window};
-use countlet_core::{gaps::Bar, geometry::Rect};
+use countlet_core::{finding::Level, gaps::Bar, geometry::Rect};
 use std::{
     cell::{Cell, RefCell},
     time::{Duration, Instant},
@@ -22,6 +22,8 @@ pub struct Sitting {
     pub disc: bool,
     /// Compared with the floating widget.
     pub size: f32,
+    /// How this place was found.
+    pub by: Level,
 }
 
 #[derive(Clone, Copy)]
@@ -105,9 +107,9 @@ impl Seat {
         self.with(|s| s.disc).unwrap_or(false)
     }
 
-    /// Whether the bar it sits in is dark.
+    /// Whether the bar it sits in is dark, if that is known.
     pub fn dark_bar(&self) -> Option<bool> {
-        self.with(|s| s.bar.dark)
+        self.with(|s| s.bar.dark).flatten()
     }
 
     pub fn taskbar(&self) -> Option<HWND> {
@@ -147,10 +149,10 @@ mod tests {
 
     #[test]
     fn a_seat_outlives_its_window() {
-        let bar = Bar { width: 500, top: 0, height: 32, dark: true, free: vec![(0, 300)] };
+        let bar = Bar { width: 500, top: 0, height: 32, dark: Some(true), free: vec![(0, 300)] };
         let s = Seat::default();
         assert_eq!((s.size(), s.is_taken(), s.must_be_disc(), s.dark_bar()), (None, false, false, None));
-        s.put(Sitting { window: 7, taskbar: false, app: "a".into(), bar, off: 10, disc: true, size: 0.6 });
+        s.put(Sitting { window: 7, taskbar: false, app: "a".into(), bar, off: 10, disc: true, size: 0.6, by: Level::Ask });
         assert!(s.is_in(7) && s.must_be_disc() && s.taskbar().is_none());
         s.lose_window();
         assert!(s.is_taken() && s.is_in(0) && !s.is_in(7));

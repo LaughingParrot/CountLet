@@ -105,6 +105,7 @@ export component Alerts inherits Page {
         sub: true;
         enabled: Live.quiet-on;
         name: "During calls";
+        info: 9;
         detail: Live.quiet-on ? "Reminders wait until the call is over" : "Breaks and limits never cover a call or cut its sound";
         kept: 150px;
         TextButton { x: parent.width - 38px - 12px - self.width; text: "Call apps…"; clicked => { edit-callers(); } }

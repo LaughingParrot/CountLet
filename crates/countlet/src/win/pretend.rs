@@ -3,7 +3,12 @@
 
 use super::screens::Screen;
 use crate::{CardWindow, CoverWindow, AroundWindow, InboxWindow, MessageWindow, PillWindow, QuestionWindow, RestWindow, TailWindow};
-use countlet_core::{gaps::Bar, geometry::Rect};
+use countlet_core::{
+    finding::{self, Level},
+    gaps::Bar,
+    geometry::Rect,
+    settings::SnapSettings,
+};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -105,7 +110,14 @@ pub struct Desktop {
     pub popped: Cell<u32>,
     pub note_tags: RefCell<Vec<String>>,
     /// How often the screen was looked at for a quiet place.
-    pub sought: Cell<u32>,
+    /// The kind of window that the other app has.
+    pub class: Cell<&'static str>,
+    /// The first way that finds anything there.
+    pub answers: Cell<Level>,
+    /// Every way that was tried.
+    pub ways: RefCell<Vec<Level>>,
+    /// A bar that does not tell anything can be used by hand.
+    pub by_hand: Cell<bool>,
     /// This copy was put here by the installer.
     pub installed: Cell<bool>,
     /// What GitHub answers. Nothing without a network.
@@ -186,7 +198,10 @@ impl Desktop {
             notes_blocked: Cell::default(),
             popped: Cell::default(),
             note_tags: RefCell::default(),
-            sought: Cell::default(),
+            class: Cell::new("Editor"),
+            answers: Cell::new(Level::Ask),
+            ways: RefCell::default(),
+            by_hand: Cell::default(),
             installed: Cell::default(),
             release: RefCell::default(),
             lookups: Cell::default(),
@@ -299,6 +314,33 @@ impl Desktop {
             false if h == self.bar => self.taskbar.borrow().as_ref().map(|_| TASKBAR),
             false => self.app(h).map(|o| o.frame),
         }
+    }
+
+    /// What the reader of the bars would find. With `positions` the app does not answer when it is asked.
+    pub fn read_bar(&self, window: isize, what: super::reader::For, rules: &super::reader::Rules) -> (String, super::reader::Look, Level) {
+        use super::reader::{For, Look};
+        if window == self.bar.0 as isize {
+            let bar = self.taskbar.borrow().clone().map_or(Look::Unknown, Look::Bar);
+            return (SnapSettings::TASKBAR.into(), bar, Level::Positions);
+        }
+        let Some(other) = self.other.borrow().clone() else { return (String::new(), Look::Unknown, Level::Ask) };
+        let ways = finding::ways(rules.finding, rules.levels.get(EDITOR).copied(), self.class.get());
+        self.ways.borrow_mut().extend(&ways);
+        let whole = || Bar { width: other.frame.w, top: 0, height: 32, free: vec![(0, other.frame.w - 140)], dark: None };
+        for way in ways {
+            let found = match way {
+                Level::Hand => Some(whole()),
+                w if w < self.answers.get() => None,
+                _ => other.bar.clone(),
+            };
+            if let Some(b) = found {
+                return (EDITOR.into(), Look::Bar(b), way);
+            }
+        }
+        if what == For::Hand && self.by_hand.get() {
+            return (EDITOR.into(), Look::Bar(whole()), Level::Hand);
+        }
+        (EDITOR.into(), Look::Unknown, Level::Ask)
     }
 
     pub fn screen_at(&self, (x, y): (i32, i32)) -> Option<Screen> {

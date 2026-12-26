@@ -2,10 +2,11 @@
 
 use super::focus::FocusPage;
 use crate::{
+    announcer::Announcer,
     parts::message::Speaker,
     signal::Me,
     tracking::Tracking,
-    widget::{around::AroundPanel, hand::Hand, inbox::Inbox, snap::Snap, stage::Stage},
+    widget::{around::AroundPanel, hand::Hand, snap::Snap, stage::Stage},
     win::{
         bars, clock,
         program::{self, Program, Seen},
@@ -13,8 +14,11 @@ use crate::{
     },
 };
 use countlet_core::around::{around, press, Deed, Here};
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, rc::Rc, time::Duration};
 use windows::Win32::Foundation::HWND;
+
+/// Without an answer TickLet floats.
+const QUESTION_TIME: Duration = Duration::from_secs(20);
 
 pub struct AroundPage {
     me: Me<AroundPage>,
@@ -23,6 +27,7 @@ pub struct AroundPage {
     snap: Rc<Snap>,
     tracking: Rc<Tracking>,
     focus: Rc<FocusPage>,
+    announcer: Rc<Announcer>,
     panel: Rc<AroundPanel>,
     /// The app or website of the open panel. It stays the same, whatever comes to the front meanwhile.
     here: RefCell<Here>,
@@ -35,9 +40,9 @@ impl AroundPage {
         snap: Rc<Snap>,
         tracking: Rc<Tracking>,
         focus: Rc<FocusPage>,
-        inbox: Rc<Inbox>,
+        announcer: Rc<Announcer>,
     ) -> Rc<Self> {
-        let panel = AroundPanel::new(stage.clone(), inbox);
+        let panel = AroundPanel::new(stage.clone(), announcer.inbox());
         let page = Rc::new_cyclic(|me| AroundPage {
             me: Me::new(me),
             stage,
@@ -45,6 +50,7 @@ impl AroundPage {
             snap,
             tracking,
             focus,
+            announcer,
             panel,
             here: RefCell::default(),
         });
@@ -118,8 +124,18 @@ impl AroundPage {
 
     fn fits(&self, yes: bool) {
         self.panel.close();
-        if !yes {
-            self.press(Deed::Snapping);
+        if yes {
+            return self.snap.fits();
         }
+        if !self.snap.does_not_fit() {
+            return;
+        }
+        let texts = [
+            "Look at a small picture here?",
+            "CountLet found no other place. It would look at the few places where TickLet could sit, and erase the picture at once.",
+            "No, let it float",
+            "Allow",
+        ];
+        self.announcer.show_question(texts, QUESTION_TIME, self.me.link(|p, answer| p.snap.allow_pictures(answer)));
     }
 }

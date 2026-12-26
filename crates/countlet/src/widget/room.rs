@@ -37,6 +37,14 @@ pub fn find(stage: &Stage, bar: &Bar, taskbar: bool, now: Option<Spot>, wanted: 
     Some((Spot { disc: spot.disc && !need.only_disc, ..spot }, size))
 }
 
+/// The size of the pill in a usual title bar, with the room beside it.
+pub fn in_title_bar(stage: &Stage) -> (i32, i32) {
+    let body = &stage.body;
+    let size = IN_TITLE_BAR / FLOATING;
+    let width = if stage.wants_disc() { IN_TITLE_BAR } else { body.pill_width() * size };
+    (body.px(width) + 2 * body.px(MARGIN), body.px(IN_TITLE_BAR))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

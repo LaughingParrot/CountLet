@@ -10,7 +10,6 @@ pub enum Component {
     Sound,
     Shortcuts,
     Snapping,
-    Away,
     Settings,
     Usage,
     Browsers,
@@ -19,14 +18,13 @@ pub enum Component {
 }
 
 impl Component {
-    pub const ALL: [Component; 12] = [
+    pub const ALL: [Component; 11] = [
         Component::Widget,
         Component::Timer,
         Component::Tray,
         Component::Sound,
         Component::Shortcuts,
         Component::Snapping,
-        Component::Away,
         Component::Settings,
         Component::Usage,
         Component::Browsers,
@@ -43,7 +41,6 @@ impl Component {
             Component::Sound => "SOUND",
             Component::Shortcuts => "SHORTCUTS",
             Component::Snapping => "SNAPPING",
-            Component::Away => "FULL-SCREEN",
             Component::Settings => "SETTINGS",
             Component::Usage => "USAGE",
             Component::Browsers => "BROWSERS",
@@ -64,7 +61,6 @@ impl Component {
             Component::Sound => "Alert sound",
             Component::Shortcuts => "Shortcuts",
             Component::Snapping => "Snapping",
-            Component::Away => "Full-screen detection",
             Component::Settings => "Settings file",
             Component::Usage => "Usage tracking",
             Component::Browsers => "Browser link",
@@ -95,7 +91,6 @@ pub enum Problem {
     ShortcutTaken,
     ShortcutsStart,
     SnapStart,
-    AwayStart,
     SettingsSave,
     SettingsDamaged,
     RulesFaulty,
@@ -126,7 +121,7 @@ struct Facts {
 const TIMER_FINE: &str = "The timer still works normally.";
 
 impl Problem {
-    pub const ALL: [Problem; 21] = [
+    pub const ALL: [Problem; 20] = [
         Problem::Start,
         Problem::TimerLate,
         Problem::TrayIcon,
@@ -134,7 +129,6 @@ impl Problem {
         Problem::ShortcutTaken,
         Problem::ShortcutsStart,
         Problem::SnapStart,
-        Problem::AwayStart,
         Problem::SettingsSave,
         Problem::SettingsDamaged,
         Problem::RulesFaulty,
@@ -169,8 +163,6 @@ impl Problem {
                 "Shortcuts aren't working", TIMER_FINE, Report, 1),
             Problem::SnapStart => facts("SNAP-START", C::Snapping, "windows could not be watched",
                 "Snapping has stopped", "CountLet can't detect other windows. The timer still works normally.", Report, 1),
-            Problem::AwayStart => facts("AWAY-START", C::Away, "a free place could not be looked for",
-                "CountLet can't move out of the way", TIMER_FINE, Report, 0),
             Problem::SettingsSave => facts("SETTINGS-SAVE", C::Settings, "the settings could not be written",
                 "Your settings couldn't be saved", "Your latest changes may be lost when CountLet closes.", Report, 1),
             Problem::SettingsDamaged => facts("SETTINGS-DAMAGED", C::Settings, "the settings file was damaged",
@@ -340,7 +332,7 @@ mod tests {
     #[test]
     fn a_summary_for_the_page() {
         let mut h = Health::default();
-        assert_eq!(h.summary(), (true, "All 12 components are working".into()));
+        assert_eq!(h.summary(), (true, "All 11 components are working".into()));
         assert_eq!(h.any(), None);
         h.failed(Problem::LinkRegister, 5, "a");
         assert_eq!(h.summary(), (false, "11 of 12 components working. Browser link needs attention".into()));

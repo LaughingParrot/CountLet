@@ -21,6 +21,19 @@ Your figures will differ a little.
 - The processor figures are higher than those of 1.0.0 on this page before. Version 1.0.1, measured again on the same
   evening, used the same as 1.1.0: 0.21 % with a running timer.
 
+## Finding free space, version 1.3.0
+
+Measured once on the same PC, with the windows that were open. This runs beside the timer, so TickLet never waits for it.
+
+| Way | Time |
+| --- | --- |
+| Asking a browser or a similar app about its whole title bar | 12 to 19 ms |
+| Checking that a known place is still free | 0.2 to 0.7 ms |
+| Positions in the taskbar | 44 ms |
+| Positions in an app of Windows itself | up to 286 ms, looked at seldom |
+
+The table at the top was not measured again for 1.3.0.
+
 ## What was not measured
 
 Battery use, slower PCs, and Windows 10. The usage tracking figures are for the app alone, without the browser extension.

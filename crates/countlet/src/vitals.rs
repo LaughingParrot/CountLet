@@ -30,7 +30,6 @@ pub fn is_off(c: Component, s: &Settings, startup: bool) -> bool {
         Component::Sound => Alert::ALL.iter().all(|a| s.alerts.of(*a).sound.is_none()),
         Component::Shortcuts => s.shortcuts.values().all(Option::is_none),
         Component::Snapping => !(s.snap.title_bar || s.snap.taskbar),
-        Component::Away => !s.away.on,
         Component::Usage => !s.usage.on,
         Component::Browsers => !s.usage.needs_browsers(),
         Component::Ai => !s.usage.ai.on,

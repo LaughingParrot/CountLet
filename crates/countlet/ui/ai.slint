@@ -15,6 +15,7 @@ export component AiAccess inherits Page {
         y: 84px;
         glyph: Glyph.ai;
         name: "AI access";
+        info: 8;
         detail: Live.ai-on ? Live.ai-read : "Off. AI apps can't read your usage";
         on: Live.ai-on;
         switched(on) => { Live.set-ai(on); }

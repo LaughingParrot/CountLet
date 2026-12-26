@@ -85,8 +85,7 @@ scenario!(the_list_tells_what_is_off, |d| {
         d.live(|l| l.invoke_open_alert(i as i32));
         d.live(|l| l.invoke_no_sound());
     }
-    d.live(|l| l.invoke_set_move_away(false));
-    assert_eq!((component(d, Component::Sound).0, component(d, Component::Away).0), (1, 1));
+    assert_eq!(component(d, Component::Sound).0, 1);
 });
 
 scenario!(an_idea_is_opened_as_a_prepared_issue, |d| {

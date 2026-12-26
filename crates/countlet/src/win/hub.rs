@@ -66,10 +66,8 @@ pub enum News {
     Gone(isize),
     /// The window under the pause screen moved, opened, closed or came to the front.
     Covered,
-    /// A plain place on the screen, found while this window was in front.
-    QuietPlace { front: isize, spot: (i32, i32) },
     /// What was found out about a title bar or the taskbar.
-    Bar(super::bars::Found),
+    Bar(super::reader::Found),
 }
 
 pub const CLASS: PCWSTR = w!("CountLetHub");

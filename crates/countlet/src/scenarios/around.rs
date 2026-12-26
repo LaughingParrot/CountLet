@@ -12,7 +12,7 @@ use slint::Model;
 const WINDOW: Rect = Rect::new(200, 100, 1200, 700);
 
 fn bar() -> Option<Bar> {
-    Some(Bar { width: 1200, top: 0, height: 32, free: vec![(300, 1000)], dark: true })
+    Some(Bar { width: 1200, top: 0, height: 32, free: vec![(300, 1000)], dark: None })
 }
 
 fn on(s: &mut Settings) {

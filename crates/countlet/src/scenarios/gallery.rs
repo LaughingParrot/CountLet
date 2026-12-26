@@ -16,6 +16,10 @@ fn full(s: &mut Settings) {
     for (site, name) in [(false, "Word"), (true, "docs.example"), (true, "wiki.example/physics")] {
         list.add(Target { site, name: name.to_lowercase(), title: name.into() });
     }
+    s.snap.spots.insert("chrome.exe#1".into(), Default::default());
+    s.snap.set_level("chrome.exe#1", countlet_core::finding::Level::Ask);
+    s.snap.set_level("notepad.exe", countlet_core::finding::Level::Positions);
+    s.snap.set_level("game.exe", countlet_core::finding::Level::Hand);
     s.health.quiet_apps = countlet_core::rules::Rules::new(countlet_core::rules::Kind::Apps, "zoom.exe\ngame*");
 }
 
@@ -74,6 +78,17 @@ fn every_page() {
         settings().set_placing(true);
         take(d, "pages", (860, 690), |_| {});
         settings().set_placing(false);
+        settings().set_snapping(true);
+        take(d, "snap-apps", (860, 690), |_| {});
+        settings().set_snapping(false);
+        for topic in 0..10 {
+            d.live(|l| l.invoke_explain(topic));
+            take(d, &format!("note-{topic}"), (860, 690), |_| {});
+            d.live(|l| l.invoke_explained(false));
+        }
+        d.live(|l| l.invoke_set_finding(3));
+        take(d, "note-ask", (860, 690), |_| {});
+        d.live(|l| l.invoke_explained(false));
         calls(true);
         take(d, "calls", (860, 690), |_| {});
         calls(false);

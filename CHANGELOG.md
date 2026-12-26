@@ -30,6 +30,18 @@
 - **Add to chat** also works with AI websites that you add yourself, and brings small bars of your most used apps
 - The extension asks for one more permission, to keep its own settings in your browser
 
+**Snapping without pictures**
+- TickLet no longer looks at a picture of the title bar to find free space. It asks the window which points are empty. In apps where that isn't enough it uses the places of their buttons, never their text
+- **Find free space** on the Position page chooses how: ask and use positions, only ask, only by hand, or look at a small picture too. Pictures are off, and are used only after you read what that means. A picture stays in memory for a moment, is erased at once and is never saved
+- If TickLet covers something, click the cross under it. It tries the next way for this app. The tick remembers the way and the place
+- In an app that tells nothing, drag TickLet to a place in the title bar yourself. It stays there
+- **Remembered apps** lists what is known about each app, and lets you remove one or all. Only the app and a distance are saved
+- When TickLet covers your work and may move, it goes up into the title bar if there is room, otherwise beside the window or into a far corner. It doesn't look at your screen for this any more
+- In a title bar with a colour or a picture TickLet has a thin body of its own, so that its time can be read
+
+**Privacy notes**
+- An **i** beside a setting tells what CountLet gets for it, what it never does, and what to expect. You find it with snapping, tracking, websites, private windows, AI access and calls
+
 **Size and look of TickLet**
 - TickLet can be larger or smaller while it floats, from 75% to 200%. Hold Ctrl and turn the mouse wheel over it, or set **Size** on the TickLet page
 - In a title bar or in the taskbar the pill can be **Minimal**: only the time and a dot. Choose it with **Snapped pill** on the TickLet page

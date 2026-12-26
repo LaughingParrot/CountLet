@@ -8,10 +8,12 @@ use crate::{
 use countlet_core::{
     alerts::Alert,
     engine::{Action, State},
+    finding::{Finding, Level},
     gaps::Bar,
     geometry::{Anchor, Rect},
     settings::{Place, Shape, WhenFloating, WhenFull},
 };
+use slint::Model;
 use std::time::Duration;
 
 const FILM: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };
@@ -26,7 +28,7 @@ fn is_inside(r: Rect, area: Rect) -> bool {
 }
 
 fn bar(free: &[(i32, i32)]) -> Option<Bar> {
-    Some(Bar { width: 1200, top: 0, height: 32, free: free.to_vec(), dark: true })
+    Some(Bar { width: 1200, top: 0, height: 32, free: free.to_vec(), dark: None })
 }
 
 /// Another app comes to the front.
@@ -314,7 +316,7 @@ scenario!(what_is_said_appears_where_the_user_is, |d| {
 // ---- The taskbar ----
 
 fn taskbar(free: &[(i32, i32)]) -> Option<Bar> {
-    Some(Bar { width: 1920, top: 0, height: 48, free: free.to_vec(), dark: true })
+    Some(Bar { width: 1920, top: 0, height: 48, free: free.to_vec(), dark: None })
 }
 
 scenario!(it_sits_in_the_taskbar_and_outlives_explorer, |d| {
@@ -366,7 +368,7 @@ scenario!(it_follows_the_window_in_front_if_the_user_wants_it, |d| {
     front(d, WINDOW, bar(&[(300, 1000)]));
     assert!(sits(d));
     // The window becomes wider, so its buttons are elsewhere.
-    d.win.show_other(Rect { w: 1500, ..WINDOW }, Some(Bar { width: 1500, top: 0, height: 32, free: vec![(300, 1300)], dark: true }));
+    d.win.show_other(Rect { w: 1500, ..WINDOW }, Some(Bar { width: 1500, top: 0, height: 32, free: vec![(300, 1300)], dark: None }));
     d.news(News::Moved(d.win.others().0 as isize));
     d.run(SECOND);
     let r = shape(d);
@@ -468,7 +470,7 @@ scenario!(full_screen_has_a_choice_of_its_own, |d| {
 scenario!(an_editor_in_full_screen_keeps_it_in_its_title_bar, |d| {
     front(d, WINDOW, bar(&[(300, 1000)]));
     assert!(sits(d));
-    let wide = |free: &[(i32, i32)], height| Some(Bar { width: 1920, top: 0, height, free: free.to_vec(), dark: true });
+    let wide = |free: &[(i32, i32)], height| Some(Bar { width: 1920, top: 0, height, free: free.to_vec(), dark: None });
     front(d, FILM, wide(&[(300, 1700)], 32));
     d.run(4 * SECOND);
     assert!(sits(d) && !d.app().stage.sight.is_full());
@@ -551,25 +553,162 @@ fn work_beside(d: &Desk) {
     d.run(5 * SECOND);
 }
 
-scenario!(it_moves_to_a_quiet_place_once_for_each_window, closed |d| {
-    d.prepare(|s| s.away.floating = WhenFloating::FadeAndMove);
+/// It floats over the text of the other app, which has this bar.
+fn over_the_text(d: &Desk, frame: Rect, bar: Option<Bar>) -> Rect {
+    d.prepare(|s| (s.away.floating, s.snap.place) = (WhenFloating::FadeAndMove, Place::Free));
     d.open();
-    let (r, id) = (shape(d), d.win.others().0 as isize);
-    d.win.show_other(WINDOW, None);
-    d.news(News::QuietPlace { front: id, spot: (300, 300) });
-    d.run(SECOND);
-    assert_eq!(shape(d), r, "nobody asked for it");
+    front(d, frame, bar);
+    d.drag((-900, 400));
+    d.app().away.sync();
+    shape(d)
+}
+
+scenario!(it_goes_up_into_the_title_bar_and_comes_down_again, closed |d| {
+    over_the_text(d, WINDOW, bar(&[(300, 1000)]));
+    // Its own place in this window was chosen by hand just now, so another window comes.
+    d.win.show_next(WINDOW, bar(&[(300, 1000)]));
+    front(d, WINDOW, bar(&[(300, 1000)]));
     work_beside(d);
-    assert_eq!(d.win.sought.get(), 1);
-    d.news(News::QuietPlace { front: id, spot: (5000, 300) });
+    d.run(SECOND);
+    assert!(sits(d) && is_inside(shape(d), Rect::new(500, 100, 700, 32)), "{:?}", shape(d));
+    assert_eq!(d.kept().snap.place, Place::Free, "it is there only for now");
+    d.win.show_next(WINDOW, None);
+    front(d, WINDOW, None);
+    assert!(!sits(d) && !is_inside(shape(d), Rect::new(500, 100, 700, 32)), "{:?}", shape(d));
+});
+
+scenario!(without_room_in_the_title_bar_it_goes_beside_the_window, closed |d| {
+    over_the_text(d, WINDOW, None);
+    d.win.show_next(WINDOW, None);
+    front(d, WINDOW, None);
+    work_beside(d);
     d.run(SECOND);
     let there = shape(d);
-    assert!(is_inside(there, FILM) && there != r, "{there:?}");
-    d.news(News::QuietPlace { front: id + 1, spot: (300, 300) });
+    assert!(!sits(d) && is_inside(there, FILM) && there.x >= WINDOW.x + WINDOW.w, "{there:?}");
     work_beside(d);
-    assert_eq!((shape(d), d.win.sought.get()), (there, 1), "not again");
+    d.run(SECOND);
+    assert_eq!(shape(d), there, "once for each window");
     d.app().hand.switch_shape();
     assert_eq!(d.kept().shape, Shape::Disc);
+});
+
+scenario!(over_a_maximised_window_it_goes_to_the_far_corner, closed |d| {
+    let whole = Rect { h: 1032, ..FILM };
+    let r = over_the_text(d, whole, None);
+    d.win.show_next(whole, None);
+    front(d, whole, None);
+    work_beside(d);
+    d.run(SECOND);
+    let there = shape(d);
+    let near = |a: i32, b: i32| (a - b).abs() <= 24;
+    assert!(there != r && (near(there.x, 0) || near(there.x + there.w, 1920)), "{there:?}");
+    assert!(near(there.y, 0) || near(there.y + there.h, 1032), "{there:?}");
+});
+
+// ---- How free space is found ----
+
+scenario!(an_app_is_asked_and_nothing_else, |d| {
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    d.run(10 * SECOND);
+    assert!(sits(d) && d.win.ways.borrow().iter().all(|w| *w == Level::Ask || *w == Level::Positions));
+    assert!(!d.win.ways.borrow().contains(&Level::Picture) && d.app().stage.body.ui.get_backed());
+    assert!(d.kept().snap.levels.is_empty(), "nobody has decided anything");
+});
+
+scenario!(no_goes_one_step_further_until_it_floats, |d| {
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    let level = |d: &Desk| d.kept().snap.levels.get("editor.exe").copied();
+    let snap = d.app().snap.clone();
+    assert!(!snap.does_not_fit());
+    d.run(SECOND);
+    assert_eq!((sits(d), level(d)), (true, Some(Level::Positions)));
+    assert!(snap.does_not_fit(), "the user is asked before the first picture");
+    snap.allow_pictures(Some(true));
+    d.run(SECOND);
+    assert_eq!((sits(d), level(d), d.kept().snap.pictures), (true, Some(Level::Picture), Some(true)));
+    assert!(!snap.does_not_fit());
+    d.run(5 * SECOND);
+    assert_eq!((sits(d), level(d)), (false, Some(Level::Hand)));
+    // The user puts it there, and there it stays.
+    let r = shape(d);
+    d.drag((900 - r.x, 116 - (r.y + r.h / 2)));
+    d.run(SECOND);
+    let there = shape(d);
+    assert!(sits(d));
+    front(d, Rect { x: 260, ..WINDOW }, None);
+    d.run(5 * SECOND);
+    assert_eq!((sits(d), shape(d).x - there.x), (true, 60), "also when nothing can be found");
+});
+
+scenario!(without_an_answer_it_floats_and_no_picture_is_taken, |d| {
+    d.win.class.set("Chrome_WidgetWin_1");
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    assert!(d.app().snap.does_not_fit(), "a browser is not asked for positions");
+    d.app().snap.allow_pictures(None);
+    d.run(5 * SECOND);
+    assert_eq!((sits(d), d.kept().snap.pictures), (false, None));
+    let ways = d.win.ways.borrow().clone();
+    assert!(!ways.contains(&Level::Picture) && !ways.contains(&Level::Positions), "{ways:?}");
+});
+
+scenario!(yes_remembers_the_way_and_the_place, |d| {
+    d.win.answers.set(Level::Positions);
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    assert!(sits(d));
+    d.app().snap.fits();
+    let s = d.kept().snap;
+    assert_eq!((s.levels.get("editor.exe"), s.spots.contains_key("editor.exe")), (Some(&Level::Positions), true));
+});
+
+scenario!(a_bar_that_tells_nothing_can_be_used_by_hand, |d| {
+    d.win.by_hand.set(true);
+    front(d, WINDOW, None);
+    assert!(!sits(d));
+    let r = shape(d);
+    d.drag((900 - r.x, 116 - (r.y + r.h / 2)));
+    d.run(SECOND);
+    assert!(sits(d) && d.kept().snap.levels.get("editor.exe") == Some(&Level::Hand));
+});
+
+scenario!(only_by_hand_means_only_by_hand, closed |d| {
+    d.prepare(|s| s.snap.finding = Finding::ByHand);
+    d.open();
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    d.run(5 * SECOND);
+    assert!(!sits(d) && d.win.ways.borrow().iter().all(|w| *w == Level::Hand));
+});
+
+scenario!(pictures_are_used_only_after_the_note_was_read, |d| {
+    d.open_settings();
+    d.live(|l| l.invoke_set_finding(3));
+    assert!(d.live(|l| l.get_explaining()) && d.kept().snap.finding == Finding::WithPositions);
+    d.live(|l| l.invoke_explained(false));
+    assert!(!d.live(|l| l.get_explaining()) && d.kept().snap.finding == Finding::WithPositions);
+    d.live(|l| l.invoke_set_finding(3));
+    d.live(|l| l.invoke_explained(true));
+    assert_eq!(d.kept().snap.finding, Finding::WithPicture);
+    d.live(|l| l.invoke_set_finding(1));
+    assert_eq!((d.kept().snap.finding, d.live(|l| l.get_finding())), (Finding::AskOnly, 1));
+    // A note that is only read changes nothing.
+    d.live(|l| l.invoke_explain(3));
+    d.live(|l| l.invoke_explained(true));
+    assert_eq!(d.kept().snap.finding, Finding::AskOnly);
+});
+
+scenario!(remembered_apps_are_listed_and_can_be_removed, |d| {
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    d.app().snap.fits();
+    d.open_settings();
+    assert_eq!(d.live(|l| l.get_snap_apps().row_count()), 1);
+    assert_eq!(d.live(|l| l.get_snap_apps().row_data(0).unwrap().note).as_str(), "Asks the window, your place");
+    d.live(|l| l.invoke_forget_snap_app(0));
+    assert_eq!((d.live(|l| l.get_snap_apps().row_count()), d.kept().snap.known().len()), (0, 0));
+    d.app().snap.fits();
+    d.live(|l| l.invoke_forget_snap_apps());
+    assert!(d.kept().snap.known().is_empty());
+    d.live(|l| l.invoke_set_remember_places(false));
+    d.app().snap.fits();
+    assert!(d.kept().snap.spots.is_empty() && !d.kept().snap.remember_places);
 });
 
 scenario!(the_floating_ticklet_has_the_size_the_user_wants, |d| {

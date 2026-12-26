@@ -1,22 +1,20 @@
 //! Staying out of the way: fading beside the user's work, and full screen.
 
-use super::{sight::Full, snap::Snap, stage::Stage, travel::Travel};
+use super::{seat::hwnd, sight::Full, snap::Snap, stage::Stage, travel::Travel};
 use crate::{
     announcer::Announcer,
-    diag,
     signal::Me,
-    win::{bars, clock, hub::{self, News}, program::{behind, Seen}, input, screens, window},
+    win::{bars, clock, program::{behind, Seen}, input, screens, window},
 };
 use countlet_core::{
-    away::{full_screen_spot, is_beside, quiet_spot, spot_in, Beside},
+    away::{full_screen_spot, is_beside, quiet_place, spot_in, Beside},
     engine::{Mode, State},
-    geometry::{keep_visible, nearest, Anchor, Rect},
-    health::Problem,
+    geometry::{nearest, Anchor, Rect},
     settings::{AwaySettings, WhenFloating, WhenFull},
 };
 use slint::{Timer, TimerMode};
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -31,8 +29,8 @@ const THINKING: Duration = Duration::from_secs(10);
 const CLOSE: f32 = 48.0;
 /// A better place is at least this far from the mouse and the text cursor.
 const FAR: f32 = 160.0;
-/// The picture of the screen is this many times smaller, which makes looking for a place quick.
-pub const SMALLER: i32 = 4;
+/// Kept free around it there.
+const MARGIN: f32 = 12.0;
 
 pub struct Away {
     me: Me<Away>,
@@ -44,11 +42,13 @@ pub struct Away {
     beside: Cell<Beside>,
     /// The window for which the widget has moved already, or where the user has put it by hand.
     moved_for: Cell<isize>,
+    /// Where the mouse and the text cursor were when it began to look for another place.
+    busy: RefCell<Vec<(i32, i32)>>,
 }
 
 impl Away {
     pub fn new(stage: Rc<Stage>, travel: Rc<Travel>, snap: Rc<Snap>, announcer: Rc<Announcer>) -> Rc<Self> {
-        Rc::new_cyclic(|me| Away {
+        let away = Rc::new_cyclic(|me| Away {
             me: Me::new(me),
             stage,
             travel,
@@ -57,7 +57,10 @@ impl Away {
             look: Timer::default(),
             beside: Cell::default(),
             moved_for: Cell::new(0),
-        })
+            busy: RefCell::default(),
+        });
+        away.snap.no_way_up().connect(away.me.link(Away::go_beside));
+        away
     }
 
     fn read<T>(&self, f: impl FnOnce(&AwaySettings) -> T) -> T {
@@ -136,44 +139,33 @@ impl Away {
         }
     }
 
-    /// Looks once for each window for a plain place.
+    /// Once for each window: up into its title bar, or else beside it or into a corner.
     fn move_aside(&self, busy: Vec<(i32, i32)>) {
-        let stage = &self.stage;
         let front = window::front_window().0 as isize;
         if front == 0 || self.moved_for.replace(front) == front || window::ours_in_front() {
             return;
         }
-        let (r, far, margin) = (stage.body.shape(), stage.body.px(FAR), stage.body.px(12.0));
-        let Some(area) = nearest(r, &screens::work_areas()) else { return };
-        pretend!(|d| d.sought.set(d.sought.get() + 1));
-        let looks = std::thread::Builder::new().name("quiet place".into()).spawn(move || {
-            let small = |v: i32| v / SMALLER;
-            let Some((pixels, width)) = bars::picture_of(area, SMALLER) else { return };
-            let size = (small(r.w + 2 * margin) as usize + 1, small(r.h + 2 * margin) as usize + 1);
-            let place = |(x, y): (i32, i32)| (small(x - area.x), small(y - area.y));
-            let busy: Vec<_> = busy.into_iter().map(place).collect();
-            let from = place((r.x - margin, r.y - margin));
-            if let Some((x, y)) = quiet_spot(&pixels, width, size, from, &busy, small(far)) {
-                let spot = (area.x + x * SMALLER + margin, area.y + y * SMALLER + margin);
-                hub::tell(News::QuietPlace { front, spot });
-            }
-        });
-        diag::check(Problem::AwayStart, looks);
+        self.busy.replace(busy);
+        self.snap.go_up(front);
     }
 
-    pub fn go_to_quiet_place(&self, front: isize, spot: (i32, i32)) {
+    fn go_beside(&self, front: isize) {
         let stage = &self.stage;
         let same = window::front_window().0 as isize == front && self.moved_for.get() == front;
-        if !same || !self.may_move() {
+        let (r, busy) = (stage.body.shape(), self.busy.take());
+        if !same || !self.may_move() || r.contains(input::cursor(), 0) {
             return;
         }
-        if is_beside(stage.body.shape(), input::cursor(), stage.body.px(CLOSE)) || stage.body.shape().contains(input::cursor(), 0) {
-            return;
-        }
+        let Some(frame) = window::frame(hwnd(front)) else { return };
         let (w, h) = stage.shape_size();
-        self.beside.take();
-        stage.sight.is_beside.set(false);
-        self.travel.hop_to(keep_visible(Rect::new(spot.0, spot.1, w, h), &screens::work_areas()));
+        let spot = nearest(r, &screens::work_areas()).and_then(|area| {
+            quiet_place(Rect { w, h, ..r }, area, frame, &bars::open_frames(), &busy, stage.body.px(FAR), stage.body.px(MARGIN))
+        });
+        if let Some(to) = spot {
+            self.beside.take();
+            stage.sight.is_beside.set(false);
+            self.travel.hop_to(to);
+        }
     }
 
     /// The user's own choice always wins.

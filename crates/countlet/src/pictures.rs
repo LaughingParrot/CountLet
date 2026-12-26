@@ -729,6 +729,7 @@ fn pictures_of_the_widget() {
             ("pill-settings", false, WidgetState::Running, 0.668, IconKind::Gear),
             ("pill-shape", false, WidgetState::Running, 0.668, IconKind::Shape),
             ("pill-snapped", false, WidgetState::Running, 0.668, IconKind::Dot),
+            ("pill-backed", false, WidgetState::Running, 0.668, IconKind::Dot),
             ("pill-minimal", false, WidgetState::Running, 0.668, IconKind::Dot),
             ("pill-minimal-paused", false, WidgetState::Paused, 0.4, IconKind::Dot),
             ("disc-pause", true, WidgetState::Running, 0.668, IconKind::Pause),
@@ -740,7 +741,8 @@ fn pictures_of_the_widget() {
             ("disc-nothing", true, WidgetState::Ready, 1.0, IconKind::GreyStop),
             ("disc-over", true, WidgetState::TimeUp, 1.0, IconKind::Dot),
         ] {
-            w.set_quiet(name == "pill-snapped" || name.contains("minimal"));
+            w.set_backed(name == "pill-backed");
+            w.set_quiet(name == "pill-snapped" || name == "pill-backed" || name.contains("minimal"));
             w.set_minimal(name.contains("minimal"));
             w.set_final_text(if state == WidgetState::TimeUp { "25 min" } else { "" }.into());
             w.set_action(action);

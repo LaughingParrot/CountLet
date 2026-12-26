@@ -1,0 +1,62 @@
+import { Theme } from "theme.slint";
+import { Live, PrivacyNote } from "live.slint";
+import { Icon, Label, TextButton } from "controls.slint";
+import { Overlay, Sheet } from "overlay.slint";
+
+component Lines inherits VerticalLayout {
+    in property <string> heading;
+    in property <[string]> lines;
+    in property <string> glyph;
+    in property <color> ink;
+    spacing: 7px;
+    Text { text: heading; font-size: 11px; font-weight: 600; color: Theme.text3; }
+    for l in lines: HorizontalLayout {
+        spacing: 11px;
+        Icon { width: 14px; height: 19px; vertical-alignment: center; text: glyph; font-size: 12px; color: ink; }
+        Text { horizontal-stretch: 1; text: l; font-size: 13.5px; color: Theme.text; wrap: word-wrap; }
+    }
+}
+
+// What CountLet gets for a setting, what it never does, and what to expect.
+export component Explained inherits Rectangle {
+    property <PrivacyNote> note: Live.note;
+    Overlay {
+        done => { Live.explained(false); }
+        Sheet {
+            width: 470px;
+            height: inside.preferred-height;
+            inside := VerticalLayout {
+                padding: 24px;
+                spacing: 16px;
+                HorizontalLayout {
+                    spacing: 12px;
+                    Text { text: note.title; font-size: 18px; font-weight: 600; color: Theme.text; vertical-alignment: center; }
+                    if note.badge != "": VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            height: 20px;
+                            border-radius: 10px;
+                            border-width: 1px;
+                            border-color: note.warns ? Theme.amber : Theme.green;
+                            HorizontalLayout { padding-left: 9px; padding-right: 9px; Text { text: note.badge; font-size: 11px; font-weight: 600; color: note.warns ? Theme.amber : Theme.accent-text; vertical-alignment: center; } }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Lines { heading: "WHAT COUNTLET GETS"; lines: note.gets; glyph: note.warns ? "\u{E7BA}" : "\u{E73E}"; ink: note.warns ? Theme.amber : Theme.accent-text; }
+                Lines { heading: "WHAT IT NEVER DOES"; lines: note.never; glyph: "\u{E711}"; ink: Theme.text2; }
+                Rectangle {
+                    border-radius: 6px;
+                    background: Theme.box;
+                    VerticalLayout { padding: 12px; Text { text: note.more; font-size: 12.5px; color: Theme.text2; wrap: word-wrap; } }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    TextButton { text: note.action == "" ? "Close" : "Cancel"; main: note.action == ""; clicked => { Live.explained(false); } }
+                    if note.action != "": TextButton { text: note.action; main: true; clicked => { Live.explained(true); } }
+                }
+            }
+        }
+    }
+}

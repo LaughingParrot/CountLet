@@ -19,7 +19,7 @@ pub use chats::{ChatRow, ChatSettings};
 pub use commands::{Command, Recorded};
 pub use health::{HealthSettings, Limit, Quiet, SleepSettings};
 pub use pause::Pause;
-pub use places::{AwaySettings, Place, SnapSettings, WhenFloating, WhenFull};
+pub use places::{app_key, file_of, AwaySettings, Place, SnapSettings, WhenFloating, WhenFull};
 pub use usage::{AiSettings, Keep, MAX_AWAY_MINS, MAX_KEEP, Unit, UsageSettings};
 
 /// 99:59:59

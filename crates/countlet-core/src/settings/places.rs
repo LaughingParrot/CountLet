@@ -1,6 +1,7 @@
 //! Where TickLet sits, and how it stays out of the way.
 
 use super::MAX_PLACE;
+use crate::finding::{Finding, Level};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -21,17 +22,50 @@ pub struct SnapSettings {
     pub follow: bool,
     pub taskbar: bool,
     pub place: Place,
-    /// The chosen spot for each program: its file name, and the distance from the right end of the bar.
+    /// The chosen spot for each program: its key, and the distance from the right end of the bar.
     pub spots: BTreeMap<String, i32>,
     /// Where on the screens the taskbar is that was chosen. Every screen can have one.
     pub taskbar_at: Option<(i32, i32)>,
     /// Programs in whose title bars it does not sit.
     pub kept_out: BTreeSet<String>,
+    /// How CountLet may look for free space.
+    pub finding: Finding,
+    /// The way that was found to be right for a program, by its key.
+    pub levels: BTreeMap<String, Level>,
+    /// The answer to the question whether it may look at a picture.
+    pub pictures: Option<bool>,
+    pub remember_places: bool,
+}
+
+/// Names a program without telling where it is: `chrome.exe#1f3a9c02`. Two programs can have the same file name, and
+/// the folder could contain the name of the user. Numbers in it are left out, because they change with an update.
+pub fn app_key(path: &str) -> String {
+    let path = path.to_lowercase();
+    let (folder, file) = path.rsplit_once('\\').unwrap_or(("", &path));
+    let sum = folder.bytes().filter(|b| !b.is_ascii_digit() && *b != b'.').fold(0x811C_9DC5_u32, |sum, b| (sum ^ u32::from(b)).wrapping_mul(0x0100_0193));
+    if folder.is_empty() { file.to_owned() } else { format!("{file}#{sum:08x}") }
+}
+
+/// The file name in a key.
+pub fn file_of(key: &str) -> &str {
+    key.split_once('#').map_or(key, |(file, _)| file)
 }
 
 impl Default for SnapSettings {
     fn default() -> Self {
-        SnapSettings { title_bar: true, follow: true, taskbar: true, place: Place::TitleBar, spots: BTreeMap::new(), taskbar_at: None, kept_out: BTreeSet::new() }
+        SnapSettings {
+            title_bar: true,
+            follow: true,
+            taskbar: true,
+            place: Place::TitleBar,
+            spots: BTreeMap::new(),
+            taskbar_at: None,
+            kept_out: BTreeSet::new(),
+            finding: Finding::default(),
+            levels: BTreeMap::new(),
+            pictures: None,
+            remember_places: true,
+        }
     }
 }
 
@@ -40,20 +74,63 @@ impl SnapSettings {
     pub const TASKBAR: &str = "<taskbar>";
 
     pub fn remember(&mut self, app: &str, spot: i32) {
-        remember(&mut self.spots, app, spot);
+        if self.remember_places {
+            remember(&mut self.spots, app, spot);
+        }
     }
 
+    /// Earlier versions knew programs only by their file name.
     pub fn spot(&self, app: &str) -> Option<i32> {
-        self.spots.get(&app.to_lowercase()).copied()
+        let app = app.to_lowercase();
+        self.spots.get(&app).or_else(|| self.spots.get(file_of(&app))).copied()
+    }
+
+    pub fn forget_spot(&mut self, app: &str) {
+        let app = app.to_lowercase();
+        self.spots.remove(file_of(&app));
+        self.spots.remove(&app);
+    }
+
+    pub fn set_remember_places(&mut self, on: bool) {
+        self.remember_places = on;
+        if !on {
+            self.spots.clear();
+        }
+    }
+
+    pub fn level(&self, app: &str) -> Option<Level> {
+        self.levels.get(&app.to_lowercase()).copied()
+    }
+
+    pub fn set_level(&mut self, app: &str, level: Level) {
+        if !app.is_empty() {
+            remember(&mut self.levels, app, level);
+        }
+    }
+
+    /// As if this program had never been seen.
+    pub fn start_again(&mut self, app: &str) {
+        self.forget_spot(app);
+        self.levels.remove(&app.to_lowercase());
+        self.except(app, false);
+    }
+
+    /// Every program about which something is remembered.
+    pub fn known(&self) -> BTreeSet<&str> {
+        let named = self.spots.keys().chain(self.levels.keys()).map(String::as_str);
+        let mut all: BTreeSet<&str> = named.filter(|k| *k != SnapSettings::TASKBAR).collect();
+        let alone: Vec<&str> = self.kept_out.iter().map(String::as_str).filter(|e| !all.iter().any(|k| file_of(k) == *e)).collect();
+        all.extend(alone);
+        all
     }
 
     /// The user does not want it in the title bar of this program.
     pub fn is_excepted(&self, app: &str) -> bool {
-        self.kept_out.contains(&app.to_lowercase())
+        self.kept_out.contains(file_of(&app.to_lowercase()))
     }
 
     pub fn except(&mut self, app: &str, on: bool) {
-        let app = app.to_lowercase();
+        let app = file_of(&app.to_lowercase()).to_owned();
         if on && self.kept_out.len() < MOST_SPOTS {
             self.kept_out.insert(app);
         } else {
@@ -64,6 +141,8 @@ impl SnapSettings {
     pub(super) fn repair(&mut self) {
         self.spots.retain(|app, spot| !app.is_empty() && (0..=MAX_PLACE).contains(spot));
         forget_most(&mut self.spots);
+        self.levels.retain(|app, _| !app.is_empty());
+        forget_most(&mut self.levels);
         self.taskbar_at = self.taskbar_at.filter(|(x, y)| [x, y].iter().all(|n| (-MAX_PLACE..=MAX_PLACE).contains(*n)));
         let possible = match self.place {
             Place::Free => true,

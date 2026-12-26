@@ -1,8 +1,9 @@
 import { Glyph, Theme } from "theme.slint";
 import { Live, PageName } from "live.slint";
-import { DropDown, DurationBoxes, Icon, KeyCap, Label, Stepper, TextButton, Toggle } from "controls.slint";
+import { CloseCross, DropDown, DurationBoxes, Icon, KeyCap, Label, Stepper, TextButton, Toggle } from "controls.slint";
 import { Heading, Page, PageSwitch, Row } from "page.slint";
 import { WidgetFace } from "widget.slint";
+import { Overlay, ScrollMark, Sheet } from "overlay.slint";
 
 export component TickLet inherits Page {
     title: "TickLet";
@@ -99,6 +100,8 @@ export component TickLet inherits Page {
 }
 
 export component Position inherits Page {
+    callback edit-apps();
+    out property <length> needed: 698px;
     title: "Position";
     detail: "Choose where TickLet stays and how it keeps out of your way.";
     Rectangle {
@@ -125,6 +128,7 @@ export component Position inherits Page {
             y: middle - self.height / 2;
             size: Live.snap-title ? 27 / 44 : 0.75;
             quiet: Live.snap-title;
+            backed: true;
             minimal: Live.snapped-look == 1;
             digits: Live.digits;
             time-width: Live.time-width;
@@ -152,18 +156,37 @@ export component Position inherits Page {
     }
     Row {
         y: 306px;
-        name: "Snap to taskbar";
-        detail: "Use the free space in the taskbar when you drag TickLet there";
-        Toggle { x: parent.width - self.width; on: Live.snap-taskbar; switched(on) => { Live.set-snap-taskbar(on); } }
+        name: "Find free space";
+        detail: ["The window is asked. No picture is taken", "Works in fewer apps. No picture is taken", "You drag TickLet to a place in each app", "Used only where asking isn't enough"][Live.finding];
+        sub: true;
+        info: Live.finding;
+        kept: 200px;
+        enabled: Live.snap-title;
+        DropDown { x: parent.width - self.width; width: 190px; choices: ["Ask, then use positions", "Ask the window", "Place by hand", "Look at a picture too"]; current: Live.finding; enabled: Live.snap-title; chosen(i) => { Live.set-finding(i); } }
     }
     Row {
         y: 369px;
+        name: "Remembered apps";
+        detail: Live.snap-apps.length == 0 ? "None yet" : Live.snap-apps.length == 1 ? "1 app" : Live.snap-apps.length + " apps";
+        sub: true;
+        enabled: Live.snap-title;
+        TextButton { x: parent.width - self.width; y: 15px; text: "Edit"; enabled: Live.snap-title; clicked => { edit-apps(); } }
+    }
+    Row {
+        y: 432px;
+        name: "Snap to taskbar";
+        info: 4;
+        detail: "Drag TickLet there to use its free space";
+        Toggle { x: parent.width - self.width; on: Live.snap-taskbar; switched(on) => { Live.set-snap-taskbar(on); } }
+    }
+    Row {
+        y: 495px;
         name: "Avoid covering your work";
         detail: "Make room when TickLet is over what you're doing";
         Toggle { x: parent.width - self.width; on: Live.move-away; switched(on) => { Live.set-move-away(on); } }
     }
     Row {
-        y: 432px;
+        y: 558px;
         name: "When floating";
         detail: "What to do when TickLet covers your work";
         sub: true;
@@ -171,11 +194,55 @@ export component Position inherits Page {
         DropDown { x: parent.width - self.width; choices: ["Fade only", "Fade and move"]; current: Live.when-floating; enabled: Live.move-away; chosen(i) => { Live.set-when-floating(i); } }
     }
     Row {
-        y: 495px;
+        y: 621px;
         name: "In full screen";
         detail: "During games, videos and presentations";
         last: true;
         DropDown { x: parent.width - self.width; choices: ["Show faintly", "Notify only", "Show normally"]; current: Live.when-full; chosen(i) => { Live.set-when-full(i); } }
+    }
+}
+
+// The apps for which TickLet has a place, or for which the user has chosen something.
+export component SnapList inherits Rectangle {
+    callback done();
+    Overlay {
+        done => { root.done(); }
+        Sheet {
+            width: 500px;
+            height: min(root.height - 40px, 470px);
+            Label { x: 24px; y: 20px; text: "Remembered apps"; font-size: 17px; strong: true; }
+            CloseCross { x: parent.width - self.width - 14px; y: 14px; clicked => { root.done(); } }
+            Label { x: 24px; y: 47px; width: parent.width - 48px; text: "Remove an app, and TickLet looks for free space there as if for the first time."; font-size: 13px; color: Theme.text2; overflow: elide; }
+            Rectangle {
+                x: 24px;
+                y: 78px;
+                width: parent.width - 48px;
+                height: parent.height - 78px - 110px;
+                border-radius: 8px;
+                background: Theme.box;
+                clip: true;
+                if Live.snap-apps.length == 0: Label { text: "Nothing is remembered yet"; font-size: 13px; color: Theme.text2; }
+                list := Flickable {
+                    y: 4px;
+                    height: parent.height - 8px;
+                    content-height: Live.snap-apps.length * 40px;
+                    for a[i] in Live.snap-apps: Rectangle {
+                        y: i * 40px;
+                        height: 40px;
+                        Label { x: 14px; width: 170px; text: a.name; font-size: 14px; strong: true; overflow: elide; }
+                        Label { x: 194px; width: parent.width - 240px; text: a.note; font-size: 12.5px; color: Theme.text2; overflow: elide; }
+                        CloseCross { x: parent.width - 38px; accessible-label: "Remove " + a.name; clicked => { Live.forget-snap-app(i); } }
+                        if i > 0: Rectangle { x: 14px; y: 0px; width: parent.width - 28px; height: 1px; background: Theme.line; }
+                    }
+                }
+                ScrollMark { x: parent.width - 7px; y: 3px; height: parent.height - 6px; content: list.content-height; at: list.content-y; }
+            }
+            Label { x: 24px; y: parent.height - 92px; text: "Remember my places"; font-size: 13.5px; strong: true; }
+            Label { x: 24px; y: parent.height - 73px; width: parent.width - 110px; text: "For each app. Only the app and a distance are saved"; font-size: 12px; color: Theme.text2; overflow: elide; }
+            Toggle { x: parent.width - self.width - 24px; y: parent.height - 90px; name: "Remember my places"; on: Live.remember-places; switched(on) => { Live.set-remember-places(on); } }
+            TextButton { x: 24px; y: parent.height - 44px; text: "Remove all"; enabled: Live.snap-apps.length > 0; clicked => { Live.forget-snap-apps(); } }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 44px; text: "Done"; main: true; clicked => { root.done(); } }
+        }
     }
 }
 

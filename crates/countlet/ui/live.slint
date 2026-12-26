@@ -10,6 +10,10 @@ export struct AlertRow { name: string, note: string, way: int, way-name: string,
 export struct NamedRow { name: string, note: string }
 // An app or website that the user calls with. A known one stays in the list when it is off.
 export struct CallerRow { name: string, note: string, known: bool, on: bool }
+// An app for which TickLet has a place, or for which the user has chosen something.
+export struct SnapRow { name: string, note: string }
+// What the small i beside a setting says. Without `action`, it asks nothing.
+export struct PrivacyNote { title: string, badge: string, warns: bool, gets: [string], never: [string], more: string, action: string }
 export struct ShortcutRow { name: string, detail: string, keys: [string], warning: string, is-changed: bool }
 export struct AppEntry { name: string, file: string, excepted: bool }
 // 0 works, 1 is turned off, 2 needs attention.
@@ -349,6 +353,12 @@ export global Live {
     in property <bool> snap-title;
     in property <bool> follow;
     in property <bool> snap-taskbar;
+    // How free space is found: 0 with positions, 1 only asking, 2 by hand, 3 with a picture.
+    in property <int> finding;
+    in property <[SnapRow]> snap-apps;
+    in property <bool> remember-places;
+    in property <bool> explaining;
+    in property <PrivacyNote> note;
     in property <bool> move-away;
     in property <int> when-floating;
     in property <int> when-full;
@@ -404,6 +414,13 @@ export global Live {
     callback set-snap-title(bool);
     callback set-follow(bool);
     callback set-snap-taskbar(bool);
+    callback set-finding(int);
+    callback forget-snap-app(int);
+    callback forget-snap-apps();
+    callback set-remember-places(bool);
+    callback explain(int);
+    // Closes the note. With `true` the user agrees to what it asks.
+    callback explained(bool);
     callback set-move-away(bool);
     callback set-when-floating(int);
     callback set-when-full(int);

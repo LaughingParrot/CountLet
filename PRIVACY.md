@@ -7,10 +7,10 @@ CountLet works on your computer only. It has no account, no advertising and no a
 
 ## What CountLet stores on your computer
 - **Settings**, such as the timer length, shortcuts, your exclusion rules, and the apps and websites you name for a target, a limit or Do not disturb.
-- **Places of TickLet**: when you drag TickLet to a place in an app's title bar or over a full screen app, the file name of that app and the place, so that TickLet finds it again. This is part of the settings, also when usage tracking is off.
-- **Usage data**, only if you turn on usage tracking: which app was in front and for how long, when apps were opened and closed, and when the computer was locked or asleep. Never window titles, file names, what you type or what is on your screen.
-- **Websites**, only if you turn this on and add the browser extension: the name of the website, never the full address. If you name a part of a website yourself, such as `video.example/shorts`, CountLet also saves when that part was in front. Of a page of the browser itself, such as `chrome://downloads`, it is only the first word, here `downloads`. If CountLet doesn't know the word, the extension asks you where that time should count. Nothing else of an address leaves the browser. The extension sends this to CountLet on this computer and to nobody else, together with a number that the browser gives to the window. The number is not saved.
-- **Private browsing time**, only if you turn this on: that a private window was in use and when, never the website. The browser extension tells CountLet, and only if you allow it in private windows of that browser. For Firefox, CountLet also looks at the taskbar group of the window, and forgets it at once.
+- **Places of TickLet**: when you drag TickLet to a place in an app's title bar or over a full screen app, the file name of that app and the place, so that TickLet finds it again. For two apps with the same file name, CountLet also keeps a number made from the folder, never the folder itself. If you say whether TickLet fits, it keeps how it found the place. You can see and remove all of this under **Remembered apps** on the Position page, or turn off **Remember my places**. It doesn't depend on usage tracking.
+- **Usage tracking**, only if you turn it on: which app was in front and for how long, when apps were opened and closed, and when the computer was locked or asleep. Never window titles, file names, what you type or what is on your screen.
+- **Websites**, only if you turn this on and add the browser extension: the name of the website, never the full address. If you name a part of a website yourself, such as `video.example/shorts`, CountLet also saves when that part was in front. Of a page of the browser itself, such as `chrome://downloads`, it is only the first word, here `downloads`. If CountLet doesn't know the word, the extension asks you where that time should count. Nothing else of an address leaves the browser. The extension sends this to CountLet on this computer and to nobody else, together with a number that the browser gives to the window. The number is not saved. The extension also says whether the website plays sound, which CountLet needs to notice calls, and doesn't save.
+- **Private windows**, only if you turn this on: that a private window was in use and when, never the website. The browser extension tells CountLet, and only if you allow it in private windows of that browser. For Firefox, CountLet also looks at the taskbar group of the window, and forgets it at once.
 - **Your limits and reminders**, only if you turn on Health reminders: the settings you choose, such as a daily limit for an app or website, and until when you lifted it. The reminders use your usage data on this computer.
 - **Your sleep schedule**, only if you turn it on: your bedtime and wake time, and the times of nights that you correct yourself. CountLet estimates your sleep from when this computer wasn't used. The estimates aren't saved, and they aren't medical information.
 - **Target**: while it runs, how long you stayed with the apps and websites you named. This is only in memory and is gone when the target ends.
@@ -18,15 +18,22 @@ CountLet works on your computer only. It has no account, no advertising and no a
 - **A diagnostic log**: when CountLet was opened and closed, and which component failed, with an error number. If you turn on **Detailed log**, also what you did with CountLet, such as starting a timer or changing a kind of setting. It holds no names of apps, no websites and nothing you typed. Lines are deleted after 14 days.
 - **A crash note**, if CountLet closes unexpectedly: the place in the program and the error message. It stays until you decide about the report.
 
-To find free space for TickLet, CountLet looks at small pictures of the screen:
-- With **Snap to title bar** or **Snap to taskbar** on, the strip at the top of a window or the taskbar. The strip of a window can show titles of tabs and part of a web address.
-- With **Fade and move** on, a smaller picture of the screen without the taskbar. Large text in it can be readable.
+## How TickLet finds free space
+CountLet takes no pictures of your screen, unless you allow it as described below. You choose the way with **Find free space** on the Position page, and the small i beside it explains each one:
+- **Ask, then use positions** is set at first. CountLet asks the window in use about single points of its title bar, as Windows does before you drag a window. The answer is a number: content, button or empty. In apps where that isn't enough, such as Word or Store apps, it asks where buttons and texts are, but not what they say. Browsers are never asked for positions.
+- **Ask the window** uses only the first of the two.
+- **Place by hand** asks nothing. You drag TickLet to a place in each app.
+- **Look at a picture too** is experimental and off. If the other ways find nothing, or you say that TickLet doesn't fit, CountLet looks at a small picture of the few places where TickLet could sit, never at the whole window. The picture can show parts of titles of tabs or of a web address. CountLet doesn't read it. It checks only whether the place is empty, in memory that Windows may not write to its page file, and erases it at once. It is never saved, sent, or part of a crash report. Two things are outside of CountLet: Windows and the graphics card hold their own copy of what is on the screen, and hibernation saves all of the memory.
 
-CountLet looks only for empty places in these pictures and doesn't read text. They are in memory for a moment, and are never saved or sent. To take no pictures at all, turn off both snap settings on the Position page and choose **Fade only**. For the taskbar, CountLet also asks Windows where its buttons are, not what they are called.
+**Snap to taskbar**: CountLet asks Windows where the buttons of the taskbar are, not what they are called.
+
+With **Fade and move** on, TickLet moves out of your way. For this CountLet uses only where windows begin and end, and the answers described above. It takes no picture.
 
 To fade TickLet when you come near, CountLet looks at where the mouse and the text cursor are, never at what you type. It doesn't save this.
 
-For Do not disturb and before a break, CountLet asks Windows whether an app is using the microphone. It never listens, and it doesn't save the answer. To recognize a game, it looks at where the program in front is installed, and whether Windows reports a game in full screen. It doesn't search your computer for games. The names of games you played while CountLet was open are kept in memory for the list on the Alerts page.
+**Calls**: so that nothing disturbs a call, CountLet asks Windows whether an app is using the microphone, and whether an app or website that you call with is playing sound. It never opens the microphone and never listens, and it doesn't save whether you were in a call. The list of call apps is on the Alerts page. An app or website that you add yourself is part of the settings.
+
+To recognize a game, it looks at where the program in front is installed, and whether Windows reports a game in full screen. It doesn't search your computer for games. The names of games you played while CountLet was open are kept in memory for the list on the Alerts page.
 
 During a break that covers the screens, CountLet holds back key presses so that they don't reach the app below. It looks at each key only to decide that, and keeps none of them.
 
@@ -35,6 +42,8 @@ The pause screen makes only the app or website quiet that it covers. For an app,
 A break that covers the screen asks every player that Windows knows to pause, and turns off the sound of the others. CountLet never learns what they play. When the break is over, it starts what it paused and brings the sound back.
 
 Some reminders appear in the Windows notification center. Windows keeps them for up to 12 hours, and can show them on your lock screen, depending on your Windows settings. They can contain the name of an app or website that has a limit. CountLet removes them when it closes.
+
+The browser extension keeps its own settings, such as its look and your list of AI chats, in your browser. It has no server.
 
 These files are not encrypted. Other programs that run under your Windows account could read them. They are in the folders `%APPDATA%\CountLet` and `%LOCALAPPDATA%\CountLet`.
 
@@ -51,7 +60,8 @@ Apart from the question for updates, only what you share yourself:
 
 ## Your choices
 - Turn **Look for updates** on or off at any time.
-- Pause or turn off usage tracking at any time.
+- Choose how TickLet finds free space, and remove what it remembers.
+- Turn off usage tracking at any time. **Freeze** stops everything for a while.
 - Exclude apps and websites. Excluded ones are never recorded.
 - Turn off reminders and the sleep schedule at any time, and delete the nights you corrected.
 - Choose how long usage data is kept, or delete all of it under Usage tracking.

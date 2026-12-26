@@ -22,6 +22,7 @@ export component UsageTracking inherits Page {
         y: 84px;
         glyph: Glyph.tracking;
         name: "Usage tracking";
+        info: 5;
         detail: !on ? Live.usage-off + ". Nothing is being recorded" : Live.usage-trouble != "" ? Live.usage-trouble : Live.usage-today;
         faulty: on && Live.usage-trouble != "";
         on: on;
@@ -38,6 +39,7 @@ export component UsageTracking inherits Page {
     Row {
         y: 261px;
         name: "Websites";
+        info: 6;
         detail: !on || !Live.save-sites ? "Website names only, never full addresses. Requires the extension" : Live.browsers != "" ? "Connected to " + Live.browsers : "No browser is connected yet";
         kept: on && Live.save-sites ? 196px : 50px;
         enabled: on;
@@ -65,6 +67,7 @@ export component UsageTracking inherits Page {
     Row {
         y: 450px;
         name: "Private windows";
+        info: 7;
         detail: !on || !Live.save-private ? "Time only, never what is in them. Requires the extension" : Live.private-text;
         kept: on && Live.save-private ? 116px : 50px;
         enabled: on;

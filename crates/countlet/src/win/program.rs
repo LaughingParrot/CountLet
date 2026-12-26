@@ -168,7 +168,9 @@ pub fn owner(window: HWND) -> Option<u32> {
     (pid != 0).then_some(pid)
 }
 
-fn class(window: HWND) -> String {
+/// What kind of window it is, a name that its program has chosen.
+pub fn class(window: HWND) -> String {
+    pretend!(|d| if d.is_other(window) { d.class.get().into() } else { String::new() });
     let mut text = [0u16; 128];
     let len = unsafe { GetClassNameW(window, &mut text) };
     String::from_utf16_lossy(text.get(..len.max(0) as usize).unwrap_or_default())
@@ -213,6 +215,11 @@ impl Program {
 
     pub fn is_game(&self) -> bool {
         self.path.as_deref().is_some_and(|p| super::games::is_game(p, || self.name()))
+    }
+
+    /// Names it without telling where it is.
+    pub fn key(&self) -> String {
+        self.path.as_deref().map_or_else(|| self.exe.to_lowercase(), |p| countlet_core::settings::app_key(&p.to_string_lossy()))
     }
 
     /// Ends it without asking, and waits a moment until it is gone.

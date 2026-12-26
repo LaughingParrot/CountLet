@@ -75,36 +75,31 @@ pub fn spot_in(widget: Rect, screen: Rect) -> (i32, i32) {
     ((screen.x + screen.w - widget.x - widget.w).max(0), (widget.y - screen.y).max(0))
 }
 
-/// The closest plain place at least `far` away from `busy`, looking at a picture of the screen.
-/// `pixels` holds rows of `width`; every size is in its pixels. Gives the top left corner.
-pub fn quiet_spot(
-    pixels: &[u32], width: usize, size: (usize, usize), from: (i32, i32), busy: &[(i32, i32)], far: i32,
-) -> Option<(i32, i32)> {
-    const STEP: usize = 4;
-    let rows = pixels.len().checked_div(width)?;
-    let (w, h) = size;
-    if w == 0 || h == 0 || w > width || h > rows {
-        return None;
-    }
-    let away = |x: usize, y: usize, (bx, by): (i32, i32), d: i32| {
-        let r = Rect::new(x as i32, y as i32, w as i32, h as i32);
-        !r.contains((bx, by), d)
+/// A place for the widget where it covers no work, at least `far` away from everything in `busy`: beside the window in
+/// use, on the bare desktop, or else in the corner of the screen that is farthest away. CountLet knows only where windows
+/// begin and end, not what is in them.
+pub fn quiet_place(widget: Rect, area: Rect, front: Rect, others: &[Rect], busy: &[(i32, i32)], far: i32, margin: i32) -> Option<Rect> {
+    let (right, bottom) = (area.x + area.w - margin - widget.w, area.y + area.h - margin - widget.h);
+    let (left, top) = (area.x + margin, area.y + margin);
+    let at = |x, y| Rect { x, y, ..widget };
+    let quiet = |r: &Rect| busy.iter().all(|b| !r.contains(*b, far));
+    let inside = |r: &Rect| (left..=right).contains(&r.x) && (top..=bottom).contains(&r.y);
+    let bare = |r: &Rect| others.iter().chain([&front]).all(|o| !overlap(r, o, margin));
+    let sides = [front.x + front.w + margin, front.x - margin - widget.w];
+    let heights = [widget.y.clamp(top.min(bottom), bottom.max(top)), top, bottom];
+    let beside = sides.into_iter().flat_map(|x| heights.map(|y| at(x, y))).find(|r| inside(r) && bare(r) && quiet(r));
+    let distance = |r: &Rect| {
+        let middle = (r.x + r.w / 2, r.y + r.h / 2);
+        let to = |b: &(i32, i32)| i64::from(b.0 - middle.0).pow(2) + i64::from(b.1 - middle.1).pow(2);
+        busy.iter().map(to).min().unwrap_or(i64::MAX)
     };
-    let plain = |x: usize, y: usize| {
-        let first = pixels[y * width + x];
-        (y..y + h).all(|y| pixels[y * width + x..][..w].iter().all(|p| crate::gaps::alike(*p, first)))
-    };
-    let mut places: Vec<(usize, usize)> = (0..=rows - h)
-        .step_by(STEP)
-        .flat_map(|y| (0..=width - w).step_by(STEP).map(move |x| (x, y)))
-        .filter(|&(x, y)| busy.iter().all(|b| away(x, y, *b, far)))
-        .collect();
-    let distance = |&(x, y): &(usize, usize)| {
-        let (dx, dy) = (x as i64 - i64::from(from.0), y as i64 - i64::from(from.1));
-        dx * dx + dy * dy
-    };
-    places.sort_by_key(distance);
-    places.into_iter().find(|&(x, y)| plain(x, y)).map(|(x, y)| (x as i32, y as i32))
+    let corners = [at(right, top), at(left, top), at(right, bottom), at(left, bottom)];
+    beside.or_else(|| corners.into_iter().filter(|r| inside(r) && quiet(r)).max_by_key(distance))
+}
+
+/// Whether two things are closer than `margin`.
+fn overlap(a: &Rect, b: &Rect, margin: i32) -> bool {
+    a.x < b.x + b.w + margin && b.x < a.x + a.w + margin && a.y < b.y + b.h + margin && b.y < a.y + a.h + margin
 }
 
 #[cfg(test)]
@@ -166,18 +161,36 @@ mod tests {
         assert_eq!(full_screen_spot(at(2700, 400), SCREEN, Some((9000, 9000)), 24), at(1920, 856));
     }
 
+    const DESK: Rect = Rect::new(-1920, 0, 1920, 1040);
+
+    fn place(widget: (i32, i32), front: Rect, others: &[Rect], busy: &[(i32, i32)]) -> Option<(i32, i32)> {
+        let widget = Rect::new(widget.0, widget.1, 120, 44);
+        quiet_place(widget, DESK, front, others, busy, 160, 12).map(|r| (r.x, r.y))
+    }
+
     #[test]
-    fn finds_the_closest_plain_place() {
-        // 200 x 100, busy in the left half.
-        let busy = |x: usize, y: usize| if x < 100 && (x + y).is_multiple_of(3) { 0xFF_FFFF } else { 0x20_2020 };
-        let p: Vec<u32> = (0..100).flat_map(|y| (0..200).map(move |x| busy(x, y))).collect();
-        assert_eq!(quiet_spot(&p, 200, (30, 11), (20, 40), &[], 0), Some((100, 40)));
-        let (x, y) = quiet_spot(&p, 200, (30, 11), (20, 40), &[(110, 45)], 20).unwrap();
-        assert!(!Rect::new(x, y, 30, 11).contains((110, 45), 20));
-        assert_eq!(quiet_spot(&p, 200, (150, 11), (20, 40), &[], 0), None);
-        assert_eq!(quiet_spot(&p, 200, (30, 11), (20, 40), &[(150, 50)], 500), None);
-        for (w, size) in [(200, (0, 5)), (200, (201, 5)), (200, (5, 101)), (0, (5, 5))] {
-            assert_eq!(quiet_spot(&p, w, size, (0, 0), &[], 0), None);
+    fn beside_the_window_there_is_only_the_desktop() {
+        let front = Rect::new(-1920, 0, 1500, 1040);
+        assert_eq!(place((-1000, 500), front, &[], &[(-900, 520)]), Some((-408, 500)));
+        let left = Rect::new(-1500, 0, 1500, 1040);
+        assert_eq!(place((-1000, 500), left, &[], &[(-900, 520)]), Some((-1632, 500)));
+        // Close to the mouse at that height, but not at the top.
+        assert_eq!(place((-600, 500), front, &[], &[(-450, 520)]), Some((-408, 12)));
+    }
+
+    #[test]
+    fn it_goes_to_the_far_corner_if_there_is_no_desktop() {
+        let busy = [(-1800, 100)];
+        for (front, others) in [
+            (DESK, vec![]),
+            (Rect::new(-1920, 0, 960, 1040), vec![Rect::new(-960, 0, 960, 1040)]),
+            (Rect::new(-1920, 0, 1800, 1040), vec![]),
+        ] {
+            assert_eq!(place((-1700, 90), front, &others, &busy), Some((-132, 984)), "{front:?}");
         }
+        let everywhere = [(-1900, 20), (-20, 20), (-1900, 1000), (-20, 1000)];
+        assert_eq!(place((-1000, 500), DESK, &[], &everywhere), None);
+        let tiny = Rect::new(0, 0, 100, 40);
+        assert_eq!(quiet_place(Rect::new(0, 0, 120, 44), tiny, tiny, &[], &[], 10, 12), None);
     }
 }

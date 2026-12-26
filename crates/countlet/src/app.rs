@@ -13,7 +13,7 @@ use crate::{
         around::AroundPage,
         addresses::AddressesPage, alerts::AlertsPage, browser::BrowserPage, care::CarePage, clicks::ClicksPage, clip::Clip, data::DataPage, dialogs::Dialogs,
         failures::Failures, focus::FocusPage, freeze::FreezePage, help::HelpPage,
-        looks::LooksPage, calls::CallsPage, chats::ChatsPage, picking::Picking, places::PlacesPage, questions::Questions, quiet::QuietPage, rings::RingsPage, rules::RulesPage,
+        looks::LooksPage, calls::CallsPage, chats::ChatsPage, notes::NotesPage, picking::Picking, places::PlacesPage, questions::Questions, quiet::QuietPage, rings::RingsPage, rules::RulesPage,
         shortcuts::ShortcutsPage, sleep::SleepPage, timer::TimerPage, updates::UpdatesPage, usage::UsagePage, Page,
     },
     parts::{
@@ -147,7 +147,8 @@ impl App {
             focus.clone(),
             shortcuts_page.clone(),
             ClicksPage::new(saved.clone(), views.clone()),
-            PlacesPage::new(saved.clone(), snap.clone(), away.clone()),
+            PlacesPage::new(saved.clone(), snap.clone(), away.clone(), tracking.clone()),
+            NotesPage::new(views.clone(), snap.clone()),
             UsagePage::new(
                 saved.clone(),
                 tracking.clone(),
@@ -187,7 +188,7 @@ impl App {
             snap.clone(),
             tracking.clone(),
             focus.clone(),
-            announcer.inbox(),
+            announcer.clone(),
         );
         let dialogs = Dialogs::new(views.clone(), stage.clone(), pages);
 
@@ -386,7 +387,6 @@ impl App {
             News::Gone(id) => self.snap.window_gone(id),
             News::Covered => self.reminders.follow_window(),
             News::Bar(found) => self.snap.bar_found(found),
-            News::QuietPlace { front, spot } => self.away.go_to_quiet_place(front, spot),
         }
     }
 

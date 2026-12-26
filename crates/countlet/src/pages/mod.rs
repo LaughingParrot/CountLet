@@ -18,6 +18,7 @@ pub mod help;
 pub mod lines;
 pub mod looks;
 pub mod picking;
+pub mod notes;
 pub mod places;
 pub mod questions;
 pub mod quiet;
