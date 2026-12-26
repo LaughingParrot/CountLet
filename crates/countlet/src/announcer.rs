@@ -2,16 +2,19 @@
 //! where it appears: as a part of TickLet, as a small pill, as a card, or in the notification centre of Windows.
 //! Except for Windows, which has a list of its own, there is one message at a time.
 
+mod message;
+
+pub use message::Telling;
+use message::{About, Answered, Message};
+
 use crate::{
     diag,
     parts::{
         card::Card,
-        note,
         pill::{At, Pill},
         sounds::Sounds,
     },
     signal::Me,
-    NoteText,
     widget::{inbox::{Inbox, Message as Kept}, stage::Stage, tail::Tail},
     win::{clock, quiet, shell, toast, screens, window},
 };
@@ -30,7 +33,6 @@ use slint::{Timer, TimerMode};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
-    hash::{DefaultHasher, Hash, Hasher},
     rc::Rc,
     time::Duration,
 };
@@ -47,126 +49,6 @@ const LEAST: Duration = Duration::from_secs(5);
 /// So long a message that was missed stays in the list of Windows, and one that was sent there.
 const MISSED: Duration = Duration::from_secs(3600);
 const SENT: Duration = Duration::from_secs(12 * 3600);
-
-/// True for the main button, false for the other one, nothing if the user only closed it.
-type Answered = Rc<dyn Fn(Option<bool>)>;
-
-/// What there is to say.
-#[derive(Debug, Clone)]
-pub struct Telling {
-    pub alert: Alert,
-    pub title: String,
-    pub text: String,
-    /// The same for TickLet and the pill.
-    pub brief: Brief,
-    /// The buttons. An empty one is left out. Without any there is nothing to answer.
-    pub first: &'static str,
-    pub main: &'static str,
-    /// The app or website it is about, if there can be several. A newer message about the same one replaces it.
-    pub subject: String,
-}
-
-impl Telling {
-    pub fn new(alert: Alert, [title, text]: [String; 2], [first, main]: [&'static str; 2]) -> Self {
-        let brief = Brief::new(alert, title.as_str(), "");
-        Telling { alert, title, text, brief, first, main, subject: String::new() }
-    }
-
-    pub fn with_brief(self, brief: Brief) -> Self {
-        Telling { brief, ..self }
-    }
-
-    pub fn about(self, subject: &str) -> Self {
-        Telling { subject: subject.into(), ..self }
-    }
-
-    fn asks(&self) -> bool {
-        !(self.first.is_empty() && self.main.is_empty())
-    }
-
-    /// The name of its note in Windows. It says nothing about the app.
-    fn tag(&self) -> String {
-        if self.subject.is_empty() {
-            return self.alert.tag().into();
-        }
-        let mut h = DefaultHasher::new();
-        self.subject.hash(&mut h);
-        format!("{}-{:x}", self.alert.tag(), h.finish())
-    }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum About {
-    This(Alert, String),
-    /// Something that only shows what an alert looks like.
-    Example,
-}
-
-/// A message on its way, until it is answered or forgotten.
-struct Message {
-    telling: Telling,
-    over: Option<HWND>,
-    then: Answered,
-    /// It can be heard when it comes, once.
-    loud: Cell<bool>,
-    /// It belongs to an alert that the user may turn off.
-    wanted: bool,
-    /// Nothing has really happened.
-    example: bool,
-    /// How it appears, if that is not what the user has chosen.
-    way: Cell<Option<Way>>,
-    /// It has a time of its own.
-    timed: bool,
-    /// Something begins at its end. The first button says no.
-    counts: Option<Countdown>,
-    /// What to say in the list of Windows instead, if nobody has seen it.
-    missed: Option<[String; 2]>,
-    /// Its place in the list of TickLet.
-    kept: Cell<Option<u32>>,
-    done: Cell<bool>,
-}
-
-impl Message {
-    fn new(telling: Telling, then: Answered) -> Self {
-        Message {
-            telling,
-            over: None,
-            then,
-            loud: Cell::default(),
-            wanted: false,
-            example: false,
-            way: Cell::default(),
-            timed: false,
-            counts: None,
-            missed: None,
-            kept: Cell::default(),
-            done: Cell::default(),
-        }
-    }
-
-    fn about(&self) -> About {
-        if self.example { About::Example } else { About::This(self.telling.alert, self.telling.subject.clone()) }
-    }
-
-    /// The name of its note in Windows. One that is only an example never takes the place of a real one.
-    fn tag(&self) -> String {
-        if self.example { "example".into() } else { self.telling.tag() }
-    }
-
-    fn left(&self, still: bool) -> Option<note::Left> {
-        let (c, now) = (self.counts?, clock::now());
-        Some(note::Left { text: c.text(now), part: c.part(now, still) })
-    }
-
-    fn note(&self, still: bool) -> NoteText {
-        let t = &self.telling;
-        note::text(&t.brief, [t.first, t.main], self.left(still).as_ref())
-    }
-
-    fn title(&self, left: Option<&note::Left>) -> String {
-        left.map_or_else(|| self.telling.title.clone(), |l| format!("{} {}", self.telling.title, l.text))
-    }
-}
 
 /// Everything the user can choose about how a message looks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -716,19 +598,5 @@ impl Announcer {
         // Nobody can see TickLet, so the card says it.
         let way = Cell::new(hidden.then_some(Way::Banner));
         self.post(Message { way, missed, wanted: true, ..Message::new(t, again) }, stay, None);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn each_app_has_a_note_of_its_own_in_windows() {
-        let t = Telling::new(Alert::Limit, ["T".into(), "D".into()], ["", ""]);
-        assert_eq!((t.tag().as_str(), t.asks()), ("limit", false));
-        let [a, b] = ["a.exe", "b.exe"].map(|n| t.clone().about(n).tag());
-        assert!(a != b && a.starts_with("limit-") && !a.contains(".exe") && a.len() < 64);
-        assert!(Telling { main: "OK", ..t }.asks());
     }
 }

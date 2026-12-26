@@ -1,6 +1,6 @@
 //! Sleep, breaks and limits for an AI app, only with a consent of its own.
 
-use super::{day_text, minutes, time_text, weekday};
+use super::usage::{day_text, minutes, time_text, weekday};
 use crate::usage::{
     nights,
     store::{Fault, Rows, Store},

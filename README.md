@@ -28,8 +28,8 @@ Its floating timer and stopwatch is called **TickLet**: a small pill or disc tha
 <img src="docs/images/demo.gif" alt="The pill counts down, is dragged into a title bar and out again, becomes a disc, is paused, and shows that time is up" width="100%">
 
 <p align="center">
-  <a href="docs/images/walkthrough.mp4"><img src="docs/images/walkthrough.png" alt="Watch the walkthrough of every page, 84 seconds, without sound" width="70%"></a><br>
-  <sub>Every page in 84 seconds, without sound</sub>
+  <a href="docs/images/walkthrough.mp4"><img src="docs/images/walkthrough.png" alt="Watch the walkthrough of every page, 91 seconds, without sound" width="70%"></a><br>
+  <sub>Every page in 91 seconds, without sound</sub>
 </p>
 
 ## Why CountLet
@@ -48,12 +48,19 @@ Its floating timer and stopwatch is called **TickLet**: a small pill or disc tha
 <img src="docs/images/widget.png" alt="The pill shows the time, the disc shows a ring. Both in dark, light and paused" width="100%">
 
 - **Timer or stopwatch**, as a pill with the time or a disc with a ring. A timer can start again by itself when time is up
-- **Snaps to title bars and the taskbar**, and follows the window you switch to
+- **Snaps to title bars and the taskbar**, and follows the window you switch to. It asks the window for free space and takes no pictures of your screen, unless you allow it for apps that tell nothing
+- **The size you like**, from 75% to 200%: hold <kbd>Ctrl</kbd> and turn the mouse wheel over it
 - **Steps aside** when it covers your work or you watch something in full screen
 - **Global shortcuts and click actions** that you can change
 - **Not needed all the time?** Turn it off. The timer still works from the quick panel and with shortcuts
 
 <img src="docs/images/settings.png" alt="General settings in the dark theme and shortcuts in the light theme" width="100%">
+
+### A right click opens everything
+
+<img src="docs/images/panel.png" alt="The panel around TickLet, for an app and for a website" width="100%">
+
+Right-click TickLet for a small panel around it. One row is for all of CountLet: shape, target, Do not disturb and TickLet itself. The other is for the app or website in front: tracking, its alerts, a daily limit, snapping, and whether you call with it. Messages that wait lie beside it.
 
 ### Every alert in one place
 
@@ -62,7 +69,8 @@ Its floating timer and stopwatch is called **TickLet**: a small pill or disc tha
 - **Choose for each alert** how it appears: inside TickLet, as a small pill, as a banner, or in the Windows notification center
 - **Messages wait in TickLet.** Right-click it to read and answer the last ones, for as long as you set
 - **Ten sounds made for CountLet**, the sounds of Windows, or a file of your own. You hear each one as you choose it
-- **Do not disturb** during calls, games and full screen, in the apps you name, or for a time you set
+- **Do not disturb** in games and full screen, in the apps you name, or for a time you set
+- **Calls come first.** While you are in a call, breaks and limits wait and every alert is silent
 
 ### See where your time went
 
@@ -73,7 +81,7 @@ Its floating timer and stopwatch is called **TickLet**: a small pill or disc tha
 - **Private windows**, only if you turn this on and allow the extension there: that one was in use, never what was in it
 - **Your data, readable:** look at every row that is saved, and save a copy that opens in Excel
 - **Never recorded:** window titles, file names, what you type or what is on your screen
-- **Yours to control:** exclude apps and websites, pause tracking, choose how long data is kept, or delete all of it
+- **Yours to control:** exclude apps and websites, turn tracking off at any time, choose how long data is kept, or delete all of it
 
 ### Stay with what matters
 
@@ -91,7 +99,7 @@ Name the apps and websites that you want to use, and for how long. CountLet remi
 
 <img src="docs/images/break.png" alt="The break reminder, and the break that covers the screen with the time left" width="100%">
 
-A break can cover every screen, pause what plays and turn off its sound until the break is over. It also keeps the keyboard, so you don't type into the app below. You can always postpone or skip it, and it never starts during a call. If you like, breaks start automatically after a countdown that you set. Windows has no way to pause a game: CountLet turns off its sound and covers it, and an online game goes on.
+A break can cover every screen, pause what plays and turn off its sound until the break is over. It also keeps the keyboard, so you don't type into the app below. You can always postpone or skip it, and it waits while CountLet notices a call. If you like, breaks start automatically after a countdown that you set. Windows has no way to pause a game: CountLet turns off its sound and covers it, and an online game goes on.
 
 ### A pause screen that respects you
 
@@ -102,6 +110,16 @@ When a limit is reached, CountLet can notify you or cover that app or website, a
 ### Ask your own AI app
 
 "Where did my afternoon go?" If you allow it, an AI app on your computer that supports MCP can read your usage data and answer. It can't change anything. In a chat on claude.ai, ChatGPT or Gemini, the browser extension can put your usage into the message box: you see the text first, and you press Send. Both are off until you turn on AI access, and websites need a separate permission. Many AI apps work in the cloud, so what yours reads can leave your computer.
+
+### On a shared screen
+
+**Hide in screenshots** leaves CountLet's windows out of screenshots, recordings and shared screens. **Hide names in reminders** says "this app" instead of its name. Both are off at first.
+
+### Find your way
+
+<img src="docs/images/tour.png" alt="The welcome at the first start, and a moving example of a time limit" width="100%">
+
+A short tour welcomes you. Later, a play button beside a setting shows how it behaves, and a small **i** tells what CountLet gets for it and what it never does.
 
 ## Install
 
@@ -137,7 +155,7 @@ Get-FileHash .\CountLet-Setup.exe
 
 You can change, clear or reset each of them on the **Shortcuts** page.
 
-Drag TickLet to move it. Click the CountLet icon next to the clock for the quick panel, or right-click it for a menu with the most useful pages, **Freeze CountLet** and **Quit**.
+Drag TickLet to move it, and right-click it for its panel. Click the CountLet icon next to the clock for the quick panel, or right-click it for a menu with the most useful pages, **Freeze CountLet** and **Quit**.
 
 ## Questions
 
@@ -172,6 +190,18 @@ Choose <b>Freeze</b> in the quick panel, or in the menu of the icon next to the 
 </details>
 
 <details>
+<summary><b>How does CountLet know that I am in a call?</b></summary>
+<br>
+Windows tells which apps use the microphone and which play sound. CountLet never opens the microphone and never listens. You choose the apps and websites you call with on the Alerts page. If CountLet misses a call, turn on <b>In a call</b> in the quick panel. Websites need the browser extension.
+</details>
+
+<details>
+<summary><b>TickLet covers something in a title bar</b></summary>
+<br>
+Right-click it and choose the cross next to <b>Fits here?</b>. It looks for another place in this app. You can also drag it to a place yourself.
+</details>
+
+<details>
 <summary><b>The screen is gray</b></summary>
 <br>
 That is <b>Grayscale at bedtime</b> on the Sleep page. It ends at your wake time, with <b>Not tonight</b>, or when CountLet closes. If you use a color filter of Windows yourself, CountLet leaves it alone.
@@ -185,7 +215,7 @@ Settings are in <code>%APPDATA%\CountLet</code>. Usage data and the diagnostic l
 
 ## For developers
 
-Written in Rust with [Slint](https://slint.dev). [How much it uses](docs/PERFORMANCE.md) is measured on every release. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test CountLet, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) how it works and how it keeps your data safe. Please report security problems as described in [SECURITY.md](SECURITY.md).
+Written in Rust with [Slint](https://slint.dev). [How much it uses](docs/PERFORMANCE.md) was measured on a real PC. [CONTRIBUTING.md](CONTRIBUTING.md) explains how to build and test CountLet, [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) how it works and how it keeps your data safe. Please report security problems as described in [SECURITY.md](SECURITY.md).
 
 ## Code signing policy
 

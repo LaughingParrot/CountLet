@@ -26,7 +26,7 @@ pub struct Vitals {
 pub fn is_off(c: Component, s: &Settings, startup: bool) -> bool {
     match c {
         Component::Widget => !s.ticklet,
-        Component::Timer | Component::Tray | Component::Settings => false,
+        Component::Timer | Component::Tray | Component::Settings | Component::Calls => false,
         Component::Sound => Alert::ALL.iter().all(|a| s.alerts.of(*a).sound.is_none()),
         Component::Shortcuts => s.shortcuts.values().all(Option::is_none),
         Component::Snapping => !(s.snap.title_bar || s.snap.taskbar),

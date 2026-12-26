@@ -121,7 +121,7 @@ def shapes(height=420):
     heading(g, "Pill or disc", "Shows the time or a ring. Moves out of the way when you need the space.")
     x = 80
     for name in ["pill-dark", "disc-dark", "pill-light", "disc-light", "pill-paused-dark", "disc-paused-dark"]:
-        x = widget(g, name, x, 238, 1.12) + 62
+        x = widget(g, name, x, 238, 1.12) + 38
     return g
 
 
@@ -138,6 +138,16 @@ def button():
     return g
 
 
+def around(height=760):
+    g = paper(1600, height)
+    heading(g, "A right click opens everything", "One row for all of CountLet, one for the app or website in front. Messages wait beside it.")
+    # TickLet lies in the upper right corner of the panel.
+    for name, look, x in [("app", "dark", 90), ("site", "light", 920)]:
+        window(g, f"around-{name}-{look}", x, 210, 590)
+        widget(g, f"pill-snapped-{look}", x + 380, 226, 1.05)
+    return g
+
+
 PAGES = {
     "hero": hero,
     "download": button,
@@ -149,6 +159,8 @@ PAGES = {
     "alerts": lambda: pair("Every alert in one place", "How it appears, how it sounds, and when it may disturb you.", "app-alerts-dark", "app-alert-light"),
     "focus": lambda: pair("Stay with what matters", "Name a few apps and websites. CountLet tells you when you drift away.", "app-focus-dark", "app-ticklet-light"),
     "break": rest,
+    "panel": around,
+    "tour": lambda: pair("See how it behaves", "A short tour at the start, and a moving example beside a setting.", "app-tour-start-dark", "demo-limit-1"),
 }
 
 if __name__ == "__main__":

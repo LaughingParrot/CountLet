@@ -66,7 +66,7 @@ export component FitScene inherits Rectangle {
         head: 36px;
         asks: true;
         chosen: Go.during(t, 2, 2.6) ? 2 : Go.during(t, 4.6, 5.4) ? 1 : 0;
-        signs: [Glyph.position, Glyph.target, Glyph.quiet, Glyph.ticklet];
+        name: "Browser";
     }
     Face {
         x: Go.mid(258px, 188px, Go.part(t, 2.9, 3.3));
@@ -88,22 +88,22 @@ export component FitScene inherits Rectangle {
 export component PanelScene inherits Rectangle {
     in property <float> t;
     property <bool> open: Go.during(t, 1.4, 8.4);
-    property <int> at: !open || t < 2.2 ? -1 : min(7, floor((t - 2.2) / 0.75));
-    property <[string]> names: ["Position", "Start target", "Do not disturb", "Hide TickLet", "Tracking on", "Alerts on", "Daily limit", "Call app"];
+    property <int> at: !open || t < 2.2 ? -1 : min(8, floor((t - 2.2) / 0.68));
+    property <[string]> names: ["Shape: pill", "Target: off", "Do not disturb: off", "TickLet: on", "Tracking: on", "Alerts: on", "App limit: off", "Snapping: on", "Call app: off"];
     AppWindow { x: 24px; y: 20px; width: 404px; height: 178px; name: "Music"; front: true; lines: 5; }
     if open: SmallPanel {
         x: 180px;
+        here: true;
         y: 60px;
         head: 40px;
-        signs: [Glyph.position, Glyph.target, Glyph.quiet, Glyph.ticklet, Glyph.tracking, Glyph.alerts, Glyph.limit, Glyph.call];
         at: root.at;
         foot: at < 0 ? "Music" : names[at];
     }
     Face { x: 283px; y: 64px; size: 0.72; secs: 1000 - t; }
     Mouse {
-        property <float> i: clamp((t - 2.2) / 0.75, 0, 7.9);
-        x: t < 1.8 ? Go.mid(420px, 330px, Go.part(t, 0.2, 1.1)) : 210px + mod(floor(i), 4) * 47px;
-        y: t < 1.8 ? Go.mid(200px, 82px, Go.part(t, 0.2, 1.1)) : 120px + floor(i / 4) * 36px;
+        property <float> i: clamp((t - 2.2) / 0.68, 0, 8.9);
+        x: t < 1.8 ? Go.mid(420px, 330px, Go.part(t, 0.2, 1.1)) : 186px + (i < 4 ? (floor(i) + 0.5) * 47px : (floor(i) - 3.5) * 37.6px);
+        y: t < 1.8 ? Go.mid(200px, 82px, Go.part(t, 0.2, 1.1)) : 120px + (i < 4 ? 0px : 36px);
         animate x, y { duration: 260ms; easing: ease-in-out; }
         down: Go.during(t, 1.3, 1.6);
         right: true;
@@ -290,7 +290,7 @@ export component QuietScene inherits Rectangle {
     AppWindow { x: 24px; y: 24px; width: 404px; height: 172px; name: "Slides"; lines: 5; }
     HorizontalLayout { x: 34px; y: 172px; width: 200px; height: 18px; alignment: start; spacing: 7px; Icon { text: Glyph.quiet; font-size: 13px; color: Theme.blue; } Label { text: "Do not disturb"; font-size: 12px; strong: true; color: Theme.blue; } }
     if Go.during(t, 1, 3.4): Message { x: 246px; y: 104px; opacity: 1 - Go.part(t, 2.2, 3.2); glyph: Glyph.limit; ink: Theme.text2; text: "Waits silently"; }
-    if open: SmallPanel { x: 220px; y: 46px; head: 40px; foot: "1 message"; signs: [Glyph.position, Glyph.target, Glyph.quiet, Glyph.ticklet]; }
+    if open: SmallPanel { x: 220px; y: 46px; head: 40px; foot: "1 message"; quiet: true; }
     if open: Message { x: 40px; y: 76px; glyph: Glyph.limit; ink: Theme.amber; text: "Time limit reached"; }
     Face { x: 323px; y: 50px; size: 0.72; secs: 1000 - t; }
     Mouse { x: Go.mid(420px, 370px, Go.part(t, 3.8, 4.7)); y: Go.mid(205px, 70px, Go.part(t, 3.8, 4.7)); right: true; down: Go.during(t, 4.8, 5.1); }

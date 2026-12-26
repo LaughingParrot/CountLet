@@ -1,5 +1,6 @@
-import { Theme } from "theme.slint";
+import { Glyph, Theme } from "theme.slint";
 import { Icon, KeyCap, Label } from "controls.slint";
+import { ShapeSign } from "symbols.slint";
 import { DrainButton } from "note.slint";
 import { IconKind, WidgetFace, WidgetState } from "widget.slint";
 
@@ -134,16 +135,25 @@ export component Message inherits Rectangle {
     }
 }
 
-// The panel that a right click opens. `at` is the sign that the mouse points at, from 0 to 7, or -1.
+// The panel that a right click opens around TickLet.
 export component SmallPanel inherits Rectangle {
-    in property <[string]> signs;
+    // The row for the app in front.
+    in property <bool> here;
+    // The sign below the mouse, counted through both rows, or -1.
     in property <int> at: -1;
+    // The app in front, while TickLet lies in its title bar.
+    in property <string> name;
     in property <string> foot;
     in property <bool> asks;
+    in property <bool> quiet;
     in property <int> chosen;
     in property <length> head: 44px;
+    // The middle of a sign from the left.
+    pure public function spot(i: int) -> length {
+        return 4px + (i < 4 ? (i + 0.5) * 47px : (i - 3.5) * 37.6px);
+    }
     width: 196px;
-    height: head + (signs.length > 4 ? 72px : 36px) + 30px;
+    height: head + (here ? 72px : 36px) + 30px;
     border-radius: 8px;
     background: Theme.popup;
     border-width: 1px;
@@ -151,14 +161,17 @@ export component SmallPanel inherits Rectangle {
     drop-shadow-blur: 14px;
     drop-shadow-offset-y: 4px;
     drop-shadow-color: #00000060;
-    for s[i] in signs: Rectangle {
-        x: mod(i, 4) * 47px + 11px;
-        y: head + floor(i / 4) * 36px + 2px;
+    Label { x: 12px; y: 0px; height: head; text: name; font-size: 12.5px; color: Theme.blue; }
+    // The first one is the shape, which is not a letter.
+    for s[i] in here ? ["", Glyph.target, Glyph.quiet, Glyph.ticklet, Glyph.tracking, Glyph.alerts, Glyph.limit, Glyph.position, Glyph.call] : ["", Glyph.target, Glyph.quiet, Glyph.ticklet]: Rectangle {
+        x: spot(i) - 16px;
+        y: head + (i < 4 ? 2px : 38px);
         width: 32px;
         height: 32px;
         border-radius: 16px;
         background: i == at ? Theme.picked : transparent;
-        Icon { text: s; font-size: 16px; color: i == 1 || i == 7 ? Theme.text2 : Theme.accent-text; }
+        if i == 0: ShapeSign { width: 17px; height: 17px; size: 17px; }
+        if i > 0: Icon { text: s; font-size: 16px; color: i == 1 || (i == 2 && !quiet) || i == 6 || i == 8 ? Theme.text2 : Theme.accent-text; }
     }
     if !asks: Label { y: parent.height - 24px; text: foot; font-size: 12.5px; strong: true; }
     if asks: HorizontalLayout {

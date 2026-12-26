@@ -15,10 +15,11 @@ pub enum Component {
     Browsers,
     Ai,
     Startup,
+    Calls,
 }
 
 impl Component {
-    pub const ALL: [Component; 11] = [
+    pub const ALL: [Component; 12] = [
         Component::Widget,
         Component::Timer,
         Component::Tray,
@@ -30,6 +31,7 @@ impl Component {
         Component::Browsers,
         Component::Ai,
         Component::Startup,
+        Component::Calls,
     ];
 
     /// Stays the same for ever, because it is in logs.
@@ -46,6 +48,7 @@ impl Component {
             Component::Browsers => "BROWSERS",
             Component::Ai => "AI",
             Component::Startup => "STARTUP",
+            Component::Calls => "CALLS",
         }
     }
 
@@ -66,6 +69,7 @@ impl Component {
             Component::Browsers => "Browser link",
             Component::Ai => "AI access",
             Component::Startup => "Launch at startup",
+            Component::Calls => "Noticing calls",
         }
     }
 }
@@ -104,6 +108,7 @@ pub enum Problem {
     LinkRelay,
     AiRead,
     StartupSet,
+    CallsWatch,
 }
 
 struct Facts {
@@ -121,7 +126,7 @@ struct Facts {
 const TIMER_FINE: &str = "The timer still works normally.";
 
 impl Problem {
-    pub const ALL: [Problem; 20] = [
+    pub const ALL: [Problem; 21] = [
         Problem::Start,
         Problem::TimerLate,
         Problem::TrayIcon,
@@ -142,6 +147,7 @@ impl Problem {
         Problem::LinkRelay,
         Problem::AiRead,
         Problem::StartupSet,
+        Problem::CallsWatch,
     ];
 
     fn facts(self) -> Facts {
@@ -189,6 +195,8 @@ impl Problem {
                 "An AI app couldn't read your usage", TIMER_FINE, Report, 0),
             Problem::StartupSet => facts("STARTUP-SET", C::Startup, "Windows refused the change",
                 "Launch at startup couldn't be changed", "Windows didn't allow the change.", Report, 1),
+            Problem::CallsWatch => facts("CALLS-WATCH", C::Calls, "Windows did not tell which apps use sound",
+                "Calls can't be noticed", "Turn on In a call in the quick panel before a call.", Report, 0),
         }
     }
 
@@ -332,13 +340,13 @@ mod tests {
     #[test]
     fn a_summary_for_the_page() {
         let mut h = Health::default();
-        assert_eq!(h.summary(), (true, "All 11 components are working".into()));
+        assert_eq!(h.summary(), (true, "All 12 components are working".into()));
         assert_eq!(h.any(), None);
         h.failed(Problem::LinkRegister, 5, "a");
-        assert_eq!(h.summary(), (false, "10 of 11 components working. Browser link needs attention".into()));
+        assert_eq!(h.summary(), (false, "11 of 12 components working. Browser link needs attention".into()));
         h.failed(Problem::LinkExtension, 5, "b");
         h.failed(Problem::SoundPlay, 5, "c");
-        assert_eq!(h.summary().1, "9 of 11 components working. 2 need attention");
+        assert_eq!(h.summary().1, "10 of 12 components working. 2 need attention");
         assert_eq!((h.problem(Component::Sound), h.any()), (Some(Problem::SoundPlay), Some(Problem::SoundPlay)));
         h.works(Problem::SoundPlay);
         assert_eq!((h.problem(Component::Sound), h.any()), (None, Some(Problem::LinkExtension)));

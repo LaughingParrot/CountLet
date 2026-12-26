@@ -3,7 +3,8 @@
 //! A thread waits for the news of Windows and does nothing in between.
 
 use super::{audible::{owner, runs}, clock, program::{self, all}};
-use countlet_core::call::{Calls, Signs};
+use crate::diag;
+use countlet_core::{call::{Calls, Signs}, health::Problem};
 use std::{
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst},
@@ -69,13 +70,16 @@ pub fn start(changed: impl Fn(bool) + Send + 'static) {
     pretend!(|_d| drop(changed));
     let (send, news) = channel();
     asked(|a| a.news = Some(send.clone()));
-    let _ = Builder::new().name("calls".into()).spawn(move || {
+    let thread = Builder::new().name("calls".into()).spawn(move || {
         let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
         watch(&send, &news, changed);
         if com {
             unsafe { CoUninitialize() };
         }
     });
+    if let Err(e) = thread {
+        diag::failed(Problem::CallsWatch, e.raw_os_error().unwrap_or(-1));
+    }
 }
 
 pub fn is_on() -> bool {
@@ -137,7 +141,11 @@ fn watch(send: &Sender<News>, news: &Receiver<News>, changed: impl Fn(bool)) {
         if anew || ears.is_none() {
             // The old ones go first, so that nothing is told twice.
             drop(ears.take());
-            (ears, opened) = (Ears::open(send).ok(), Instant::now());
+            opened = Instant::now();
+            ears = Ears::open(send).inspect_err(|e| diag::failed(Problem::CallsWatch, e.code().0)).ok();
+            if ears.is_some() {
+                diag::works(Problem::CallsWatch);
+            }
         }
         let (apps, site) = asked(|a| (a.apps.clone(), a.site));
         let signs = ears.as_ref().map(|e| e.signs(&apps, site));
