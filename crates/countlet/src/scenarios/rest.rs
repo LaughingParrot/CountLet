@@ -162,7 +162,7 @@ scenario!(a_break_that_begins_by_itself_is_told_where_the_user_wants, closed |d|
         s.health.rest_alone = true;
         s.alerts.of_mut(Alert::Break).way = Way::TickLet;
     });
-    let said = |d: &Desk| d.win.tail.borrow().upgrade().map(|t| t.get_text().to_string());
+    let said = |d: &Desk| d.win.tail.borrow().upgrade().map(|t| t.get_note().line.to_string());
     // Nobody answers.
     due(d);
     assert_eq!((said(d).as_deref(), d.card().is_none()), (Some("Break in 20 sec"), true));
@@ -170,25 +170,16 @@ scenario!(a_break_that_begins_by_itself_is_told_where_the_user_wants, closed |d|
     assert!(d.rests().len() == 1 && said(d).is_none() && d.card().is_none());
     d.rests()[0].invoke_skip();
     d.settle();
-    // A click on it asks, and both answers count.
+    // Both answers count.
     for start in [false, true] {
         due(d);
-        d.win.tail.borrow().upgrade().unwrap().invoke_clicked();
+        d.win.tail.borrow().upgrade().unwrap().invoke_answered(start.into());
         d.settle();
-        assert_eq!(d.card_name(), "Your break starts in 20 seconds");
-        d.answer_card(start);
         assert_eq!((d.rests().len(), d.card().is_none()), (usize::from(start), true));
         d.run(30 * SECOND);
         assert_eq!(d.rests().len(), usize::from(start));
+        assert!(said(d).is_none());
     }
-    d.rests()[0].invoke_skip();
-    d.settle();
-    // The question goes when the break begins.
-    due(d);
-    d.run(10 * SECOND);
-    d.win.tail.borrow().upgrade().unwrap().invoke_clicked();
-    d.run(11 * SECOND);
-    assert!(d.rests().len() == 1 && d.card().is_none());
 });
 
 scenario!(the_countdown_before_a_break_is_the_users, closed |d| {

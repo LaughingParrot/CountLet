@@ -343,11 +343,12 @@ scenario!(an_installed_countlet_uses_the_notification_centre, closed |d| {
     tell(d, Report::Notice(at_limit("game.exe")));
     assert!(d.card().is_none());
     assert_eq!(d.win.notes.borrow().as_deref(), Some(&["Time limit reached".to_owned()][..]));
-    chosen("limit", 2);
-    chosen("limit", 0);
+    let tag = d.win.note_tags.borrow()[0].clone();
+    chosen(&tag, 2);
+    chosen(&tag, 0);
     assert!(!is_free(d), "a click beside the buttons has answered it");
     tell(d, Report::Notice(at_limit("game.exe")));
-    chosen("limit", 0);
+    chosen(&tag, 0);
     assert!(is_free(d));
     // A click on the note about a failure opens what it is about.
     crate::diag::failed(countlet_core::health::Problem::SoundPlay, 1);

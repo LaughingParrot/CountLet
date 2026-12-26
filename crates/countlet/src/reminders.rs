@@ -13,13 +13,14 @@ use crate::{
     tracking::Tracking,
     usage::Report,
     widget::stage::Stage,
-    win::{clock, window},
+    win::{clock, program, window},
 };
 use countlet_core::{
     log::Deed,
     alerts::Alert,
     care::{in_words, spent_text, Cover, Notice, Reply},
     focus::FocusNotice,
+    note::Brief,
 };
 use slint::Timer;
 use std::{ffi::c_void, rc::Rc, time::Duration};
@@ -62,7 +63,7 @@ impl Reminders {
     pub fn take(&self, r: &Report) -> bool {
         match r {
             Report::Pill { secs, window } => self.spent(*secs, HWND(*window as *mut c_void)),
-            Report::PillOver => self.announcer.close_pill(),
+            Report::PillOver => self.announcer.app_is_left(),
             Report::Notice(n) => self.notice(n.clone()),
             Report::CallNotice(n) => self.announcer.tell_in_call(*n),
             Report::FocusNotice(n, window) => self.focus_notice(n, *window),
@@ -84,8 +85,10 @@ impl Reminders {
     /// So long the user has spent in the app of this window today.
     fn spent(&self, secs: i64, app: HWND) {
         let title = format!("{} spent here today", in_words(secs));
-        let t = Telling::new(Alert::Spent, [title, "Regular reminder".into()], ["", ""]);
-        self.announcer.tell(t.with_short("Spent", spent_text(secs)), Some(app), |_| {});
+        let time = spent_text(secs);
+        let brief = Brief { time: time.clone(), ..Brief::new(Alert::Spent, format!("Spent {time}"), "") };
+        let t = Telling::new(Alert::Spent, [title, "Regular reminder".into()], ["", ""]).with_brief(brief);
+        self.announcer.tell(t.about(&program::exe_of(app)), Some(app), |_| {});
     }
 
     fn notice(&self, n: Notice) {
@@ -102,9 +105,10 @@ impl Reminders {
         };
         if alone && matches!(n, Notice::Break { .. }) {
             let [_, why] = n.texts(now);
-            return self.rest.begin_soon(&why);
+            return self.rest.begin_soon(&why, &n.brief(now).more);
         }
-        let t = Telling::new(n.alert(), n.texts(now), buttons).with_short("", n.short(now));
+        let subject = if let Notice::Limit { name, .. } = &n { name.as_str() } else { "" };
+        let t = Telling::new(n.alert(), n.texts(now), buttons).with_brief(n.brief(now)).about(subject);
         self.announcer.tell(t, None, self.me.link(move |r, answer| r.answered(&n, answer)));
     }
 
@@ -139,7 +143,7 @@ impl Reminders {
         if !away {
             diag::did(Deed::FocusEnded);
         }
-        let t = Telling::new(Alert::Focus, n.texts(), buttons).with_short("", n.short());
+        let t = Telling::new(Alert::Focus, n.texts(), buttons).with_brief(n.brief());
         self.announcer.tell(t, None, self.me.link(move |r, answer| match answer {
             Some(false) => r.tracking.focus(None),
             Some(true) if away && window != 0 => window::focus(HWND(window as *mut c_void)),

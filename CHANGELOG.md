@@ -32,6 +32,16 @@
 - An app or website without tracking has no limit and no alerts of its own. Both come back with tracking. Breaks and sleep belong to the whole computer and always come
 - Messages that wait lie beside the panel, and show their buttons when you point at them
 
+**Messages**
+- A small message has two lines at most, and shows its buttons when you point at it. You no longer have to open a list for them
+- Messages come one after the other instead of over each other. A break, a time limit and the end of the timer go first
+- A message you missed waits silently in the notification center for up to an hour, or in the panel around TickLet. Nothing stays on the screen
+- For every alert you set how long it stays at least and at most, from 2 seconds to 10 minutes, and apart from that how long its sound rings
+- Try it shows the alert exactly as it will come, with its buttons
+
+**Opening CountLet**
+- Opening CountLet while it runs opens its settings. It only shook TickLet before
+
 **TickLet**
 - A click counts anywhere on TickLet, no longer only on its dot
 - Its digits change at once instead of sliding

@@ -1,7 +1,7 @@
 //! A time in which the user wants to stay with a few apps and websites. Whoever leaves them for long is reminded.
 //! Everything comes in as numbers, so nothing here needs Windows.
 
-use crate::{care::Front, report::length};
+use crate::{alerts::Alert, care::Front, note::Brief, report::length};
 use serde::{Deserialize, Serialize};
 use std::ops::RangeInclusive;
 
@@ -164,11 +164,12 @@ impl FocusNotice {
         }
     }
 
-    /// For a small pill.
-    pub fn short(&self) -> String {
+    /// For TickLet and the small pill.
+    pub fn brief(&self) -> Brief {
+        let of = |line: &str, more: String| Brief::new(Alert::Focus, line, more);
         match self {
-            FocusNotice::Away { .. } => "Back to your target?".into(),
-            FocusNotice::Over { within, whole } => format!("Target over: {} of {}", spoken(*within), length(*whole)),
+            FocusNotice::Away { ms } => of("Back to your target?", format!("Away for {}", spoken(*ms))),
+            FocusNotice::Over { within, whole } => of("Target over", format!("{} of {}", spoken(*within), length(*whole))).good(),
         }
     }
 }
@@ -307,7 +308,7 @@ mod tests {
     #[test]
     fn the_word_focus_is_gone() {
         let notices = [FocusNotice::Away { ms: 90_000 }, FocusNotice::Over { within: 60_000, whole: 120_000 }];
-        let mut texts: Vec<String> = notices.iter().flat_map(|n| n.texts().into_iter().chain([n.short()])).collect();
+        let mut texts: Vec<String> = notices.iter().flat_map(|n| n.texts().into_iter().chain([n.brief().in_one()])).collect();
         texts.extend(crate::alerts::Alert::ALL.iter().map(|a| a.name().to_string()));
         let mut lists = FocusSettings::default();
         lists.add();

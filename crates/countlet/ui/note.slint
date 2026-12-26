@@ -1,0 +1,102 @@
+import { Glyph, Theme } from "theme.slint";
+import { Icon } from "symbols.slint";
+
+export enum NoteSign { timer, clock, heart, target, moon, warning, globe, down, call }
+
+export struct NoteText {
+    sign: NoteSign,
+    // 0 green, 1 amber, 2 red.
+    mood: int,
+    line: string,
+    // A second, quieter line. It may be empty.
+    more: string,
+    // The buttons, which are there while the mouse is on the message. An empty one is left out.
+    first: string,
+    second: string,
+}
+
+component RoundButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> main;
+    callback clicked();
+    width: label.preferred-width + 26px;
+    height: 28px;
+    border-radius: 14px;
+    accessible-role: button;
+    accessible-label: text;
+    background: main ? (touch.has-hover ? #0f9d70 : #0d8c64) : touch.has-hover ? Theme.box.darker(10%) : Theme.box;
+    label := Text { text: root.text; font-size: 12.5px; color: main ? white : Theme.ink; vertical-alignment: center; }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+// What a small message shows: its sign, one line or two, and its buttons below them. It has no ground of its own.
+export component NoteFace inherits Rectangle {
+    in property <NoteText> note;
+    // The height without the buttons.
+    in property <length> head;
+    // The second line stands behind the first.
+    in property <bool> in-line;
+    in property <float> zoom: 1;
+    in property <bool> open;
+    // The buttons lie above the text.
+    in property <bool> up;
+    // 1 while the text has the colour of its sign.
+    in property <float> glow;
+    // 0 and 1 for the buttons.
+    callback answered(int);
+
+    property <color> tint: note.mood == 0 ? Theme.green : note.mood == 1 ? Theme.amber : Theme.red;
+    property <string> glyph: note.sign == NoteSign.timer ? Glyph.ticklet
+        : note.sign == NoteSign.clock ? Glyph.limit
+        : note.sign == NoteSign.heart ? Glyph.reminders
+        : note.sign == NoteSign.target ? Glyph.target
+        : note.sign == NoteSign.moon ? Glyph.sleep
+        : note.sign == NoteSign.warning ? Glyph.warning
+        : note.sign == NoteSign.globe ? Glyph.web
+        : note.sign == NoteSign.down ? Glyph.down : Glyph.call;
+    property <length> most: 290px * zoom;
+    property <length> text-start: 14px + (17px + 9px) * zoom;
+    out property <bool> spread: open && (note.first != "" || note.second != "");
+    out property <length> buttons-height: 38px;
+    property <length> top: up && spread ? buttons-height : 0px;
+    property <length> closed: text-start + (in-line && note.more != "" ? line.width + 9px + more.width : max(line.width, more.width)) + 16px;
+    out property <length> full-width: spread ? max(closed, buttons.preferred-width) : closed;
+    out property <length> full-height: head + (spread ? buttons-height : 0px);
+    width: full-width;
+    height: full-height;
+
+    property <bool> stacked: note.more != "" && !in-line;
+    Icon { x: 14px; y: top; width: 17px * zoom; height: head; text: glyph; font-size: 16px * zoom; color: tint; }
+    line := Text {
+        x: text-start;
+        y: top + (stacked ? head / 2 - self.height : (head - self.height) / 2);
+        width: min(self.preferred-width, most);
+        text: note.line;
+        overflow: elide;
+        font-size: 13px * zoom;
+        font-weight: 600;
+        color: Theme.ink.mix(tint, 1 - glow);
+    }
+    more := Text {
+        x: stacked ? text-start : text-start + line.width + 9px;
+        y: top + (stacked ? head / 2 - 0.5px : (head - self.height) / 2);
+        width: note.more == "" ? 0px : min(self.preferred-width, most);
+        text: note.more;
+        overflow: elide;
+        font-size: 12px * zoom;
+        color: Theme.mute;
+    }
+    buttons := HorizontalLayout {
+        visible: spread;
+        x: 0px;
+        y: up ? 8px : head;
+        width: self.preferred-width;
+        height: 28px;
+        // Free of the round corner of a large TickLet.
+        padding-left: 14px * max(1, zoom);
+        padding-right: 14px;
+        spacing: 8px;
+        if note.first != "": RoundButton { text: note.first; clicked => { answered(0); } }
+        if note.second != "": RoundButton { text: note.second; main: true; clicked => { answered(1); } }
+    }
+}

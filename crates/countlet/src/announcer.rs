@@ -1,38 +1,48 @@
 //! The one way to tell the user something. The settings of each alert say whether it may be told, how it sounds and
 //! where it appears: as a part of TickLet, as a small pill, as a card, or in the notification centre of Windows.
+//! Except for Windows, which has a list of its own, there is one message at a time.
 
 use crate::{
     diag,
     parts::{
         card::Card,
-        pill::{At, Pill, Words},
+        note,
+        pill::{At, Pill},
         sounds::Sounds,
     },
     signal::Me,
-    widget::{inbox::{Inbox, Message}, stage::Stage, tail::Tail},
-    win::{clock, program, quiet, toast, screens, window},
+    widget::{inbox::{Inbox, Message as Kept}, stage::Stage, tail::Tail},
+    win::{clock, quiet, toast, screens, window},
 };
 use countlet_core::{
-    log::Deed,
+    alerts::{way_now, Alert, Can, Look, Way},
     call::CallNotice,
-    alerts::{way_now, Alert, Can, Fitting, Look, Way},
     engine::{Action, Event},
+    log::Deed,
+    note::{Brief, Sign},
+    queue::{Item, Queue, Stay, Step},
     spots::Place,
     status::short_length,
 };
 use slint::{Timer, TimerMode};
 use std::{
     cell::{Cell, RefCell},
-    collections::{BTreeMap, HashMap, VecDeque},
+    collections::HashMap,
+    hash::{DefaultHasher, Hash, Hasher},
     rc::Rc,
     time::Duration,
 };
 use windows::Win32::Foundation::HWND;
 
-/// While another card is open.
-const NEXT_CARD: Duration = Duration::from_secs(10);
+/// How often to look whether the next message may come.
+const LOOK: Duration = Duration::from_millis(100);
 /// So long a notice in a call can be seen.
 const IN_CALL: Duration = Duration::from_secs(8);
+/// Another message may take the place of one with a time of its own after this.
+const LEAST: Duration = Duration::from_secs(5);
+/// So long a message that was missed stays in the list of Windows, and one that was sent there.
+const MISSED: Duration = Duration::from_secs(3600);
+const SENT: Duration = Duration::from_secs(12 * 3600);
 
 /// True for the main button, false for the other one, nothing if the user only closed it.
 type Answered = Rc<dyn Fn(Option<bool>)>;
@@ -43,106 +53,150 @@ pub struct Telling {
     pub alert: Alert,
     pub title: String,
     pub text: String,
-    /// For a pill: a word in a quieter colour, and the rest.
-    pub short: [String; 2],
+    /// The same for TickLet and the pill.
+    pub brief: Brief,
     /// The buttons. An empty one is left out. Without any there is nothing to answer.
     pub first: &'static str,
     pub main: &'static str,
+    /// The app or website it is about, if there can be several. A newer message about the same one replaces it.
+    pub subject: String,
 }
 
 impl Telling {
     pub fn new(alert: Alert, [title, text]: [String; 2], [first, main]: [&'static str; 2]) -> Self {
-        let short = [String::new(), title.clone()];
-        Telling { alert, title, text, short, first, main }
+        let brief = Brief::new(alert, title.as_str(), "");
+        Telling { alert, title, text, brief, first, main, subject: String::new() }
     }
 
-    pub fn with_short(self, word: &str, text: String) -> Self {
-        Telling { short: [word.into(), text], ..self }
+    pub fn with_brief(self, brief: Brief) -> Self {
+        Telling { brief, ..self }
+    }
+
+    pub fn about(self, subject: &str) -> Self {
+        Telling { subject: subject.into(), ..self }
     }
 
     fn asks(&self) -> bool {
         !(self.first.is_empty() && self.main.is_empty())
     }
 
-    /// As one text, for TickLet: the whole, and only what matters most.
-    fn in_one(&self) -> [String; 2] {
-        let [word, text] = &self.short;
-        [if word.is_empty() { text.clone() } else { format!("{word} {text}") }, text.clone()]
+    /// The name of its note in Windows. It says nothing about the app.
+    fn tag(&self) -> String {
+        if self.subject.is_empty() {
+            return self.alert.tag().into();
+        }
+        let mut h = DefaultHasher::new();
+        self.subject.hash(&mut h);
+        format!("{}-{:x}", self.alert.tag(), h.finish())
     }
 }
 
-/// Everything the user can choose about how an alert looks.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Style {
-    way: Way,
-    stays_secs: u8,
-    pop_up: bool,
-    place: Place,
-    fitting: Fitting,
-    dark: bool,
+enum About {
+    This(Alert, String),
+    /// Something that only shows what an alert looks like.
+    Example,
 }
 
-/// An alert that can be seen now, and what is needed to show it in another way.
-struct Live {
+/// A message on its way, until it is answered or forgotten.
+struct Message {
     telling: Telling,
     over: Option<HWND>,
-    /// Only for one that stays longer than the user has chosen.
-    time: Option<Duration>,
     then: Answered,
-    since: Duration,
-    style: Style,
-    /// The user wanted it when it came. An example can also be of an alert that is off.
+    /// It can be heard when it comes, once.
+    loud: Cell<bool>,
+    /// It belongs to an alert that the user may turn off.
     wanted: bool,
+    /// Nothing has really happened.
+    example: bool,
+    /// How it appears, if that is not what the user has chosen.
+    way: Cell<Option<Way>>,
+    /// It has a time of its own.
+    timed: bool,
+    /// What to say in the list of Windows instead, if nobody has seen it.
+    missed: Option<[String; 2]>,
+    /// Its place in the list of TickLet.
+    kept: Cell<Option<u32>>,
+    done: Cell<bool>,
 }
 
-impl Live {
-    fn end(&self, style: &Style) -> Duration {
-        self.since + self.time.unwrap_or(Duration::from_secs(style.stays_secs.into()))
+impl Message {
+    fn new(telling: Telling, then: Answered) -> Self {
+        Message {
+            telling,
+            over: None,
+            then,
+            loud: Cell::default(),
+            wanted: false,
+            example: false,
+            way: Cell::default(),
+            timed: false,
+            missed: None,
+            kept: Cell::default(),
+            done: Cell::default(),
+        }
     }
+
+    fn about(&self) -> About {
+        if self.example { About::Example } else { About::This(self.telling.alert, self.telling.subject.clone()) }
+    }
+}
+
+/// Everything the user can choose about how a message looks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Style {
+    way: Way,
+    place: Place,
+    fitting: countlet_core::alerts::Fitting,
+    dark: bool,
 }
 
 pub struct Announcer {
     me: Me<Announcer>,
     stage: Rc<Stage>,
     sounds: Rc<Sounds>,
+    queue: RefCell<Queue<About, Rc<Message>>>,
+    look: Timer,
+    /// How the message that can be seen was shown.
+    style: Cell<Option<Style>>,
     card: Rc<Card>,
-    /// What the open card is about, if it is an alert.
-    about: Cell<Option<Alert>>,
-    live: RefCell<BTreeMap<Alert, Live>>,
     pill: Rc<Pill>,
     tail: Rc<Tail>,
     inbox: Rc<Inbox>,
-    /// What to do when a note in the notification centre is answered.
-    said: RefCell<HashMap<&'static str, Answered>>,
-    /// They wait for the open card.
-    waiting: RefCell<VecDeque<(Telling, Duration, Answered)>>,
-    next: Timer,
+    /// The notes in the notification centre, by their names there.
+    sent: RefCell<HashMap<String, Rc<Message>>>,
 }
 
 impl Announcer {
     pub fn new(stage: Rc<Stage>, sounds: Rc<Sounds>) -> Rc<Self> {
         let (tail, inbox) = (Tail::new(stage.clone()), Inbox::new(stage.clone()));
-        // A click on what TickLet says is one on TickLet.
+        // A right click on what TickLet says is one on TickLet.
         let asked = stage.clone();
         tail.asked.connect(move |()| asked.asked.send(()));
         Rc::new_cyclic(|me| Announcer {
             me: Me::new(me),
-            tail,
-            inbox,
             stage,
             sounds,
+            queue: RefCell::default(),
+            look: Timer::default(),
+            style: Cell::default(),
             card: Rc::default(),
-            about: Cell::default(),
-            live: RefCell::default(),
             pill: Rc::default(),
-            said: RefCell::default(),
-            waiting: RefCell::default(),
-            next: Timer::default(),
+            tail,
+            inbox,
+            sent: RefCell::default(),
         })
     }
 
-    fn look(&self, a: Alert) -> Look {
+    // ---- What there is to tell ----
+
+    fn setting(&self, a: Alert) -> Look {
         self.stage.saved.settings().borrow().alerts.of(a).clone()
+    }
+
+    fn is_wanted(&self, a: Alert) -> bool {
+        let s = self.stage.saved.settings().borrow();
+        s.has_alert(a) && !s.is_frozen(clock::utc())
     }
 
     /// Whether the user wants no alerts now, not even this one.
@@ -155,286 +209,341 @@ impl Announcer {
     /// front. `then` gets true for the last button, the main one, and nothing if it was closed without a choice. It is
     /// not called at all if nobody does anything.
     pub fn tell(&self, t: Telling, over: Option<HWND>, then: impl Fn(Option<bool>) + 'static) {
-        let wanted = {
-            let s = self.stage.saved.settings().borrow();
-            s.has_alert(t.alert) && !s.is_frozen(clock::utc())
-        };
-        if !wanted {
-            return;
+        if self.is_wanted(t.alert) {
+            let stay = self.setting(t.alert).stay();
+            self.post(Message { over, loud: Cell::new(true), wanted: true, ..Message::new(t, Rc::new(then)) }, stay, None);
         }
-        self.sounds.ring(t.alert, None);
-        self.show(t, over, None, Rc::new(then));
+    }
+
+    /// A question that comes also if its alert is turned off, for this time and without a sound.
+    pub fn ask(&self, t: Telling, time: Duration, then: impl Fn(Option<bool>) + 'static) {
+        let stay = Stay { least: LEAST.min(time), most: time };
+        self.post(Message { timed: true, ..Message::new(t, Rc::new(then)) }, stay, None);
+    }
+
+    /// Something begins after this time, unless the user says no.
+    pub fn count_down(&self, t: Telling, time: Duration, then: impl Fn(Option<bool>) + 'static) {
+        let loud = Cell::new(self.is_wanted(t.alert));
+        let m = Message { timed: true, loud, ..Message::new(t, Rc::new(then)) };
+        self.post(m, Stay::just(time), Some(clock::now() + time));
     }
 
     /// What waits for the end of a call. It comes where the user wants the reminder it is about.
     pub fn tell_in_call(&self, n: CallNotice) {
         let alert = if n.is_about_break() { Alert::Break } else { Alert::Limit };
-        let wanted = {
-            let s = self.stage.saved.settings().borrow();
-            s.has_alert(alert) && !s.is_frozen(clock::utc())
-        };
-        if wanted {
-            let texts = n.texts();
-            let line = texts.join(" · ");
-            self.show(Telling::new(alert, texts, ["", ""]).with_short("", line), None, Some(IN_CALL), Rc::new(|_| {}));
+        if self.is_wanted(alert) {
+            let [line, more] = n.texts();
+            let brief = Brief { sign: Sign::Call, ..Brief::new(alert, line, more) }.good();
+            let t = Telling::new(alert, n.texts(), ["", ""]).with_brief(brief).about("call");
+            self.post(Message { timed: true, ..Message::new(t, Rc::new(|_| {})) }, Stay::just(IN_CALL), None);
         }
     }
 
     /// Only the sound of an alert.
     pub fn ring(&self, a: Alert) {
         if self.stage.saved.settings().borrow().has_alert(a) {
-            self.sounds.ring(a, None);
+            self.sounds.ring(a);
         }
     }
 
-    /// The same without its sound, and also if the alert is turned off. `time` is for a card that must stay longer.
-    pub fn show(&self, t: Telling, over: Option<HWND>, time: Option<Duration>, then: Answered) {
-        let (alert, style, since) = (t.alert, self.style(t.alert), clock::now());
-        let wanted = self.stage.saved.settings().borrow().has_alert(alert);
-        let then = self.ends_with(alert, then);
-        let live = Live { telling: t.clone(), over, time, then: then.clone(), since, style: style.clone(), wanted };
-        let stays = live.end(&style) - since;
-        self.live.borrow_mut().insert(alert, live);
-        self.display(t, over, stays, then);
+    /// Shows for a moment what this would look like, in this way or as the user has chosen. Nothing comes of it.
+    pub fn show_example(&self, t: Telling, way: Option<Way>) {
+        let stay = self.setting(t.alert).stay();
+        let m = Message { example: true, way: Cell::new(way), ..Message::new(t, Rc::new(|_| {})) };
+        self.post(m, stay, None);
     }
 
-    /// Once it is answered there is nothing left to see.
-    fn ends_with(&self, a: Alert, then: Answered) -> Answered {
-        Rc::new(self.me.link(move |me: &Announcer, answer| {
-            me.live.borrow_mut().remove(&a);
-            then(answer);
-        }))
-    }
-
-    fn style(&self, a: Alert) -> Style {
-        let s = self.stage.saved.settings().borrow();
-        let look = s.alerts.of(a);
-        Style {
-            way: look.way,
-            stays_secs: look.stays_secs,
-            pop_up: look.pop_up,
-            place: s.alerts.place,
-            fitting: s.alerts.fitting,
-            dark: self.stage.is_dark(),
-        }
-    }
-
-    /// Whether this alert can be seen just now.
-    pub fn is_live(&self, a: Alert) -> bool {
-        self.live.borrow().get(&a).is_some_and(|l| l.end(&l.style) > clock::now())
-    }
-
-    /// The settings are different. What can be seen now follows at once, for the rest of its time and without its sound.
-    pub fn restyle(&self) {
-        let now = clock::now();
-        let all: Vec<_> = Alert::ALL.into_iter().filter(|a| self.is_live(*a)).collect();
-        for a in all {
-            let style = self.style(a);
-            let wanted = self.stage.saved.settings().borrow().has_alert(a);
-            let Some(mut live) = self.live.borrow_mut().remove(&a) else { continue };
-            if live.wanted && !wanted {
-                self.take_back(a);
-            } else if live.style == style {
-                self.live.borrow_mut().insert(a, live);
-            } else {
-                self.take_back(a);
-                let left = live.end(&style).saturating_sub(now);
-                if left.is_zero() {
-                    continue;
-                }
-                let (t, over, then) = (live.telling.clone(), live.over, live.then.clone());
-                live.style = style;
-                self.live.borrow_mut().insert(a, live);
-                self.display(t, over, left, then);
-            }
-        }
-    }
-
-    /// Shows for a moment what this would look like in this way. Nothing comes of it, whatever the user does.
-    pub fn sample(&self, t: Telling, way: Way) {
-        let stays = Duration::from_secs(self.look(t.alert).stays_secs.into());
-        let nothing: Answered = Rc::new(|_| {});
-        match way {
-            Way::TickLet if self.say(&t, stays, &nothing) => {}
-            _ => self.show_pill(t, None, stays, nothing),
-        }
-    }
-
-    fn display(&self, t: Telling, over: Option<HWND>, stays: Duration, then: Answered) {
-        diag::did(Deed::Alerted);
-        let look = self.look(t.alert);
-        let way = way_now(look.way, Can { ticklet: true, windows: toast::is_ready() });
-        let then = if way == Way::TickLet && !self.stage.is_hidden() { self.keep(&t, over, stays, then) } else { then };
-        match way {
-            Way::TickLet if self.say(&t, stays, &then) => {}
-            Way::TickLet | Way::Pill => self.show_pill(t, over, stays, then),
-            Way::Banner => self.show_later_card(t, stays, then),
+    fn post(&self, m: Message, stay: Stay, until: Option<Duration>) {
+        let m = Rc::new(m);
+        match self.way(&m) {
             Way::Windows => {
-                let note = toast::Note {
-                    tag: t.alert.tag(),
-                    title: &t.title,
-                    text: &t.text,
-                    buttons: [t.first, t.main],
-                    silent: !look.pop_up,
-                };
-                if toast::show(&note).is_ok() {
-                    self.said.borrow_mut().insert(t.alert.tag(), then);
-                } else {
-                    self.show_later_card(t, stays, then);
+                if m.loud.take() {
+                    self.sounds.ring(m.telling.alert);
                 }
+                if self.send(&m) {
+                    return;
+                }
+                m.way.set(Some(Way::Banner));
+            }
+            Way::TickLet => self.keep(&m, stay.most),
+            _ => {}
+        }
+        let urgent = until.is_some() || m.telling.alert == Alert::TimeUp;
+        self.queue.borrow_mut().add(Item { about: m.about(), urgent, stay, until, what: m });
+        self.step();
+    }
+
+    // ---- One after the other ----
+
+    fn step(&self) {
+        loop {
+            let in_the_way = if self.now().is_some() { self.is_looked_at() } else { self.card.is_open() };
+            let step = self.queue.borrow_mut().step(clock::now(), in_the_way);
+            match step {
+                Step::Show(m) => {
+                    if m.loud.take() {
+                        self.sounds.ring(m.telling.alert);
+                    }
+                    self.display(&m);
+                }
+                Step::Leave(m) => {
+                    self.clear();
+                    self.miss(&m);
+                }
+                Step::Nothing => break,
+            }
+        }
+        // TickLet was hidden while it had something to say.
+        if self.style.get().is_some_and(|s| s.way == Way::TickLet) && self.stage.is_hidden() {
+            self.show_again();
+        }
+        if self.queue.borrow().is_empty() {
+            self.look.stop();
+        } else if !self.look.running() {
+            self.look.start(TimerMode::Repeated, LOOK, self.me.call(Announcer::step));
+        }
+    }
+
+    fn now(&self) -> Option<Rc<Message>> {
+        self.queue.borrow().now().cloned()
+    }
+
+    fn is_looked_at(&self) -> bool {
+        self.tail.is_held() || self.pill.is_held() || self.card.is_held()
+    }
+
+    fn way(&self, m: &Message) -> Way {
+        let chosen = m.way.get().unwrap_or_else(|| self.setting(m.telling.alert).way);
+        way_now(chosen, Can { ticklet: !self.stage.is_hidden(), windows: toast::is_ready() })
+    }
+
+    fn style_of(&self, m: &Message) -> Style {
+        let s = self.stage.saved.settings().borrow();
+        Style { way: self.way(m), place: s.alerts.place, fitting: s.alerts.fitting, dark: self.stage.is_dark() }
+    }
+
+    fn display(&self, m: &Rc<Message>) {
+        diag::did(Deed::Alerted);
+        let style = self.style_of(m);
+        self.style.set(Some(style));
+        match style.way {
+            Way::TickLet if self.say(m) => {
+                self.pill.close();
+                self.close_card();
+            }
+            Way::TickLet | Way::Pill => {
+                self.tail.close();
+                self.close_card();
+                self.show_pill(m);
+            }
+            Way::Banner | Way::Windows => {
+                self.tail.close();
+                self.pill.close();
+                self.show_card(m);
             }
         }
     }
 
-    /// It also waits in the list of TickLet. An answer in one place is one for both.
-    fn keep(&self, t: &Telling, over: Option<HWND>, stays: Duration, then: Answered) -> Answered {
-        let time = Duration::from_secs(self.stage.saved.settings().borrow().alerts.keep_secs.into()).max(stays);
-        let [text, _] = t.in_one();
-        let message = Message { alert: t.alert, subject: over.map(program::exe_of).unwrap_or_default(), text, buttons: [t.first, t.main] };
-        let me = self.me.weak();
-        let id = Rc::new(Cell::new(0));
-        let mine = id.clone();
-        let then: Answered = Rc::new(move |answer| {
-            if let Some(a) = me.upgrade() {
-                a.inbox.remove(mine.get());
-                a.tail.close();
-                a.pill.close();
+    /// In the way that belongs to it now, without its sound.
+    fn show_again(&self) {
+        if let Some(m) = self.now() {
+            self.display(&m);
+        }
+    }
+
+    /// Nothing of it stays on the screen.
+    fn clear(&self) {
+        if self.style.take().is_some() {
+            self.tail.close();
+            self.pill.close();
+            self.card.close();
+        }
+    }
+
+    /// It has left, and nobody has answered. It can still be answered in the list of Windows, where it says nothing.
+    fn miss(&self, m: &Rc<Message>) {
+        let late = m.example || m.timed || m.kept.get().is_some() || !m.telling.asks();
+        if !late && !self.send_quietly(m) {
+            self.keep(m, Duration::ZERO);
+        }
+    }
+
+    /// The user has answered, here or there. That counts once.
+    fn answer(&self, m: &Rc<Message>, answer: Option<bool>) {
+        if m.done.replace(true) {
+            return;
+        }
+        self.forget(|o| Rc::ptr_eq(o, m));
+        m.kept.take().into_iter().for_each(|id| self.inbox.remove(id));
+        (m.then)(answer);
+        self.step();
+    }
+
+    /// Takes messages back wherever they are, with their sounds.
+    fn forget(&self, gone: impl Fn(&Rc<Message>) -> bool) {
+        let now = self.now().filter(|m| gone(m));
+        let queued: Vec<_> = self.queue.borrow().all().filter(|m| gone(m)).cloned().collect();
+        self.queue.borrow_mut().remove(clock::now(), &gone);
+        if now.is_some() {
+            self.clear();
+        }
+        let sent: Vec<_> = self.sent.borrow().iter().filter(|(_, m)| gone(m)).map(|(t, m)| (t.clone(), m.clone())).collect();
+        for (tag, _) in &sent {
+            self.sent.borrow_mut().remove(tag);
+            toast::take_back(tag);
+        }
+        for m in queued.iter().chain(sent.iter().map(|(_, m)| m)) {
+            self.sounds.end(m.telling.alert);
+            m.kept.take().into_iter().for_each(|id| self.inbox.remove(id));
+        }
+    }
+
+    /// The alert is out of date, wherever it is shown.
+    pub fn take_back(&self, a: Alert) {
+        self.forget(|m| m.telling.alert == a);
+        self.inbox.take_back(a);
+    }
+
+    /// The app that the user has spent time in is not in front any more.
+    pub fn app_is_left(&self) {
+        let is_shown = |m: &Rc<Message>| m.telling.alert == Alert::Spent && !m.example;
+        let sounds = self.now().is_some_and(|m| is_shown(&m));
+        if sounds {
+            self.clear();
+        }
+        self.queue.borrow_mut().remove(clock::now(), is_shown);
+    }
+
+    /// Whether this alert can be seen just now or is about to.
+    pub fn is_live(&self, a: Alert) -> bool {
+        self.queue.borrow().all().any(|m| m.telling.alert == a)
+    }
+
+    /// The settings are different. What can be seen now follows at once.
+    pub fn restyle(&self) {
+        let times = |m: &Rc<Message>| (!m.timed).then(|| self.setting(m.telling.alert).stay());
+        self.queue.borrow_mut().restay(times);
+        self.forget(|m| m.wanted && !self.is_wanted(m.telling.alert));
+        if let Some(m) = self.now() {
+            let style = self.style_of(&m);
+            if style.way == Way::Windows && self.send_quietly(&m) {
+                self.queue.borrow_mut().remove(clock::now(), |o| Rc::ptr_eq(o, &m));
+                self.clear();
+            } else if self.style.get() != Some(style) {
+                self.display(&m);
             }
-            then(answer);
-        });
-        id.set(self.inbox.add(message, time, then.clone()));
-        then
+        }
+        self.step();
+    }
+
+    // ---- Beside TickLet and in the pill ----
+
+    fn answers(&self, m: &Rc<Message>) -> Answered {
+        let m = m.clone();
+        Rc::new(self.me.link(move |a: &Announcer, answer| a.answer(&m, answer)))
+    }
+
+    /// It also waits in the list of TickLet, at least for as long as it can be seen.
+    fn keep(&self, m: &Rc<Message>, stays: Duration) {
+        let time = Duration::from_secs(self.stage.saved.settings().borrow().alerts.keep_secs.into()).max(stays);
+        let t = &m.telling;
+        let kept = Kept { alert: t.alert, subject: t.subject.clone(), text: t.brief.in_one(), buttons: [t.first, t.main] };
+        m.kept.set(Some(self.inbox.add(kept, time, self.answers(m))));
     }
 
     pub fn inbox(&self) -> Rc<Inbox> {
         self.inbox.clone()
     }
 
-    // ---- Small ones ----
-
-    /// A pill has no room for buttons. A click on it opens the card that has them.
-    fn opens_card(&self, t: &Telling, then: &Answered) -> impl Fn() + 'static {
-        let (t, then) = (t.clone(), then.clone());
-        self.me.call(move |a| {
-            if t.asks() {
-                a.show_later_card(t.clone(), Duration::from_secs(20), then.clone());
-            } else {
-                then(None);
-            }
-        })
-    }
-
     /// TickLet says it. False if it is out of sight.
-    fn say(&self, t: &Telling, stays: Duration, then: &Answered) -> bool {
-        let [long, short] = t.in_one();
-        let said = self.tail.say(&long, &short, stays, self.opens_card(t, then));
-        if said {
-            self.pill.close();
-        }
-        said
+    fn say(&self, m: &Rc<Message>) -> bool {
+        let t = &m.telling;
+        self.tail.say(note::text(&t.brief, [t.first, t.main]), &t.brief.time, self.answers(m))
     }
 
-    fn show_pill(&self, t: Telling, over: Option<HWND>, stays: Duration, then: Answered) {
+    fn show_pill(&self, m: &Rc<Message>) {
         let place = self.stage.saved.settings().borrow().alerts.place;
         let ticklet = (!self.stage.is_hidden()).then(|| self.stage.body.shape());
-        let app = over.unwrap_or_else(window::front_window);
+        let app = m.over.unwrap_or_else(window::front_window);
         // Without an app it lies beside TickLet, or where that would be.
         let wanted = [At::Near { app, place, ticklet }, At::Beside(self.stage.body.shape())];
-        let [word, text] = &t.short;
+        let t = &m.telling;
         let dark = self.stage.is_dark();
-        wanted.into_iter().any(|at| {
-            let clicked = self.opens_card(&t, &then);
-            self.pill.show(Words { word, text }, at, stays, dark, clicked)
-        });
-    }
-
-    /// What it was about is not in front any more.
-    pub fn close_pill(&self) {
-        self.pill.close();
-        self.tail.close();
+        wanted.into_iter().any(|at| self.pill.show(note::text(&t.brief, [t.first, t.main]), at, dark, self.answers(m)));
     }
 
     // ---- The card ----
 
-    fn show_later_card(&self, t: Telling, stays: Duration, then: Answered) {
-        if self.has_card() {
-            // One that is about the same is out of date.
-            let mut waiting = self.waiting.borrow_mut();
-            waiting.retain(|(w, ..)| w.alert != t.alert);
-            waiting.push_back((t, stays, then));
-            drop(waiting);
-            return self.wait_for_card();
-        }
-        self.show_card([&t.title, &t.text, t.first, t.main], stays, move |answer| then(answer));
-        self.about.set(Some(t.alert));
+    fn show_card(&self, m: &Rc<Message>) {
+        let t = &m.telling;
+        let then = self.answers(m);
+        self.open_card([&t.title, &t.text, t.first, t.main], None, move |answer| then(answer));
     }
 
-    fn wait_for_card(&self) {
-        self.next.start(TimerMode::SingleShot, NEXT_CARD, self.me.call(|a| {
-            if a.has_card() {
-                return a.wait_for_card();
-            }
-            let next = a.waiting.borrow_mut().pop_front();
-            if let Some((t, stays, then)) = next {
-                a.show_later_card(t, stays, then);
-            }
-            if !a.waiting.borrow().is_empty() {
-                a.wait_for_card();
-            }
-        }));
-    }
-
-    pub fn show_card(&self, texts: [&str; 4], time: Duration, then: impl Fn(Option<bool>) + 'static) {
+    /// `time` is for a card that belongs to no alert. The others leave when their time comes.
+    fn open_card(&self, texts: [&str; 4], time: Option<Duration>, then: impl Fn(Option<bool>) + 'static) {
         // Over a film on its screen, otherwise on the main screen, above the taskbar.
         let full = self.stage.sight.full(|f| f.screen);
         let screen = full.or_else(|| screens::work_areas().first().copied()).unwrap_or(self.stage.body.shape());
-        self.about.set(None);
         self.card.show(texts, self.stage.is_dark(), screen, time, then);
+    }
+
+    /// A question about full screen, which is no alert. The others wait until it is gone.
+    pub fn show_question(&self, texts: [&str; 4], time: Duration, then: impl Fn(Option<bool>) + 'static) {
+        self.open_card(texts, Some(time), then);
+    }
+
+    pub fn close_question(&self) {
+        if self.now().is_none() {
+            self.card.close();
+        }
     }
 
     pub fn has_card(&self) -> bool {
         self.card.is_open()
     }
 
-    pub fn close_card(&self) {
+    fn close_card(&self) {
         self.card.close();
-    }
-
-    /// The alert is out of date, wherever it is shown. An answer to a note that Windows still has counts no more.
-    pub fn take_back(&self, a: Alert) {
-        self.close_pill();
-        self.waiting.borrow_mut().retain(|(t, ..)| t.alert != a);
-        self.live.borrow_mut().remove(&a);
-        if self.said.borrow_mut().remove(a.tag()).is_some() {
-            toast::take_back(a.tag());
-        }
-        self.inbox.take_back(a);
-        if self.about.get() == Some(a) {
-            self.close_card();
-        }
-    }
-
-    /// Whether it goes to the notification centre. Windows closes a note there by itself, so that is no answer.
-    pub fn is_for_windows(&self, a: Alert) -> bool {
-        way_now(self.look(a).way, Can { ticklet: true, windows: toast::is_ready() }) == Way::Windows
     }
 
     // ---- Windows ----
 
+    fn send(&self, m: &Rc<Message>) -> bool {
+        let pop_up = self.setting(m.telling.alert).pop_up;
+        self.give_to_windows(m, [&m.telling.title, &m.telling.text], !pop_up, SENT)
+    }
+
+    fn send_quietly(&self, m: &Rc<Message>) -> bool {
+        let [title, text] = m.missed.clone().unwrap_or_else(|| [m.telling.title.clone(), m.telling.text.clone()]);
+        toast::is_ready() && !toast::is_blocked() && self.give_to_windows(m, [&title, &text], true, MISSED)
+    }
+
+    fn give_to_windows(&self, m: &Rc<Message>, [title, text]: [&str; 2], silent: bool, lasts: Duration) -> bool {
+        let tag = m.telling.tag();
+        let note = toast::Note { tag: &tag, title, text, buttons: [m.telling.first, m.telling.main], silent, lasts };
+        let sent = toast::show(&note).is_ok();
+        if sent {
+            self.sent.borrow_mut().insert(tag, m.clone());
+        }
+        sent
+    }
+
+    /// Whether it goes to the notification centre. Windows closes a note there by itself, so that is no answer.
+    pub fn is_for_windows(&self, a: Alert) -> bool {
+        way_now(self.setting(a).way, Can { ticklet: true, windows: toast::is_ready() }) == Way::Windows
+    }
+
     /// Windows tells what was done with a note.
     pub fn answered(&self, a: toast::Answer) {
-        if a.chosen == toast::CLOSED {
-            // A button may be told a moment later.
-            let then = self.said.borrow().get(a.tag.as_str()).cloned();
-            return then.into_iter().for_each(|then| then(None));
-        }
-        let Some((tag, then)) = self.said.borrow_mut().remove_entry(a.tag.as_str()) else { return };
-        // A click on the note itself opens what it is about, if there is something.
+        let Some(m) = self.sent.borrow().get(&a.tag).cloned() else { return };
         match a.chosen {
-            0 => then(Some(false)),
-            1 => then(Some(true)),
-            _ if [Alert::Failure, Alert::Browser].iter().any(|a| a.tag() == tag) => then(Some(true)),
-            _ => then(None),
+            // A button may be told a moment later.
+            toast::CLOSED => (m.then)(None),
+            0 => self.answer(&m, Some(false)),
+            1 => self.answer(&m, Some(true)),
+            // A click on the note itself opens what it is about, if there is something.
+            _ => self.answer(&m, matches!(m.telling.alert, Alert::Failure | Alert::Browser).then_some(true)),
         }
     }
 
@@ -448,47 +557,39 @@ impl Announcer {
             Event::Interval => Alert::Interval,
             Event::AlertOver => return,
         };
-        let (on, look) = (self.stage.saved.settings().borrow().has_alert(alert), self.look(alert));
-        if !on || self.is_held(alert) {
+        if !self.stage.saved.settings().borrow().has_alert(alert) || self.is_held(alert) {
             return;
         }
-        let timing = &self.stage.timing;
-        self.sounds.ring(alert, Some(timing.alert_length()));
-        let hidden = self.stage.is_hidden();
-        if look.way == Way::TickLet && !hidden {
+        // It rings now, also if its message must wait for another one.
+        self.sounds.ring(alert);
+        let own = self.setting(alert).way == Way::TickLet;
+        if own && !self.stage.is_hidden() {
             return;
         }
+        let stay = self.setting(alert).stay();
         if alert == Alert::Interval {
             let every = short_length(self.stage.saved.settings().borrow().stopwatch_every_secs);
-            let t = Telling::new(alert, [format!("Another {every} on the stopwatch"), String::new()], ["", ""]);
-            return self.show_pill_or_way(t, look.way);
+            let t = Telling::new(alert, [format!("Another {every} on the stopwatch"), String::new()], ["", ""])
+                .with_brief(Brief::new(alert, format!("Another {every}"), ""));
+            let way = Cell::new(own.then_some(Way::Pill));
+            return self.post(Message { way, wanted: true, ..Message::new(t, Rc::new(|_| {})) }, stay, None);
         }
+        let timing = &self.stage.timing;
         let length = short_length(timing.run_secs());
         // The next run begins by itself, so there is only that to prevent.
         let repeats = timing.will_repeat();
-        let t = Telling::new(alert, [format!("Time is up: {length} timer"), String::new()], ["", if repeats { "Stop timer" } else { "Start again" }])
-            .with_short("Time is up:", length);
+        let title = format!("Time is up: {length} timer");
+        let t = Telling::new(alert, [title.clone(), String::new()], ["", if repeats { "Stop timer" } else { "Start again" }])
+            .with_brief(Brief::new(alert, format!("Time is up: {length}"), ""));
         let again = Rc::new(self.me.link(move |a: &Announcer, again| {
             if again == Some(true) {
                 a.stage.timing.act(if repeats { Action::Stop } else { Action::Start });
             }
         }));
-        if look.way != Way::TickLet {
-            return self.show(t, None, None, again);
-        }
+        let missed = Some([title, format!("It ended at {}.", clock::text_at(clock::utc()))]);
         // Nobody can see TickLet, so the card says it.
-        let stays = Duration::from_secs(look.stays_secs.into());
-        self.show_card([&t.title, "", "", t.main], stays, move |answer| again(answer));
-        self.card.keep_if_missed(t.title, format!("It ended at {}.", clock::text_at(clock::utc())));
-    }
-
-    fn show_pill_or_way(&self, t: Telling, way: Way) {
-        let nothing: Answered = Rc::new(|_| {});
-        if way == Way::TickLet {
-            let stays = Duration::from_secs(self.look(t.alert).stays_secs.into());
-            return self.show_pill(t, None, stays, nothing);
-        }
-        self.show(t, None, None, nothing);
+        let way = Cell::new(own.then_some(Way::Banner));
+        self.post(Message { way, missed, wanted: true, ..Message::new(t, again) }, stay, None);
     }
 }
 
@@ -497,12 +598,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_text_for_ticklet_can_be_shortened() {
-        let t = Telling::new(Alert::Spent, ["T".into(), "D".into()], ["", ""]);
-        assert_eq!(t.in_one(), ["T", "T"]);
-        assert!(!t.asks());
-        let t = Telling { main: "OK", ..t }.with_short("Spent", "1 h".into());
-        assert_eq!(t.in_one(), ["Spent 1 h", "1 h"]);
-        assert!(t.asks());
+    fn each_app_has_a_note_of_its_own_in_windows() {
+        let t = Telling::new(Alert::Limit, ["T".into(), "D".into()], ["", ""]);
+        assert_eq!((t.tag().as_str(), t.asks()), ("limit", false));
+        let [a, b] = ["a.exe", "b.exe"].map(|n| t.clone().about(n).tag());
+        assert!(a != b && a.starts_with("limit-") && !a.contains(".exe") && a.len() < 64);
+        assert!(Telling { main: "OK", ..t }.asks());
     }
 }

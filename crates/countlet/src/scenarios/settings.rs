@@ -110,10 +110,11 @@ scenario!(quit_asks_nobody, |d| {
 
 scenario!(opening_countlet_again_shows_the_one_that_runs, |d| {
     d.news(News::OpenedAgain);
-    assert!(d.app().views.settings.borrow().is_none());
-    d.open_settings();
+    assert_eq!(d.page(), PageName::General, "from the Start menu the settings open");
+    d.app().views.open_page(PageName::Alerts);
+    d.settle();
     d.news(News::OpenedAgain);
-    assert!(d.app().views.settings.borrow().is_some());
+    assert_eq!(d.page(), PageName::Alerts, "an open window only comes to the front");
 });
 
 scenario!(launch_at_startup_goes_on_and_off, |d| {

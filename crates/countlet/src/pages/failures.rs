@@ -12,6 +12,7 @@ use crate::{
 };
 use countlet_core::{
     alerts::Alert,
+    note::Brief,
     feedback::{asks_about, Crash, Subject},
     health::{Problem, Remedy},
 };
@@ -111,7 +112,9 @@ impl Failures {
 
     fn tell_failure(&self, p: Problem) {
         let does = if p.remedy() == Remedy::Report { "Report issue" } else { "Open Settings" };
-        let t = Telling::new(Alert::Failure, [p.title().into(), p.detail().into()], ["Dismiss", does]);
+        let more = if p.remedy() == Remedy::Report { "You can report it" } else { "Open Settings to fix it" };
+        let t = Telling::new(Alert::Failure, [p.title().into(), p.detail().into()], ["Dismiss", does])
+            .with_brief(Brief::new(Alert::Failure, p.title(), more));
         self.announcer.tell(t, None, self.me.link(move |f, answer| {
             if answer == Some(true) {
                 f.remedy(p);
@@ -121,15 +124,16 @@ impl Failures {
 
     fn tell_crash(&self, c: Crash) {
         let [title, text, first, main] = CRASH_CARD;
-        let t = Telling::new(Alert::Failure, [title.into(), text.into()], [first, main]);
+        let t = Telling::new(Alert::Failure, [title.into(), text.into()], [first, main])
+            .with_brief(Brief::new(Alert::Failure, title, "You can report it"));
         // It is asked even if failures are not to be told, because nothing is sent without an answer.
-        self.announcer.show(t, None, Some(CRASH_TIME), Rc::new(self.me.link(move |f: &Failures, answer| {
+        self.announcer.ask(t, CRASH_TIME, self.me.link(move |f: &Failures, answer| {
             diag::forget_crash();
             f.help.crash.take();
             if answer == Some(true) {
                 f.report(Subject::Crash(c.clone()));
             }
-        })));
+        }));
     }
 
     fn report(&self, s: Subject) {

@@ -95,10 +95,6 @@ impl Timing {
         self.engine.borrow().will_repeat()
     }
 
-    pub fn alert_length(&self) -> Duration {
-        self.engine.borrow().alert_length()
-    }
-
     /// Whether changing the mode would end something.
     pub fn is_under_way(&self) -> bool {
         matches!(self.state(), State::Running | State::Paused)
@@ -152,8 +148,8 @@ impl Timing {
                 self.sounds.silence();
                 self.told.send(Told::Reached(e));
             }
-            Some(Event::AlertOver) => self.sounds.silence(),
-            None => {}
+            // Its sound has a time of its own.
+            Some(Event::AlertOver) | None => {}
         }
     }
 

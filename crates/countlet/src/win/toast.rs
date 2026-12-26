@@ -5,6 +5,7 @@ use super::hub::{tell, News};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
+    time::Duration,
 };
 use windows::{
     core::{implement, w, Interface, Result, BOOL, GUID, HSTRING, PCWSTR},
@@ -26,9 +27,6 @@ const APP: &str = "RushilDharwal.CountLet";
 const ENTRY: PCWSTR = w!("Software\\Classes\\AppUserModelId\\RushilDharwal.CountLet");
 /// Windows tells this class which button was chosen. Also in installer/countlet.iss.
 const CLICKS: GUID = GUID::from_u128(0x6d2f1a54_93c7_4e0a_b1d8_5c7e2f90a3b6);
-/// So long a note stays in the notification centre. The tick of its clock is 100 nanoseconds.
-const HOURS: i64 = 12;
-const HOUR_TICKS: i64 = 36_000_000_000;
 pub const CLOSED: u8 = 3;
 /// From 1601 to 1970, in milliseconds.
 const EPOCH: i64 = 11_644_473_600_000;
@@ -55,6 +53,8 @@ pub struct Note<'a> {
     pub buttons: [&'a str; 2],
     /// It only goes to the notification centre.
     pub silent: bool,
+    /// So long it stays there.
+    pub lasts: Duration,
 }
 
 /// Whether the installer has introduced CountLet to Windows.
@@ -103,6 +103,8 @@ fn xml(n: &Note) -> String {
 pub fn show(n: &Note) -> Result<()> {
     pretend!(|d| {
         d.notes.borrow_mut().iter_mut().for_each(|all| all.push(n.title.into()));
+        d.popped.set(d.popped.get() + u32::from(!n.silent));
+        d.note_tags.borrow_mut().push(n.tag.into());
         Ok(())
     });
     listen()?;
@@ -111,7 +113,8 @@ pub fn show(n: &Note) -> Result<()> {
     let toast = ToastNotification::CreateToastNotification(&page)?;
     toast.SetTag(&HSTRING::from(n.tag))?;
     toast.SetSuppressPopup(n.silent)?;
-    let end = DateTime { universal_time: (super::clock::utc() + EPOCH) * 10_000 + HOURS * HOUR_TICKS };
+    // The tick of its clock is 100 nanoseconds.
+    let end = DateTime { universal_time: (super::clock::utc() + n.lasts.as_millis() as i64 + EPOCH) * 10_000 };
     toast.SetExpirationTime(&PropertyValue::CreateDateTime(end)?.cast::<IReference<DateTime>>()?)?;
     let tag = n.tag.to_owned();
     // It leaves the screen by itself, or the user closes it. Only the second is an answer.
@@ -129,7 +132,7 @@ pub fn show(n: &Note) -> Result<()> {
 /// Takes back the note with this tag, wherever it is.
 pub fn take_back(tag: &str) {
     pretend!(|d| {
-        let _ = d;
+        d.note_tags.borrow_mut().retain(|t| t != tag);
     });
     if let Some(toast) = SHOWN.with_borrow_mut(|all| all.remove(tag)) {
         let _ = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(APP)).and_then(|n| n.Hide(&toast));
@@ -206,7 +209,7 @@ mod tests {
 
     #[test]
     fn names_cannot_change_the_note() {
-        let n = Note { tag: "limit", title: "A & B", text: "\"<x>'\u{7}", buttons: ["", "OK"], silent: false };
+        let n = Note { tag: "limit", title: "A & B", text: "\"<x>'\u{7}", buttons: ["", "OK"], silent: false, lasts: Duration::ZERO };
         let x = xml(&n);
         assert!(x.contains("<text>A &amp; B</text><text>&quot;&lt;x&gt;&apos;</text>"), "{x}");
         assert!(x.contains("<actions><action content=\"OK\" arguments=\"limit:1\"/></actions>"), "{x}");

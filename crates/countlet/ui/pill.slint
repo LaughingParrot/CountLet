@@ -1,55 +1,36 @@
 import { Theme } from "theme.slint";
-import { Icon } from "controls.slint";
+import { NoteFace, NoteText } from "note.slint";
 
-// A short message as a small pill, near the top of the app in front. It can be dragged, stays as long as the mouse is
-// on it, and leaves by itself.
+// A short message as a small pill, near the top of the app in front. It can be dragged.
 export component PillWindow inherits Window {
-    // Such as "Spent" and "20 min". The first may be missing.
-    in property <string> word;
-    in property <string> text;
+    in property <NoteText> note;
     in property <bool> dark <=> Theme.dark;
     in property <bool> shown;
     // The user wants no movement.
     in property <bool> still;
+    // Its buttons are there, below the text or above it.
+    in property <bool> open;
+    in property <bool> up;
     callback pressed();
     callback dragged();
     callback released();
     callback hovered(bool);
+    callback answered(int);
 
     title: "CountLet reminder";
     no-frame: true;
     always-on-top: true;
     background: transparent;
     default-font-family: Theme.font;
-    out property <length> full-width: row.preferred-width;
+    out property <bool> held: touch.has-hover;
+    out property <bool> spread: face.spread;
+    out property <length> buttons-height: face.buttons-height;
+    out property <length> full-width: face.full-width;
+    out property <length> full-height: face.full-height;
     width: full-width;
-    height: 32px;
+    height: full-height;
 
-    Rectangle {
-        property <length> wide: shown || still ? root.full-width : 32px;
-        animate wide { duration: still ? 0ms : 260ms; easing: ease-in-out; }
-        width: wide;
-        height: 32px;
-        opacity: shown ? 1 : 0;
-        animate opacity { duration: shown ? 160ms : 260ms; easing: ease-in-out; }
-        border-radius: 16px;
-        background: Theme.body;
-        border-width: 1px;
-        border-color: Theme.edge;
-        clip: true;
-        row := HorizontalLayout {
-            x: 0px;
-            width: self.preferred-width;
-            height: 32px;
-            padding-left: 11px;
-            padding-right: 14px;
-            spacing: 6px;
-            Icon { width: 14px; text: "\u{E916}"; font-size: 13px; color: Theme.green; }
-            if word != "": Text { text: word; font-size: 12.5px; color: Theme.mute; vertical-alignment: center; }
-            Text { text: root.text; font-size: 12.5px; font-weight: 600; color: Theme.ink; vertical-alignment: center; }
-        }
-    }
-    TouchArea {
+    touch := TouchArea {
         changed has-hover => { hovered(self.has-hover); }
         moved => { dragged(); }
         pointer-event(e) => {
@@ -58,33 +39,63 @@ export component PillWindow inherits Window {
                 if (e.kind == PointerEventKind.up) { released(); }
             }
         }
+        Rectangle {
+            property <length> wide: shown || still ? root.full-width : 32px;
+            animate wide { duration: still ? 0ms : 260ms; easing: ease-in-out; }
+            width: wide;
+            height: root.full-height;
+            opacity: shown ? 1 : 0;
+            animate opacity { duration: shown ? 160ms : 260ms; easing: ease-in-out; }
+            border-radius: min(16px, self.height / 2);
+            background: Theme.body;
+            border-width: 1px;
+            border-color: Theme.edge;
+            clip: true;
+            face := NoteFace {
+                x: 0px;
+                y: 0px;
+                note: root.note;
+                head: root.note.more == "" ? 32px : 46px;
+                open: root.open;
+                up: root.up;
+                answered(i) => { root.answered(i); }
+            }
+        }
     }
 }
 
-// How TickLet says something: it grows to a side, the text takes the place of the time, or a flap comes out of it.
+// How TickLet says something: it grows to a side, a time takes the place of its own, or another line comes out of it.
 export enum TailForm { right, left, inside, flap }
 
 // Lies below TickLet, in the place of the time above it, so TickLet itself changes in nothing.
 export component TailWindow inherits Window {
-    in property <string> text;
+    in property <NoteText> note;
+    // Only for `inside`.
+    in property <string> time;
     in property <TailForm> form;
     in property <bool> dark <=> Theme.dark;
     in property <bool> shown;
     in property <bool> still;
-    // The size of TickLet, 1 when it floats, and its width.
+    // The size of TickLet, 1 when it floats as usual, and its width.
     in property <float> size: 1;
     in property <length> body;
+    // It sits in a bar, where there is room for one line only.
+    in property <bool> snapped;
+    in property <bool> open;
+    in property <bool> up;
     callback clicked();
     callback asked();
-    // The mouse has come to it.
-    callback touched();
+    callback hovered(bool);
+    callback answered(int);
 
     property <bool> flap: form == TailForm.flap;
     property <bool> inside: form == TailForm.inside;
-    // Nearly as large as the digits. In a low bar TickLet is small, but the text stays easy to read.
-    out property <length> letters: flap ? 14px : max(18px * size, 14px);
-    // What the text needs in this form.
-    out property <length> needed: measure.preferred-width + (flap ? 28px : inside ? max(14px * size, 10px) : max(26px * size, 20px));
+    out property <bool> held: touch.has-hover;
+    out property <bool> spread: !inside && face.spread;
+    out property <length> buttons-height: face.buttons-height;
+    out property <length> letters: max(18px * size, 14px);
+    // What the message needs in this form.
+    out property <length> needed: inside ? measure.preferred-width + max(14px * size, 10px) : face.full-width;
     property <length> start: flap ? 0px : body;
     property <length> grown: inside ? 0px : needed;
 
@@ -92,12 +103,6 @@ export component TailWindow inherits Window {
     in-out property <float> glow: 0;
     animate glow { duration: still ? 0ms : glow-time; easing: ease-in-out; }
     property <duration> glow-time: 350ms;
-    property <length> reach: max(1px, letters / 14);
-    property <[{x: float, y: float, strength: float}]> halo: [
-        { x: 2, y: 0, strength: 0.10 }, { x: -2, y: 0, strength: 0.10 }, { x: 0, y: 2, strength: 0.10 }, { x: 0, y: -2, strength: 0.10 },
-        { x: 1.4, y: 1.4, strength: 0.10 }, { x: -1.4, y: 1.4, strength: 0.10 }, { x: 1.4, y: -1.4, strength: 0.10 }, { x: -1.4, y: -1.4, strength: 0.10 },
-        { x: 1, y: 0, strength: 0.16 }, { x: -1, y: 0, strength: 0.16 }, { x: 0, y: 1, strength: 0.16 }, { x: 0, y: -1, strength: 0.16 },
-    ];
     changed shown => {
         glow-time = shown ? 350ms : 150ms;
         glow = shown ? 1 : 0;
@@ -114,45 +119,50 @@ export component TailWindow inherits Window {
     background: transparent;
     default-font-family: Theme.font;
     width: start + grown;
-    out property <length> high: flap ? 30px : 44px * size;
+    out property <length> high: inside ? 44px * size : face.full-height;
     height: high;
 
-    measure := Text { visible: false; text: root.text; font-size: letters; font-weight: 600; }
+    measure := Text { visible: false; text: root.time; font-size: letters; font-weight: 600; }
 
-    Rectangle {
-        property <length> wide: start + (shown || flap ? grown : 0px);
-        animate wide { duration: still ? 0ms : 280ms; easing: ease-in-out; }
-        x: form == TailForm.left ? parent.width - wide : 0px;
-        width: wide;
-        opacity: shown || !(flap || inside) ? 1 : 0;
-        animate opacity { duration: still ? 0ms : 200ms; easing: ease-in-out; }
-        border-radius: self.height / 2;
-        background: Theme.body;
-        border-width: 1px;
-        border-color: Theme.edge;
-        clip: true;
-        // The text comes in with a soft glow, which fades and leaves it calm.
-        for by in glow > 0 ? halo : []: Text {
-            x: words.x + by.x * reach;
-            y: words.y + by.y * reach;
-            text: words.text;
-            font-size: letters;
-            font-weight: 600;
-            color: Theme.green.with-alpha(by.strength * glow);
-        }
-        words := Text {
-            x: flap || inside ? (parent.width - self.width) / 2 : form == TailForm.left ? max(15px * size, 11px) : body + max(9px * size, 7px);
-            text: root.text;
-            font-size: letters;
-            font-weight: 600;
-            color: Theme.ink.mix(Theme.mute, glow);
-            opacity: shown ? 1 : 0;
-            animate opacity { duration: 200ms; }
-        }
-    }
-    TouchArea {
+    touch := TouchArea {
         clicked => { root.clicked(); }
-        changed has-hover => { if (self.has-hover) { touched(); } }
+        changed has-hover => { hovered(self.has-hover); }
         pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) { asked(); } }
+        Rectangle {
+            property <length> wide: start + (shown || flap ? grown : 0px);
+            animate wide { duration: still ? 0ms : 280ms; easing: ease-in-out; }
+            x: form == TailForm.left ? parent.width - wide : 0px;
+            width: wide;
+            opacity: shown || !(flap || inside) ? 1 : 0;
+            animate opacity { duration: still ? 0ms : 200ms; easing: ease-in-out; }
+            border-radius: flap ? min(16px, self.height / 2) : 22px * size;
+            background: Theme.body;
+            border-width: 1px;
+            border-color: Theme.edge;
+            clip: true;
+            if inside: Text {
+                text: root.time;
+                font-size: letters;
+                font-weight: 600;
+                color: Theme.ink.mix(Theme.green, 1 - glow);
+                opacity: shown ? 1 : 0;
+                animate opacity { duration: 200ms; }
+            }
+            face := NoteFace {
+                visible: !inside;
+                x: form == TailForm.right ? body : 0px;
+                y: 0px;
+                note: root.note;
+                head: flap ? (root.note.more == "" ? 32px : 46px) : 44px * size;
+                in-line: snapped && !flap;
+                zoom: snapped || flap ? 1 : clamp(size, 0.85, 1.6);
+                open: root.open;
+                up: root.up;
+                glow: root.glow;
+                opacity: shown ? 1 : 0;
+                animate opacity { duration: 200ms; }
+                answered(i) => { root.answered(i); }
+            }
+        }
     }
 }

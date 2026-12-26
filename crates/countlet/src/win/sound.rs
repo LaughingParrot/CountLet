@@ -18,6 +18,9 @@ thread_local! {
     static PLAYING: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
 
+/// The sound card is a little behind.
+const AFTER: Duration = Duration::from_millis(300);
+
 fn folder() -> PathBuf {
     PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into())).join("Media")
 }
@@ -87,15 +90,17 @@ pub fn play(sound: &str, own: &Path, long: Long, volume: u8) -> Duration {
         return Duration::ZERO;
     }
     let wave = wave_of(sound, own).at_volume(volume);
-    let wave = match long {
-        Long::Once(most) => wave.up_to(most),
-        Long::Repeated(time) => wave.repeated(time),
+    // Windows itself plays it again, so that a long time needs no long memory.
+    let (wave, time, again) = match long {
+        Long::Once(most) => (wave.up_to(most), None, SND_FLAGS(0)),
+        Long::Repeated(time) if wave.length() < time => (wave, Some(time), SND_LOOP),
+        Long::Repeated(time) => (wave.up_to(time), None, SND_FLAGS(0)),
     };
-    let time = wave.length();
+    let time = time.unwrap_or_else(|| wave.length() + AFTER);
     stop();
     let started = PLAYING.with_borrow_mut(|p| {
         *p = wave.to_file();
-        unsafe { PlaySoundW(PCWSTR(p.as_ptr().cast()), None, SND_ASYNC | SND_MEMORY | SND_NODEFAULT) }.as_bool()
+        unsafe { PlaySoundW(PCWSTR(p.as_ptr().cast()), None, SND_ASYNC | SND_MEMORY | SND_NODEFAULT | again) }.as_bool()
     });
     if started {
         diag::works(Problem::SoundPlay);
@@ -103,7 +108,7 @@ pub fn play(sound: &str, own: &Path, long: Long, volume: u8) -> Duration {
         diag::failed(Problem::SoundPlay, unsafe { GetLastError() }.0);
     }
     // Also gives the memory back.
-    STOP.with(|t| t.start(slint::TimerMode::SingleShot, time + Duration::from_millis(300), stop));
+    STOP.with(|t| t.start(slint::TimerMode::SingleShot, time, stop));
     time
 }
 

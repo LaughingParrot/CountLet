@@ -227,7 +227,7 @@ impl Settings {
         s.alert_secs = s.alert_secs.clamp(1, MAX_ALERT_SECS);
         s.position = s.position.map(|(x, y)| (x.clamp(-MAX_PLACE, MAX_PLACE), y.clamp(-MAX_PLACE, MAX_PLACE)));
         s.size = s.size.clamp(*Self::SIZES.start(), *Self::SIZES.end());
-        s.alerts.repair();
+        s.alerts.repair(s.alert_secs);
         s.repair_shortcuts();
         s.snap.repair();
         s.away.repair();

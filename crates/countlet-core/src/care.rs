@@ -6,6 +6,7 @@ use crate::{
     browser::is_within,
     call::CallNotice,
     nights::Schedule,
+    note::Brief,
     settings::{HealthSettings, Limit},
     status::clock_text,
 };
@@ -545,12 +546,18 @@ impl Notice {
         }
     }
 
-    /// For a small pill.
-    pub fn short(&self, secs_of_day: u32) -> String {
+    /// For TickLet and the small pill.
+    pub fn brief(&self, secs_of_day: u32) -> Brief {
+        let of = |line: String, more: String| Brief::new(self.alert(), line, more);
+        let short = |ms: i64| spent_text((ms / MINUTE).max(1) * 60);
         match self {
-            Notice::Limit { title, .. } => format!("Time limit: {title}"),
-            Notice::Break { .. } => "Time for a break?".into(),
-            _ => self.texts(secs_of_day)[0].clone(),
+            Notice::Limit { title, spent, .. } => of("Time limit reached".into(), format!("{} today · {title}", short(*spent))),
+            Notice::Break { used } => of("Time for a break?".into(), format!("{} at the computer", short(*used))),
+            Notice::BedtimeSoon { bed } => of(format!("Bedtime at {}", minute_text(*bed)), "Time to finish up".into()).good(),
+            Notice::Bedtime { wake, late: false, .. } => of("It is your bedtime".into(), format!("Wake up at {}", minute_text(*wake))),
+            Notice::Bedtime { bed, late: true, .. } => {
+                of(format!("It is {}", clock_text(secs_of_day.into())), format!("Your bedtime was {}", minute_text(*bed)))
+            }
         }
     }
 

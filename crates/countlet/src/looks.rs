@@ -196,3 +196,40 @@ fn minimal_has_no_fill() {
     l.pass(LONG);
     assert!(with == l.picture());
 }
+
+/// The mouse is on the whole message, also where one of its buttons is, and a button is no drag.
+#[test]
+fn a_message_knows_the_mouse_on_its_buttons() {
+    use slint::{platform::PointerEventButton, LogicalPosition};
+    let paper = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Still(paper.clone(), Rc::new(Cell::new(LONG))))).unwrap();
+    let p = crate::PillWindow::new().unwrap();
+    let (line, first, second) = ("Time for a break?".into(), "In 10 minutes".into(), "Start break".into());
+    p.set_note(crate::NoteText { line, more: "50 min".into(), first, second, ..Default::default() });
+    p.set_still(true);
+    p.set_shown(true);
+    p.show().unwrap();
+    let count = Rc::new(Cell::new((0, 0, -1)));
+    let c = count.clone();
+    p.on_pressed(move || c.set((c.get().0 + 1, c.get().1, c.get().2)));
+    let c = count.clone();
+    p.on_released(move || c.set((c.get().0, c.get().1 + 1, c.get().2)));
+    let c = count.clone();
+    p.on_answered(move |i| c.set((c.get().0, c.get().1, i)));
+    p.set_open(true);
+    paper.set_size(PhysicalSize::new(p.get_full_width() as u32, p.get_full_height() as u32));
+    let click = |x: f32, y: f32| {
+        let (position, button) = (LogicalPosition::new(x, y), PointerEventButton::Left);
+        paper.dispatch_event(WindowEvent::PointerMoved { position });
+        slint::platform::update_timers_and_animations();
+        assert!(p.get_held(), "{x} {y}");
+        paper.dispatch_event(WindowEvent::PointerPressed { position, button });
+        paper.dispatch_event(WindowEvent::PointerReleased { position, button });
+    };
+    click(40.0, 60.0);
+    assert_eq!(count.get(), (0, 0, 0));
+    click(p.get_full_width() - 40.0, 60.0);
+    assert_eq!(count.get(), (0, 0, 1));
+    click(60.0, 20.0);
+    assert_eq!(count.get(), (1, 1, 1));
+}

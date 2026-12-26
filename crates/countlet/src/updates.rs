@@ -14,6 +14,7 @@ use crate::{
 use countlet_core::{
     log::Deed,
     alerts::Alert,
+    note::Brief,
     engine::State,
     update::{page, Release, Version},
 };
@@ -221,11 +222,12 @@ impl Updates {
     fn ask(&self) {
         self.asked.set(true);
         let texts = ["Look for updates?", "CountLet can ask GitHub for a new version once a day. Nothing about you is sent."];
-        let t = Telling::new(Alert::Update, texts.map(Into::into), ["No, thanks", "Yes"]);
-        self.announcer.show(t, None, Some(QUESTION), Rc::new(self.me.link(|u: &Updates, answer| match answer {
+        let t = Telling::new(Alert::Update, texts.map(Into::into), ["No, thanks", "Yes"])
+            .with_brief(Brief::new(Alert::Update, "Look for updates?", "Once a day, from GitHub"));
+        self.announcer.ask(t, QUESTION, self.me.link(|u: &Updates, answer| match answer {
             Some(yes) => u.set_look(yes),
             None => u.saved.set(|s| s.updates.asked = true),
-        })));
+        }));
     }
 
     fn look(&self, by_user: bool) {
@@ -314,7 +316,8 @@ impl Updates {
         self.saved.set(|s| s.updates.told = Some(v.to_string()));
         let does = if update::is_installed() { "Install" } else { "Open website" };
         let texts = [format!("CountLet {v} is available"), "You can also install it later on the General page.".into()];
-        let t = Telling::new(Alert::Update, texts, ["Later", does]);
+        let t = Telling::new(Alert::Update, texts, ["Later", does])
+            .with_brief(Brief::new(Alert::Update, format!("CountLet {v}"), "Ready to install"));
         self.announcer.tell(t, None, self.me.link(move |u, answer| {
             if answer == Some(true) {
                 u.press();
@@ -342,11 +345,13 @@ impl Updates {
 
     fn tell_failure(&self, v: Version) {
         let texts = [format!("CountLet {v} couldn't be installed"), "You can download it from the website.".into()];
-        self.tell_with_page(texts, "Open website", v);
+        let brief = Brief::new(Alert::Update, format!("CountLet {v}"), "Couldn't be installed");
+        self.tell_with_page(texts, brief, "Open website", v);
     }
 
-    fn tell_with_page(&self, texts: [String; 2], does: &'static str, v: Version) {
-        let t = Telling::new(Alert::Update, texts, ["Close", does]);
+    fn tell_with_page(&self, texts: [String; 2], brief: Brief, does: &'static str, v: Version) {
+        let t = Telling::new(Alert::Update, texts, ["Close", does])
+            .with_brief(brief);
         self.announcer.tell(t, None, self.me.link(move |u, answer| {
             if answer == Some(true) {
                 u.open_page(v);
@@ -363,7 +368,8 @@ impl Updates {
             self.saved.set(|s| s.updates.skip = Some(text));
             self.tell_failure(v);
         } else {
-            self.tell_with_page([format!("CountLet is now version {v}"), "The update is installed.".into()], "What's new", v);
+            let texts = [format!("CountLet is now version {v}"), "The update is installed.".into()];
+            self.tell_with_page(texts, Brief::new(Alert::Update, format!("CountLet {v}"), "The update is installed"), "What's new", v);
         }
     }
 }

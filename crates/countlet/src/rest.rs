@@ -19,6 +19,7 @@ use countlet_core::{
     call::CallNotice,
     care::Reply,
     format::plain,
+    note::Brief,
     status::{length_text, short_length},
 };
 use slint::{Timer, TimerMode};
@@ -107,7 +108,7 @@ impl Rest {
     }
 
     /// Tells that a break is about to begin by itself. Without an answer it does.
-    pub fn begin_soon(&self, why: &str) {
+    pub fn begin_soon(&self, why: &str, short: &str) {
         if self.is_on() || self.soon.running() {
             return;
         }
@@ -117,7 +118,6 @@ impl Rest {
         // So long the user can still say no.
         let secs = u32::from(self.stage.saved.settings().borrow().health.rest_notice_secs);
         let notice = Duration::from_secs(secs.into());
-        self.announcer.ring(Alert::Break);
         self.soon.start(TimerMode::SingleShot, notice, self.me.call(|r| {
             r.announcer.take_back(Alert::Break);
             r.begin();
@@ -125,9 +125,9 @@ impl Rest {
         let title = format!("Your break starts in {}", length_text(secs));
         // It appears where the user wants break reminders, as long as the countdown runs.
         let t = Telling::new(Alert::Break, [title, why.into()], ["Not now", "Start now"])
-            .with_short("", format!("Break in {}", short_length(secs)));
+            .with_brief(Brief::new(Alert::Break, format!("Break in {}", short_length(secs)), short));
         let may_vanish = self.announcer.is_for_windows(Alert::Break);
-        self.announcer.show(t, None, Some(notice), Rc::new(self.me.link(move |r: &Rest, answer: Option<bool>| {
+        self.announcer.count_down(t, notice, self.me.link(move |r: &Rest, answer: Option<bool>| {
             if !r.soon.running() || (may_vanish && answer.is_none()) {
                 return;
             }
@@ -137,7 +137,7 @@ impl Rest {
                 Some(true) => r.begin(),
                 _ => r.tracking.reply(Reply::BreakLater(NOT_NOW)),
             }
-        })));
+        }));
     }
 
     /// A call has begun. What covers the screens goes at once, and what is about to does not come.

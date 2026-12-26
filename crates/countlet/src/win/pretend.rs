@@ -96,6 +96,9 @@ pub struct Desktop {
     pub notes: RefCell<Option<Vec<String>>>,
     /// The user has turned the notes of CountLet off in Windows.
     pub notes_blocked: Cell<bool>,
+    /// How many of them popped up, and the names of those that are still there.
+    pub popped: Cell<u32>,
+    pub note_tags: RefCell<Vec<String>>,
     /// How often the screen was looked at for a quiet place.
     pub sought: Cell<u32>,
     /// This copy was put here by the installer.
@@ -173,6 +176,8 @@ impl Desktop {
             taskbar: RefCell::default(),
             notes: RefCell::default(),
             notes_blocked: Cell::default(),
+            popped: Cell::default(),
+            note_tags: RefCell::default(),
             sought: Cell::default(),
             installed: Cell::default(),
             release: RefCell::default(),

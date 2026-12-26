@@ -341,14 +341,7 @@ impl App {
             News::TrayRightClick => self.dialogs.open_menu(),
             News::TrayPointed => self.tray.pointed.send(()),
             News::Overdue => self.timing.refresh(),
-            News::OpenedAgain => match self.views.settings_in_view() {
-                Some(h) => window::focus(h),
-                None if self.stage.is_off() => self.dialogs.open_settings(),
-                None => {
-                    self.away.show_for_a_moment();
-                    self.stage.body.ui.invoke_nudge();
-                }
-            },
+            News::OpenedAgain => self.dialogs.open_settings(),
             News::Key(k) => self.shortcuts_page.key_pressed(k),
             News::KeysLost => self.shortcuts_page.stop(),
             News::Release(r) => self.updates.take_release(r),
@@ -383,7 +376,7 @@ impl App {
 
     #[cfg(test)]
     pub fn ring(&self, a: countlet_core::alerts::Alert) {
-        self.sounds.ring(a, None);
+        self.sounds.ring(a);
     }
 
     /// Nothing may cover a call or be heard in it.

@@ -202,13 +202,13 @@ export component EditAlert inherits Rectangle {
         done => { Live.close-alert(); }
         Sheet {
             width: min(root.width - 40px, 640px);
-            height: min(root.height - 24px, 524px);
+            height: min(root.height - 24px, 616px);
             body := Flickable {
                 x: 26px;
                 y: 0px;
                 width: parent.width - 52px;
                 height: parent.height - 62px;
-                content-height: 462px;
+                content-height: 554px;
                 interactive: self.height < self.content-height;
                 property <length> card: (self.width - 30px) / 4;
                 property <length> chip: (self.width - 32px) / 5;
@@ -297,23 +297,56 @@ export component EditAlert inherits Rectangle {
                 Row {
                     y: 322px;
                     height: 46px;
+                    name: "";
+                    enabled: sounds;
+                    property <bool> sounds: Live.alert-sound != "None";
+                    Label { x: 0px; y: 3px; height: 20px; text: "Sound rings"; font-size: 14px; strong: true; color: sounds ? Theme.text : Theme.disabled; }
+                    Label { x: 0px; y: 22px; height: 16px; text: "It ends when you answer, not when the message leaves"; font-size: 12px; color: sounds ? Theme.text2 : Theme.disabled; }
+                    if sounds && Live.alert-rings-long: MinuteBoxes {
+                        x: how.x - self.width - 10px;
+                        y: 6px;
+                        height: 32px;
+                        enabled: true;
+                        minutes: Live.alert-ring.minutes;
+                        seconds: Live.alert-ring.seconds;
+                        typed(m, s) => { Live.type-alert-time(2, m, s); }
+                        done => { Live.end-alert-times(); }
+                    }
+                    how := DropDown { x: parent.width - self.width; y: 6px; width: 112px; enabled: sounds; choices: ["Once", "For a time"]; current: Live.alert-rings-long ? 1 : 0; chosen(i) => { Live.ring-long(i == 1); } }
+                }
+                Row {
+                    y: 368px;
+                    height: 46px;
                     enabled: windows;
                     name: "";
                     Label { x: 0px; y: 3px; height: 20px; text: "Pop up on the screen"; font-size: 14px; strong: true; color: windows ? Theme.text : Theme.disabled; }
                     Label { x: 0px; y: 22px; height: 16px; text: windows ? "Off: only listed, nothing pops up" : "Only for alerts in the notification center"; font-size: 12px; color: windows ? Theme.text2 : Theme.disabled; }
                     Toggle { x: parent.width - self.width; y: 11px; name: "Pop up on the screen"; on: Live.alert-pop-up || !windows; enabled: windows; switched(on) => { Live.set-pop-up(on); } }
                 }
-                Row {
-                    y: 368px;
+                for t[i] in [
+                    { name: "Stays at least", detail: "While another message waits", time: Live.alert-least },
+                    { name: "Stays at most", detail: "While nothing else waits", time: Live.alert-most },
+                ]: Row {
+                    y: 414px + i * 46px;
                     height: 46px;
                     name: "";
                     enabled: !windows;
-                    Label { x: 0px; y: 0px; height: 43px; text: "Stays for"; font-size: 14px; strong: true; color: windows ? Theme.disabled : Theme.text; }
+                    Label { x: 0px; y: 3px; height: 20px; text: t.name; font-size: 14px; strong: true; color: windows ? Theme.disabled : Theme.text; }
+                    Label { x: 0px; y: 22px; height: 16px; text: t.detail; font-size: 12px; color: windows ? Theme.disabled : Theme.text2; }
                     if windows: Label { x: parent.width - self.width; y: 0px; height: 43px; text: "Decided by Windows"; font-size: 13px; color: Theme.disabled; }
-                    if !windows: DropDown { x: parent.width - self.width; y: 6px; width: 122px; choices: Live.stays-choices; current: Live.alert-stays; chosen(i) => { Live.choose-stays(i); } }
+                    if !windows: MinuteBoxes {
+                        x: parent.width - self.width;
+                        y: 6px;
+                        height: 32px;
+                        enabled: true;
+                        minutes: t.time.minutes;
+                        seconds: t.time.seconds;
+                        typed(m, s) => { Live.type-alert-time(i, m, s); }
+                        done => { Live.end-alert-times(); }
+                    }
                 }
                 Row {
-                    y: 414px;
+                    y: 506px;
                     height: 46px;
                     name: "";
                     last: true;

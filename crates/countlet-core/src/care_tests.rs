@@ -670,10 +670,12 @@ fn notices_of_limits_can_be_turned_off_but_not_the_pause_screen() {
 
 #[test]
 fn every_notice_has_a_short_text() {
-    let short = |n: Notice| n.short(0);
-    assert_eq!(short(Notice::Break { used: 1 }), "Time for a break?");
-    assert_eq!(short(Notice::Limit { site: false, name: "a".into(), title: "A".into(), spent: 1 }), "Time limit: A");
-    assert_eq!(short(Notice::BedtimeSoon { bed: 1410 }), "Your bedtime is 11:30 PM");
+    let short = |n: Notice| n.brief(0).in_one();
+    assert_eq!(short(Notice::Break { used: 50 * MIN }), "Time for a break? · 50 min at the computer");
+    assert_eq!(short(Notice::Limit { site: false, name: "a".into(), title: "A".into(), spent: 80 * MIN }), "Time limit reached · 1 h 20 min today · A");
+    assert_eq!(short(Notice::BedtimeSoon { bed: 1410 }), "Bedtime at 11:30 PM · Time to finish up");
+    let bed = |late| Notice::Bedtime { bed: 1410, wake: 420, late }.brief(23 * 3600 + 59 * 60).in_one();
+    assert_eq!([bed(false), bed(true)], ["It is your bedtime · Wake up at 7:00 AM", "It is 11:59 PM · Your bedtime was 11:30 PM"]);
 }
 
 #[test]

@@ -95,15 +95,18 @@ pub enum Side {
     Left,
 }
 
-/// Which of these lengths can grow out of `shape`, and on which side, if only `room` (left and right end) is free.
-/// The longer texts come first, and each is tried to the right before the left.
-pub fn growth(shape: Rect, room: (i32, i32), lengths: &[i32]) -> Option<(usize, Side)> {
-    let (left, right) = (shape.x - room.0, room.1 - shape.x - shape.w);
-    lengths.iter().enumerate().find_map(|(i, n)| match () {
-        _ if *n <= right => Some((i, Side::Right)),
-        _ if *n <= left => Some((i, Side::Left)),
-        _ => None,
-    })
+/// What is free around TickLet, from the left to the right.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Around {
+    /// It floats on this part of the screen.
+    Open(i32, i32),
+    /// It sits in a bar.
+    Bar {
+        /// The gap it sits in, if that is known. Behind its right end there may be the buttons of the window.
+        free: Option<(i32, i32)>,
+        /// The left end of the bar, if the message may also cover what lies in it.
+        over: Option<i32>,
+    },
 }
 
 /// How TickLet says something without ever moving.
@@ -113,15 +116,32 @@ pub enum Form {
     Grown(Side),
     /// The text takes the place of the time for a moment.
     Inside,
-    /// A flap right below or above it, which needs no room in its bar.
+    /// Another line right below or above it, which needs no room in its bar.
     Flap,
 }
 
-/// The first form that fits, and which of its texts. `grown` is how far each text makes TickLet grow, `inside` how wide
-/// each is in the place of the time; the longer ones come first. The flap has room for the longest.
-pub fn form(shape: Rect, free: Option<(i32, i32)>, grown: &[i32], inside: &[i32]) -> (Form, usize) {
-    if let Some((i, side)) = free.and_then(|room| growth(shape, room, grown)) {
-        return (Form::Grown(side), i);
+/// The first form that fits. `wide` is how far the message makes TickLet grow. `inside` is how wide its texts are in
+/// the place of the time, the longer ones first; which of them it is comes second.
+pub fn form(shape: Rect, around: Around, wide: i32, inside: &[i32]) -> (Form, usize) {
+    let sides = |(from, to): (i32, i32)| (shape.x - from, to - shape.x - shape.w);
+    let grown = |left: i32, right: i32| match () {
+        _ if wide <= right => Some(Form::Grown(Side::Right)),
+        _ if wide <= left => Some(Form::Grown(Side::Left)),
+        _ => None,
+    };
+    let found = match around {
+        // There is always room on one side.
+        Around::Open(from, to) => {
+            let (left, right) = sides((from, to));
+            grown(left, right).or(Some(Form::Grown(if right >= left { Side::Right } else { Side::Left })))
+        }
+        Around::Bar { free, over } => free.and_then(|gap| {
+            let (left, right) = sides(gap);
+            grown(over.map_or(left, |start| shape.x - start), right)
+        }),
+    };
+    if let Some(f) = found {
+        return (f, 0);
     }
     let fits = inside.iter().position(|w| *w <= shape.w);
     fits.map_or((Form::Flap, 0), |i| (Form::Inside, i))
@@ -181,24 +201,37 @@ mod tests {
         assert_eq!(near(Rect::new(1800, 900, 800, 600)).moved_spot(by, PILL), (1720, 992), "never beyond the screen");
     }
 
-    #[test]
-    fn there_is_always_a_way_to_say_it() {
-        let t = Rect::new(500, 10, 100, 44);
-        assert_eq!(form(t, Some((0, 1920)), &[150, 90], &[110, 80]), (Form::Grown(Side::Right), 0));
-        assert_eq!(form(t, Some((490, 610)), &[150, 90], &[110, 80]), (Form::Inside, 1));
-        assert_eq!(form(t, None, &[150, 90], &[100]), (Form::Inside, 0));
-        assert_eq!(form(t, Some((490, 610)), &[150, 90], &[110, 101]), (Form::Flap, 0));
-        assert_eq!(form(t, None, &[], &[]), (Form::Flap, 0));
+    const T: Rect = Rect::new(500, 10, 100, 44);
+
+    fn bar(free: (i32, i32), over: Option<i32>) -> Around {
+        Around::Bar { free: Some(free), over }
     }
 
     #[test]
-    fn growing_to_the_side_with_room() {
-        let t = Rect::new(500, 10, 100, 44);
-        assert_eq!(growth(t, (0, 1920), &[150, 90]), Some((0, Side::Right)));
-        assert_eq!(growth(t, (0, 700), &[150, 90]), Some((0, Side::Left)));
-        assert_eq!(growth(t, (400, 700), &[150, 90]), Some((1, Side::Right)));
-        assert_eq!(growth(t, (400, 610), &[150, 90]), Some((1, Side::Left)));
-        assert_eq!(growth(t, (450, 640), &[150, 90]), None);
-        assert_eq!(growth(t, (0, 1920), &[]), None);
+    fn a_floating_one_always_has_room_beside_it() {
+        let at = |x: i32| form(Rect { x, ..T }, Around::Open(0, 1920), 250, &[80]).0;
+        assert_eq!([at(500), at(1800), at(1570)], [Form::Grown(Side::Right), Form::Grown(Side::Left), Form::Grown(Side::Right)]);
+        assert_eq!(form(T, Around::Open(400, 710), 250, &[80]).0, Form::Grown(Side::Right), "the larger side");
+    }
+
+    #[test]
+    fn it_goes_in_line_where_the_bar_is_free() {
+        assert_eq!(form(T, bar((0, 900), None), 250, &[]).0, Form::Grown(Side::Right));
+        assert_eq!(form(T, bar((0, 610), None), 250, &[]).0, Form::Grown(Side::Left));
+    }
+
+    #[test]
+    fn a_full_bar_sends_it_to_another_line() {
+        assert_eq!(form(T, bar((400, 610), None), 250, &[]), (Form::Flap, 0));
+        assert_eq!(form(T, Around::Bar { free: None, over: None }, 250, &[110]), (Form::Flap, 0));
+        // Only a time can stand in the place of TickLet's own.
+        assert_eq!(form(T, bar((400, 610), None), 250, &[110, 80]), (Form::Inside, 1));
+    }
+
+    #[test]
+    fn expand_in_place_never_covers_the_window_buttons() {
+        // They begin at 610, and the bar at 100.
+        assert_eq!(form(T, bar((490, 610), Some(100)), 250, &[]).0, Form::Grown(Side::Left));
+        assert_eq!(form(T, bar((490, 610), Some(100)), 450, &[]).0, Form::Flap, "too long for the bar");
     }
 }

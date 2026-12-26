@@ -13,7 +13,7 @@ use crate::{
         shell,
         window,
     },
-    PillWindow,
+    NoteText, PillWindow,
 };
 use countlet_core::{
     geometry::{self, Rect},
@@ -28,23 +28,13 @@ use std::{
 };
 use windows::Win32::Foundation::HWND;
 
-/// Matches `pill.slint`.
-const HEIGHT: f32 = 32.0;
 const LEAVES: Duration = Duration::from_millis(300);
-/// After the mouse has left it.
-const LINGERS: Duration = Duration::from_millis(1200);
 const FRAME: Duration = Duration::from_millis(8);
 const DRAG_START: i32 = 4;
 /// Below the title bar of the app.
 const BELOW_TITLE: f32 = 52.0;
 const IN_FULL: f32 = 20.0;
 const MARGIN: f32 = 8.0;
-
-pub struct Words<'a> {
-    /// In a quieter colour, before the rest.
-    pub word: &'a str,
-    pub text: &'a str,
-}
 
 /// Where it belongs.
 #[derive(Clone, Copy)]
@@ -58,8 +48,11 @@ struct Shown {
     window: PillWindow,
     /// The app and what its place is measured from. Nothing if it does not belong to an app.
     home: Option<(String, Near, f32)>,
-    size: (i32, i32),
+    scale: f32,
+    area: Rect,
     spot: Cell<(i32, i32)>,
+    asks: bool,
+    leaving: Cell<bool>,
 }
 
 #[derive(Default)]
@@ -84,35 +77,38 @@ fn near(app: HWND, ticklet: Option<Rect>) -> Option<(Near, f32)> {
     Some((Near { app: frame, area, title, margin: px(MARGIN), ticklet }, scale))
 }
 
+/// In pixels, as large as it is now.
+fn size_of(p: &PillWindow, scale: f32) -> (i32, i32) {
+    ((p.get_full_width() * scale).ceil() as i32, (p.get_full_height() * scale).round() as i32)
+}
+
 impl Pill {
-    /// `clicked` runs if the user clicks it. False if there is nowhere to show it.
-    pub fn show(self: &Rc<Self>, w: Words, at: At, stays: Duration, dark: bool, clicked: impl Fn() + 'static) -> bool {
+    /// False if there is nowhere to show it. `answered` gets true for the main button, false for the other one, and
+    /// nothing for a click on a pill without any.
+    pub fn show(self: &Rc<Self>, note: NoteText, at: At, dark: bool, answered: Rc<dyn Fn(Option<bool>)>) -> bool {
         let Ok(p) = window::quietly(PillWindow::new) else { return false };
-        p.set_word(w.word.into());
-        p.set_text(w.text.into());
+        let asks = !(note.first.is_empty() && note.second.is_empty());
+        p.set_note(note);
         p.set_dark(dark);
         p.set_still(!shell::animations());
-        let wide = p.get_full_width();
-        let sized = |scale: f32| ((wide * scale).ceil() as i32, (HEIGHT * scale).round() as i32);
-        let (home, size, spot) = match at {
+        let (home, scale, area, spot) = match at {
             At::Near { app, place, ticklet } => {
                 let Some((near, scale)) = near(app, ticklet) else { return false };
                 // The app counts, not its window.
-                let (name, size) = (exe_of(app), sized(scale));
+                let (name, size) = (exe_of(app), size_of(&p, scale));
                 let moved = self.moved.borrow().get(&name).copied();
                 let px = |(x, y): (f32, f32)| ((x * scale).round() as i32, (y * scale).round() as i32);
                 let spot = moved.map_or_else(|| near.spot(place, size), |by| near.moved_spot(px(by), size));
-                (Some((name, near, scale)), size, spot)
+                (Some((name, near, scale)), scale, near.area, spot)
             }
             At::Beside(r) => {
                 let scale = screens::scale_at((r.x + r.w / 2, r.y + r.h / 2));
-                let size = sized(scale);
                 let area = geometry::nearest(r, &screens::work_areas()).unwrap_or(r);
-                let spot = geometry::message_spot(r, size, area, (6.0 * scale) as i32);
-                (None, size, (spot.x, spot.y))
+                let spot = geometry::message_spot(r, size_of(&p, scale), area, (6.0 * scale) as i32);
+                (None, scale, area, (spot.x, spot.y))
             }
         };
-        self.connect(&p, clicked);
+        self.connect(&p, asks, answered);
         let shown = popup::show(&p, spot, move |p, h| {
             // It takes clicks, but never the keyboard.
             window::make_floating(h, false);
@@ -125,15 +121,15 @@ impl Pill {
         pretend!(also |d| d.pill.replace(p.as_weak()));
         self.grip.release();
         self.follow.stop();
-        let new = Shown { window: p, home, size, spot: Cell::new(spot) };
+        self.end.stop();
+        let new = Shown { window: p, home, scale, area, spot: Cell::new(spot), asks, leaving: Cell::default() };
         if let Some(old) = self.shown.replace(Some(new)) {
             popup::close(old.window);
         }
-        self.after(stays, Self::close);
         true
     }
 
-    fn connect(self: &Rc<Self>, p: &PillWindow, clicked: impl Fn() + 'static) {
+    fn connect(self: &Rc<Self>, p: &PillWindow, asks: bool, answered: Rc<dyn Fn(Option<bool>)>) {
         let me = Rc::downgrade(self);
         let link = |f: fn(&Rc<Pill>)| {
             let me = me.clone();
@@ -145,30 +141,46 @@ impl Pill {
         };
         p.on_pressed(link(Pill::press));
         p.on_dragged(link(Pill::drag));
+        let f = answered.clone();
+        p.on_answered(move |i| f(Some(i == 1)));
         let weak = me.clone();
         p.on_released(move || {
             let Some(me) = weak.upgrade() else { return };
             me.follow.stop();
             if me.grip.release() == Some(Released::Click) {
-                me.close();
-                clicked();
+                if asks { me.open() } else { answered(None) }
             }
         });
         p.on_hovered(move |on| {
-            let Some(me) = me.upgrade() else { return };
-            if on {
-                me.end.stop();
-                // It may just be leaving.
-                me.shown.borrow().iter().for_each(|s| s.window.set_shown(true));
-            } else if !me.grip.is_moving() {
-                me.after(LINGERS, Self::close);
+            if let Some(me) = me.upgrade().filter(|_| on) {
+                me.open();
             }
         });
     }
 
+    /// The mouse is on it, so that its buttons come. The text stays where it is.
+    fn open(&self) {
+        let shown = self.shown.borrow();
+        let Some(s) = shown.as_ref().filter(|s| s.asks && !s.window.get_open()) else { return };
+        let old = s.rect();
+        s.window.set_open(true);
+        let (w, h) = size_of(&s.window, s.scale);
+        let up = old.y + h > s.area.y + s.area.h;
+        s.window.set_up(up);
+        let new = Rect::new(old.x + (old.w - w) / 2, if up { old.y + old.h - h } else { old.y }, w, h).inside(s.area);
+        s.spot.set((new.x, new.y));
+        if let Some(h) = window::handle(s.window.window()) {
+            window::move_to(h, new.x, new.y);
+        }
+    }
+
+    /// The mouse is on it, or drags it.
+    pub fn is_held(&self) -> bool {
+        self.shown.borrow().as_ref().is_some_and(|s| !s.leaving.get() && (s.window.get_held() || self.grip.is_pressed()))
+    }
+
     fn press(self: &Rc<Self>) {
         let Some(r) = self.shown.borrow().as_ref().map(Shown::rect) else { return };
-        self.end.stop();
         self.grip.press(input::cursor(), r);
         let me = Rc::downgrade(self);
         // Some moves are never reported: those that end at the same point of the moving window.
@@ -183,10 +195,7 @@ impl Pill {
         let pull = self.grip.pull(input::cursor(), input::button_held(), Instant::now(), DRAG_START);
         match pull {
             Pull::Nothing => {}
-            Pull::Lost { .. } => {
-                self.follow.stop();
-                self.after(LINGERS, Self::close);
-            }
+            Pull::Lost { .. } => self.follow.stop(),
             Pull::Moved { start, by, .. } => self.put((start.x + by.0, start.y + by.1)),
         }
     }
@@ -197,9 +206,9 @@ impl Pill {
         let Some(s) = shown.as_ref() else { return };
         let mut to = to;
         if let Some((app, near, scale)) = &s.home {
-            let by = near.moved_by(to, s.size.0);
-            to = near.moved_spot(by, s.size);
-            let (x, y) = near.moved_by(to, s.size.0);
+            let by = near.moved_by(to, s.size().0);
+            to = near.moved_spot(by, s.size());
+            let (x, y) = near.moved_by(to, s.size().0);
             self.moved.borrow_mut().insert(app.clone(), (x as f32 / scale, y as f32 / scale));
         }
         s.spot.set(to);
@@ -210,8 +219,8 @@ impl Pill {
 
     pub fn close(self: &Rc<Self>) {
         match self.shown.borrow().as_ref() {
-            Some(s) => s.window.set_shown(false),
-            None => return,
+            Some(s) if !s.leaving.replace(true) => s.window.set_shown(false),
+            _ => return,
         }
         self.after(LEAVES, |me| {
             if let Some(s) = me.shown.take() {
@@ -231,8 +240,13 @@ impl Pill {
 }
 
 impl Shown {
+    fn size(&self) -> (i32, i32) {
+        size_of(&self.window, self.scale)
+    }
+
     fn rect(&self) -> Rect {
         let (x, y) = self.spot.get();
-        Rect::new(x, y, self.size.0, self.size.1)
+        let (w, h) = self.size();
+        Rect::new(x, y, w, h)
     }
 }

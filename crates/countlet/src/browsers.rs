@@ -10,7 +10,7 @@ use crate::{
     win::program,
     PageName,
 };
-use countlet_core::{alerts::Alert, browser, log::Deed};
+use countlet_core::{alerts::Alert, browser, log::Deed, note::Brief};
 use slint::{Timer, TimerMode};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -70,7 +70,8 @@ impl BrowserWatch {
         let Some(exe) = missing.into_iter().find(|exe| program::has_window(exe)) else { return };
         let title = format!("The extension in {} has stopped", browser::title(&exe));
         let text = "Your time on websites there isn't counted. Look in Usage tracking to connect it again.".into();
-        let t = Telling::new(Alert::Browser, [title, text], ["", "Open"]);
+        let t = Telling::new(Alert::Browser, [title, text], ["", "Open"])
+            .with_brief(Brief::new(Alert::Browser, "Extension stopped", "Websites aren't counted"));
         self.announcer.tell(t, None, self.me.link(|b, answer| {
             if answer == Some(true) {
                 b.views.open_page(PageName::Tracking);

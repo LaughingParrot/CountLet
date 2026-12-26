@@ -6,6 +6,7 @@ pub mod card;
 pub mod ghost;
 pub mod grip;
 pub mod message;
+pub mod note;
 pub mod pause_screen;
 pub mod pill;
 mod popup;

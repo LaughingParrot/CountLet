@@ -39,7 +39,7 @@ impl Rect {
     }
 
     /// Moves this inside `area`. If it is too big, its top left corner stays visible.
-    fn inside(self, area: Rect) -> Rect {
+    pub fn inside(self, area: Rect) -> Rect {
         let fit = |v: i32, size: i32, start: i32, len: i32| v.min(start + len - size).max(start);
         Rect { x: fit(self.x, self.w, area.x, area.w), y: fit(self.y, self.h, area.y, area.h), ..self }
     }

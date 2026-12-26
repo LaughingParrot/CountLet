@@ -26,6 +26,8 @@ pub struct Sounds {
     /// File names of the Windows sounds with the names to show. Read when they are first needed.
     windows: RefCell<Vec<(String, String)>>,
     trying: Cell<Option<Alert>>,
+    /// The alert that was heard last.
+    rings: Cell<Option<Alert>>,
     end: Timer,
     /// The window for choosing a file is open, or its file is being read.
     choosing: Cell<Option<Alert>>,
@@ -39,6 +41,7 @@ impl Sounds {
             saved,
             windows: RefCell::default(),
             trying: Cell::default(),
+            rings: Cell::default(),
             end: Timer::default(),
             choosing: Cell::default(),
             trying_changed: Signal::default(),
@@ -93,13 +96,24 @@ impl Sounds {
         Some(sound::play(sound, &self.own(a), long, s.alerts.volume))
     }
 
-    /// The alert itself: repeated for some time, or once. In a call every alert is only seen.
-    pub fn ring(&self, a: Alert, repeat: Option<Duration>) {
+    /// The alert itself, for as long as the user has chosen. In a call every alert is only seen.
+    pub fn ring(&self, a: Alert) {
         if call::is_on() {
             return;
         }
         self.stop_trying();
-        self.play(a, repeat);
+        let long = self.saved.settings().borrow().alerts.of(a).ring();
+        if self.play(a, long).is_some() {
+            self.rings.set(Some(a));
+        }
+    }
+
+    /// The user has answered this alert. Another one goes on.
+    pub fn end(&self, a: Alert) {
+        if self.rings.get() == Some(a) {
+            self.rings.take();
+            self.end_ringing();
+        }
     }
 
     /// Lets the user hear the sound of an alert once.

@@ -191,6 +191,7 @@ export component MinuteBoxes inherits HorizontalLayout {
     in property <bool> enabled;
     callback typed(int, int);
     callback done();
+    width: 138px;
     spacing: 6px;
     property <bool> typing: m.typing || s.typing;
     changed typing => { if (!typing) { done(); } }

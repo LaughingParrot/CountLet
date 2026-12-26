@@ -3,6 +3,8 @@ import { IconKind, WidgetState } from "widget.slint";
 // The pages of the settings window.
 export enum PageName { general, alerts, shortcuts, ticklet, position, clicks, tracking, report, ai, reminders, focus, sleep, help }
 // `way` is a place in the list of ways. Without `ready`, the part of CountLet that it belongs to is off.
+export struct Minutes { minutes: int, seconds: int }
+
 export struct AlertRow { name: string, note: string, way: int, way-name: string, sound: string, on: bool, ready: bool }
 // An entry of a list with a cross.
 export struct NamedRow { name: string, note: string }
@@ -102,8 +104,11 @@ export global Live {
     in property <[string]> windows-sounds;
     in property <int> alert-windows: -1;
     in property <bool> alert-pop-up;
-    in property <[string]> stays-choices;
-    in property <int> alert-stays;
+    // How long the open alert stays while another message waits, and while none does, and how long its sound rings.
+    in property <Minutes> alert-least;
+    in property <Minutes> alert-most;
+    in property <Minutes> alert-ring;
+    in property <bool> alert-rings-long;
     in property <bool> alert-in-quiet;
     // A sound is being listened to.
     in property <bool> trying;
@@ -361,7 +366,10 @@ export global Live {
     callback own-sound();
     callback no-sound();
     callback set-pop-up(bool);
-    callback choose-stays(int);
+    // 0 the shortest time, 1 the longest, 2 the sound. Then minutes and seconds.
+    callback type-alert-time(int, int, int);
+    callback end-alert-times();
+    callback ring-long(bool);
     callback set-in-quiet(bool);
     callback try-alert();
     callback set-volume(int);

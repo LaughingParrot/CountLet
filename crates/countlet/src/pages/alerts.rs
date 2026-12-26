@@ -7,10 +7,11 @@ use crate::{
     parts::{message::Speaker, saved::Saved, sounds::Sounds, views::Views},
     signal::Me,
     tracking::Tracking,
-    AlertRow, Live,
+    AlertRow, Live, Minutes,
 };
 use countlet_core::{
-    alerts::{Alert, Alerts, Fitting, Look, Way, STAYS},
+    alerts::{Alert, Alerts, Fitting, Look, Way},
+    note::Brief,
     settings::{Settings, OWN_SOUND},
     spots::Place as PillPlace,
     tones::Tone,
@@ -33,6 +34,40 @@ pub struct AlertsPage {
     tried: Cell<Option<Alert>>,
     /// How long messages wait, as it is being typed.
     typed: Cell<Option<(i32, i32)>>,
+    /// The same for one of the times of the open alert.
+    typed_time: Cell<Option<(i32, (i32, i32))>>,
+}
+
+/// So long a sound rings first if it is not to ring only once.
+const RINGS: u16 = 10;
+
+/// The times of an alert, in the order of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Time {
+    Least,
+    Most,
+    Ring,
+}
+
+impl Time {
+    const ALL: [Time; 3] = [Time::Least, Time::Most, Time::Ring];
+
+    fn of(self, l: &Look) -> u16 {
+        match self {
+            Time::Least => l.least_secs,
+            Time::Most => l.most_secs,
+            Time::Ring => l.ring_secs,
+        }
+    }
+
+    fn set(self, l: &mut Look, secs: u16) {
+        match self {
+            Time::Least => l.set_least(secs),
+            Time::Most => l.set_most(secs),
+            // Whoever wants it once says so in another way.
+            Time::Ring => l.set_ring(secs.max(1)),
+        }
+    }
 }
 
 /// When it comes.
@@ -75,16 +110,18 @@ fn example(a: Alert, s: &Settings) -> Telling {
     };
     const MINUTE: i64 = 60_000;
     let now = crate::win::clock::secs_of_day();
-    let of = |n: Notice, buttons| Telling::new(a, n.texts(now), buttons).with_short("", n.short(now));
+    let of = |n: Notice, buttons| Telling::new(a, n.texts(now), buttons).with_brief(n.brief(now));
     let plain = |title: &str, text: &str, main| Telling::new(a, [title.into(), text.into()], ["", main]);
     match a {
-        Alert::TimeUp => plain("Time is up: 25 min timer", "", "OK").with_short("Time is up:", "25 min".into()),
-        Alert::Interval => plain("Another 5 min on the stopwatch", "", ""),
+        Alert::TimeUp => plain("Time is up: 25 min timer", "", "OK").with_brief(Brief::new(a, "Time is up: 25 min", "")),
+        Alert::Interval => plain("Another 5 min on the stopwatch", "", "").with_brief(Brief::new(a, "Another 5 min", "")),
         Alert::Break => of(Notice::Break { used: i64::from(s.health.break_mins) * MINUTE }, ["In 10 minutes", "Start break"]),
         Alert::Spent => {
             let secs = s.health.regular_secs.into();
             let title = format!("{} spent here today", countlet_core::care::in_words(secs));
-            plain(&title, "Regular reminder", "").with_short("Spent", spent_text(secs))
+            let time = spent_text(secs);
+            let brief = Brief { time: time.clone(), ..Brief::new(a, format!("Spent {time}"), "") };
+            plain(&title, "Regular reminder", "").with_brief(brief)
         }
         Alert::Limit => {
             let (name, title) = ("example.exe".into(), "an app".into());
@@ -92,15 +129,18 @@ fn example(a: Alert, s: &Settings) -> Telling {
         }
         Alert::Focus => {
             let n = FocusNotice::Away { ms: i64::from(s.focus.list().away_secs) * 1000 };
-            Telling::new(a, n.texts(), ["End target", "Back to target"]).with_short("", n.short())
+            Telling::new(a, n.texts(), ["End target", "Back to target"]).with_brief(n.brief())
         }
         Alert::Bedtime => {
             let (bed, wake) = (s.health.sleep.bed, s.health.sleep.wake);
             of(Notice::Bedtime { bed, wake, late: false }, ["Not tonight", "OK"])
         }
-        Alert::Failure => plain("This is only a test", "CountLet tells you here when something doesn't work.", "OK"),
-        Alert::Browser => plain("The extension in your browser has stopped", "This is only a test.", "OK"),
-        Alert::Update => plain("A new version is available", "This is only a test.", "OK"),
+        Alert::Failure => plain("This is only a test", "CountLet tells you here when something doesn't work.", "OK")
+            .with_brief(Brief::new(a, "Something went wrong", "This is only a test")),
+        Alert::Browser => plain("The extension in your browser has stopped", "This is only a test.", "OK")
+            .with_brief(Brief::new(a, "Extension stopped", "This is only a test")),
+        Alert::Update => plain("A new version is available", "This is only a test.", "OK")
+            .with_brief(Brief::new(a, "New version", "This is only a test")),
     }
 }
 
@@ -125,6 +165,7 @@ impl AlertsPage {
             open: Cell::default(),
             tried: Cell::default(),
             typed: Cell::default(),
+            typed_time: Cell::default(),
         });
         page.sounds.trying_changed.connect(page.me.link(|p, ()| p.show_trying()));
         page
@@ -133,8 +174,7 @@ impl AlertsPage {
     fn show_trying(&self) {
         let trying = self.sounds.is_trying();
         let ticklet = |a: Alert| {
-            let by_itself = matches!(a, Alert::TimeUp | Alert::Interval);
-            by_itself && self.saved.settings().borrow().alerts.of(a).way == Way::TickLet
+            a.is_of_ticklet() && self.saved.settings().borrow().alerts.of(a).way == Way::TickLet
         };
         let face = trying && self.tried.get().is_some_and(ticklet);
         self.views.each(|l| {
@@ -155,6 +195,7 @@ impl AlertsPage {
     }
 
     fn open(&self, i: i32) {
+        self.end_times();
         self.open.set(at(&Alert::ALL, i));
         let names = strings(self.sounds.of_windows().into_iter().map(|(_, name)| name));
         self.views.each(|l| l.set_windows_sounds(names.clone()));
@@ -162,6 +203,7 @@ impl AlertsPage {
     }
 
     fn close(&self) {
+        self.end_times();
         self.open.set(None);
         self.sounds.end_trying();
         self.views.fill();
@@ -193,6 +235,15 @@ impl AlertsPage {
         self.saved.set(|s| s.alerts.keep_secs = secs as u16);
     }
 
+    /// A time of the open alert was typed, and its boxes were left.
+    fn end_times(&self) {
+        let Some((i, (m, s))) = self.typed_time.take() else { return };
+        let secs = typed_secs((0, m, s)).min(u16::MAX.into()) as u16;
+        if let Some(t) = at(&Time::ALL, i) {
+            self.change(|l| t.set(l, secs));
+        }
+    }
+
     fn hear(&self, a: Alert) {
         self.tried.set(Some(a));
         self.sounds.try_out(a);
@@ -222,9 +273,9 @@ impl AlertsPage {
     fn choose_way(&self, way: Way) {
         let Some(a) = self.open.get() else { return };
         self.change(|l| l.way = way);
-        let by_itself = matches!(a, Alert::TimeUp | Alert::Interval) && way == Way::TickLet;
+        let by_itself = a.is_of_ticklet() && way == Way::TickLet;
         if !by_itself && !self.announcer.is_live(a) {
-            self.announcer.show(self.example(a), None, None, Rc::new(|_| {}));
+            self.announcer.show_example(self.example(a), None);
         }
     }
 
@@ -232,7 +283,7 @@ impl AlertsPage {
     fn choose_for_all(&self, way: Way, change: impl FnOnce(&mut Alerts)) {
         self.saved.set(|s| change(&mut s.alerts));
         if !Alert::ALL.iter().any(|a| self.announcer.is_live(*a)) {
-            self.announcer.sample(self.example(Alert::Spent), way);
+            self.announcer.show_example(self.example(Alert::Spent), Some(way));
         }
     }
 
@@ -241,10 +292,10 @@ impl AlertsPage {
         let Some(a) = self.open.get() else { return };
         self.hear(a);
         let way = self.saved.settings().borrow().alerts.of(a).way;
-        let by_itself = matches!(a, Alert::TimeUp | Alert::Interval) && way == Way::TickLet;
+        let by_itself = a.is_of_ticklet() && way == Way::TickLet;
         // The TickLet above the page shows that itself.
         if !by_itself {
-            self.announcer.show(self.example(a), None, None, Rc::new(|_| {}));
+            self.announcer.show_example(self.example(a), None);
         }
     }
 }
@@ -253,7 +304,6 @@ impl Page for AlertsPage {
     fn connect(&self, l: &Live<'_>) {
         l.set_alerts(self.rows.clone().into());
         l.set_tones(strings(Tone::ALL.map(|t| t.name().into())));
-        l.set_stays_choices(strings(STAYS.map(|s| format!("{s} seconds"))));
         l.set_fittings(strings(Fitting::ALL.map(|f| f.name().into())));
         l.set_pill_places(strings(PillPlace::ALL.map(|p| p.name().into())));
         let f = self.me.link(|p, (i, on)| p.turn(i, on));
@@ -283,11 +333,17 @@ impl Page for AlertsPage {
             }
         }));
         l.on_set_pop_up(self.me.link(|p, on| p.change(|l| l.pop_up = on)));
-        l.on_choose_stays(self.me.link(|p, i| {
-            if let Some(secs) = at(&STAYS, i) {
-                p.change(|l| l.stays_secs = secs);
+        let f = self.me.link(|p, (i, time)| {
+            // Another field was left without a word.
+            if p.typed_time.get().is_some_and(|(before, _)| before != i) {
+                p.end_times();
             }
-        }));
+            p.typed_time.set(at(&Time::ALL, i).map(|_| (i, time)));
+            p.views.fill();
+        });
+        l.on_type_alert_time(move |i, m, s| f((i, (m, s))));
+        l.on_end_alert_times(self.me.call(AlertsPage::end_times));
+        l.on_ring_long(self.me.link(|p, on| p.change(|l| l.set_ring(if on { RINGS } else { 0 }))));
         l.on_set_in_quiet(self.me.link(|p, on| {
             p.change(|l| l.in_quiet = on);
             p.tracking.sync();
@@ -346,7 +402,16 @@ impl Page for AlertsPage {
             let of_windows = self.sounds.of_windows();
             l.set_alert_windows(place(of_windows.iter().position(|(file, _)| Some(file) == look.sound.as_ref())));
             l.set_alert_pop_up(look.pop_up);
-            l.set_alert_stays(place(STAYS.iter().position(|s| *s == look.stays_secs)));
+            l.set_alert_rings_long(look.ring_secs > 0);
+            let typed = self.typed_time.get();
+            let shown = |t: Time| {
+                let (_, m, s) = boxes(t.of(look).into());
+                let (minutes, seconds) = typed.filter(|(i, _)| at(&Time::ALL, *i) == Some(t)).map_or((m, s), |(_, t)| t);
+                Minutes { minutes, seconds }
+            };
+            l.set_alert_least(shown(Time::Least));
+            l.set_alert_most(shown(Time::Most));
+            l.set_alert_ring(shown(Time::Ring));
             l.set_alert_in_quiet(look.in_quiet);
             l.set_alert(Alert::ALL.iter().position(|o| *o == a).unwrap_or(0) as i32);
         });
@@ -354,6 +419,7 @@ impl Page for AlertsPage {
 
     fn leave(&self, at: Place) {
         self.end_keep();
+        self.end_times();
         if at == Place::Settings {
             self.open.set(None);
             self.sounds.end_trying();

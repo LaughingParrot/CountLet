@@ -15,7 +15,7 @@ use crate::{
         figures::{Figures, Reach},
         store::{KnownApp, Rows},
     },
-    AppEntry, CardWindow, AroundWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, InboxWindow, Told, DataRow, IconKind, LimitRow, Live, PageName, PageWord, PanelWindow, PillWindow, PrivateRow, RestWindow,
+    AppEntry, CardWindow, AroundWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, InboxWindow, Told, DataRow, IconKind, LimitRow, Live, PageName, PageWord, PanelWindow, NoteText, PillWindow, PrivateRow, RestWindow,
     SettingsWindow, ShortcutRow, TailForm, TailWindow, WidgetState, WidgetWindow,
 };
 use countlet_core::{
@@ -454,22 +454,38 @@ fn pictures_of_the_pause_screen() {
     }
 }
 
+/// Every sign, colour and length that a small message can have.
+fn notes() -> Vec<(&'static str, NoteText)> {
+    use countlet_core::{alerts::Alert, note::Brief};
+    let of = |b: Brief, first: &str, second: &str| crate::parts::note::text(&b, [first, second]);
+    vec![
+        ("spent", of(Brief::new(Alert::Spent, "Spent 1 h 20 min", ""), "", "")),
+        ("time", of(Brief::new(Alert::TimeUp, "Time is up: 25 min", ""), "", "Start again")),
+        ("break", of(Brief::new(Alert::Break, "Time for a break?", "50 min at the computer"), "In 10 minutes", "Start break")),
+        ("limit", of(Brief::new(Alert::Limit, "Time limit reached", "1 h 20 min today · A video player with quite a long name indeed"), "Unlimited for today", "15 more minutes")),
+        ("target", of(Brief::new(Alert::Focus, "Back to your target?", "Away for 2 min"), "End target", "Back to target")),
+        ("failure", of(Brief::new(Alert::Failure, "A sound can't be played", "Open Settings to fix it"), "Dismiss", "Open Settings")),
+    ]
+}
+
 #[test]
 #[ignore = "makes pictures to look at"]
 fn pictures_of_the_reminder_pill() {
-    const PILL: (u32, u32) = (420, 52);
+    const PILL: (u32, u32) = (420, 100);
     let paper = sharp_paper();
     let p = PillWindow::new().unwrap();
-    p.set_word("Spent".into());
     p.set_still(true);
     p.set_shown(true);
     p.show().unwrap();
     resize(&paper, PILL);
     for (look, dark) in [("dark", true), ("light", false)] {
         p.set_dark(dark);
-        for (i, text) in ["5 s", "20 min", "11 h 59 min"].iter().enumerate() {
-            p.set_text((*text).into());
-            take_sharp(&paper, &format!("pill-{look}-{i}"), PILL);
+        for (name, note) in notes() {
+            p.set_note(note);
+            for (how, open) in [("", false), ("-open", true)] {
+                p.set_open(open);
+                take_sharp(&paper, &format!("pill-{look}-{name}{how}"), PILL);
+            }
         }
     }
 }
@@ -526,29 +542,34 @@ fn pictures_of_the_panel_around_ticklet() {
     }
 }
 
-/// What TickLet says, floating and in the lowest bar. TickLet itself covers the empty end.
+/// What TickLet says, floating in three sizes and in a bar. TickLet itself covers the empty end.
 #[test]
 #[ignore = "makes pictures to look at"]
 fn pictures_of_what_ticklet_says() {
-    const TAIL: (u32, u32) = (420, 52);
+    const TAIL: (u32, u32) = (560, 130);
     let paper = sharp_paper();
     let t = TailWindow::new().unwrap();
-    t.set_text("Spent 1 h 20 min".into());
+    t.set_time("1h 20m".into());
     t.set_still(true);
     t.set_shown(true);
     t.show().unwrap();
     resize(&paper, TAIL);
+    let forms = [("right", TailForm::Right), ("left", TailForm::Left), ("inside", TailForm::Inside), ("flap", TailForm::Flap)];
     for (look, dark) in [("dark", true), ("light", false)] {
         t.set_dark(dark);
-        for (place, size) in [("floating", 1.0), ("bar", 20.0 / 44.0)] {
+        for (place, size) in [("floating", 1.0), ("small", 0.75), ("large", 2.0), ("bar", 27.0 / 44.0)] {
             t.set_size(size);
-            t.set_body(128.0 * size);
-            assert!(t.get_letters() >= 14.0, "{place}");
-            for (side, form) in [("right", TailForm::Right), ("left", TailForm::Left), ("inside", TailForm::Inside), ("flap", TailForm::Flap)] {
+            t.set_snapped(place == "bar");
+            t.set_body(if place == "bar" { 92.0 * size } else { 128.0 * size });
+            for (side, form) in forms {
                 t.set_form(form);
-                for (name, glow) in [("", 0.0), ("-glow", 1.0)] {
-                    t.set_glow(glow);
-                    take_sharp(&paper, &format!("tail-{look}-{place}-{side}{name}"), TAIL);
+                for (name, note) in notes() {
+                    t.set_note(note);
+                    for (how, open) in [("", false), ("-open", true)] {
+                        t.set_open(open);
+                        t.set_glow(0.0);
+                        take_sharp(&paper, &format!("tail-{look}-{place}-{side}-{name}{how}"), TAIL);
+                    }
                 }
             }
         }

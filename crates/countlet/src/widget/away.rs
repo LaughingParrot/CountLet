@@ -84,7 +84,7 @@ impl Away {
             self.beside.take();
         }
         if !full {
-            self.announcer.close_card();
+            self.announcer.close_question();
             if self.stage.sight.leave().is_some() {
                 self.leave_full_screen();
             }
@@ -216,7 +216,7 @@ impl Away {
             None => {
                 self.snap.full_screen_is_over();
                 sight.leave();
-                self.announcer.close_card();
+                self.announcer.close_question();
                 self.leave_full_screen();
             }
         }
@@ -275,7 +275,7 @@ impl Away {
             "Keep showing",
             "Notify",
         ];
-        self.announcer.show_card(texts, QUESTION_TIME, self.me.link(|a, answer| {
+        self.announcer.show_question(texts, QUESTION_TIME, self.me.link(|a, answer| {
             if answer == Some(true) {
                 a.write(|s| s.full = WhenFull::Notify);
                 a.stage.saved.changed();
