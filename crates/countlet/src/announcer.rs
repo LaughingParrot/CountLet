@@ -51,12 +51,13 @@ const MISSED: Duration = Duration::from_secs(3600);
 const SENT: Duration = Duration::from_secs(12 * 3600);
 
 /// Everything the user can choose about how a message looks.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Style {
     way: Way,
     place: Place,
     fitting: countlet_core::alerts::Fitting,
     dark: bool,
+    ground: slint::Color,
 }
 
 pub struct Announcer {
@@ -275,7 +276,7 @@ impl Announcer {
 
     fn style_of(&self, m: &Message) -> Style {
         let s = self.stage.saved.settings().borrow();
-        Style { way: self.way(m), place: s.alerts.place, fitting: s.alerts.fitting, dark: self.stage.is_dark() }
+        Style { way: self.way(m), place: s.alerts.place, fitting: s.alerts.fitting, dark: self.stage.is_dark(), ground: self.stage.ground() }
     }
 
     fn display(&self, m: &Rc<Message>) {
@@ -443,8 +444,8 @@ impl Announcer {
         let app = m.over.unwrap_or_else(window::front_window);
         // Without an app it lies beside TickLet, or where that would be.
         let wanted = [At::Near { app, place, ticklet }, At::Beside(self.stage.body.shape())];
-        let (dark, still) = (self.stage.is_dark(), !shell::animations());
-        wanted.into_iter().any(|at| self.pill.show(m.note(still), at, dark, self.answers(m)));
+        let (ground, still) = (self.stage.ground(), !shell::animations());
+        wanted.into_iter().any(|at| self.pill.show(m.note(still), at, ground, self.answers(m)));
     }
 
     // ---- The card ----

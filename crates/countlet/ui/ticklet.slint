@@ -5,12 +5,54 @@ import { Heading, Page, PageSwitch, Row } from "page.slint";
 import { WidgetFace } from "widget.slint";
 import { Overlay, ScrollMark, Sheet } from "overlay.slint";
 
+// A colour to choose.
+component Swatch inherits Rectangle {
+    in property <string> name;
+    in property <color> colour;
+    in property <bool> chosen;
+    // Dark on one side and light on the other, like the theme.
+    in property <bool> halved;
+    // The user's own colour, which opens the window for choosing one.
+    in property <bool> own;
+    callback clicked();
+    width: 24px;
+    height: 24px;
+    forward-focus: keys;
+    accessible-role: radio-button;
+    accessible-label: name;
+    accessible-checked: chosen;
+    accessible-action-default => { clicked(); }
+    Rectangle {
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        border-width: chosen || keys.has-focus ? 2px : 0px;
+        border-color: chosen ? Theme.green : Theme.text2;
+    }
+    Rectangle {
+        width: 16px;
+        height: 16px;
+        border-radius: 8px;
+        background: halved ? @linear-gradient(90deg, #0d0e11 0%, #0d0e11 50%, #f1f2f6 50%, #f1f2f6 100%) : colour;
+        border-width: 1px;
+        border-color: touch.has-hover ? Theme.text2 : Theme.edge;
+        if own: Icon { text: "\u{E70F}"; font-size: 8px; color: colour.red * 0.299 + colour.green * 0.587 + colour.blue * 0.114 < 140 ? white : black; }
+    }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == " ") { clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
 export component TickLet inherits Page {
     title: "TickLet";
     detail: "Your floating timer and stopwatch.";
     // A stopwatch goes on by itself, so it has no choice there.
     property <length> choice: Live.stopwatch ? 0px : 63px;
-    out property <length> needed: 714px + choice;
+    out property <length> needed: 777px + choice;
     PageSwitch {
         y: 84px;
         glyph: Glyph.ticklet;
@@ -61,6 +103,27 @@ export component TickLet inherits Page {
     }
     Row {
         y: 473px;
+        name: "Background";
+        detail: Live.ground >= 0 && Live.ground < Live.grounds.length ? Live.grounds[Live.ground].name : "";
+        kept: 260px;
+        HorizontalLayout {
+            x: parent.width - self.width;
+            y: 18px;
+            width: self.preferred-width;
+            height: 24px;
+            spacing: 8px;
+            for g[i] in Live.grounds: Swatch {
+                name: g.name;
+                colour: g.colour;
+                chosen: Live.ground == i;
+                halved: i == Live.grounds.length - 2;
+                own: i == Live.grounds.length - 1;
+                clicked => { Live.choose-ground(i); }
+            }
+        }
+    }
+    Row {
+        y: 536px;
         name: "Snapped pill";
         detail: Live.snapped-look == 1 ? "Only the time and a dot" : "Fills like a battery";
         last: true;
@@ -80,21 +143,21 @@ export component TickLet inherits Page {
         }
         look := DropDown { x: parent.width - self.width; choices: ["Battery", "Minimal"]; current: Live.snapped-look; chosen(i) => { Live.choose-snapped-look(i); } }
     }
-    Heading { y: 547px; text: Live.stopwatch ? "AT EACH INTERVAL" : "WHEN TIME IS UP"; }
+    Heading { y: 610px; text: Live.stopwatch ? "AT EACH INTERVAL" : "WHEN TIME IS UP"; }
     if !Live.stopwatch: Row {
-        y: 564px;
+        y: 627px;
         name: "The timer";
         detail: "Stops and waits for you, or starts again by itself";
         DropDown { x: parent.width - self.width; choices: ["Stops", "Restarts"]; current: Live.time-up; chosen(i) => { Live.choose-time-up(i); } }
     }
     Row {
-        y: 564px + choice;
+        y: 627px + choice;
         name: "TickLet pulses for";
         detail: "It glows, and its sound repeats, until this is over";
         Stepper { x: parent.width - self.width; value: Live.alert-secs; minimum: 1; maximum: 30; unit: "sec"; changed-to(n) => { Live.set-alert(n); } }
     }
     Row {
-        y: 627px + choice;
+        y: 690px + choice;
         name: "Sound and notification";
         detail: "Set for all of CountLet on the Alerts page";
         last: true;

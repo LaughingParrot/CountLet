@@ -102,7 +102,7 @@ fn is_empty(p: Pixel) -> bool {
 }
 
 const GREEN: (u8, u8, u8) = (0x10, 0xb9, 0x81);
-const BODY: (u8, u8, u8) = (0x26, 0x2a, 0x33);
+const BODY: (u8, u8, u8) = (0x0d, 0x0e, 0x11);
 
 #[test]
 fn a_new_digit_is_there_in_the_next_picture() {

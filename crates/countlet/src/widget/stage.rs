@@ -11,14 +11,14 @@ use crate::{
     },
     signal::{Me, Signal},
     timing::Timing,
-    win::{bars, clock, theme, screens, window},
+    win::{bars, clock, theme, screens, shell, window},
     IconKind,
 };
 use countlet_core::{
     alerts::Alert,
     engine::{Mode, State},
     geometry::{self, Anchor, Rect},
-    settings::{Settings, Shape, SnappedLook, WhenFull},
+    settings::{Ground, Settings, Shape, SnappedLook, WhenFull},
 };
 use slint::{Timer, TimerMode};
 use std::{cell::Cell, rc::Rc, time::Duration};
@@ -92,12 +92,27 @@ impl Stage {
         ui.set_quiet(quiet);
         ui.set_disc(self.is_disc());
         ui.set_dark(self.seat.dark_bar().filter(|_| quiet).unwrap_or_else(|| self.is_dark()));
+        ui.set_ground(self.ground());
         ui.set_faint(!noticed && self.sight.is_faint());
         ui.set_still(self.sight.is_full());
+        let seen = !self.is_off() && !self.is_hidden() && !self.sight.is_full() && !self.sight.is_faint();
+        ui.set_breathes(seen && shell::animations());
     }
 
     pub fn is_dark(&self) -> bool {
         theme::is_dark(self.saved.settings().borrow().theme)
+    }
+
+    /// What TickLet and its messages lie on.
+    pub fn ground(&self) -> slint::Color {
+        let [r, g, b] = self.saved.settings().borrow().ground.colour(self.is_dark());
+        slint::Color::from_rgb_u8(r, g, b)
+    }
+
+    pub fn choose_ground(&self, ground: Ground) {
+        self.saved.settings().borrow_mut().ground = ground;
+        self.show_look();
+        self.saved.changed();
     }
 
     /// It is used, or has something to say.
@@ -193,6 +208,7 @@ impl Stage {
         let Some(h) = self.body.handle() else { return };
         if self.hidden.replace(hide) != hide {
             window::conceal(h, hide);
+            self.show_look();
             if hide {
                 self.concealed.send(());
             }

@@ -1,3 +1,4 @@
+import { Ground } from "theme.slint";
 import { IconKind, WidgetState } from "widget.slint";
 
 // The pages of the settings window.
@@ -6,6 +7,8 @@ export enum PageName { general, alerts, shortcuts, ticklet, position, clicks, tr
 export struct Minutes { minutes: int, seconds: int }
 
 export struct AlertRow { name: string, note: string, way: int, way-name: string, sound: string, on: bool, ready: bool }
+// A colour for the ground of TickLet.
+export struct GroundRow { name: string, colour: color }
 // An entry of a list with a cross.
 export struct NamedRow { name: string, note: string }
 // An app or website that the user calls with. A known one stays in the list when it is off.
@@ -91,6 +94,10 @@ export global Live {
     in property <int> ticklet-size: 100;
     // 0 fills like a battery, 1 has only the time and a dot.
     in property <int> snapped-look;
+    // What TickLet lies on, and the choices: first the colours, then "like the theme", then the user's own.
+    in property <color> ground-body <=> Ground.body;
+    in property <[GroundRow]> grounds;
+    in property <int> ground;
     in property <int> theme;
     in property <int> alert-secs;
     // What the timer does when time is up: 0 stops, 1 starts again.
@@ -388,6 +395,7 @@ export global Live {
     callback choose-shape(int);
     callback set-ticklet-size(int);
     callback choose-snapped-look(int);
+    callback choose-ground(int);
     callback choose-theme(int);
     callback turn-ticklet(bool);
     callback place-seat(int);

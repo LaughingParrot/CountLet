@@ -1,4 +1,4 @@
-import { Glyph, Theme } from "theme.slint";
+import { Glyph, Ground, Theme } from "theme.slint";
 import { AlertRow, DemoKind, Live } from "live.slint";
 import { DropDown, EntryRow, Icon, IconButton, Label, Link, MinuteBoxes, Slider, TextButton, Toggle } from "controls.slint";
 import { Overlay, Sheet } from "overlay.slint";
@@ -243,13 +243,13 @@ export component EditAlert inherits Rectangle {
                             width: i == 0 ? 82px : 48px;
                             height: 19px;
                             border-radius: 9.5px;
-                            background: Theme.body;
+                            background: Ground.body;
                             border-width: 1px;
                             border-color: Theme.edge;
-                            Label { text: i == 0 ? "24:31 | Alert" : "Alert"; font-size: 10px; color: Theme.ink; }
+                            Label { text: i == 0 ? "24:31 | Alert" : "Alert"; font-size: 10px; color: Theme.ink-on(Ground.dark); }
                         }
-                        if i == 2: Rectangle { width: 64px; height: 24px; border-radius: 3px; background: Theme.body; border-width: 1px; border-color: Theme.green; }
-                        if i == 3: Rectangle { x: parent.width - self.width - 4px; y: parent.height - self.height - 4px; width: 62px; height: 24px; border-radius: 3px; background: Theme.body; border-width: 1px; border-color: Theme.blue; }
+                        if i == 2: Rectangle { width: 64px; height: 24px; border-radius: 3px; background: Ground.body; border-width: 1px; border-color: Theme.green; }
+                        if i == 3: Rectangle { x: parent.width - self.width - 4px; y: parent.height - self.height - 4px; width: 62px; height: 24px; border-radius: 3px; background: Ground.body; border-width: 1px; border-color: Theme.blue; }
                     }
                     Label { x: 9px; y: 61px; height: 18px; text: w.name; font-size: 13px; strong: true; }
                     Label { x: 9px; y: 79px; width: parent.width - 12px; height: 16px; text: w.text; font-size: 11px; color: Theme.text2; overflow: elide; }

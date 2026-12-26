@@ -51,7 +51,7 @@ component RoundButton inherits Rectangle {
     border-radius: 14px;
     accessible-role: button;
     accessible-label: text;
-    background: main ? (touch.has-hover ? #0f9d70 : #0d8c64) : touch.has-hover ? Theme.box.darker(10%) : Theme.box;
+    background: main ? (touch.has-hover ? #0f9d70 : #0d8c64) : (Theme.dark ? white : black).with-alpha(touch.has-hover ? 0.24 : 0.15);
     label := Text { text: root.text; font-size: 12.5px; color: main ? white : Theme.ink; vertical-alignment: center; }
     touch := TouchArea { clicked => { root.clicked(); } }
 }
@@ -67,12 +67,10 @@ export component NoteFace inherits Rectangle {
     in property <bool> open;
     // The buttons lie above the text.
     in property <bool> up;
-    // 1 while the text has the colour of its sign.
-    in property <float> glow;
     // 0 and 1 for the buttons.
     callback answered(int);
 
-    property <color> tint: note.mood == 0 ? Theme.green : note.mood == 1 ? Theme.amber : Theme.red;
+    out property <color> tint: note.mood == 0 ? Theme.green : note.mood == 1 ? Theme.amber : Theme.red;
     property <string> glyph: note.sign == NoteSign.timer ? Glyph.ticklet
         : note.sign == NoteSign.clock ? Glyph.limit
         : note.sign == NoteSign.heart ? Glyph.reminders
@@ -82,7 +80,8 @@ export component NoteFace inherits Rectangle {
         : note.sign == NoteSign.globe ? Glyph.web
         : note.sign == NoteSign.down ? Glyph.down : Glyph.call;
     property <length> most: 290px * zoom;
-    property <length> text-start: 14px + (17px + 9px) * zoom;
+    property <length> disc: 22px * zoom;
+    property <length> text-start: 12px + disc + 9px;
     property <bool> counting: note.left >= 0;
     out property <bool> spread: open && ((note.first != "" && !counting) || note.second != "");
     out property <length> buttons-height: 38px;
@@ -97,7 +96,16 @@ export component NoteFace inherits Rectangle {
     height: full-height;
 
     property <bool> stacked: has-more && !in-line;
-    Icon { x: 14px; y: top; width: 17px * zoom; height: head; text: glyph; font-size: 16px * zoom; color: tint; }
+    // The sign lies on its colour, so that it is seen at once.
+    Rectangle {
+        x: 12px;
+        y: top + (head - self.height) / 2;
+        width: disc;
+        height: disc;
+        border-radius: disc / 2;
+        background: tint;
+        Icon { text: glyph; font-size: 13px * zoom; color: note.mood == 2 && !Theme.dark ? white : #0d0e11; }
+    }
     line := Text {
         x: text-start;
         y: top + (stacked ? head / 2 - self.height : (head - self.height) / 2);
@@ -106,7 +114,7 @@ export component NoteFace inherits Rectangle {
         overflow: elide;
         font-size: 13px * zoom;
         font-weight: 600;
-        color: Theme.ink.mix(tint, 1 - glow);
+        color: Theme.ink;
     }
     more := Text {
         x: stacked ? text-start : text-start + line.width + 9px;
@@ -116,7 +124,7 @@ export component NoteFace inherits Rectangle {
         text: note.more;
         overflow: elide;
         font-size: 12px * zoom;
-        color: Theme.mute;
+        color: Theme.note-more;
     }
     drain := DrainButton {
         visible: counting;

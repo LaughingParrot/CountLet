@@ -6,13 +6,14 @@ use crate::{
     parts::{message::Speaker, saved::Saved, views::Views},
     signal::Me,
     widget::{hand::Hand, stage::Stage},
-    win::{dialog, startup, window},
-    Live,
+    win::{choose, dialog, startup, window},
+    GroundRow, Live,
 };
 use countlet_core::{
     health::Problem,
-    settings::{Shape, SnappedLook, Theme},
+    settings::{Ground, Shape, SnappedLook, Theme},
 };
+use slint::{ModelRc, VecModel};
 use std::rc::Rc;
 
 pub struct LooksPage {
@@ -28,6 +29,18 @@ impl LooksPage {
         Rc::new_cyclic(|me| LooksPage { me: Me::new(me), saved: stage.saved.clone(), stage, hand, views })
     }
 
+    fn choose_ground(&self, i: i32) {
+        let offered = Ground::OFFERED.len() as i32;
+        if i > offered {
+            if let Some(owner) = self.views.settings_in_view() {
+                let now = self.stage.ground();
+                choose::colour(owner, [now.red(), now.green(), now.blue()]);
+            }
+            return;
+        }
+        self.stage.choose_ground(Ground::OFFERED.get(i as usize).map_or(Ground::Theme, |(_, c)| Ground::Colour(*c)));
+    }
+
     fn set_startup(&self, on: bool) {
         let done = startup::set(on).map_err(std::io::Error::from);
         let failed = diag::check(Problem::StartupSet, done).is_none();
@@ -36,6 +49,21 @@ impl LooksPage {
             self.stage.say("Windows didn't allow this change");
         }
     }
+}
+
+/// The colours to choose from, and which of them it is. The last one is the user's own.
+fn grounds(now: Ground) -> (ModelRc<GroundRow>, i32) {
+    let row = |name: &str, [r, g, b]: [u8; 3]| GroundRow { name: name.into(), colour: slint::Color::from_rgb_u8(r, g, b) };
+    let mut rows: Vec<_> = Ground::OFFERED.iter().map(|(name, c)| row(name, *c)).collect();
+    let offered = Ground::OFFERED.iter().position(|(_, c)| now == Ground::Colour(*c));
+    let own = match now {
+        Ground::Colour(c) if offered.is_none() => Some(c),
+        _ => None,
+    };
+    rows.push(row("Like the theme", Ground::NEAR_BLACK));
+    rows.push(row("Your own colour", own.unwrap_or([0x5a, 0x61, 0x70])));
+    let at = offered.unwrap_or(if own.is_some() { rows.len() - 1 } else { rows.len() - 2 });
+    (ModelRc::new(VecModel::from(rows)), at as i32)
 }
 
 impl Page for LooksPage {
@@ -49,6 +77,7 @@ impl Page for LooksPage {
         l.on_choose_snapped_look(self.me.link(|p, i| {
             p.hand.choose_snapped_look(if i == 1 { SnappedLook::Minimal } else { SnappedLook::Battery });
         }));
+        l.on_choose_ground(self.me.link(LooksPage::choose_ground));
         l.on_choose_theme(self.me.link(|p, i: i32| {
             let theme = [Theme::System, Theme::Light, Theme::Dark][i.clamp(0, 2) as usize];
             p.saved.settings().borrow_mut().theme = theme;
@@ -74,11 +103,15 @@ impl Page for LooksPage {
     fn fill(&self, views: &Views) {
         let startup = startup::is_on();
         let s = self.saved.settings().borrow();
+        let (grounds, ground) = grounds(s.ground);
         views.each(|l| {
             l.set_shape(i32::from(s.shape == Shape::Disc));
             l.set_ticklet_size(s.size.into());
             l.set_snapped_look(s.snapped_look as i32);
             l.set_theme(s.theme as i32);
+            l.set_ground_body(self.stage.ground());
+            l.set_grounds(grounds.clone());
+            l.set_ground(ground);
             l.set_startup(startup);
             l.set_hide_in_captures(s.privacy.hide_in_captures);
             l.set_hide_names(s.privacy.hide_names);

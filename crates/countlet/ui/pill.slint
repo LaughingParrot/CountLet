@@ -1,10 +1,10 @@
-import { Theme } from "theme.slint";
+import { Ground, Theme } from "theme.slint";
 import { NoteFace, NoteText } from "note.slint";
 
 // A short message as a small pill, near the top of the app in front. It can be dragged.
 export component PillWindow inherits Window {
     in property <NoteText> note;
-    in property <bool> dark <=> Theme.dark;
+    in property <color> ground <=> Ground.body;
     in property <bool> shown;
     // The user wants no movement.
     in property <bool> still;
@@ -47,9 +47,9 @@ export component PillWindow inherits Window {
             opacity: shown ? 1 : 0;
             animate opacity { duration: shown ? 160ms : 260ms; easing: ease-in-out; }
             border-radius: min(16px, self.height / 2);
-            background: Theme.body;
-            border-width: 1px;
-            border-color: Theme.hair;
+            background: Ground.body;
+            border-width: 1.5px;
+            border-color: face.tint;
             clip: true;
             face := NoteFace {
                 x: 0px;
@@ -73,7 +73,7 @@ export component TailWindow inherits Window {
     // Only for `inside`.
     in property <string> time;
     in property <TailForm> form;
-    in property <bool> dark <=> Theme.dark;
+    in property <color> ground <=> Ground.body;
     in property <bool> shown;
     in property <bool> still;
     // The size of TickLet, 1 when it floats as usual, and its width.
@@ -136,11 +136,10 @@ export component TailWindow inherits Window {
             opacity: shown || !(flap || inside) ? 1 : 0;
             animate opacity { duration: still ? 0ms : 200ms; easing: ease-in-out; }
             border-radius: flap ? min(16px, self.height / 2) : 22px * size;
-            // In line in a bar it is a lighter part of the bar, without an edge.
-            property <bool> in-bar: snapped && !flap && !inside;
-            background: in-bar ? Theme.bar-note : Theme.body;
-            border-width: in-bar ? 0px : 1px;
-            border-color: Theme.hair;
+            // It lights up in the colour of the message, and then stays easy to read.
+            background: Ground.body.mix(face.tint, 1 - glow * 0.35);
+            border-width: 1.5px;
+            border-color: inside ? Theme.green : face.tint;
             clip: true;
             if inside: Text {
                 text: root.time;
@@ -160,7 +159,6 @@ export component TailWindow inherits Window {
                 zoom: snapped || flap ? 1 : clamp(size, 0.85, 1.6);
                 open: root.open;
                 up: root.up;
-                glow: root.glow;
                 opacity: shown ? 1 : 0;
                 animate opacity { duration: 200ms; }
                 answered(i) => { root.answered(i); }

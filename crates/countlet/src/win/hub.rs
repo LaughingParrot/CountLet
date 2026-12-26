@@ -35,6 +35,7 @@ pub enum News {
     /// The name of the file the user chose, nothing if they cancelled, or why it cannot be used.
     OwnSound(Result<Option<String>, &'static str>),
     /// The app that the user has shown, or why it is none.
+    ColourChosen([u8; 3]),
     AppChosen(Result<crate::usage::store::KnownApp, &'static str>),
     /// Where the user wants a table to be saved.
     PlaceChosen(std::path::PathBuf),

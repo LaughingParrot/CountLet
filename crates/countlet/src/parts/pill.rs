@@ -85,11 +85,11 @@ fn size_of(p: &PillWindow, scale: f32) -> (i32, i32) {
 impl Pill {
     /// False if there is nowhere to show it. `answered` gets true for the main button, false for the other one, and
     /// nothing for a click on a pill without any.
-    pub fn show(self: &Rc<Self>, note: NoteText, at: At, dark: bool, answered: Rc<dyn Fn(Option<bool>)>) -> bool {
+    pub fn show(self: &Rc<Self>, note: NoteText, at: At, ground: slint::Color, answered: Rc<dyn Fn(Option<bool>)>) -> bool {
         let Ok(p) = window::quietly(PillWindow::new) else { return false };
         let asks = !(note.first.is_empty() && note.second.is_empty());
         p.set_note(note);
-        p.set_dark(dark);
+        p.set_ground(ground);
         p.set_still(!shell::animations());
         let (home, scale, area, spot) = match at {
             At::Near { app, place, ticklet } => {

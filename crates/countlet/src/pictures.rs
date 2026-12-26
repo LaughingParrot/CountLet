@@ -454,6 +454,11 @@ fn pictures_of_the_pause_screen() {
     }
 }
 
+fn ground(dark: bool) -> slint::Color {
+    let [r, g, b] = countlet_core::settings::Ground::Theme.colour(dark);
+    slint::Color::from_rgb_u8(r, g, b)
+}
+
 /// Every sign, colour and length that a small message can have.
 fn notes() -> Vec<(&'static str, NoteText)> {
     use countlet_core::{alerts::Alert, note::Brief};
@@ -483,7 +488,7 @@ fn pictures_of_the_reminder_pill() {
     p.show().unwrap();
     resize(&paper, PILL);
     for (look, dark) in [("dark", true), ("light", false)] {
-        p.set_dark(dark);
+        p.set_ground(ground(dark));
         for (name, note) in notes() {
             p.set_note(note);
             for (how, open) in [("", false), ("-open", true)] {
@@ -528,7 +533,7 @@ fn pictures_of_the_messages_below_ticklet() {
         let size = (w.get_full_width().ceil() as u32, w.get_full_height().ceil() as u32);
         resize(&paper, size);
         for (look, dark) in [("dark", true), ("light", false)] {
-            w.set_dark(dark);
+            w.set_ground(ground(dark));
             take_sharp(&paper, &format!("inbox{how}-{look}"), size);
         }
     }
@@ -578,14 +583,19 @@ fn pictures_of_what_ticklet_says() {
     resize(&paper, TAIL);
     let forms = [("right", TailForm::Right), ("left", TailForm::Left), ("inside", TailForm::Inside), ("flap", TailForm::Flap)];
     for (look, dark) in [("dark", true), ("light", false)] {
-        t.set_dark(dark);
+        t.set_ground(ground(dark));
+        // Everything takes minutes. This is for a quick look.
+        let few = std::env::var_os("FEW_PICTURES").is_some();
         for (place, size) in [("floating", 1.0), ("small", 0.75), ("large", 2.0), ("bar", 27.0 / 44.0)] {
+            if few && !matches!(place, "floating" | "bar") {
+                continue;
+            }
             t.set_size(size);
             t.set_snapped(place == "bar");
             t.set_body(if place == "bar" { 92.0 * size } else { 128.0 * size });
             for (side, form) in forms {
                 t.set_form(form);
-                for (name, note) in notes() {
+                for (name, note) in notes().into_iter().filter(|n| !few || matches!(n.0, "spent" | "break" | "limit")) {
                     t.set_note(note);
                     for (how, open) in [("", false), ("-open", true)] {
                         t.set_open(open);
@@ -726,6 +736,10 @@ fn pictures_of_the_widget() {
             ("pill-settings", false, WidgetState::Running, 0.668, IconKind::Gear),
             ("pill-shape", false, WidgetState::Running, 0.668, IconKind::Shape),
             ("pill-snapped", false, WidgetState::Running, 0.668, IconKind::Dot),
+            ("pill-glow", false, WidgetState::Running, 0.668, IconKind::Dot),
+            ("pill-snapped-glow", false, WidgetState::Running, 0.668, IconKind::Dot),
+            ("pill-minimal-glow", false, WidgetState::Running, 0.668, IconKind::Dot),
+            ("disc-glow", true, WidgetState::Running, 0.668, IconKind::Dot),
             ("pill-minimal", false, WidgetState::Running, 0.668, IconKind::Dot),
             ("pill-minimal-paused", false, WidgetState::Paused, 0.4, IconKind::Dot),
             ("disc-pause", true, WidgetState::Running, 0.668, IconKind::Pause),
@@ -737,16 +751,22 @@ fn pictures_of_the_widget() {
             ("disc-nothing", true, WidgetState::Ready, 1.0, IconKind::GreyStop),
             ("disc-over", true, WidgetState::TimeUp, 1.0, IconKind::Dot),
         ] {
-            w.set_quiet(name == "pill-snapped" || name.contains("minimal"));
+            let glows = name.ends_with("glow");
+            w.set_breathes(false);
+            slint::platform::update_timers_and_animations();
+            w.set_breathes(glows);
+            w.set_quiet(name.starts_with("pill-snapped") || name.contains("minimal"));
             w.set_minimal(name.contains("minimal"));
             w.set_final_text(if state == WidgetState::TimeUp { "25 min" } else { "" }.into());
             w.set_action(action);
             w.set_dark(dark);
+            w.set_ground(ground(dark));
             w.set_disc(disc);
             w.set_state(state);
             w.set_fraction(fraction);
-            for _ in 0..12 {
-                std::thread::sleep(std::time::Duration::from_millis(60));
+            // The light is strongest from 0.4 to 0.5 of a breath.
+            for _ in 0..if glows { 26 } else { 12 } {
+                std::thread::sleep(std::time::Duration::from_millis(61));
                 slint::platform::update_timers_and_animations();
             }
             paper.request_redraw();
@@ -810,6 +830,54 @@ fn pictures_of_the_film() {
             continue;
         }
         film.write_all(&pixels.iter().flat_map(|p| [p.red, p.green, p.blue, p.alpha]).collect::<Vec<_>>()).unwrap();
+    }
+}
+
+/// One breath of the running widget, in every look, one picture for each 60 ms.
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_a_breath() {
+    const ROOM: (u32, u32) = (218, 100);
+    const STEP: u64 = 60;
+    let now = Rc::new(Cell::new(Duration::ZERO));
+    let paper = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    slint::platform::set_platform(Box::new(Film(paper.clone(), now.clone()))).unwrap();
+    paper.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: SCALE });
+    let w = WidgetWindow::new().unwrap();
+    w.set_digits(strings(["", "", "", "1", "6", ":", "4", "2"].map(Into::into).to_vec()));
+    w.set_time_width(59.3);
+    w.set_state(WidgetState::Running);
+    w.set_fraction(0.668);
+    w.set_action(IconKind::Dot);
+    w.show().unwrap();
+    resize(&paper, ROOM);
+    let folder = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
+    fs::create_dir_all(&folder).unwrap();
+    let mut film = std::io::BufWriter::new(fs::File::create(folder.join("breath.436x200.frames")).unwrap());
+    let mut pixels = vec![PremultipliedRgbaColor::default(); (ROOM.0 * ROOM.1 * 4) as usize];
+    let wait = |steps: u64| {
+        for _ in 0..steps {
+            now.set(now.get() + Duration::from_millis(STEP));
+            slint::platform::update_timers_and_animations();
+        }
+    };
+    for (dark, look) in [true, false].into_iter().flat_map(|dark| ["pill", "battery", "minimal", "disc"].map(|look| (dark, look))) {
+        w.set_breathes(false);
+        w.set_dark(dark);
+            w.set_ground(ground(dark));
+        w.set_disc(look == "disc");
+        w.set_quiet(matches!(look, "battery" | "minimal"));
+        w.set_minimal(look == "minimal");
+        wait(20);
+        w.set_breathes(true);
+        for _ in 0..60 {
+            wait(1);
+            paper.request_redraw();
+            paper.draw_if_needed(|r| {
+                r.render(&mut pixels, (ROOM.0 * 2) as usize);
+            });
+            film.write_all(&pixels.iter().flat_map(|p| [p.red, p.green, p.blue, p.alpha]).collect::<Vec<_>>()).unwrap();
+        }
     }
 }
 

@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { Ground, Theme } from "theme.slint";
 import { CloseCross } from "controls.slint";
 import { NoteFace, NoteText } from "note.slint";
 
@@ -11,7 +11,7 @@ export struct Told {
 // What TickLet has said lately, each as the message it was, below the panel around it. It never takes the keyboard.
 export component InboxWindow inherits Window {
     in property <[Told]> all;
-    in property <bool> dark <=> Theme.dark;
+    in property <color> ground <=> Ground.body;
     // Which message, and 0 and 1 for its buttons, 2 if it was only closed.
     callback answered(int, int);
     // The mouse is on them, so that each has its buttons. Until then only the newest one has.
@@ -39,9 +39,9 @@ export component InboxWindow inherits Window {
                 width: face.full-width + 30px;
                 height: face.full-height;
                 border-radius: min(16px, self.height / 2);
-                background: Theme.body;
-                border-width: 1px;
-                border-color: Theme.hair;
+                background: Ground.body;
+                border-width: 1.5px;
+                border-color: face.tint;
                 face := NoteFace {
                     x: 0px;
                     y: 0px;

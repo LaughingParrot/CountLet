@@ -141,7 +141,8 @@ impl Body {
         };
         // Enough for the double pulse and the shadow, or for the glow of an alert.
         let glows = ui.get_state() == WidgetState::TimeUp || ui.get_alerting();
-        let edge = self.px(if glows { 17.0 * ui.get_largest().max(1.0) } else { 5.0 });
+        let breathes = ui.get_breathes() && ui.get_state() == WidgetState::Running;
+        let edge = self.px(if glows { 17.0 } else if breathes { 11.0 } else { 5.0 } * ui.get_largest().max(1.0));
         let top = self.px(ui.get_middle()) - h / 2;
         let body = Rect::new(left - edge, top - edge, w + 2 * edge, h + 2 * edge);
         let mut shapes = vec![(body, body.h / 2)];

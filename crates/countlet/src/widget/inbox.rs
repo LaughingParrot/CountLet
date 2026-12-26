@@ -140,7 +140,7 @@ impl Inbox {
 
     fn open(&self) {
         let Ok(w) = window::quietly(InboxWindow::new) else { return };
-        w.set_dark(self.stage.is_dark());
+        w.set_ground(self.stage.ground());
         let f = self.me.link(|i, (row, answer)| i.answer(row, answer));
         w.on_answered(move |row, answer| f((row, answer)));
         self.fill(&w);

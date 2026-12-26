@@ -39,7 +39,7 @@ use countlet_core::{
     log::Deed,
     engine::{Action, State},
     feedback::Crash,
-    settings::Command,
+    settings::{Command, Ground},
 };
 use slint::{winit_030::WinitWindowAccessor, CloseRequestResponse, ComponentHandle, PhysicalPosition};
 use std::{path::PathBuf, rc::Rc};
@@ -375,6 +375,7 @@ impl App {
             News::LeaveBreak => self.rest.skip(),
             News::OwnSound(result) => self.alerts_page.take_own(result),
             News::AppChosen(chosen) => self.picking.take_app(chosen),
+            News::ColourChosen(c) => self.stage.choose_ground(Ground::Colour(c)),
             News::PlaceChosen(path) => self.data.write(path),
             News::Usage(r) => self.usage_told(&r),
             News::Noted(a) => self.announcer.answered(a),

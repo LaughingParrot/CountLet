@@ -1,23 +1,39 @@
+// What TickLet and its messages lie on. The user chooses it, and what is drawn on it follows from how bright it is.
+export global Ground {
+    in property <color> body: #0d0e11;
+    out property <bool> dark: body.red * 0.299 + body.green * 0.587 + body.blue * 0.114 < 140;
+}
+
 // Colours shared by every window. Each window has its own copy, so Rust sets `dark` on each.
 export global Theme {
-    in property <bool> dark: true;
+    // The windows of messages don't set it: they are all ground.
+    in property <bool> dark: Ground.dark;
 
     out property <color> green: #10b981;
     out property <color> amber: #eaaa14;
     out property <color> ready: #aab2c2;
-    out property <color> red: dark ? #ff5c7c : #f42254;
-    out property <color> violet: dark ? #a78bfa : #7c3aed;
-    out property <color> blue: dark ? #4da6ff : #0074d4;
+    out property <color> red: red-on(dark);
+    out property <color> violet: violet-on(dark);
+    out property <color> blue: blue-on(dark);
+    // For what lies on something of its own, like TickLet in the settings window.
+    public pure function red-on(dark: bool) -> color { return dark ? #ff5c7c : #f42254; }
+    public pure function violet-on(dark: bool) -> color { return dark ? #a78bfa : #7c3aed; }
+    public pure function blue-on(dark: bool) -> color { return dark ? #4da6ff : #0074d4; }
+    public pure function ink-on(dark: bool) -> color { return dark ? #f0f3f8 : #1e293b; }
+    public pure function mute-on(dark: bool) -> color { return dark ? #9ea7b7 : #647084; }
+    public pure function track-on(dark: bool) -> color { return dark ? #464d5c : #d4d9e2; }
+    public pure function edge-on(dark: bool) -> color { return dark ? #525968 : #cdd2dc; }
 
-    out property <color> body: dark ? #262a33 : #f1f2f6;
-    out property <color> edge: dark ? #525968 : #cdd2dc;
+    // The ground of a question.
+    out property <color> body: dark ? #0d0e11 : #f1f2f6;
+    out property <color> edge: edge-on(dark);
     // The faint line around TickLet and its messages, only for a ground of the same colour.
     out property <color> hair: dark ? #ffffff1a : #0000001a;
-    // What TickLet says in a title bar or the taskbar.
-    out property <color> bar-note: dark ? #3b3f4b : #dde1e9;
-    out property <color> ink: dark ? #f0f3f8 : #1e293b;
-    out property <color> mute: dark ? #9ea7b7 : #647084;
-    out property <color> track: dark ? #464d5c : #d4d9e2;
+    // The quieter line of a message, still easy to read.
+    out property <color> note-more: dark ? #d3d8e2 : #3a4354;
+    out property <color> ink: ink-on(dark);
+    out property <color> mute: mute-on(dark);
+    out property <color> track: track-on(dark);
 
     // Panel and settings window.
     out property <color> base: dark ? #25272f : #f7f8fa;

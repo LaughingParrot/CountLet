@@ -200,7 +200,7 @@ impl Tail {
     /// As TickLet is now.
     fn dress(&self, t: &TailWindow) {
         let body = &self.stage.body;
-        t.set_dark(self.stage.is_dark());
+        t.set_ground(self.stage.ground());
         t.set_size(self.stage.size());
         t.set_snapped(self.stage.seat.is_taken());
         t.set_body(body.shape().w as f32 / body.scale());

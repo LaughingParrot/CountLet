@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { Ground, Theme } from "theme.slint";
 
 export enum WidgetState { ready, running, paused, time-up }
 export enum IconKind { dot, play, pause, restart, stop, gear, shape, grey-stop, grey-dot }
@@ -52,7 +52,8 @@ component Spoke inherits Stroke {
     in property <angle> at;
     // One unit is one pixel.
     size: 24px * scale;
-    stroke: Theme.blue;
+    in property <color> ink;
+    stroke: ink;
     stroke-width: 1.15px * scale;
     MoveTo { x: 12 + from * cos(at); y: 12 + from * sin(at); }
     LineTo { x: 12 + to * cos(at); y: 12 + to * sin(at); }
@@ -61,6 +62,8 @@ component Spoke inherits Stroke {
 // The status dot, or the action a click would do.
 export component ActionIcon inherits Rectangle {
     in property <IconKind> kind;
+    // What it lies on.
+    in property <bool> dark: Theme.dark;
     in property <color> dot;
     in property <float> scale: 1;
     // From 0 to 1 while the action is done. Each one moves in its own way: start slides, pause gives way, stop shrinks,
@@ -74,13 +77,13 @@ export component ActionIcon inherits Rectangle {
 
     if kind == IconKind.dot || kind == IconKind.stop || kind == IconKind.grey-dot: Circle {
         across: scale * (kind == IconKind.stop ? (ringed ? 8.8px : 9.2px) * (1 - 0.6 * wave) : ringed ? 5px : 9.2px);
-        fill: kind == IconKind.stop ? Theme.red : kind == IconKind.grey-dot ? Theme.ready : dot;
+        fill: kind == IconKind.stop ? Theme.red-on(dark) : kind == IconKind.grey-dot ? Theme.ready : dot;
     }
     if kind == IconKind.play: Stroke {
         x: (parent.width - self.width) / 2 + wave * 4px * scale;
         size: (ringed ? 16.5px : 19.2px) * scale;
         commands: "M 7 5 L 19.5 12 L 7 19 Z";
-        fill: Theme.blue;
+        fill: Theme.blue-on(dark);
     }
     if kind == IconKind.pause: Rectangle {
         for side in [-1, 1]: Rectangle {
@@ -103,14 +106,14 @@ export component ActionIcon inherits Rectangle {
         pure function py(x: float, y: float) -> float { return 12 + x * sin(turn) + y * cos(turn); }
         Stroke {
             size: (ringed ? 15.2px : 19.2px) * scale;
-            stroke: Theme.violet;
+            stroke: Theme.violet-on(dark);
             stroke-width: (ringed ? 1.65px : 1.8px) * scale;
             MoveTo { x: px(6.108, -2.223); y: py(6.108, -2.223); }
             ArcTo { x: px(1.129, -6.401); y: py(1.129, -6.401); radius-x: 6.5; radius-y: 6.5; sweep: true; large-arc: true; }
         }
         Stroke {
             size: (ringed ? 15.2px : 19.2px) * scale;
-            fill: Theme.violet;
+            fill: Theme.violet-on(dark);
             MoveTo { x: px(0.462, -10.533); y: py(0.462, -10.533); }
             LineTo { x: px(7.062, -5.733); y: py(7.062, -5.733); }
             LineTo { x: px(0.462, -1.733); y: py(0.462, -1.733); }
@@ -120,10 +123,10 @@ export component ActionIcon inherits Rectangle {
     if kind == IconKind.gear: Rectangle {
         property <angle> turn: p * 120deg - 90deg;
         // The rim and the middle look the same however far they have turned.
-        Circle { across: 7.8px * scale; stroke: Theme.blue; stroke-width: 1.15px * scale; }
-        Circle { across: 2.3px * scale; fill: Theme.blue; }
-        for i in 6: Spoke { scale: root.scale; from: 3.9; to: 5.7; at: turn + i * 60deg; }
-        for i in 3: Spoke { scale: root.scale; from: 0; to: 3.9; at: turn + i * 120deg; }
+        Circle { across: 7.8px * scale; stroke: Theme.blue-on(dark); stroke-width: 1.15px * scale; }
+        Circle { across: 2.3px * scale; fill: Theme.blue-on(dark); }
+        for i in 6: Spoke { ink: Theme.blue-on(dark); scale: root.scale; from: 3.9; to: 5.7; at: turn + i * 60deg; }
+        for i in 3: Spoke { ink: Theme.blue-on(dark); scale: root.scale; from: 0; to: 3.9; at: turn + i * 120deg; }
     }
     if kind == IconKind.shape: Rectangle {
         property <float> fit: scale * (ringed ? 0.85 : 1);
@@ -131,7 +134,7 @@ export component ActionIcon inherits Rectangle {
         height: 9px * fit;
         border-radius: 4.5px * fit;
         border-width: 1.6px * scale;
-        border-color: Theme.blue;
+        border-color: Theme.blue-on(dark);
     }
 }
 
@@ -180,6 +183,8 @@ export component WidgetFace inherits Rectangle {
     in property <bool> minimal;
     // Over a film or a game nothing moves.
     in property <bool> still;
+    // While it runs, a soft light comes and goes. It is off where nobody would see it, or if the user wants no movement.
+    in property <bool> breathes;
 
     callback pressed();
     callback dragged();
@@ -217,10 +222,33 @@ export component WidgetFace inherits Rectangle {
     property <bool> time-up: state == WidgetState.time-up;
     // Full while a stopwatch interval is announced.
     property <float> ring: alerting ? 1 : fraction;
-    property <color> state-colour: time-up ? Theme.red
+    // In a bar it lies on the bar, otherwise on its own ground.
+    property <bool> dark: quiet ? Theme.dark : Ground.dark;
+    property <color> state-colour: time-up ? Theme.red-on(dark)
         : state == WidgetState.paused ? Theme.amber
-        : state == WidgetState.running ? (low ? Theme.red : Theme.green) : Theme.ready;
-    property <color> ring-colour: state == WidgetState.paused ? Theme.amber : low ? Theme.red : Theme.green;
+        : state == WidgetState.running ? (low ? Theme.red-on(dark) : Theme.green) : Theme.ready;
+    property <color> ring-colour: state == WidgetState.paused ? Theme.amber : low ? Theme.red-on(dark) : Theme.green;
+
+    property <bool> breathing: breathes && state == WidgetState.running && !alerting;
+    // From 0 to 1 in one breath of 3.6 seconds.
+    property <float> breath;
+    changed breathing => { breath = 0; }
+    // Like a light bulb that breathes: it swells up, stays bright for a moment and fades more slowly.
+    pure function soft(p: float) -> float { return 0.5 - 0.5 * cos(p * 180deg); }
+    property <float> glow: !breathing ? 0 : breath < 0.4 ? soft(breath / 0.4) : breath < 0.5 ? 1 : soft((1 - breath) / 0.5);
+    Timer {
+        interval: 60ms;
+        running: breathing;
+        triggered => { breath = mod(breath + 1 / 60, 1); }
+    }
+
+    // It grows a little with the light: the ring all around, and the digits by a tenth.
+    property <length> swell: disc ? 2.5px * k * glow : 0px;
+    property <float> digit-k: k * (1 + 0.1 * glow);
+    // The green of the digits is deeper on a light ground, where the usual one is hard to read.
+    property <color> lit: dark || low ? ring-colour : #07855a;
+    // On its green fill a green number could not be read, so there the fill grows stronger.
+    property <bool> filled: quiet && !disc && !minimal;
 
     // Runs only during the alert.
     property <float> beat: time-up || alerting ? mod(animation-tick(), 1s) / 1s : 0;
@@ -261,7 +289,19 @@ export component WidgetFace inherits Rectangle {
         width: shape-w + p * 32px * k;
         height: shape-h + p * 32px * k;
         border-radius: self.height / 2;
-        background: (time-up ? Theme.red : Theme.green).with-alpha(0.4 * (1 - p));
+        background: (time-up ? Theme.red-on(dark) : Theme.green).with-alpha(0.4 * (1 - p));
+    }
+
+    // The light around it while it runs, softer than when time is up. Without a body there is only the number.
+    for i in breathing && glow > 0 && (disc || !quiet) ? [6, 5, 4, 3, 2, 1] : []: Rectangle {
+        // The light also reaches further as it grows.
+        property <length> out: i * (0.9px + 0.8px * glow) * k + swell;
+        x: -out;
+        y: -out;
+        width: shape-w + 2 * out;
+        height: shape-h + 2 * out;
+        border-radius: self.height / 2;
+        background: ring-colour.with-alpha((7 - i) * 0.035 * glow);
     }
 
     // The quiet look.
@@ -269,7 +309,7 @@ export component WidgetFace inherits Rectangle {
         property <float> f: ring;
         animate f { duration: 320ms; easing: ease-in-out; }
         property <color> empty: Theme.ready.with-alpha(0.22 * q);
-        property <color> full: ring-colour.with-alpha(0.5 * q);
+        property <color> full: ring-colour.with-alpha((0.5 + 0.28 * glow) * q);
         width: shape-w;
         height: shape-h;
         border-radius: self.height / 2;
@@ -293,35 +333,39 @@ export component WidgetFace inherits Rectangle {
         height: body.height + 2px;
         border-radius: self.height / 2;
         border-width: 1px;
-        border-color: (Theme.dark ? white : black).with-alpha((Theme.dark ? 0.17 : 0.15) * (1 - q));
+        border-color: (dark ? white : black).with-alpha((dark ? 0.17 : 0.15) * (1 - q));
     }
 
     body := Rectangle {
         // The ring lies on the edge of the disc, and nothing may show outside it.
-        property <length> out: bump * 2px - (disc ? 1px * k : 0px);
+        property <length> out: bump * 2px + swell - (disc ? 1px * k : 0px);
         x: -out;
         y: -out;
         width: shape-w + 2 * out;
         height: shape-h + 2 * out;
         border-radius: self.height / 2;
-        background: Theme.body.with-alpha(1 - q);
+        background: Ground.body.with-alpha(1 - q);
     }
 
     content := Rectangle {
-        width: shape-w;
-        height: shape-h;
+        x: -swell;
+        y: -swell;
+        width: shape-w + 2 * swell;
+        height: shape-h + 2 * swell;
         clip: true;
 
         time := Rectangle {
-            x: (17px - q * 2px) * k;
-            width: (time-width + unit-w) * k;
+            x: (17px - q * 2px) * k - time-width * (digit-k - k) / 2;
+            width: (time-width + unit-w) * k + time-width * (digit-k - k);
             opacity: disc ? 0 : 1;
             visible: self.opacity > 0;
             animate opacity { duration: 200ms; }
             HorizontalLayout {
                 x: 0px;
+                // The larger digits stay in the middle.
+                y: -22px * (digit-k - k);
                 width: self.preferred-width;
-                for d in digits: Slot { ch: d; scale: k; still: root.still; ink: time-up ? Theme.red : Theme.ink; }
+                for d in digits: Slot { ch: d; scale: digit-k; still: root.still; ink: time-up ? Theme.red-on(dark) : filled ? Theme.ink-on(dark) : lit.mix(Theme.ink-on(dark), glow); }
                 Rectangle {
                     property <length> room: unit-w;
                     animate room { duration: 320ms; easing: ease-in-out; }
@@ -329,9 +373,9 @@ export component WidgetFace inherits Rectangle {
                     clip: true;
                     Text {
                         x: 5px * k;
-                        y: (parent.height - self.height) / 2 + 2.5px * k;
+                        y: (parent.height - self.height) / 2 + 2.5px * k + 22px * (digit-k - k);
                         text: unit;
-                        color: q > 0.5 ? Theme.ink : Theme.mute;
+                        color: q > 0.5 ? Theme.ink-on(dark) : Theme.mute-on(dark);
                         font-size: 13px * k;
                     }
                 }
@@ -339,26 +383,27 @@ export component WidgetFace inherits Rectangle {
         }
 
         Rectangle {
-            x: parent.width - shape-h;
-            width: shape-h;
+            property <float> ring-k: k * (1 + 2 * swell / shape-h);
+            x: parent.width - self.width;
+            width: shape-h + 2 * swell;
             opacity: disc ? 1 : 0;
             visible: self.opacity > 0;
             animate opacity { duration: 200ms; }
             if !time-up: Circle {
-                across: 40px * k;
-                stroke-width: 4px * k;
-                stroke: ring > 0.999 ? ring-colour : Theme.track;
+                across: 40px * ring-k;
+                stroke-width: 4px * ring-k;
+                stroke: ring > 0.999 ? ring-colour : ring-colour.mix(Theme.track-on(dark), glow);
             }
             if !time-up && ring > 0.001 && ring <= 0.999: Arc {
                 property <float> f: ring;
                 animate f { duration: 320ms; easing: ease-in-out; }
-                scale: k;
+                scale: ring-k;
                 r: 20;
                 // The moving end goes clockwise from 12: a timer empties behind it, a stopwatch fills.
                 from: stopwatch ? -90deg : 270deg - f * 360deg;
                 sweep-by: f * 360deg;
-                stroke: ring-colour;
-                stroke-width: 4px * k;
+                stroke: ring-colour.brighter(glow * 35%);
+                stroke-width: 4px * ring-k;
             }
             // The ring breaks into sound waves: (•)
             for a in time-up ? [0deg, 180deg] : []: Arc {
@@ -366,18 +411,19 @@ export component WidgetFace inherits Rectangle {
                 r: 20.2;
                 from: a - 44deg;
                 sweep-by: 88deg;
-                stroke: Theme.red;
+                stroke: Theme.red-on(dark);
                 stroke-width: 3.4px * k;
                 opacity: 0.55 + 0.45 * abs(sin((beat - 0.15) * 180deg));
             }
         }
 
         if q < 1 || (minimal && !disc): ActionIcon {
+            dark: root.dark;
             property <length> inset: disc ? 22px : quiet ? 12px : 21px;
             animate inset { duration: 320ms; easing: ease-in-out; }
             scale: k;
-            x: parent.width - inset * k - self.width / 2;
-            y: 10px * k;
+            x: parent.width - swell - inset * k - self.width / 2;
+            y: 10px * k + swell;
             opacity: minimal && !disc ? 1 : 1 - q;
             ringed: disc;
             kind: acting ? done : action;
@@ -392,13 +438,13 @@ export component WidgetFace inherits Rectangle {
         width: self.preferred-width;
         height: 20px;
         border-radius: 10px;
-        background: Theme.body;
+        background: Ground.body;
         border-width: 1px;
-        border-color: Theme.edge;
+        border-color: Theme.edge-on(Ground.dark);
         HorizontalLayout {
             padding-left: 8px;
             padding-right: 8px;
-            Text { text: final-text; color: Theme.ink; font-size: 12px; font-weight: 600; vertical-alignment: center; }
+            Text { text: final-text; color: Theme.ink-on(Ground.dark); font-size: 12px; font-weight: 600; vertical-alignment: center; }
         }
     }
 
@@ -445,7 +491,10 @@ export component WidgetWindow inherits Window {
     in property <bool> away;
     in property <bool> faint;
     in property <bool> still;
+    in property <bool> breathes;
+    // Of the bar it lies in.
     in property <bool> dark <=> Theme.dark;
+    in property <color> ground <=> Ground.body;
 
     callback pressed();
     callback dragged();
@@ -492,6 +541,7 @@ export component WidgetWindow inherits Window {
         quiet: root.quiet;
         minimal: root.minimal;
         still: root.still;
+        breathes: root.breathes;
         digits: root.digits;
         time-width: root.time-width;
         unit: root.unit;

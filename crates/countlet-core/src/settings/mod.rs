@@ -48,6 +48,43 @@ pub enum SnappedLook {
     Minimal,
 }
 
+/// What TickLet and its messages lie on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Ground {
+    /// Near black or near white, like the theme.
+    Theme,
+    /// Red, green and blue.
+    Colour([u8; 3]),
+}
+
+impl Ground {
+    pub const NEAR_BLACK: [u8; 3] = [0x0d, 0x0e, 0x11];
+    pub const NEAR_WHITE: [u8; 3] = [0xf1, 0xf2, 0xf6];
+    /// The colours that CountLet offers.
+    pub const OFFERED: [(&'static str, [u8; 3]); 6] = [
+        ("Near black", Self::NEAR_BLACK),
+        ("Graphite", [0x2b, 0x2f, 0x38]),
+        ("Navy", [0x12, 0x21, 0x3f]),
+        ("Forest", [0x0f, 0x2b, 0x22]),
+        ("Plum", [0x2c, 0x18, 0x38]),
+        ("Near white", Self::NEAR_WHITE),
+    ];
+
+    pub fn colour(self, dark: bool) -> [u8; 3] {
+        match self {
+            Ground::Colour(c) => c,
+            Ground::Theme if dark => Self::NEAR_BLACK,
+            Ground::Theme => Self::NEAR_WHITE,
+        }
+    }
+}
+
+impl Default for Ground {
+    fn default() -> Self {
+        Ground::Colour(Self::NEAR_BLACK)
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Theme {
     System,
@@ -125,6 +162,7 @@ pub struct Settings {
     /// Of the floating TickLet, in percent.
     pub size: u8,
     pub snapped_look: SnappedLook,
+    pub ground: Ground,
     pub theme: Theme,
     pub alerts: Alerts,
     /// How long TickLet glows, and its sound lasts, when time is up.
@@ -170,6 +208,7 @@ impl Default for Settings {
             shape: Shape::Pill,
             size: 100,
             snapped_look: SnappedLook::default(),
+            ground: Ground::default(),
             theme: Theme::System,
             alerts: Alerts::default(),
             alert_secs: 2,
@@ -208,7 +247,7 @@ impl Settings {
             (!a.ticklet && b.ticklet, Deed::Hidden),
             ((a.position, a.fixed_edge) != (b.position, b.fixed_edge) || a.seat_in_settings != b.seat_in_settings, Deed::Moved),
             (timer(a) != timer(b), Deed::TimerSet),
-            ((a.shape, a.theme, a.size, a.snapped_look) != (b.shape, b.theme, b.size, b.snapped_look), Deed::LookSet),
+            ((a.shape, a.theme, a.size, a.snapped_look, a.ground) != (b.shape, b.theme, b.size, b.snapped_look, b.ground), Deed::LookSet),
             (a.alerts != b.alerts, Deed::AlertsSet),
             (a.shortcuts != b.shortcuts, Deed::ShortcutsSet),
             (a.clicks != b.clicks, Deed::ClicksSet),

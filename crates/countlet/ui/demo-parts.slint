@@ -1,4 +1,4 @@
-import { Glyph, Theme } from "theme.slint";
+import { Glyph, Ground, Theme } from "theme.slint";
 import { Icon, KeyCap, Label } from "controls.slint";
 import { ShapeSign } from "symbols.slint";
 import { DrainButton } from "note.slint";
@@ -119,9 +119,9 @@ export component Message inherits Rectangle {
     width: row.preferred-width;
     height: 38px;
     border-radius: 19px;
-    background: Theme.body;
-    border-width: 1px;
-    border-color: Theme.hair;
+    background: Ground.body;
+    border-width: 1.5px;
+    border-color: ink;
     drop-shadow-blur: 8px;
     drop-shadow-offset-y: 2px;
     drop-shadow-color: #00000050;
@@ -130,7 +130,7 @@ export component Message inherits Rectangle {
         padding-right: no == "" ? 15px : 6px;
         spacing: 9px;
         Icon { text: glyph; font-size: 14px; color: ink; }
-        Text { text: root.text; font-size: 12.5px; font-weight: 600; color: Theme.ink; vertical-alignment: center; }
+        Text { text: root.text; font-size: 12.5px; font-weight: 600; color: Theme.ink-on(Ground.dark); vertical-alignment: center; }
         if no != "": VerticalLayout { alignment: center; DrainButton { text: no; left: root.left; warns: true; } }
     }
 }

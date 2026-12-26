@@ -503,6 +503,17 @@ fn the_size_and_the_snapped_look() {
 }
 
 #[test]
+fn the_ground_of_ticklet() {
+    let of = |json: &str| Settings::parse(json.as_bytes()).unwrap().ground;
+    assert_eq!(of("{}"), Ground::Colour(Ground::NEAR_BLACK), "in a light theme as well");
+    let own = Settings { ground: Ground::Colour([1, 200, 3]), ..Default::default() };
+    assert_eq!(of(&serde_json::to_string(&own).unwrap()), own.ground);
+    assert_eq!([true, false].map(|dark| Ground::Theme.colour(dark)), [Ground::NEAR_BLACK, Ground::NEAR_WHITE]);
+    assert_eq!([true, false].map(|dark| own.ground.colour(dark)), [[1, 200, 3]; 2]);
+    assert!(own.changes_since(&Settings::default()).contains(&Deed::LookSet));
+}
+
+#[test]
 fn the_same_name_in_two_folders_are_two_apps() {
     let (a, b) = (app_key(r"C:\Program Files\Browser\chrome.exe"), app_key(r"C:\Users\someone\Other\Chrome.exe"));
     assert!(a != b && a.starts_with("chrome.exe#") && !b.contains("someone"), "{a} {b}");
