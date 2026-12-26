@@ -15,7 +15,7 @@ use crate::{
         figures::{Figures, Reach},
         store::{KnownApp, Rows},
     },
-    AppEntry, CardWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, InboxWindow, Told, DataRow, IconKind, LimitRow, Live, PageName, PageWord, PanelWindow, PillWindow, PrivateRow, RestWindow,
+    AppEntry, CardWindow, AroundWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, InboxWindow, Told, DataRow, IconKind, LimitRow, Live, PageName, PageWord, PanelWindow, PillWindow, PrivateRow, RestWindow,
     SettingsWindow, ShortcutRow, TailForm, TailWindow, WidgetState, WidgetWindow,
 };
 use countlet_core::{
@@ -485,6 +485,7 @@ fn pictures_of_the_messages_below_ticklet() {
         t("Time limit: an app with quite a long name", "Unlimited for today", "15 more minutes"),
         t("Spent 20 min", "", ""),
     ];
+    w.set_open(true);
     w.set_all(ModelRc::new(VecModel::from(all)));
     w.show().unwrap();
     let size = (460, w.get_full_height().ceil() as u32);
@@ -492,6 +493,36 @@ fn pictures_of_the_messages_below_ticklet() {
     for (look, dark) in [("dark", true), ("light", false)] {
         w.set_dark(dark);
         take_sharp(&paper, &format!("inbox-{look}"), size);
+    }
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_the_panel_around_ticklet() {
+    use countlet_core::{around::{around, press, Deed, Here}, settings::Settings};
+    let paper = sharp_paper();
+    let w = AroundWindow::new().unwrap();
+    w.show().unwrap();
+    let mut s = Settings::default();
+    (s.usage.on, s.health.on) = (true, true);
+    let app = Here { exe: "paint.exe".into(), title: "Paint".into(), snapped: true, ..Default::default() };
+    let site = Here { site: Some("meeting.example.com".into()), target_runs: true, ..app.clone() };
+    let floating = Here { snapped: false, ..app.clone() };
+    let desktop = Here::default();
+    press(&mut s, Deed::TimeLimit, &site, 0);
+    press(&mut s, Deed::CallApp, &site, 0);
+    for (name, here, tracks) in [("app", &app, true), ("site", &site, true), ("floating", &floating, false), ("desktop", &desktop, true)] {
+        s.usage.on = tracks;
+        crate::widget::around::fill(&w, &around(&s, here, 0));
+        w.set_snapped(here.snapped);
+        (if here.snapped { w.set_face_width(92.0) } else { w.set_face_width(136.0) });
+        w.set_face_height(if here.snapped { 30.0 } else { 44.0 });
+        let size = (w.get_full_width().ceil() as u32, w.get_full_height().ceil() as u32);
+        resize(&paper, size);
+        for (look, dark) in [("dark", true), ("light", false)] {
+            w.set_dark(dark);
+            take_sharp(&paper, &format!("around-{name}-{look}"), size);
+        }
     }
 }
 

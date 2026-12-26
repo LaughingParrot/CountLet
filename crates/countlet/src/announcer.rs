@@ -122,8 +122,9 @@ pub struct Announcer {
 impl Announcer {
     pub fn new(stage: Rc<Stage>, sounds: Rc<Sounds>) -> Rc<Self> {
         let (tail, inbox) = (Tail::new(stage.clone()), Inbox::new(stage.clone()));
-        let list = inbox.clone();
-        tail.asked.connect(move |()| list.toggle());
+        // A click on what TickLet says is one on TickLet.
+        let asked = stage.clone();
+        tail.asked.connect(move |()| asked.asked.send(()));
         Rc::new_cyclic(|me| Announcer {
             me: Me::new(me),
             tail,
@@ -303,6 +304,10 @@ impl Announcer {
         });
         id.set(self.inbox.add(message, time, then.clone()));
         then
+    }
+
+    pub fn inbox(&self) -> Rc<Inbox> {
+        self.inbox.clone()
     }
 
     // ---- Small ones ----

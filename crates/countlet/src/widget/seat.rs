@@ -67,6 +67,11 @@ impl Seat {
         self.sitting.borrow().as_ref().map(f)
     }
 
+    /// The window in whose title bar it sits.
+    pub fn title_bar(&self) -> Option<HWND> {
+        self.with(|s| (s.window != 0 && !s.taskbar).then(|| hwnd(s.window))).flatten()
+    }
+
     pub fn take(&self) -> Option<Sitting> {
         self.sitting.take()
     }

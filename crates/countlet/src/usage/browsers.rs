@@ -163,6 +163,11 @@ impl Browsers {
         self.tabs.retain(|t| (t.relay, t.number) != (relay, Some(number)));
     }
 
+    /// Every window with the website in it.
+    pub fn shown(&self) -> Vec<(isize, String)> {
+        self.tabs.iter().map(|t| (t.window, t.site.clone())).collect()
+    }
+
     /// The website in a window, also in the background.
     pub fn site_in(&self, window: isize) -> Option<&str> {
         self.tabs.iter().find(|t| t.window == window).map(|t| t.site.as_str())

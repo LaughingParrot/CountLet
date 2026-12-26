@@ -741,3 +741,46 @@ fn a_break_that_was_refused_in_a_call_is_not_said_again() {
     b.care.reply(&Reply::BreakLater(2), 50 * MIN);
     assert!(b.look(53 * MIN).calls.is_empty());
 }
+
+#[test]
+fn alerts_are_quiet_only_on_that_website() {
+    let on_site = |name: &str| Front { exe: "browser.exe".into(), counted: true, site: Some(name.into()) };
+    let mut b = Bench::new(on(|s| {
+        (s.regular_on, s.regular_secs) = (true, 60);
+        s.own_off_sites.add("a.org");
+        for name in ["a.org", "b.org"] {
+            s.set_limit(Limit { site: true, name: name.into(), title: name.into(), mins: 1, ..Default::default() });
+        }
+    }));
+    b.front(on_site("a.org"), 0);
+    let step = b.look(2 * MIN);
+    assert_eq!((step.spent, step.notice), (None, None));
+    b.front(on_site("b.org"), 2 * MIN);
+    let step = b.look(3 * MIN);
+    assert_eq!(step.spent, Some(180), "it is the browser's own time");
+    assert!(matches!(step.notice, Some(Notice::Limit { name, .. }) if name == "b.org"));
+}
+
+#[test]
+fn a_silent_app_says_nothing_of_its_limit() {
+    let mut b = Bench::new(on(|s| {
+        s.regular_except.add("a.exe");
+        s.limits = vec![limit("a.exe", 1), limit("b.exe", 1)];
+    }));
+    b.front(app("a.exe"), 0);
+    assert_eq!(b.notice(5 * MIN), None);
+    b.front(app("b.exe"), 5 * MIN);
+    assert!(b.notice(10 * MIN).is_some());
+}
+
+#[test]
+fn a_break_comes_where_alerts_or_tracking_are_off() {
+    for counted in [true, false] {
+        let mut b = Bench::new(on(|s| {
+            (s.break_on, s.break_mins) = (true, 30);
+            s.regular_except.add("a.exe");
+        }));
+        b.front(Front { counted, ..app("a.exe") }, 0);
+        assert!(matches!(b.notice(31 * MIN), Some(Notice::Break { .. })), "counted: {counted}");
+    }
+}

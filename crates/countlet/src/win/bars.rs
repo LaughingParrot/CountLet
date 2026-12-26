@@ -87,7 +87,7 @@ impl Reader {
             let app = match (taskbar, &bar) {
                 (true, _) => SnapSettings::TASKBAR.into(),
                 (_, Look::Unknown) => String::new(),
-                _ => "editor.exe".into(),
+                _ => super::pretend::EDITOR.into(),
             };
             tell(News::Bar(Found { ticket: self.ticket, window, app, bar }));
             self.ticket

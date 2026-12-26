@@ -62,6 +62,11 @@ fn spent(d: &Desk, secs: i64) {
     d.news(News::Usage(Report::Pill { secs, window: d.win.others().0 as isize }));
 }
 
+/// Whether the panel around TickLet is open.
+fn panel(d: &Desk) -> bool {
+    d.win.around.borrow().upgrade().is_some()
+}
+
 scenario!(messages_of_ticklet_wait_below_it, closed |d| {
     d.prepare(|s| {
         all_on(s);
@@ -76,14 +81,14 @@ scenario!(messages_of_ticklet_wait_below_it, closed |d| {
     };
     let pause = || d.news(News::Usage(Report::Notice(Notice::Break { used: 3_000_000 })));
     ask(d, true);
-    assert_eq!(list(d).unwrap().len(), 0, "it says that there is nothing");
+    assert!(panel(d) && list(d).is_none(), "there is nothing yet");
     ask(d, true);
-    assert!(list(d).is_none(), "the second click closes it");
+    assert!(!panel(d), "the second click closes it");
     limit("A");
     pause();
     d.app().stage.body.ui.invoke_hovered(true);
     d.run(SECOND);
-    assert!(list(d).is_none(), "not only because the mouse comes");
+    assert!(list(d).is_none() && !panel(d), "not only because the mouse comes");
     ask(d, true);
     assert_eq!(list(d).unwrap(), ["Time for a break?", "Time limit: A"]);
     // One more while it is open, and one that is closed.
@@ -96,18 +101,25 @@ scenario!(messages_of_ticklet_wait_below_it, closed |d| {
     d.run(2 * MINUTE);
     assert_eq!(list(d).unwrap().len(), 2);
     ask(d, false);
-    assert!(list(d).is_none());
+    assert!(list(d).is_none() && !panel(d));
     ask(d, true);
-    assert_eq!(list(d).unwrap().len(), 0, "their time is over");
+    assert!(panel(d) && list(d).is_none(), "their time is over");
     d.win.mouse.set((900, 900));
     d.run(11 * SECOND);
-    assert!(list(d).is_none(), "nobody looks at it");
-    // Its buttons do what they say.
+    assert!(!panel(d), "nobody looks at it");
+    // Its buttons do what they say, and appear when the mouse comes.
     pause();
     ask(d, true);
-    d.win.inbox.borrow().upgrade().unwrap().invoke_answered(0, 1);
+    let w = d.win.inbox.borrow().upgrade().unwrap();
+    assert!(!w.get_open());
+    let r = d.app().stage.body.shape();
+    d.win.mouse.set((r.x + r.w - 20, r.y + r.h + 89));
     d.run(SECOND);
-    assert!(list(d).is_none() && tail(d).is_none());
+    assert!(w.get_open());
+    w.invoke_answered(0, 1);
+    drop(w);
+    d.run(SECOND);
+    assert!(list(d).is_none() && tail(d).is_none() && !panel(d));
     assert_eq!(d.rests().len(), 1);
 });
 
@@ -237,7 +249,7 @@ scenario!(how_long_messages_wait_in_ticklet, closed |d| {
         d.news(News::Usage(Report::Notice(Notice::Break { used: 3_000_000 })));
         d.run(wait * SECOND);
         ask(d, true);
-        assert_eq!(list(d).unwrap().len(), usize::from(there), "after {wait} s");
+        assert_eq!(list(d).is_some(), there, "after {wait} s");
         ask(d, false);
     }
 });
@@ -451,7 +463,7 @@ scenario!(the_list_of_quiet_apps_and_games, closed |d| {
     d.live(|l| l.invoke_add_quiet(0));
     d.live(|l| l.invoke_add_quiet(7));
     assert_eq!(rows(d), [("Zoom Meetings".to_owned(), "Added by you".to_owned())]);
-    d.live(|l| l.invoke_save_care_rules(2, "zoom.exe\n! a note\ngame*".into()));
+    d.live(|l| l.invoke_save_care_rules(2, "zoom.exe\n! a note\ngame*".into(), "".into()));
     assert_eq!(rows(d)[1], ("game*".to_owned(), "Your rule".to_owned()));
     // The note among the rules stays where it is.
     d.live(|l| l.invoke_remove_quiet(0));

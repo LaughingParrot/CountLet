@@ -8,6 +8,7 @@ use crate::{
     glance::TrayTip,
     gray::GrayScreen,
     pages::{
+        around::AroundPage,
         addresses::AddressesPage, alerts::AlertsPage, browser::BrowserPage, care::CarePage, clicks::ClicksPage, clip::Clip, data::DataPage, dialogs::Dialogs,
         failures::Failures, focus::FocusPage, freeze::FreezePage, help::HelpPage,
         looks::LooksPage, calls::CallsPage, picking::Picking, places::PlacesPage, questions::Questions, quiet::QuietPage, rings::RingsPage, rules::RulesPage,
@@ -70,6 +71,8 @@ pub struct App {
     shortcuts_page: Rc<ShortcutsPage>,
     picking: Rc<Picking>,
     data: Rc<DataPage>,
+    /// It opens by itself.
+    _around: Rc<AroundPage>,
 }
 
 impl App {
@@ -125,6 +128,7 @@ impl App {
             HelpPage::new(saved.clone(), questions.clone(), clip.clone(), views.clone(), speaker.clone());
         let data = DataPage::new(tracking.clone(), questions.clone(), views.clone(), speaker.clone());
         let failures = Failures::new(stage.clone(), announcer.clone(), help.clone(), views.clone());
+        let focus = FocusPage::new(saved.clone(), tracking.clone(), views.clone(), speaker.clone());
         let pages: Vec<Rc<dyn Page>> = vec![
             timer_page.clone(),
             UpdatesPage::new(saved.clone(), updates.clone()),
@@ -133,7 +137,7 @@ impl App {
             QuietPage::new(saved.clone(), tracking.clone()),
             CallsPage::new(saved.clone(), tracking.clone()),
             FreezePage::new(saved.clone(), tracking.clone()),
-            FocusPage::new(saved.clone(), tracking.clone(), views.clone(), speaker.clone()),
+            focus.clone(),
             shortcuts_page.clone(),
             ClicksPage::new(saved.clone(), views.clone()),
             PlacesPage::new(saved.clone(), snap.clone(), away.clone()),
@@ -170,6 +174,14 @@ impl App {
             clip,
             picking.clone(),
         ];
+        let around = AroundPage::new(
+            stage.clone(),
+            hand.clone(),
+            snap.clone(),
+            tracking.clone(),
+            focus.clone(),
+            announcer.inbox(),
+        );
         let dialogs = Dialogs::new(views.clone(), stage.clone(), pages);
 
         let app = Rc::new_cyclic(|me| App {
@@ -200,6 +212,7 @@ impl App {
             shortcuts_page,
             picking,
             data,
+            _around: around,
         });
         app.connect();
         app.listen()?;

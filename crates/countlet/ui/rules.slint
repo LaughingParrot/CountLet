@@ -15,14 +15,14 @@ component HelpLine inherits Rectangle {
 
 // What is never recorded, as a list of rules. Each kind keeps its text while the other one is shown.
 export component Exclusions inherits Rectangle {
-    // 0 for what is never recorded, 1 for the apps without regular reminders, 2 for the quiet ones.
+    // 0 for what is never recorded, 1 for what has no alerts of its own, 2 for the quiet ones.
     in property <int> about;
     // 0 for apps, 1 for websites.
     in-out property <int> kind;
     callback done();
 
     property <string> app-text: about == 1 ? Live.regular-rules : about == 2 ? Live.quiet-rules : Live.app-rules;
-    property <string> site-text: about == 0 ? Live.site-rules : "";
+    property <string> site-text: about == 0 ? Live.site-rules : about == 1 ? Live.regular-site-rules : "";
     property <bool> is-changed;
     property <bool> helping;
     changed helping => { if (!helping) { input.focus(); } }
@@ -68,10 +68,10 @@ export component Exclusions inherits Rectangle {
         Sheet {
             width: 560px;
             height: min(root.height - 40px, 600px);
-            Label { x: 24px; y: 20px; text: about == 1 ? "Apps without regular reminders" : about == 2 ? "Quiet apps" : "Exclusions"; font-size: 19px; strong: true; }
-            Label { x: 24px; y: 50px; text: about == 1 ? "The regular reminder never appears for these apps." : about == 2 ? "CountLet shows no health reminders while one of these is in front." : "CountLet never records anything that matches these rules."; font-size: 13px; color: Theme.text2; }
+            Label { x: 24px; y: 20px; text: about == 1 ? "No alerts for these" : about == 2 ? "Quiet apps" : "Exclusions"; font-size: 19px; strong: true; }
+            Label { x: 24px; y: 50px; text: about == 1 ? "They never say how long you used them or that a limit is reached. Breaks and sleep still do." : about == 2 ? "CountLet shows no health reminders while one of these is in front." : "CountLet never records anything that matches these rules."; font-size: 13px; color: Theme.text2; }
 
-            if about == 0: Rectangle {
+            if about <= 1: Rectangle {
                 x: 24px;
                 y: 80px;
                 width: 172px;
@@ -209,7 +209,7 @@ export component Exclusions inherits Rectangle {
 
             TextButton { x: 24px; y: parent.height - 48px; text: "Rule help"; clicked => { helping = true; } }
             TextButton { x: save.x - self.width - 8px; y: parent.height - 48px; text: "Cancel"; clicked => { done(); } }
-            save := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Save"; main: true; enabled: Live.rules-fault == ""; clicked => { if (about == 0) { Live.save-rules(app-text, site-text); } else { Live.save-care-rules(about, app-text); } } }
+            save := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Save"; main: true; enabled: Live.rules-fault == ""; clicked => { if (about == 0) { Live.save-rules(app-text, site-text); } else { Live.save-care-rules(about, app-text, site-text); } } }
         }
     }
     if helping: Overlay {

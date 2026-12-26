@@ -8,7 +8,7 @@ fn a_focus_is_followed_until_its_end() {
     let told = std::rc::Rc::new(RefCell::new(Vec::new()));
     let said = told.clone();
     let (_order, orders) = std::sync::mpsc::channel();
-    let mut t = Thread::new(HWND::default(), PathBuf::new(), move |r| said.borrow_mut().push(r), orders);
+    let mut t = Thread::new(HWND::default(), PathBuf::new(), move |r| said.borrow_mut().push(r), orders, Default::default());
     t.ready = true;
     // Whoever runs the tests may be on a call just now.
     t.health.passes.insert(Alert::Focus);
@@ -52,7 +52,7 @@ fn a_focus_is_followed_until_its_end() {
 #[test]
 fn a_break_belongs_to_no_app() {
     let (_order, orders) = std::sync::mpsc::channel();
-    let mut t = Thread::new(HWND::default(), PathBuf::new(), |_| {}, orders);
+    let mut t = Thread::new(HWND::default(), PathBuf::new(), |_| {}, orders, Default::default());
     t.ready = true;
     t.watcher.front(&App { pid: 1, exe: "a.exe".into(), opened: Some(1) }, || "A".into(), false, now().at);
     t.take_break(true);
@@ -72,7 +72,7 @@ fn earlier_use_counts_even_if_no_app_is_in_front_at_first() {
     let path = dir.join("usage.db");
     let limit = Limit { site: false, name: "a.exe".into(), title: "A".into(), mins: 15, ..Default::default() };
     let (_order, orders) = std::sync::mpsc::channel();
-    let mut t = Thread::new(HWND::default(), path.clone(), |_| {}, orders);
+    let mut t = Thread::new(HWND::default(), path.clone(), |_| {}, orders, Default::default());
     t.day = clock::day_start();
     t.count_today(now());
     assert!(!path.exists(), "looking makes no file");

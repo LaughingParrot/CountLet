@@ -251,7 +251,7 @@ impl Care {
     fn step(&mut self, up: i64) -> Option<(String, i64, i64)> {
         let s = &self.settings;
         let (f, _) = self.front.as_ref().filter(|(f, _)| s.on && s.regular_on && f.counted)?;
-        if s.regular_except.matches(&f.exe) {
+        if s.is_silent(false, &f.exe) || f.site.as_deref().is_some_and(|site| s.is_silent(true, site)) {
             return None;
         }
         let exe = f.exe.clone();
@@ -410,7 +410,7 @@ impl Care {
         let mut due = Vec::new();
         let calm = |notice| Due { notice, patience: PATIENCE };
         let s = &self.settings;
-        for l in s.limits.iter().filter(|l| s.on && !s.no_limit_notices && !l.pause && !l.is_free(m.wall)) {
+        for l in s.limits.iter().filter(|l| s.on && !s.no_limit_notices && !l.pause && !l.is_free(m.wall) && !s.is_silent(l.site, &l.name)) {
             let at = self.at(l);
             let spent = self.spent(l, m.up);
             if spent >= at {

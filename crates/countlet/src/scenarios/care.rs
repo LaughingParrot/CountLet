@@ -118,9 +118,9 @@ scenario!(the_times_of_the_reminders_stay_within_bounds, closed |d| {
     d.live(|l| l.invoke_set_care_full(false));
     let h = d.kept().health;
     assert_eq!((h.break_mins, h.break_on, h.quiet_in_calls, h.quiet_in_full), (30, true, false, false));
-    d.live(|l| l.invoke_save_care_rules(1, "a.exe".into()));
-    d.live(|l| l.invoke_save_care_rules(2, "b.exe\nc*".into()));
-    d.live(|l| l.invoke_save_care_rules(2, "/(/".into()));
+    d.live(|l| l.invoke_save_care_rules(1, "a.exe".into(), "a.org".into()));
+    d.live(|l| l.invoke_save_care_rules(2, "b.exe\nc*".into(), "".into()));
+    d.live(|l| l.invoke_save_care_rules(2, "/(/".into(), "".into()));
     let h = d.kept().health;
     assert_eq!((h.regular_except.text(), h.quiet_apps.text()), ("a.exe", "b.exe\nc*"));
     let names = |d: &Desk| d.live(|l| l.get_quiet().iter().map(|r| r.name.to_string()).collect::<Vec<_>>());

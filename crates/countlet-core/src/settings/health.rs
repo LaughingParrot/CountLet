@@ -91,9 +91,12 @@ pub struct HealthSettings {
     pub break_mins: u16,
     pub regular_on: bool,
     pub regular_secs: u32,
-    /// Apps without regular reminders.
+    /// Apps without any alerts of their own: how long they were used, and that a limit is reached.
     #[serde(deserialize_with = "rules::read_apps", serialize_with = "rules::write")]
     pub regular_except: Rules,
+    /// Websites without any alerts of their own.
+    #[serde(deserialize_with = "rules::read_sites", serialize_with = "rules::write")]
+    pub own_off_sites: Rules,
     pub limits: Vec<Limit>,
     /// Do not disturb on the whole computer.
     pub paused_until: Option<Pause>,
@@ -137,6 +140,7 @@ impl Default for HealthSettings {
             regular_on: false,
             regular_secs: 30 * 60,
             regular_except: Rules::new(Kind::Apps, ""),
+            own_off_sites: Rules::new(Kind::Sites, ""),
             limits: Vec::new(),
             paused_until: None,
             stops_tracking: false,
@@ -192,6 +196,11 @@ impl HealthSettings {
     /// Reminders wait for the end of a call. That nothing covers one holds always, whatever this says.
     pub fn waits_for_calls(&self) -> bool {
         self.quiet_on && self.quiet_in_calls
+    }
+
+    /// This app or website has no alerts of its own.
+    pub fn is_silent(&self, site: bool, name: &str) -> bool {
+        if site { self.own_off_sites.matches(name) } else { self.regular_except.matches(name) }
     }
 
     /// One limit for each app or website.

@@ -1,0 +1,139 @@
+import { Glyph, Theme } from "theme.slint";
+import { Icon, Label } from "controls.slint";
+import { ShapeSign } from "symbols.slint";
+
+export enum AroundSign { shape, target, quiet, ticklet, tracking, alerts, limit, snapping, call }
+
+export struct AroundButton {
+    sign: AroundSign,
+    on: bool,
+    usable: bool,
+    name: string,
+}
+
+component SignButton inherits Rectangle {
+    in property <AroundButton> data;
+    out property <bool> pointed: touch.has-hover;
+    callback clicked();
+    pure function glyph(s: AroundSign) -> string {
+        return s == AroundSign.target ? Glyph.target
+            : s == AroundSign.quiet ? Glyph.quiet
+            : s == AroundSign.ticklet ? Glyph.ticklet
+            : s == AroundSign.tracking ? Glyph.tracking
+            : s == AroundSign.alerts ? Glyph.alerts
+            : s == AroundSign.limit ? Glyph.limit
+            : s == AroundSign.snapping ? Glyph.position : Glyph.call;
+    }
+    width: 32px;
+    height: 32px;
+    border-radius: 16px;
+    background: touch.has-hover ? Theme.picked : transparent;
+    accessible-role: button;
+    accessible-label: data.name;
+    accessible-enabled: data.usable;
+    accessible-action-default => { if (data.usable) { clicked(); } }
+    if data.sign == AroundSign.shape: ShapeSign { width: 17px; height: 17px; size: 17px; disc: data.on; }
+    if data.sign != AroundSign.shape: Icon {
+        text: glyph(data.sign);
+        font-size: 16px;
+        color: !data.usable ? Theme.disabled : data.on ? Theme.accent-text : Theme.text2;
+    }
+    touch := TouchArea { mouse-cursor: data.usable ? pointer : default; clicked => { if (data.usable) { root.clicked(); } } }
+}
+
+component Row inherits Rectangle {
+    in property <[AroundButton]> buttons;
+    // The name of the one below the mouse.
+    out property <string> pointed;
+    callback pressed(int);
+    height: 36px;
+    for b[i] in buttons: button := SignButton {
+        x: (i + 0.5) * (root.width - 8px) / buttons.length + 4px - self.width / 2;
+        y: 2px;
+        data: b;
+        clicked => { pressed(i); }
+        property <string> says: self.pointed ? b.name : "";
+        changed says => {
+            if (says != "") { root.pointed = says; } else if (!self.pointed) { root.pointed = ""; }
+        }
+    }
+}
+
+component Choice inherits Rectangle {
+    in property <string> text;
+    in property <color> ink;
+    in property <string> label;
+    callback clicked();
+    width: 26px;
+    height: 24px;
+    border-radius: 12px;
+    background: touch.has-hover ? Theme.picked : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    Icon { text: root.text; font-size: 12px; color: ink; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// The panel that a right click opens around TickLet, which lies in front of its upper right corner. It never takes the
+// keyboard. The first row is about everything, the second one about the app or website in front.
+export component AroundWindow inherits Window {
+    in property <string> about;
+    in property <[AroundButton]> everywhere;
+    in property <[AroundButton]> here;
+    in property <bool> asks-fit;
+    in property <bool> snapped;
+    // TickLet lies in the lower right corner instead.
+    in property <bool> upwards;
+    // The size of TickLet.
+    in property <length> face-width: 100px;
+    in property <length> face-height: 30px;
+    in property <bool> dark <=> Theme.dark;
+    // The row, and the place in it.
+    callback pressed(int, int);
+    callback fits(bool);
+    out property <length> margin: 5px;
+    property <length> head: face-height + 2 * margin;
+    property <length> foot: 30px;
+    property <length> rows: here.length == 0 ? 36px : 72px;
+    property <string> pointed: first.pointed != "" ? first.pointed : second.pointed;
+    out property <length> full-width: max(190px, face-width + 2 * margin);
+    out property <length> full-height: head + rows + foot;
+    title: "CountLet around TickLet";
+    no-frame: true;
+    always-on-top: true;
+    background: Theme.popup;
+    default-font-family: Theme.font;
+    width: full-width;
+    height: full-height;
+    Rectangle { border-width: 1px; border-color: Theme.field-edge; }
+    if snapped: Label {
+        x: 12px;
+        y: upwards ? parent.height - head : 0px;
+        width: max(0px, parent.width - face-width - margin - 20px);
+        height: head;
+        text: about;
+        font-size: 12.5px;
+        color: Theme.blue;
+        overflow: elide;
+    }
+    Rectangle {
+        y: upwards ? foot : head;
+        height: rows;
+        first := Row { y: 0px; buttons: everywhere; pressed(i) => { root.pressed(0, i); } }
+        second := Row { y: 36px; visible: here.length > 0; buttons: here; pressed(i) => { root.pressed(1, i); } }
+    }
+    Rectangle {
+        y: upwards ? 2px : parent.height - foot - 2px;
+        height: foot;
+        if pointed != "": Label { width: 100%; height: 100%; horizontal-alignment: center; text: pointed; font-size: 12.5px; strong: true; overflow: elide; }
+        if pointed == "" && !snapped: Label { x: 12px; width: parent.width - 24px; height: 100%; horizontal-alignment: center; text: about; font-size: 12.5px; color: Theme.blue; overflow: elide; }
+        if pointed == "" && snapped && asks-fit: HorizontalLayout {
+            alignment: center;
+            spacing: 4px;
+            Label { height: foot; text: "Fits here?"; font-size: 12.5px; color: Theme.text2; }
+            Rectangle { width: 26px; Choice { text: "\u{E73E}"; ink: Theme.accent-text; label: "It fits here"; clicked => { fits(true); } } }
+            Rectangle { width: 26px; Choice { text: "\u{E711}"; ink: Theme.danger; label: "It does not fit here"; clicked => { fits(false); } } }
+        }
+    }
+}

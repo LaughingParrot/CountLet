@@ -102,6 +102,24 @@ pub fn message_spot(widget: Rect, msg: (i32, i32), area: Rect, gap: i32) -> Rect
     Rect::new(widget.x + (widget.w - msg.0) / 2, y, msg.0, msg.1).inside(area)
 }
 
+/// The panel around the widget, which lies in its upper right corner. Near the lower end of the screen it opens
+/// upwards, and the widget lies in its lower right corner. Whether that is so comes second.
+pub fn around_spot(widget: Rect, (w, h): (i32, i32), area: Rect, margin: i32) -> (Rect, bool) {
+    let x = widget.x + widget.w + margin - w;
+    let down = widget.y - margin;
+    let up = widget.y + widget.h + margin - h;
+    let upwards = down + h > area.y + area.h && up >= area.y;
+    (Rect::new(x, if upwards { up } else { down }, w, h).inside(area), upwards)
+}
+
+/// A list below the panel around the widget, or above it, with the same right edge.
+pub fn beside_spot(panel: Rect, (w, h): (i32, i32), area: Rect, gap: i32, upwards: bool) -> Rect {
+    let (above, below) = (panel.y - gap - h, panel.y + panel.h + gap);
+    let fits = |y: i32| y >= area.y && y + h <= area.y + area.h;
+    let y = if upwards && fits(above) || !fits(below) { above } else { below };
+    Rect::new(panel.x + panel.w - w, y, w, h).inside(area)
+}
+
 /// The corner beside the tray.
 pub fn panel_spot(size: (i32, i32), area: Rect, margin: i32) -> Rect {
     Rect::new(area.x + area.w - size.0 - margin, area.y + area.h - size.1 - margin, size.0, size.1).inside(area)
@@ -122,6 +140,29 @@ mod tests {
 
     fn w(x: i32, y: i32) -> Rect {
         Rect::new(x, y, 120, 44)
+    }
+
+    #[test]
+    fn the_panel_stays_on_the_screen() {
+        let left = Rect::new(-1920, 0, 1920, 1080);
+        let (size, inner) = ((190, 160), |a: Rect, r: Rect| r.x >= a.x && r.y >= a.y && r.x + r.w <= a.x + a.w && r.y + r.h <= a.y + a.h);
+        for a in [A, B, left] {
+            for (x, y) in [(a.x, a.y), (a.x + a.w - 120, a.y), (a.x, a.y + a.h - 44), (a.x + a.w - 120, a.y + a.h - 44)] {
+                let (r, upwards) = around_spot(w(x, y), size, a, 5);
+                assert!(inner(a, r), "{r:?} in {a:?}");
+                assert_eq!(upwards, y > a.y);
+            }
+        }
+        assert_eq!(around_spot(w(800, 500), size, A, 5), (Rect::new(735, 495, 190, 160), false), "in its upper right corner");
+        assert_eq!(around_spot(w(800, 980), size, A, 5), (Rect::new(735, 869, 190, 160), true), "in its lower right corner");
+    }
+
+    #[test]
+    fn a_list_beside_the_panel() {
+        let panel = Rect::new(735, 495, 190, 160);
+        assert_eq!(beside_spot(panel, (460, 40), A, 4, false), Rect::new(465, 659, 460, 40));
+        assert_eq!(beside_spot(panel, (460, 40), A, 4, true), Rect::new(465, 451, 460, 40));
+        assert_eq!(beside_spot(Rect { y: 850, ..panel }, (460, 40), A, 4, false).y, 806, "no room below");
     }
 
     #[test]

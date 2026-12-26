@@ -105,13 +105,13 @@ export component Reminders inherits Page {
     }
     Row {
         y: 485px;
-        name: "Apps without regular reminders";
+        name: "Apps and websites without alerts";
         detail: Live.regular-text;
         kept: 96px;
         sub: true;
         last: true;
-        enabled: on && Live.regular-on;
-        TextButton { x: parent.width - self.width; y: 15px; text: "Edit rules"; enabled: on && Live.regular-on; clicked => { edit-rules(); } }
+        enabled: on;
+        TextButton { x: parent.width - self.width; y: 15px; text: "Edit rules"; enabled: on; clicked => { edit-rules(); } }
     }
     Heading { y: 559px; text: "TIME LIMITS"; }
     for l[i] in Live.limits: Row {

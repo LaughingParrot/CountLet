@@ -1,6 +1,7 @@
 //! The quick panel, the menu of the tray icon and the settings window. Each page takes care of itself; `App` lists them for `Dialogs`.
 
 pub mod addresses;
+pub mod around;
 pub mod alerts;
 pub mod browser;
 pub mod calls;

@@ -373,6 +373,9 @@ impl Snap {
 
     fn sit_if_room(&self, window: isize, app: String, bar: Bar) {
         let taskbar = bars::is_taskbar(hwnd(window));
+        if !taskbar && self.read(|s| s.is_excepted(&app)) {
+            return self.let_go(window);
+        }
         let seat = &self.stage.seat;
         let now = seat.with(|s| Spot { right: bar.width - s.off, disc: s.disc }).filter(|_| seat.is_in(window));
         let wanted = self.read(|s| s.spot(&app)).map(|off| bar.width - off);
@@ -594,6 +597,19 @@ impl Snap {
         }
         self.set_follow(on);
         self.stage.say(if on { "Following the active window" } else { "No longer following" });
+    }
+
+    /// The list of apps without it has changed.
+    pub fn exceptions_changed(&self) {
+        let seat = self.stage.seat.with(|s| (!s.taskbar && self.read(|r| r.is_excepted(&s.app))).then_some(s.window));
+        match seat {
+            Some(Some(window)) => {
+                self.let_go(window);
+                self.stage.keep_floating();
+            }
+            None if self.place_now() == Place::TitleBar => self.seek(0),
+            _ => {}
+        }
     }
 
     pub fn set_taskbar(&self, on: bool) {

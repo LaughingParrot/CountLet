@@ -2,7 +2,7 @@
 
 use super::MAX_PLACE;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 const MOST_SPOTS: usize = 200;
 
@@ -25,11 +25,13 @@ pub struct SnapSettings {
     pub spots: BTreeMap<String, i32>,
     /// Where on the screens the taskbar is that was chosen. Every screen can have one.
     pub taskbar_at: Option<(i32, i32)>,
+    /// Programs in whose title bars it does not sit.
+    pub kept_out: BTreeSet<String>,
 }
 
 impl Default for SnapSettings {
     fn default() -> Self {
-        SnapSettings { title_bar: true, follow: true, taskbar: true, place: Place::TitleBar, spots: BTreeMap::new(), taskbar_at: None }
+        SnapSettings { title_bar: true, follow: true, taskbar: true, place: Place::TitleBar, spots: BTreeMap::new(), taskbar_at: None, kept_out: BTreeSet::new() }
     }
 }
 
@@ -43,6 +45,20 @@ impl SnapSettings {
 
     pub fn spot(&self, app: &str) -> Option<i32> {
         self.spots.get(&app.to_lowercase()).copied()
+    }
+
+    /// The user does not want it in the title bar of this program.
+    pub fn is_excepted(&self, app: &str) -> bool {
+        self.kept_out.contains(&app.to_lowercase())
+    }
+
+    pub fn except(&mut self, app: &str, on: bool) {
+        let app = app.to_lowercase();
+        if on && self.kept_out.len() < MOST_SPOTS {
+            self.kept_out.insert(app);
+        } else {
+            self.kept_out.remove(&app);
+        }
     }
 
     pub(super) fn repair(&mut self) {

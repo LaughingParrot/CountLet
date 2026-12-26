@@ -22,6 +22,12 @@
 - The status bar and the tray icon say when tracking is off, when TickLet is hidden, and when CountLet is frozen
 - The Pause of usage tracking is gone. Turn tracking off and on instead
 
+**The panel around TickLet**
+- A right click on TickLet opens a small panel around it. One row is for everything: shape, target, Do not disturb and TickLet itself
+- The other row is for the app in front, or for the website if the browser extension is connected: tracking, its own alerts, a daily limit, snapping, and whether you call with it. Green is on, grey is off
+- An app or website without tracking has no limit and no alerts of its own. Both come back with tracking. Breaks and sleep belong to the whole computer and always come
+- Messages that wait lie beside the panel, and show their buttons when you point at them
+
 **TickLet**
 - A click counts anywhere on TickLet, no longer only on its dot
 - Its digits change at once instead of sliding

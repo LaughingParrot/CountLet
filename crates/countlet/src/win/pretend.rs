@@ -2,7 +2,7 @@
 //! sounds. It answers only on the thread that made it, and only in tests, so nothing there touches the real desktop.
 
 use super::screens::Screen;
-use crate::{CardWindow, CoverWindow, InboxWindow, MessageWindow, PillWindow, RestWindow, TailWindow};
+use crate::{CardWindow, CoverWindow, AroundWindow, InboxWindow, MessageWindow, PillWindow, RestWindow, TailWindow};
 use countlet_core::{gaps::Bar, geometry::Rect};
 use std::{
     cell::{Cell, RefCell},
@@ -68,6 +68,10 @@ pub struct Desktop {
     pub tail: RefCell<slint::Weak<TailWindow>>,
     /// The messages below TickLet.
     pub inbox: RefCell<slint::Weak<InboxWindow>>,
+    /// The panel around TickLet.
+    pub around: RefCell<slint::Weak<AroundWindow>>,
+    /// The website in the app in front.
+    pub site: RefCell<Option<String>>,
     /// The app in front is a game.
     pub in_game: Cell<bool>,
     /// Another app uses the microphone.
@@ -121,6 +125,9 @@ fn hidden() -> HWND {
     unsafe { CreateWindowExW(none.0, w!("STATIC"), None, none.1, 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) }.unwrap()
 }
 
+/// What the apps in it are called.
+pub const EDITOR: &str = "editor.exe";
+
 impl Desktop {
     /// One screen of 1920 x 1080 with a taskbar, on the morning of the given time.
     pub fn enter(wall: i64) -> Rc<Desktop> {
@@ -151,6 +158,8 @@ impl Desktop {
             pill: RefCell::default(),
             tail: RefCell::default(),
             inbox: RefCell::default(),
+            around: RefCell::default(),
+            site: RefCell::default(),
             in_game: Cell::default(),
             in_call: Cell::default(),
             rests: RefCell::default(),

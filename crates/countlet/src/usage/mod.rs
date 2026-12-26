@@ -179,9 +179,13 @@ pub struct Usage<T> {
     running: Option<Running>,
     /// Held by the one thread that may use the database.
     turn: Arc<Mutex<()>>,
+    shown: Shown,
     /// Questions while tracking is off. Threads get their turn in any order, so each answers the oldest one here.
     waiting: Arc<Mutex<VecDeque<Ask>>>,
 }
+
+/// The website in each window of a browser that CountLet hears from.
+type Shown = Arc<Mutex<Vec<(isize, String)>>>;
 
 fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
@@ -189,7 +193,7 @@ fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
     pub fn new(path: PathBuf, tell: T) -> Self {
-        Usage { path, tell, running: None, turn: Arc::default(), waiting: Arc::default() }
+        Usage { path, tell, running: None, turn: Arc::default(), shown: Arc::default(), waiting: Arc::default() }
     }
 
     /// Starts, stops or updates the thread. Never waits.
@@ -250,6 +254,11 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
         }
     }
 
+    /// The website in this window, if CountLet may know it.
+    pub fn site_in(&self, window: isize) -> Option<String> {
+        locked(&self.shown).iter().find(|(w, _)| *w == window).map(|(_, site)| site.clone())
+    }
+
     pub fn folder(&self) -> Option<PathBuf> {
         self.path.parent().map(PathBuf::from)
     }
@@ -259,10 +268,11 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
         let (alive, ended) = channel::<()>();
         let window = Arc::new(AtomicIsize::new(0));
         let (path, tell, turn, place) = (self.path.clone(), self.tell.clone(), self.turn.clone(), window.clone());
+        let shown = self.shown.clone();
         let thread = Builder::new().name("usage".into()).spawn(move || {
             let _alive = alive;
             let _turn = locked(&turn);
-            watch::run(path, tell, inbox, &place);
+            watch::run(path, tell, inbox, &place, shown);
         });
         if let Err(e) = thread {
             crate::diag::failed(countlet_core::health::Problem::UsageStart, e.raw_os_error().unwrap_or(-1));

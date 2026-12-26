@@ -1,6 +1,6 @@
 //! The usage thread. It listens to Windows through a hidden window and writes about once a minute.
 
-use super::{browsers::Browsers, store::Store, watcher::{App, Presence, Watcher}, Order, Report};
+use super::{browsers::Browsers, store::Store, watcher::{App, Presence, Watcher}, locked, Order, Report, Shown};
 use crate::{diag, win::{audible::is_audible, call, hush::Hush, link, program::{in_front, Seen}}};
 use countlet_core::{
     browser::{State, Wishes},
@@ -61,7 +61,7 @@ const CLOSING_MS: i64 = 5000;
 const TRIES: u8 = 5;
 
 /// Ends when it is ordered to.
-pub fn run(path: PathBuf, tell: impl Fn(Report), orders: Receiver<Order>, place: &AtomicIsize) {
+pub fn run(path: PathBuf, tell: impl Fn(Report), orders: Receiver<Order>, place: &AtomicIsize, shown: Shown) {
     let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
     match hidden_window() {
         Ok(window) => {
@@ -75,7 +75,8 @@ pub fn run(path: PathBuf, tell: impl Fn(Report), orders: Receiver<Order>, place:
                 diag::failed(Problem::UsageStart, 0);
                 tell(Report::Trouble(Some(NOT_STARTED)));
             }
-            Thread::new(window, path, tell, orders).work();
+            Thread::new(window, path, tell, orders, shown.clone()).work();
+            locked(&shown).clear();
             call::set_site(false);
             drop(front);
             place.store(0, Ordering::SeqCst);
@@ -109,6 +110,8 @@ struct Thread<T> {
     store: Option<Store>,
     endings: HashMap<u64, Ending>,
     browsers: Browsers,
+    /// The websites of its windows, for others to read.
+    shown: Shown,
     /// The window that was last seen in front.
     front: HWND,
     /// The window that was in front at the last look, of whatever kind.
@@ -148,7 +151,7 @@ struct Thread<T> {
 }
 
 impl<T: Fn(Report)> Thread<T> {
-    fn new(window: HWND, path: PathBuf, tell: T, orders: Receiver<Order>) -> Self {
+    fn new(window: HWND, path: PathBuf, tell: T, orders: Receiver<Order>, shown: Shown) -> Self {
         Thread {
             window,
             path,
@@ -160,6 +163,7 @@ impl<T: Fn(Report)> Thread<T> {
             store: None,
             endings: HashMap::new(),
             browsers: Browsers::default(),
+            shown,
             front: HWND::default(),
             seen: HWND::default(),
             announced: None,

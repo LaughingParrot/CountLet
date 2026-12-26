@@ -12,7 +12,7 @@ use countlet_core::{
     focus::FocusList,
     health::Problem,
     log::{Deed, What},
-    settings::{HealthSettings, Pause, UsageSettings},
+    settings::{HealthSettings, Pause, Settings, UsageSettings},
     usage::Ended,
 };
 use slint::{Timer, TimerMode};
@@ -194,6 +194,14 @@ impl Tracking {
         self.saved.changed();
     }
 
+    /// A button near TickLet changes several of these at once.
+    pub fn press(&self, change: impl FnOnce(&mut Settings) -> bool) -> bool {
+        let done = change(&mut self.saved.settings().borrow_mut());
+        self.sync();
+        self.saved.changed();
+        done
+    }
+
     /// Everything rests until then, or goes on.
     pub fn freeze(&self, until: Option<Pause>) {
         self.saved.settings().borrow_mut().frozen_until = until;
@@ -229,6 +237,12 @@ impl Tracking {
 
     pub fn reply(&self, a: Reply) {
         self.usage.borrow().reply(a);
+    }
+
+    /// The website in this window of a browser, if CountLet may know it.
+    pub fn site_in(&self, window: isize) -> Option<String> {
+        pretend!(|d| d.site.borrow().clone().filter(|_| d.others().0 as isize == window));
+        self.usage.borrow().site_in(window)
     }
 
     /// A break covers the screens from now on, or no longer.

@@ -2,7 +2,7 @@
 
 use super::{
     boxes, typed_secs,
-    rules::{rules_text, RulesPage},
+    rules::{both, rules_text, RulesPage},
     strings, Page, Place,
 };
 use crate::{
@@ -16,7 +16,6 @@ use crate::{
 };
 use countlet_core::{
     report::length,
-    rules::{Kind, Rules},
     settings::{HealthSettings, Limit},
     status::short_length,
 };
@@ -133,14 +132,14 @@ impl CarePage {
         self.tracking.change_care(|h| h.rest_notice_secs = secs as u16);
     }
 
-    fn save_rules(&self, which: i32, text: &str) {
-        let rules = Rules::new(Kind::Apps, text);
-        if !rules.faults().is_empty() {
+    fn save_rules(&self, which: i32, apps: &str, sites: &str) {
+        let [rules, sites] = both(apps, sites);
+        if !rules.faults().is_empty() || !sites.faults().is_empty() {
             return;
         }
         self.rules.close_editor();
         self.tracking.change_care(|h| match which {
-            1 => h.regular_except = rules,
+            1 => (h.regular_except, h.own_off_sites) = (rules, sites),
             _ => h.quiet_apps = rules,
         });
     }
@@ -216,8 +215,8 @@ impl Page for CarePage {
         set_choices(l);
         self.connect_limits(l);
         self.connect_rest(l);
-        let f = self.me.link(|p, (which, text): (i32, SharedString)| p.save_rules(which, &text));
-        l.on_save_care_rules(move |which, text| f((which, text)));
+        let f = self.me.link(|p, (which, apps, sites): (i32, SharedString, SharedString)| p.save_rules(which, &apps, &sites));
+        l.on_save_care_rules(move |which, apps, sites| f((which, apps, sites)));
         l.on_look_at_care(self.me.call(CarePage::look));
         l.on_set_care(self.me.link(CarePage::turn));
         l.on_set_break(self.me.link(|p, on| p.tracking.change_care(|h| h.break_on = on)));
@@ -253,7 +252,11 @@ impl Page for CarePage {
         let spent = self.spent.borrow();
         let of = |i: usize| spent.get(i).copied().unwrap_or(0);
         put_all(&self.rows, h.limits.iter().enumerate().map(|(i, l)| limit_row(l, of(i), now)).collect());
-        let except = rules_text(&h.regular_except);
+        let except = match (h.regular_except.count(), h.own_off_sites.count()) {
+            (_, 0) => rules_text(&h.regular_except),
+            (0, _) => rules_text(&h.own_off_sites),
+            (apps, sites) => format!("{} rules", apps + sites),
+        };
         views.each(|l| {
             l.set_care_on(h.on);
             l.set_care_state(state.into());
@@ -265,6 +268,7 @@ impl Page for CarePage {
             l.set_regular_minutes(min);
             l.set_regular_seconds(sec);
             l.set_regular_rules(h.regular_except.text().into());
+            l.set_regular_site_rules(h.own_off_sites.text().into());
             l.set_regular_text(except.as_str().into());
             l.set_rest_minutes(h.rest_mins.into());
             l.set_rest_covers(h.rest_covers);

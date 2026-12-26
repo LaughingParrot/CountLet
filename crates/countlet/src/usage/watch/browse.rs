@@ -1,7 +1,7 @@
 //! The talk with browsers: what they show, what they have to know, and which of their pages nobody has named yet.
 
 use super::{events::now, link, Thread, SETTLE};
-use crate::{usage::{browsers::{Now as Showing, SETTLE_MS}, Report}, win::{call, group, program::{behind, Seen}, window}};
+use crate::{usage::{browsers::{Now as Showing, SETTLE_MS}, locked, Report}, win::{call, group, program::{behind, Seen}, window}};
 use countlet_core::browser::{Message, Page, Shown, Wishes};
 use std::collections::BTreeSet;
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
@@ -82,6 +82,7 @@ impl<T: Fn(Report)> Thread<T> {
             Showing::Unsure if asked => {}
             Showing::Unsure => self.set_timer(SETTLE, Some(SETTLE_MS)),
         }
+        *locked(&self.shown) = self.browsers.shown();
     }
 
     /// Tells every browser what it has to know, when that has changed. One that did not hear it is told again.

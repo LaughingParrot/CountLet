@@ -89,6 +89,14 @@ impl FocusPage {
         self.tracking.focus(Some(list));
     }
 
+    pub fn is_running(&self) -> bool {
+        self.going.borrow().is_some()
+    }
+
+    pub fn toggle(&self) {
+        self.turn(!self.is_running());
+    }
+
     /// While a focus runs, its list stays as it is.
     fn change(&self, f: impl FnOnce(&mut FocusSettings)) {
         if self.going.borrow().is_none() {

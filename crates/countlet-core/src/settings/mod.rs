@@ -284,6 +284,8 @@ impl Settings {
         let ends = [self.frozen_until, if let Tracks::Off(p) = self.tracks(wall) { p } else { None }];
         usage.paused_until = ends.into_iter().flatten().map(Pause::end).chain(usage.paused_until).max();
         (health.on, health.sleep.on) = (self.reminds(), self.sleeps());
+        // What is not tracked has no limit. It is kept for the time when it is tracked again.
+        health.limits.retain(|l| if l.site { !usage.is_excepted_site(&l.name) } else { !usage.is_excepted(&l.name) });
         health.passes = self.alerts.in_quiet();
         health.no_limit_notices = !self.has_alert(Alert::Limit);
         (usage, health)

@@ -8,24 +8,26 @@ export struct Told {
     second: string,
 }
 
-// What TickLet has said lately, one line for each. A right click on TickLet opens it. It never takes the keyboard.
+// What TickLet has said lately, one line for each, below the panel around it. It never takes the keyboard.
 export component InboxWindow inherits Window {
     in property <[Told]> all;
     in property <bool> dark <=> Theme.dark;
     // Which message, and 0 and 1 for its buttons, 2 if it was only closed.
     callback answered(int, int);
+    // The mouse is on it. Until then it is as wide as the panel above it.
+    in property <bool> open;
+    in property <length> narrow: 190px;
     title: "CountLet messages";
     no-frame: true;
     always-on-top: true;
     background: Theme.popup;
     default-font-family: Theme.font;
     property <length> line: 36px;
-    out property <length> full-width: all.length == 0 ? 150px : 460px;
+    out property <length> full-width: open ? 460px : narrow;
     out property <length> full-height: max(1, all.length) * line + 4px;
     width: full-width;
     height: full-height;
     Rectangle { border-width: 1px; border-color: Theme.field-edge; }
-    if all.length == 0: Label { text: "No messages"; font-size: 13px; color: Theme.text2; }
     for t[i] in all: Rectangle {
         y: 2px + i * line;
         height: line;
@@ -35,12 +37,12 @@ export component InboxWindow inherits Window {
             padding-right: 3px;
             spacing: 6px;
             Label { horizontal-stretch: 1; min-width: 0px; height: line; text: t.text; font-size: 13px; strong: true; overflow: elide; }
-            for name[n] in [t.first, t.second]: Rectangle {
+            for name[n] in open ? [t.first, t.second] : []: Rectangle {
                 width: name == "" ? 0px : button.width;
                 visible: name != "";
                 button := TextButton { x: 0px; y: 6px; tight: true; text: name; main: n == 1; clicked => { answered(i, n); } }
             }
-            Rectangle { width: 30px; CloseCross { y: 3px; clicked => { answered(i, 2); } } }
+            if open: Rectangle { width: 30px; CloseCross { y: 3px; clicked => { answered(i, 2); } } }
         }
     }
 }

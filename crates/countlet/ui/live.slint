@@ -204,6 +204,7 @@ export global Live {
     in property <int> notice-minutes;
     in property <int> notice-seconds;
     in property <string> regular-rules;
+    in property <string> regular-site-rules;
     in property <string> regular-text;
     in property <[LimitRow]> limits;
     in property <[string]> limit-choices;
@@ -427,8 +428,8 @@ export global Live {
     // Adds an entry of the list to the text and gives the new one.
     callback add-rule(int, int, string) -> string;
     callback save-rules(string, string);
-    // 1 for the apps without regular reminders, 2 for the quiet ones.
-    callback save-care-rules(int, string);
+    // 1 for the apps and websites without alerts of their own, 2 for the quiet ones.
+    callback save-care-rules(int, string, string);
     callback add-quiet(int);
     callback remove-quiet(int);
     // Lets the user show an app that is not in the list.

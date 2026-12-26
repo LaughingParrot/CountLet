@@ -37,7 +37,7 @@ impl Aim {
     pub fn look(&self, stage: &Stage, s: &SnapSettings) -> Option<isize> {
         let under = bar_under(stage, s);
         let known = under.and_then(|(h, taskbar)| Some((h, taskbar, self.seen.borrow().get(&(h.0 as isize)).cloned()?)));
-        let target = known.and_then(|(h, taskbar, bar)| landing(stage, h, taskbar, bar?));
+        let target = known.and_then(|(h, taskbar, bar)| landing(stage, h, taskbar, bar.filter(|(app, _)| taskbar || !s.is_excepted(app))?));
         let spot = target.as_ref().and_then(|t| stage.rect_of(t));
         self.target.replace(target.filter(|_| spot.is_some()));
         match spot {

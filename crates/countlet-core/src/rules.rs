@@ -134,6 +134,31 @@ impl Rules {
         Rules::new(self.kind, &(lines.join("\n") + end))
     }
 
+    /// Puts exactly this name into the list or takes it out. What the user has written for more than this stays.
+    /// Whether it is now as wanted.
+    pub fn set(&mut self, name: &str, on: bool) -> bool {
+        if on {
+            self.add(name);
+            return self.matches(name);
+        }
+        let name = name.to_lowercase();
+        let odd = format!("/^{}$/", regex_lite::escape(&name));
+        let is_own = |r: &Rules, i: usize, t: &Test| match t {
+            Test::Name(_) => t.matches(r.kind, if r.kind == Kind::Sites { host(&name) } else { &name }),
+            _ => r.text.lines().nth(i).is_some_and(|l| l.trim() == odd),
+        };
+        let mut new = self.clone();
+        loop {
+            let Some(line) = new.tests().map(|(line, t)| (line - 1, t)).find(|(i, t)| is_own(&new, *i, t)).map(|(i, _)| i) else { break };
+            new = new.without(line);
+        }
+        let free = !new.matches(&name);
+        if free {
+            *self = new;
+        }
+        free
+    }
+
     /// Adds a rule for exactly this name, unless one matches it already.
     pub fn add(&mut self, name: &str) {
         if name.is_empty() || self.matches(name) {

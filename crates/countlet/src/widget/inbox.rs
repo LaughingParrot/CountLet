@@ -1,18 +1,18 @@
-//! What TickLet has said lately. The messages wait for a while, and a right click on TickLet lists them below it, where
+//! What TickLet has said lately. The messages wait for a while, and the panel around TickLet lists them below it, where
 //! they can be read and answered.
 
 use super::stage::Stage;
 use crate::{
     parts,
-    signal::Me,
-    win::{clock, input, screens, window},
+    signal::{Me, Signal},
+    win::{clock, screens, window},
     InboxWindow, Told,
 };
 use countlet_core::{
     alerts::Alert,
-    geometry::{message_spot, nearest, Rect},
+    geometry::{beside_spot, nearest, Rect},
 };
-use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -21,10 +21,6 @@ use std::{
 
 /// So many can wait. The oldest goes first.
 const MOST: usize = 5;
-/// How often to look whether the user has clicked elsewhere.
-const LOOK: Duration = Duration::from_millis(30);
-/// So long the mouse can be elsewhere. A click there is not always seen, for example in an app with more rights.
-const FORGOTTEN: Duration = Duration::from_secs(10);
 const GAP: f32 = 4.0;
 
 /// True for the main button, false for the other one, nothing if it was only closed.
@@ -61,25 +57,24 @@ pub struct Inbox {
     window: RefCell<Option<InboxWindow>>,
     /// Those in the open list, in its order.
     shown: RefCell<Vec<u32>>,
-    /// The mouse was on TickLet or the list last.
-    seen: Cell<Duration>,
-    look: Timer,
+    /// The open panel beside which the list lies, and whether that opened upwards.
+    beside: Cell<Option<(Rect, bool)>>,
+    /// The user has answered the last one.
+    pub answered: Signal,
 }
 
 impl Inbox {
     pub fn new(stage: Rc<Stage>) -> Rc<Self> {
-        let inbox = Rc::new_cyclic(|me| Inbox {
+        Rc::new_cyclic(|me| Inbox {
             me: Me::new(me),
             stage,
             all: RefCell::default(),
             last: Cell::default(),
             window: RefCell::default(),
             shown: RefCell::default(),
-            seen: Cell::default(),
-            look: Timer::default(),
-        });
-        inbox.stage.asked.connect(inbox.me.link(|i, ()| i.toggle()));
-        inbox
+            beside: Cell::default(),
+            answered: Signal::default(),
+        })
     }
 
     /// Keeps a message for so long. Another one that says the same is out of date.
@@ -93,44 +88,54 @@ impl Inbox {
             all.insert(0, Waiting { id, message, until: clock::now() + time, then });
             all.truncate(MOST);
         }
-        self.show_again();
+        self.sync();
         id
     }
 
     /// It was answered elsewhere.
     pub fn remove(&self, id: u32) {
         self.all.borrow_mut().retain(|w| w.id != id);
-        self.show_again();
+        self.sync();
     }
 
     pub fn take_back(&self, a: Alert) {
         self.all.borrow_mut().retain(|w| w.message.alert != a);
-        self.show_again();
+        self.sync();
     }
 
     /// Nobody reads them now, so those whose time is over go.
     fn forget_old(&self) {
-        if self.window.borrow().is_none() {
+        if self.beside.get().is_none() {
             let now = clock::now();
             self.all.borrow_mut().retain(|w| w.until > now);
         }
     }
 
-    /// Opens the list, or closes it.
-    pub fn toggle(&self) {
-        if self.window.borrow().is_some() { self.close() } else { self.open() }
+    /// The panel is open here, or closed. The list goes with it.
+    pub fn show_beside(&self, panel: Option<(Rect, bool)>) {
+        if panel.is_some() {
+            self.forget_old();
+        }
+        if self.beside.replace(panel) != panel {
+            self.sync();
+        }
+        self.forget_old();
     }
 
-    fn may_open(&self) -> bool {
-        let s = &self.stage;
-        !(s.is_hidden() || s.sight.is_full() || s.grip.is_pressed() || s.seat.hopping.get())
+    /// The list is open only while there is something in it.
+    fn sync(&self) {
+        if self.beside.get().is_none() || self.all.borrow().is_empty() {
+            if let Some(w) = self.window.take() {
+                parts::close(w);
+            }
+        } else if self.window.borrow().is_some() {
+            self.lay_out();
+        } else {
+            self.open();
+        }
     }
 
     fn open(&self) {
-        self.forget_old();
-        if !self.may_open() {
-            return;
-        }
         let Ok(w) = window::quietly(InboxWindow::new) else { return };
         w.set_dark(self.stage.is_dark());
         let f = self.me.link(|i, (row, answer)| i.answer(row, answer));
@@ -142,18 +147,30 @@ impl Inbox {
             window::round_corners(h);
             window::move_to(h, spot.x, spot.y);
         });
-        if !shown {
-            return;
+        if shown {
+            pretend!(also |d| d.inbox.replace(w.as_weak()));
+            self.window.replace(Some(w));
         }
-        pretend!(also |d| d.inbox.replace(w.as_weak()));
-        self.window.replace(Some(w));
-        self.seen.set(clock::now());
-        self.look.start(TimerMode::Repeated, LOOK, self.me.call(Inbox::check));
+    }
+
+    /// Its buttons are there while the mouse is on it. Whether it is.
+    pub fn point(&self, mouse: (i32, i32)) -> bool {
+        let Some(on) = self.window.borrow().as_ref().map(|w| (self.spot(w).contains(mouse, 0), w.get_open())) else { return false };
+        if on.0 != on.1 {
+            if let Some(w) = self.window.borrow().as_ref() {
+                w.set_open(on.0);
+            }
+            self.lay_out();
+        }
+        on.0
     }
 
     fn fill(&self, w: &InboxWindow) {
         let all = self.all.borrow();
         self.shown.replace(all.iter().map(|w| w.id).collect());
+        if let Some((panel, _)) = self.beside.get() {
+            w.set_narrow(panel.w as f32 / self.stage.body.scale());
+        }
         let rows = all.iter().map(|Waiting { message: m, .. }| Told {
             text: m.text.as_str().into(),
             first: m.buttons[0].into(),
@@ -162,37 +179,22 @@ impl Inbox {
         w.set_all(ModelRc::new(VecModel::from(rows.collect::<Vec<_>>())));
     }
 
+    /// Below the panel or above it, with the same right edge, so that it grows to the left.
     fn spot(&self, w: &InboxWindow) -> Rect {
-        let (shape, scale) = (self.stage.body.shape(), self.stage.body.scale());
-        let size = [w.get_full_width(), w.get_full_height()].map(|v| (v * scale).ceil() as i32);
-        let area = nearest(shape, &screens::work_areas()).unwrap_or(shape);
-        message_spot(shape, (size[0], size[1]), area, (GAP * scale) as i32)
+        let scale = self.stage.body.scale();
+        let [width, height] = [w.get_full_width(), w.get_full_height()].map(|v| (v * scale).ceil() as i32);
+        let (panel, upwards) = self.beside.get().unwrap_or((self.stage.body.shape(), false));
+        let area = nearest(panel, &screens::work_areas()).unwrap_or(panel);
+        beside_spot(panel, (width, height), area, (GAP * scale) as i32, upwards)
     }
 
-    /// The open list follows what waits.
-    fn show_again(&self) {
-        if self.window.borrow().is_none() {
-            return;
-        }
-        if let Some(w) = self.window.borrow().as_ref() {
-            self.fill(w);
-            let spot = self.spot(w);
-            if let Some(h) = window::handle(w.window()) {
-                window::move_to(h, spot.x, spot.y);
-            }
-        }
-    }
-
-    fn check(&self) {
-        let mouse = input::cursor();
-        let on_list = self.window.borrow().as_ref().is_some_and(|w| self.spot(w).contains(mouse, 0));
-        if on_list || self.stage.body.shape().contains(mouse, 0) {
-            self.seen.set(clock::now());
-        } else if input::any_button_held() || clock::now() > self.seen.get() + FORGOTTEN {
-            return self.close();
-        }
-        if !self.may_open() {
-            self.close();
+    fn lay_out(&self) {
+        let window = self.window.borrow();
+        let Some(w) = window.as_ref() else { return };
+        self.fill(w);
+        let spot = self.spot(w);
+        if let Some(h) = window::handle(w.window()) {
+            window::move_to(h, spot.x, spot.y);
         }
     }
 
@@ -201,22 +203,13 @@ impl Inbox {
         let found = self.all.borrow().iter().find(|w| Some(w.id) == id).map(|w| w.then.clone());
         let (Some(id), Some(then)) = (id, found) else { return };
         self.remove(id);
-        // The last one closes it.
         if self.all.borrow().is_empty() {
-            self.close();
+            self.answered.send(());
         }
         then(match answer {
             0 => Some(false),
             1 => Some(true),
             _ => None,
         });
-    }
-
-    pub fn close(&self) {
-        self.look.stop();
-        if let Some(w) = self.window.take() {
-            parts::close(w);
-        }
-        self.forget_old();
     }
 }
