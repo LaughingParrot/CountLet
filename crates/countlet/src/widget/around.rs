@@ -114,7 +114,6 @@ impl AroundPanel {
         let ticklet = self.stage.body.handle();
         let shown = parts::show(&w, (spot.x, spot.y), move |_, h| {
             window::make_floating(h, false);
-            window::round_corners(h);
             window::move_to(h, spot.x, spot.y);
             if let Some(t) = ticklet {
                 window::put_below(h, t);

@@ -22,10 +22,11 @@ export component DrainButton inherits Rectangle {
     in property <string> text;
     in property <float> left;
     in property <bool> warns;
+    in property <length> round: self.height / 2;
     callback clicked();
     preferred-width: label.preferred-width + 26px;
     height: 26px;
-    border-radius: self.height / 2;
+    border-radius: round;
     clip: true;
     accessible-role: button;
     accessible-label: text;

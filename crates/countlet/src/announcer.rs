@@ -424,7 +424,7 @@ impl Announcer {
     /// It also waits in the list of TickLet, at least for as long as it can be seen.
     fn keep(&self, m: &Rc<Message>, stays: Duration) {
         let t = &m.telling;
-        let kept = Kept { alert: t.alert, subject: t.subject.clone(), text: t.brief.in_one(), buttons: [t.first, t.main] };
+        let kept = Kept { alert: t.alert, subject: t.subject.clone(), text: t.brief.in_one(), note: m.note(true) };
         m.kept.set(Some(self.inbox.add(kept, stays, self.answers(m))));
     }
 

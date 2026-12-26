@@ -6,7 +6,7 @@ use crate::{
     parts,
     signal::{Me, Signal},
     win::{clock, screens, window},
-    InboxWindow, Told,
+    InboxWindow, NoteText, Told,
 };
 use countlet_core::{
     alerts::Alert,
@@ -30,9 +30,9 @@ pub struct Message {
     pub alert: Alert,
     /// The app it is about, or nothing. A newer message about the same one takes its place.
     pub subject: String,
+    /// All of it in one line.
     pub text: String,
-    /// An empty one is left out.
-    pub buttons: [&'static str; 2],
+    pub note: NoteText,
 }
 
 impl Message {
@@ -147,7 +147,6 @@ impl Inbox {
         let spot = self.spot(&w);
         let shown = parts::show(&w, (spot.x, spot.y), move |_, h| {
             window::make_floating(h, false);
-            window::round_corners(h);
             window::move_to(h, spot.x, spot.y);
         });
         if shown {
@@ -156,7 +155,7 @@ impl Inbox {
         }
     }
 
-    /// Its buttons are there while the mouse is on it. Whether it is.
+    /// All have their buttons while the mouse is on them. Whether it is.
     pub fn point(&self, mouse: (i32, i32)) -> bool {
         let Some(on) = self.window.borrow().as_ref().map(|w| (self.spot(w).contains(mouse, 0), w.get_open())) else { return false };
         if on.0 != on.1 {
@@ -171,13 +170,9 @@ impl Inbox {
     fn fill(&self, w: &InboxWindow) {
         let all = self.all.borrow();
         self.shown.replace(all.iter().map(|w| w.id).collect());
-        if let Some((panel, _)) = self.beside.get() {
-            w.set_narrow(panel.w as f32 / self.stage.body.scale());
-        }
         let rows = all.iter().map(|Waiting { message: m, .. }| Told {
+            note: m.note.clone(),
             text: m.text.as_str().into(),
-            first: m.buttons[0].into(),
-            second: m.buttons[1].into(),
         });
         w.set_all(ModelRc::new(VecModel::from(rows.collect::<Vec<_>>())));
     }

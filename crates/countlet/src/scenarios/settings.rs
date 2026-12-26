@@ -343,6 +343,21 @@ scenario!(quick_changes_are_written_once_and_the_last_one_counts, |d| {
     assert_eq!(d.kept().alert_secs, 30);
 });
 
+scenario!(every_page_scrolls_to_its_end, |d| {
+    d.open_settings();
+    for page in [
+        PageName::General, PageName::Ticklet, PageName::Position, PageName::Alerts, PageName::Tracking, PageName::Report, PageName::Ai,
+        PageName::Reminders, PageName::Focus, PageName::Sleep, PageName::Help,
+    ] {
+        d.app().views.settings.borrow().as_ref().unwrap().set_page(page);
+        d.run(SECOND);
+        let views = d.app();
+        let views = views.views.settings.borrow();
+        let s = views.as_ref().unwrap();
+        assert!(s.get_page_scrolls() >= s.get_page_needs(), "{page:?} needs {} and gets {}", s.get_page_needs(), s.get_page_scrolls());
+    }
+});
+
 scenario!(the_settings_window_keeps_the_size_it_was_given, |d| {
     let size = |w: u32, h: u32| {
         d.app().views.settings.borrow().as_ref().unwrap().window().set_size(slint::PhysicalSize::new(w, h));

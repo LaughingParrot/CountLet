@@ -520,20 +520,17 @@ fn pictures_of_the_question_about_a_page() {
 fn pictures_of_the_messages_below_ticklet() {
     let paper = sharp_paper();
     let w = InboxWindow::new().unwrap();
-    let t = |text: &str, first: &str, second: &str| Told { text: text.into(), first: first.into(), second: second.into() };
-    let all = vec![
-        t("Break in 20 sec", "Not now", "Start now"),
-        t("Time limit: an app with quite a long name", "Unlimited for today", "15 more minutes"),
-        t("Spent 20 min", "", ""),
-    ];
-    w.set_open(true);
-    w.set_all(ModelRc::new(VecModel::from(all)));
+    let all: Vec<_> = notes().into_iter().filter(|(n, _)| ["break", "limit", "spent"].contains(n)).collect();
+    w.set_all(ModelRc::new(VecModel::from(all.into_iter().map(|(_, note)| Told { note, text: "".into() }).collect::<Vec<_>>())));
     w.show().unwrap();
-    let size = (460, w.get_full_height().ceil() as u32);
-    resize(&paper, size);
-    for (look, dark) in [("dark", true), ("light", false)] {
-        w.set_dark(dark);
-        take_sharp(&paper, &format!("inbox-{look}"), size);
+    for (how, open) in [("", false), ("-open", true)] {
+        w.set_open(open);
+        let size = (w.get_full_width().ceil() as u32, w.get_full_height().ceil() as u32);
+        resize(&paper, size);
+        for (look, dark) in [("dark", true), ("light", false)] {
+            w.set_dark(dark);
+            take_sharp(&paper, &format!("inbox{how}-{look}"), size);
+        }
     }
 }
 

@@ -121,7 +121,7 @@ export component Message inherits Rectangle {
     border-radius: 19px;
     background: Theme.body;
     border-width: 1px;
-    border-color: Theme.edge;
+    border-color: Theme.hair;
     drop-shadow-blur: 8px;
     drop-shadow-offset-y: 2px;
     drop-shadow-color: #00000050;
@@ -154,14 +154,14 @@ export component SmallPanel inherits Rectangle {
     }
     width: 196px;
     height: head + (here ? 72px : 36px) + 30px;
-    border-radius: 8px;
+    border-radius: min(head / 2, 18px);
     background: Theme.popup;
     border-width: 1px;
-    border-color: Theme.field-edge;
+    border-color: Theme.edge;
     drop-shadow-blur: 14px;
     drop-shadow-offset-y: 4px;
     drop-shadow-color: #00000060;
-    Label { x: 12px; y: 0px; height: head; text: name; font-size: 12.5px; color: Theme.blue; }
+    Label { x: 16px; y: 0px; height: head; text: name; font-size: 12.5px; color: Theme.blue; }
     // The first one is the shape, which is not a letter.
     for s[i] in here ? ["", Glyph.target, Glyph.quiet, Glyph.ticklet, Glyph.tracking, Glyph.alerts, Glyph.limit, Glyph.position, Glyph.call] : ["", Glyph.target, Glyph.quiet, Glyph.ticklet]: Rectangle {
         x: spot(i) - 16px;

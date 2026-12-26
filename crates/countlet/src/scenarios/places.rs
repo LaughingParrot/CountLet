@@ -355,6 +355,43 @@ scenario!(it_sits_in_the_taskbar_and_outlives_explorer, |d| {
     assert!(is_inside(shape(d), Rect::new(0, 0, 1920, 1032)), "{:?}", shape(d));
 });
 
+scenario!(in_the_taskbar_it_belongs_to_it_so_that_start_does_not_cover_it, |d| {
+    let into_taskbar = || {
+        let r = shape(d);
+        d.drag((1200 - r.x, 1056 - r.y - r.h / 2));
+        d.run(SECOND);
+        assert!(sits(d) && d.win.in_taskbar.get());
+    };
+    assert!(!d.win.in_taskbar.get(), "it floats");
+    d.win.taskbar.replace(taskbar(&[(900, 1500)]));
+    into_taskbar();
+    // A film covers the taskbar, but not the widget.
+    front(d, FILM, None);
+    assert!(!sits(d) && !d.win.in_taskbar.get());
+    front(d, WINDOW, None);
+    d.run(4 * SECOND);
+    assert!(sits(d) && d.win.in_taskbar.get());
+    // Windows lets nothing out of the taskbar while Start is open.
+    d.win.taskbar_lifted.set(true);
+    d.drag((0, -500));
+    d.run(SECOND);
+    assert!(!sits(d) && d.win.in_taskbar.get());
+    d.win.taskbar_lifted.set(false);
+    d.run(SECOND);
+    assert!(!sits(d) && !d.win.in_taskbar.get(), "taken out by hand");
+    into_taskbar();
+    // No room any more, and room again.
+    d.win.taskbar.replace(taskbar(&[(1300, 1330)]));
+    d.run(4 * SECOND);
+    assert!(!sits(d) && !d.win.in_taskbar.get());
+    d.win.taskbar.replace(taskbar(&[(900, 1500)]));
+    d.run(4 * SECOND);
+    assert!(sits(d) && d.win.in_taskbar.get());
+    d.app().snap.set_taskbar(false);
+    d.run(SECOND);
+    assert!(!sits(d) && !d.win.in_taskbar.get());
+});
+
 scenario!(it_follows_the_window_in_front_if_the_user_wants_it, |d| {
     d.app().snap.set_title_bar(false);
     d.news(News::Hotkey(-1));

@@ -50,6 +50,10 @@ pub struct Desktop {
     pub settings_minimised: Cell<bool>,
     /// Whether the widget was cloaked last.
     pub concealed: Cell<bool>,
+    /// Whether the widget belongs to the taskbar.
+    pub in_taskbar: Cell<bool>,
+    /// Start or Search is open, so Windows holds the taskbar above everything.
+    pub taskbar_lifted: Cell<bool>,
     pub other: RefCell<Option<Other>>,
     /// Windows of other apps that are not in front.
     pub behind: RefCell<Vec<(HWND, Other)>>,
@@ -165,6 +169,8 @@ impl Desktop {
             keys: Cell::default(),
             settings_minimised: Cell::default(),
             concealed: Cell::default(),
+            in_taskbar: Cell::default(),
+            taskbar_lifted: Cell::default(),
             other: RefCell::default(),
             behind: RefCell::default(),
             clipboard: RefCell::default(),

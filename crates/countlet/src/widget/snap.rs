@@ -296,6 +296,7 @@ impl Snap {
 
     fn stay_above_taskbar(&self) {
         if let (Some(bar), Some(own)) = (self.stage.seat.taskbar(), self.stage.body.handle()) {
+            self.stage.join_taskbar();
             if bars::is_behind(own, bar) {
                 window::raise(own);
             }
@@ -487,7 +488,7 @@ impl Snap {
     fn sit(&self, new: Sitting) {
         let stage = &self.stage;
         let (window, taskbar) = (new.window, new.taskbar);
-        let old = stage.seat.put(new);
+        let old = stage.sit(new);
         let same_bar = old.as_ref().is_some_and(|o| o.window == window);
         self.no_room.set(0);
         if !same_bar {
@@ -516,7 +517,7 @@ impl Snap {
     /// No room: stays at the same spot of the screen and floats there.
     fn let_go(&self, window: isize) {
         self.no_room.set(window);
-        if self.stage.seat.take().is_none() {
+        if self.stage.get_up().is_none() {
             if self.astray.replace(false) {
                 self.travel.hop();
             }
@@ -530,7 +531,7 @@ impl Snap {
 
     /// Goes back to where it floated last.
     fn float_again(&self) {
-        if self.stage.seat.take().is_some() {
+        if self.stage.get_up().is_some() {
             self.watch.take();
             self.no_room.set(0);
             self.travel.hop();
@@ -542,7 +543,7 @@ impl Snap {
     pub fn leave_seat(&self) {
         self.settle.stop();
         self.watch.take();
-        if let Some(s) = self.stage.seat.take() {
+        if let Some(s) = self.stage.get_up() {
             self.left.set(s.window);
         }
     }
@@ -583,7 +584,7 @@ impl Snap {
         self.aim.start();
         self.watch.take();
         self.travel.stop();
-        self.stage.seat.take();
+        self.stage.get_up();
         self.left.set(0);
         self.astray.set(false);
         self.stage.show_look();

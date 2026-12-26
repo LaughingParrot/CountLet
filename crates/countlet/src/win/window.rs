@@ -12,10 +12,14 @@ use slint::winit_030::{
 };
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 use windows::{
+    core::{s, w},
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
         Graphics::{Dwm::*, Gdi::*},
-        System::Threading::GetCurrentThreadId,
+        System::{
+            LibraryLoader::{GetModuleHandleW, GetProcAddress},
+            Threading::GetCurrentThreadId,
+        },
         UI::{
             Input::{KeyboardAndMouse::*, *},
             Shell::{DefSubclassProc, SetWindowSubclass},
@@ -160,6 +164,46 @@ pub fn move_to(h: HWND, x: i32, y: i32) {
     unsafe {
         let _ = SetWindowPos(h, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOZORDER);
     }
+}
+
+/// Makes a floating window part of the taskbar, or of nothing. While Start or Search is open, Windows lifts the taskbar
+/// above every ordinary window, however high that is, and only what belonged to the taskbar before goes with it. If
+/// Explorer ends, the window stays and belongs to nothing.
+/// False while the taskbar is lifted: a window that leaves it then would never come down again.
+pub fn belong_to(h: HWND, taskbar: Option<HWND>) -> bool {
+    pretend!(|d| {
+        let free = !d.taskbar_lifted.get();
+        if free {
+            d.in_taskbar.set(taskbar == Some(d.bar));
+        }
+        free
+    });
+    let new = taskbar.unwrap_or_default();
+    // `GetWindow` finds no owner while the taskbar is lifted.
+    let old = HWND(unsafe { GetWindowLongPtrW(h, GWLP_HWNDPARENT) } as *mut _);
+    if old == new {
+        return true;
+    }
+    let free = !is_lifted(old) && !is_lifted(new);
+    if free {
+        unsafe { SetWindowLongPtrW(h, GWLP_HWNDPARENT, new.0 as isize) };
+    }
+    free
+}
+
+/// Whether Windows holds this window above all ordinary ones. Only an undocumented function tells it, so without that
+/// function no window counts as lifted.
+fn is_lifted(h: HWND) -> bool {
+    type GetWindowBand = unsafe extern "system" fn(HWND, *mut u32) -> windows::core::BOOL;
+    static ASK: std::sync::OnceLock<Option<GetWindowBand>> = std::sync::OnceLock::new();
+    const ORDINARY: u32 = 1;
+    let ask = ASK.get_or_init(|| unsafe {
+        let found = GetProcAddress(GetModuleHandleW(w!("user32.dll")).ok()?, s!("GetWindowBand"))?;
+        Some(std::mem::transmute::<unsafe extern "system" fn() -> isize, GetWindowBand>(found))
+    });
+    let mut band = ORDINARY;
+    let known = ask.is_some_and(|ask| !h.is_invalid() && unsafe { ask(h, &mut band) }.as_bool());
+    known && band != ORDINARY
 }
 
 /// Puts one floating window right below another one.

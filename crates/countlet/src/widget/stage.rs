@@ -9,7 +9,7 @@ use crate::{
         saved::Saved,
         views::Views,
     },
-    signal::Signal,
+    signal::{Me, Signal},
     timing::Timing,
     win::{bars, clock, theme, screens, window},
     IconKind,
@@ -20,9 +20,14 @@ use countlet_core::{
     geometry::{self, Anchor, Rect},
     settings::{Settings, Shape, SnappedLook, WhenFull},
 };
-use std::{cell::Cell, rc::Rc};
+use slint::{Timer, TimerMode};
+use std::{cell::Cell, rc::Rc, time::Duration};
+
+/// How soon it tries again to join the taskbar, or to leave it.
+const TRY_AGAIN: Duration = Duration::from_millis(300);
 
 pub struct Stage {
+    me: Me<Stage>,
     pub body: Rc<Body>,
     pub saved: Rc<Saved>,
     pub timing: Rc<Timing>,
@@ -35,6 +40,7 @@ pub struct Stage {
     /// It is turned off, see `is_off`.
     off: Cell<bool>,
     message: Rc<Message>,
+    join: Timer,
     /// The widget has just been hidden, so the mouse is not on it any more.
     pub concealed: Signal,
     /// A click with the other mouse button.
@@ -50,7 +56,8 @@ pub fn right_middle(r: Rect) -> (i32, i32) {
 
 impl Stage {
     pub fn new(body: Rc<Body>, saved: Rc<Saved>, timing: Rc<Timing>, views: Rc<Views>) -> Rc<Self> {
-        Rc::new(Stage {
+        Rc::new_cyclic(|me| Stage {
+            me: Me::new(me),
             body,
             saved,
             timing,
@@ -62,6 +69,7 @@ impl Stage {
             hidden: Cell::new(false),
             off: Cell::default(),
             message: Rc::default(),
+            join: Timer::default(),
             concealed: Signal::default(),
             asked: Signal::default(),
             turned: Signal::default(),
@@ -135,6 +143,32 @@ impl Stage {
             l.set_acted(icon);
             l.set_acts(l.get_acts().wrapping_add(1));
         });
+    }
+
+    // ---- In a bar or not ----
+
+    /// Gives where it sat before.
+    pub fn sit(&self, new: Sitting) -> Option<Sitting> {
+        let old = self.seat.put(new);
+        self.join_taskbar();
+        old
+    }
+
+    /// Gives where it sat.
+    pub fn get_up(&self) -> Option<Sitting> {
+        let old = self.seat.take();
+        self.join_taskbar();
+        old
+    }
+
+    /// It belongs to the taskbar only while it sits there.
+    pub fn join_taskbar(&self) {
+        let Some(h) = self.body.handle() else { return };
+        if window::belong_to(h, self.seat.taskbar()) {
+            self.join.stop();
+        } else {
+            self.join.start(TimerMode::SingleShot, TRY_AGAIN, self.me.call(Stage::join_taskbar));
+        }
     }
 
     // ---- In sight or not ----

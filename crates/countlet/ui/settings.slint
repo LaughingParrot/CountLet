@@ -167,6 +167,9 @@ export component SettingsWindow inherits Window {
     WindowButton { x: root.width - 88px; y: 0px; glyph: maximised ? "\u{E923}" : "\u{E922}"; accessible-label: maximised ? "Restore" : "Maximise"; clicked => { root.maximise(); } }
     WindowButton { x: root.width - 44px; y: 0px; glyph: "\u{E8BB}"; closing: true; accessible-label: "Close"; clicked => { root.dismiss(); } }
 
+    // How tall the open page is, and how far it scrolls.
+    out property <length> page-needs: view.page-height;
+    out property <length> page-scrolls: view.content-height;
     view := Flickable {
         x: 232px;
         y: 100px;
@@ -178,7 +181,7 @@ export component SettingsWindow inherits Window {
         // Rows wider than that are hard to follow with the eyes.
         property <length> page-width: min(self.width - 64px, 900px);
         property <length> page-x: (self.width - page-width) / 2;
-        content-height: page == PageName.general || page == PageName.ticklet || page == PageName.alerts || page == PageName.tracking || page == PageName.report || page == PageName.reminders || page == PageName.focus || page == PageName.sleep || page == PageName.help ? max(588px, page-height) : 588px;
+        content-height: page == PageName.shortcuts || page == PageName.clicks ? 588px : max(588px, page-height);
         if page == PageName.general: General {
             x: view.page-x;
             width: view.page-width;

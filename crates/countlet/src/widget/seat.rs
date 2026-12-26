@@ -113,7 +113,7 @@ impl Seat {
     }
 
     pub fn taskbar(&self) -> Option<HWND> {
-        self.with(|s| s.taskbar.then(|| hwnd(s.window))).flatten()
+        self.with(|s| (s.window != 0 && s.taskbar).then(|| hwnd(s.window))).flatten()
     }
 
     /// Whether the taskbar that holds the widget has slid out of view.

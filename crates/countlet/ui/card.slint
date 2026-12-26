@@ -44,7 +44,7 @@ export component CardWindow inherits Window {
             alignment: end;
             if first != "" && left < 0: TextButton { text: first; clicked => { answered(0); } }
             if second != "": TextButton { text: second; main: left < 0; clicked => { answered(1); } }
-            if left >= 0: DrainButton { height: 30px; text: first; left: root.left; warns: root.warns; clicked => { answered(0); } }
+            if left >= 0: DrainButton { height: 30px; round: 5px; text: first; left: root.left; warns: root.warns; clicked => { answered(0); } }
         }
     }
 }

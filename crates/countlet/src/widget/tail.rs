@@ -174,8 +174,10 @@ impl Tail {
         t.on_asked(self.me.call(|me| me.asked.send(())));
         t.on_hovered(self.me.link(Tail::open));
         let above = self.stage.body.handle().filter(|_| form != Form::Inside);
+        let taskbar = self.stage.seat.taskbar();
         let shown = parts::show(&t, spot, move |t, h| {
             window::make_floating(h, false);
+            window::belong_to(h, taskbar);
             window::move_to(h, spot.0, spot.1);
             if let Some(above) = above {
                 window::put_below(h, above);
@@ -230,6 +232,7 @@ impl Tail {
     fn place(&self, t: &TailWindow, form: Form) {
         let (x, y) = self.spot(t, form);
         if let Some(h) = window::handle(t.window()) {
+            window::belong_to(h, self.stage.seat.taskbar());
             window::move_to(h, x, y);
         }
     }

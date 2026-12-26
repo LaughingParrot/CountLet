@@ -49,7 +49,7 @@ export component PillWindow inherits Window {
             border-radius: min(16px, self.height / 2);
             background: Theme.body;
             border-width: 1px;
-            border-color: Theme.edge;
+            border-color: Theme.hair;
             clip: true;
             face := NoteFace {
                 x: 0px;
@@ -136,9 +136,11 @@ export component TailWindow inherits Window {
             opacity: shown || !(flap || inside) ? 1 : 0;
             animate opacity { duration: still ? 0ms : 200ms; easing: ease-in-out; }
             border-radius: flap ? min(16px, self.height / 2) : 22px * size;
-            background: Theme.body;
-            border-width: 1px;
-            border-color: Theme.edge;
+            // In line in a bar it is a lighter part of the bar, without an edge.
+            property <bool> in-bar: snapped && !flap && !inside;
+            background: in-bar ? Theme.bar-note : Theme.body;
+            border-width: in-bar ? 0px : 1px;
+            border-color: Theme.hair;
             clip: true;
             if inside: Text {
                 text: root.time;

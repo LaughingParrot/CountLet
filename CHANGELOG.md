@@ -1,5 +1,14 @@
 # Changelog
 
+## Next version
+
+- TickLet stays visible in the taskbar while Start or Search is open. Windows lifts the taskbar above every other window then, and TickLet now goes with it
+- The **Position** and **AI access** pages scroll to their end
+- The panel around TickLet is rounded and follows its shape
+- Messages that wait below TickLet are small cards, each with its own buttons and a cross to close it
+- Messages have a fainter outline, and in a title bar or the taskbar none at all
+- The button with a countdown in a banner has the same corners as the others
+
 ## 1.3.0
 
 **Welcome, tour and examples**

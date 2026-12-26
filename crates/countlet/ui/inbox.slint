@@ -1,48 +1,57 @@
 import { Theme } from "theme.slint";
-import { CloseCross, Label, TextButton } from "controls.slint";
+import { CloseCross } from "controls.slint";
+import { NoteFace, NoteText } from "note.slint";
 
 export struct Told {
+    note: NoteText,
+    // All of it, for those who hear it.
     text: string,
-    first: string,
-    // The main button.
-    second: string,
 }
 
-// What TickLet has said lately, one line for each, below the panel around it. It never takes the keyboard.
+// What TickLet has said lately, each as the message it was, below the panel around it. It never takes the keyboard.
 export component InboxWindow inherits Window {
     in property <[Told]> all;
     in property <bool> dark <=> Theme.dark;
     // Which message, and 0 and 1 for its buttons, 2 if it was only closed.
     callback answered(int, int);
-    // The mouse is on it. Until then it is as wide as the panel above it.
+    // The mouse is on them, so that each has its buttons. Until then only the newest one has.
     in property <bool> open;
-    in property <length> narrow: 190px;
     title: "CountLet messages";
     no-frame: true;
     always-on-top: true;
-    background: Theme.popup;
+    background: transparent;
     default-font-family: Theme.font;
-    property <length> line: 36px;
-    out property <length> full-width: open ? 460px : narrow;
-    out property <length> full-height: max(1, all.length) * line + 4px;
+    out property <length> full-width: cards.preferred-width;
+    out property <length> full-height: max(1px, cards.preferred-height);
     width: full-width;
     height: full-height;
-    Rectangle { border-width: 1px; border-color: Theme.field-edge; }
-    for t[i] in all: Rectangle {
-        y: 2px + i * line;
-        height: line;
-        if i > 0: Rectangle { x: 12px; y: 0px; width: parent.width - 24px; height: 1px; background: Theme.line; }
-        HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 3px;
-            spacing: 6px;
-            Label { horizontal-stretch: 1; min-width: 0px; height: line; text: t.text; font-size: 13px; strong: true; overflow: elide; }
-            for name[n] in open ? [t.first, t.second] : []: Rectangle {
-                width: name == "" ? 0px : button.width;
-                visible: name != "";
-                button := TextButton { x: 0px; y: 6px; tight: true; text: name; main: n == 1; clicked => { answered(i, n); } }
+    cards := VerticalLayout {
+        spacing: 4px;
+        alignment: start;
+        for t[i] in all: Rectangle {
+            preferred-width: card.width;
+            min-width: card.width;
+            height: card.height;
+            accessible-role: text;
+            accessible-label: t.text;
+            card := Rectangle {
+                x: parent.width - self.width;
+                width: face.full-width + 30px;
+                height: face.full-height;
+                border-radius: min(16px, self.height / 2);
+                background: Theme.body;
+                border-width: 1px;
+                border-color: Theme.hair;
+                face := NoteFace {
+                    x: 0px;
+                    y: 0px;
+                    note: t.note;
+                    head: t.note.more == "" ? 32px : 46px;
+                    open: i == 0 || root.open;
+                    answered(n) => { root.answered(i, n); }
+                }
+                CloseCross { x: parent.width - 34px; y: (face.head - self.height) / 2; visible: root.open; clicked => { root.answered(i, 2); } }
             }
-            if open: Rectangle { width: 30px; CloseCross { y: 3px; clicked => { answered(i, 2); } } }
         }
     }
 }
