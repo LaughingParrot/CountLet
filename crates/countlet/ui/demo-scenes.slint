@@ -1,0 +1,419 @@
+import { Glyph, Theme } from "theme.slint";
+import { Icon, Label } from "controls.slint";
+import { Arc, IconKind, WidgetState } from "widget.slint";
+import { AppWindow, Face, Go, Keys, Message, Mouse, SmallPanel } from "demo-parts.slint";
+
+// Each scene shows one feature on a small desktop of 452 x 216. `t` is its time in seconds.
+
+export component ClickScene inherits Rectangle {
+    in property <float> t;
+    property <bool> shift: Go.during(t, 5, 7.6);
+    property <bool> over: Go.during(t, 1.1, 7.6);
+    property <bool> paused: Go.during(t, 2, 4);
+    Face {
+        x: 165px;
+        y: 82px;
+        secs: t < 2 ? 1002 - t : t < 4 ? 1000 : t < 6 ? 1004 - t : 1506 - t;
+        fraction: t < 6 ? 0.66 : 1;
+        state: paused ? WidgetState.paused : WidgetState.running;
+        action: !over ? IconKind.dot : shift ? IconKind.restart : paused ? IconKind.play : IconKind.pause;
+    }
+    if shift: Keys { y: 160px; all: ["Shift"]; }
+    Mouse {
+        x: Go.mid(Go.mid(390px, 226px, Go.part(t, 0.3, 1.2)), 390px, Go.part(t, 7.4, 8.4));
+        y: Go.mid(Go.mid(180px, 106px, Go.part(t, 0.3, 1.2)), 180px, Go.part(t, 7.4, 8.4));
+        down: Go.during(t, 2, 2.3) || Go.during(t, 4, 4.3) || Go.during(t, 6, 6.3);
+    }
+}
+
+export component SnapScene inherits Rectangle {
+    in property <float> t;
+    property <float> drag: Go.part(t, 1.3, 2.6);
+    property <bool> second: t >= 4.4;
+    property <float> move: Go.part(t, 4.7, 5.2);
+    AppWindow { x: 24px; y: 22px; width: 300px; height: 150px; name: "Report"; front: !second; }
+    if second: AppWindow { x: 112px; y: 62px; width: 320px; height: 140px; name: "Browser"; lines: 3; }
+    face := Face {
+        x: Go.mid(Go.mid(200px, 178px, drag), 286px, move);
+        y: Go.mid(Go.mid(112px, 25px, drag), 65px, move) - (Go.during(t, 4.7, 5.2) ? 8px : 0px);
+        size: t < 2.6 ? 1 : 0.58;
+        quiet: t >= 2.6;
+        backed: true;
+        secs: 1000 - t;
+    }
+    Mouse {
+        x: Go.mid(Go.mid(400px, 240px, Go.part(t, 0.2, 1)), 206px, drag);
+        y: Go.mid(Go.mid(190px, 140px, Go.part(t, 0.2, 1)), 40px, drag);
+        down: Go.during(t, 1.1, 2.7);
+        visible: t < 3.4;
+    }
+}
+
+export component FitScene inherits Rectangle {
+    in property <float> t;
+    property <bool> moved: t >= 3;
+    AppWindow {
+        x: 40px;
+        y: 20px;
+        width: 372px;
+        height: 178px;
+        name: "Browser";
+        Rectangle { x: 150px; y: 6px; width: 120px; height: 20px; border-radius: 10px; background: Theme.field; border-width: 1px; border-color: Theme.field-edge; Label { x: 10px; text: "Search"; font-size: 11px; color: Theme.text2; } }
+    }
+    if Go.during(t, 0.6, 5.4): SmallPanel {
+        x: Go.mid(122px, 52px, Go.part(t, 2.9, 3.3));
+        y: 18px;
+        head: 36px;
+        asks: true;
+        chosen: Go.during(t, 2, 2.6) ? 2 : Go.during(t, 4.6, 5.4) ? 1 : 0;
+        signs: [Glyph.position, Glyph.target, Glyph.quiet, Glyph.ticklet];
+    }
+    Face {
+        x: Go.mid(258px, 188px, Go.part(t, 2.9, 3.3));
+        y: 23px;
+        size: 0.58;
+        quiet: true;
+        backed: true;
+        secs: 1000 - t;
+    }
+    if t >= 5.4: Message { x: 130px; y: 90px; glyph: "\u{E73E}"; text: "This place is remembered"; }
+    Mouse {
+        x: Go.mid(Go.mid(400px, 270px, Go.part(t, 0.9, 1.9)), 172px, Go.part(t, 3.4, 4.4));
+        y: Go.mid(200px, 104px, Go.part(t, 0.9, 1.9));
+        down: Go.during(t, 2, 2.3) || Go.during(t, 4.6, 4.9);
+        visible: t < 5.6;
+    }
+}
+
+export component PanelScene inherits Rectangle {
+    in property <float> t;
+    property <bool> open: Go.during(t, 1.4, 8.4);
+    property <int> at: !open || t < 2.2 ? -1 : min(7, floor((t - 2.2) / 0.75));
+    property <[string]> names: ["Position", "Start target", "Do not disturb", "Hide TickLet", "Tracking on", "Alerts on", "Daily limit", "Call app"];
+    AppWindow { x: 24px; y: 20px; width: 404px; height: 178px; name: "Music"; front: true; lines: 5; }
+    if open: SmallPanel {
+        x: 180px;
+        y: 60px;
+        head: 40px;
+        signs: [Glyph.position, Glyph.target, Glyph.quiet, Glyph.ticklet, Glyph.tracking, Glyph.alerts, Glyph.limit, Glyph.call];
+        at: root.at;
+        foot: at < 0 ? "Music" : names[at];
+    }
+    Face { x: 283px; y: 64px; size: 0.72; secs: 1000 - t; }
+    Mouse {
+        property <float> i: clamp((t - 2.2) / 0.75, 0, 7.9);
+        x: t < 1.8 ? Go.mid(420px, 330px, Go.part(t, 0.2, 1.1)) : 210px + mod(floor(i), 4) * 47px;
+        y: t < 1.8 ? Go.mid(200px, 82px, Go.part(t, 0.2, 1.1)) : 120px + floor(i / 4) * 36px;
+        animate x, y { duration: 260ms; easing: ease-in-out; }
+        down: Go.during(t, 1.3, 1.6);
+        right: true;
+    }
+}
+
+export component SizeScene inherits Rectangle {
+    in property <float> t;
+    property <bool> ctrl: Go.during(t, 0.8, 3.6);
+    face := Face {
+        x: 226px - self.width / 2;
+        y: 96px - self.height / 2;
+        size: ctrl ? 1 + 0.2 * clamp(floor((t - 1) / 0.45), 0, 4) : 1;
+        disc: Go.during(t, 5, 7.2);
+        secs: 1000 - t;
+    }
+    if ctrl: Keys { y: 164px; all: ["Ctrl", "Mouse wheel"]; }
+    if Go.during(t, 4.6, 7.2): Label { y: 170px; text: "Disc"; font-size: 13px; color: Theme.text2; }
+    if t >= 7.2 || Go.during(t, 3.6, 4.6): Label { y: 170px; text: "Pill"; font-size: 13px; color: Theme.text2; }
+    if t < 4: Mouse { x: 262px; y: 108px; }
+}
+
+export component UsageScene inherits Rectangle {
+    in property <float> t;
+    property <float> grown: Go.part(t, 0.4, 2.4);
+    property <[float]> parts: [0.46, 0.27, 0.17, 0.10];
+    property <[float]> starts: [0, 0.46, 0.73, 0.90];
+    property <[string]> names: ["Writing", "Browser", "Music", "Other"];
+    property <[float]> mins: [148, 87, 55, 32];
+    Rectangle {
+        x: 60px;
+        y: 28px;
+        width: 160px;
+        height: 160px;
+        for p[i] in parts: Arc {
+            viewbox-width: 44;
+            r: 18;
+            scale: 3.6;
+            stroke-width: 20px;
+            stroke-line-cap: butt;
+            from: -90deg + starts[i] * grown * 360deg + 1.5deg;
+            sweep-by: max(0.2deg, p * grown * 360deg - 3deg);
+            stroke: i == 3 ? Theme.app-ink(5) : Theme.app-ink(i);
+        }
+        Label { y: 58px; text: "\{floor(322 * grown / 60)} h \{floor(mod(322 * grown, 60))} min"; font-size: 15px; strong: true; }
+        Label { y: 82px; text: "today"; font-size: 12px; color: Theme.text2; }
+    }
+    for name[i] in names: Rectangle {
+        x: 256px;
+        y: 46px + i * 32px;
+        width: 160px;
+        height: 24px;
+        Rectangle { x: 0px; width: 10px; height: 10px; border-radius: 3px; background: i == 3 ? Theme.app-ink(5) : Theme.app-ink(i); }
+        Label { x: 20px; text: name; font-size: 13.5px; }
+        Label { x: parent.width - self.width; text: "\{floor(mins[i] * grown)} min"; font-size: 13px; color: Theme.text2; }
+    }
+}
+
+export component LimitScene inherits Rectangle {
+    in property <float> t;
+    property <bool> covered: Go.during(t, 5.5, 8.6);
+    game := AppWindow {
+        x: 40px;
+        y: 38px;
+        width: 330px;
+        height: 162px;
+        name: "Game";
+        if covered: Rectangle {
+            x: 1px;
+            y: 31px;
+            width: parent.width - 2px;
+            height: parent.height - 32px;
+            background: Theme.dark ? #1a1c22 : #eceef3;
+            Icon { y: 18px; text: Glyph.limit; font-size: 22px; color: Theme.amber; }
+            Label { y: 48px; text: "Time limit reached"; font-size: 15px; strong: true; }
+            Label { y: 72px; text: "Game: 1 hour today"; font-size: 12.5px; color: Theme.text2; }
+        }
+    }
+    Face { x: 318px; y: 14px; size: 0.8; secs: 1000 - t; }
+    if Go.during(t, 1, 5.5): Message {
+        x: 440px - self.width;
+        y: 56px;
+        glyph: Glyph.limit;
+        ink: Theme.amber;
+        text: "Pausing in \{ceil(5.5 - t)} s";
+        no: "15 more minutes";
+        left: (5.5 - t) / 4.5;
+    }
+}
+
+export component BreakScene inherits Rectangle {
+    in property <float> t;
+    property <bool> rests: Go.during(t, 5, 8.6);
+    AppWindow { x: 40px; y: 38px; width: 330px; height: 162px; name: "Report"; lines: 6; written: Go.part(t, 0, 5); }
+    Face { x: 318px; y: 14px; size: 0.8; secs: 1000 - t; }
+    if Go.during(t, 1, 5): Message {
+        x: 440px - self.width;
+        y: 56px;
+        glyph: Glyph.reminders;
+        text: "Break starts in \{ceil(5 - t)} s";
+        no: "Not now";
+        left: (5 - t) / 4;
+    }
+    Rectangle {
+        background: #10231df0;
+        opacity: Go.part(t, 5, 5.5) - Go.part(t, 8.2, 8.6);
+        visible: self.opacity > 0;
+        Text { y: 58px; text: "Time for a break"; font-size: 15px; color: #cdeee1; }
+        Text { y: 82px; text: "04:\{floor(65 - t)}"; font-size: 40px; font-weight: 600; color: white; }
+        Text { y: 140px; text: "Look into the distance"; font-size: 13px; color: #cdeee1b0; }
+    }
+}
+
+export component TargetScene inherits Rectangle {
+    in property <float> t;
+    property <bool> away: Go.during(t, 1.8, 6.6);
+    if away: AppWindow { x: 24px; y: 34px; width: 280px; height: 140px; name: "Report"; front: false; }
+    AppWindow { x: 150px; y: 62px; width: 280px; height: 138px; name: "Videos"; front: away; lines: away ? 0 : 2; if away: Icon { y: 62px; text: Glyph.play; font-size: 30px; color: Theme.text2; } }
+    if !away: AppWindow { x: 24px; y: 34px; width: 280px; height: 140px; name: "Report"; }
+    HorizontalLayout {
+        x: 24px;
+        y: 8px;
+        width: 300px;
+        height: 20px;
+        alignment: start;
+        spacing: 7px;
+        Icon { text: Glyph.target; font-size: 14px; color: away ? Theme.amber : Theme.accent-text; }
+        Label { text: away ? "Away from your target" : "On target: Report"; font-size: 12px; strong: true; color: away ? Theme.warn : Theme.accent-text; }
+    }
+    if Go.during(t, 4, 6.6): Message { x: 206px; y: 100px; glyph: Glyph.target; ink: Theme.amber; text: "Back to your target?"; }
+    Mouse {
+        x: Go.mid(Go.mid(200px, 390px, Go.part(t, 0.7, 1.6)), 300px, Go.part(t, 5, 6));
+        y: Go.mid(Go.mid(130px, 150px, Go.part(t, 0.7, 1.6)), 122px, Go.part(t, 5, 6));
+        down: Go.during(t, 1.7, 2) || Go.during(t, 6.3, 6.6);
+    }
+}
+
+export component SleepScene inherits Rectangle {
+    in property <float> t;
+    property <float> gray: Go.part(t, 4.4, 6) - Go.part(t, 8.2, 8.8);
+    pure function faded(c: color) -> color { return c.mix(#8d9099, (1 - gray) * 100%); }
+    AppWindow {
+        x: 40px;
+        y: 30px;
+        width: 372px;
+        height: 166px;
+        name: "Photos";
+        lines: 0;
+        for c[i] in [#e4574c, #f2a53a, #37b07c, #3b8ee0, #9b6bdc, #e36fa5]: Rectangle {
+            x: 20px + mod(i, 3) * 114px;
+            y: 44px + floor(i / 3) * 58px;
+            width: 104px;
+            height: 48px;
+            border-radius: 6px;
+            background: faded(c);
+        }
+    }
+    if Go.during(t, 1, 4.2): Message { x: 222px; y: 8px; glyph: Glyph.sleep; text: "Bedtime in 30 minutes"; }
+    if t >= 4.4: Message { x: 250px; y: 8px; glyph: Glyph.sleep; text: "Time to sleep"; }
+}
+
+export component CallScene inherits Rectangle {
+    in property <float> t;
+    property <bool> calling: t < 5.6;
+    AppWindow { x: 40px; y: 38px; width: 330px; height: 162px; name: calling ? "Call" : "Report"; lines: calling ? 0 : 5;
+        for c[i] in calling ? [#3b8ee0, #9b6bdc] : []: Rectangle {
+            x: 34px + i * 138px;
+            y: 50px;
+            width: 122px;
+            height: 86px;
+            border-radius: 8px;
+            background: c.with-alpha(0.25);
+            Icon { text: "\u{E77B}"; font-size: 30px; color: c; }
+        }
+    }
+    Face { x: 318px; y: 14px; size: 0.8; secs: 1000 - t; }
+    if Go.during(t, 1.4, 4.4): Message { x: 440px - self.width; y: 56px; glyph: Glyph.call; text: "Your break waits until after the call"; }
+    if t >= 6.6: Message { x: 440px - self.width; y: 56px; glyph: Glyph.reminders; text: "Time for a break?"; }
+}
+
+export component QuietScene inherits Rectangle {
+    in property <float> t;
+    property <bool> open: t >= 5;
+    AppWindow { x: 24px; y: 24px; width: 404px; height: 172px; name: "Slides"; lines: 5; }
+    HorizontalLayout { x: 34px; y: 172px; width: 200px; height: 18px; alignment: start; spacing: 7px; Icon { text: Glyph.quiet; font-size: 13px; color: Theme.blue; } Label { text: "Do not disturb"; font-size: 12px; strong: true; color: Theme.blue; } }
+    if Go.during(t, 1, 3.4): Message { x: 246px; y: 104px; opacity: 1 - Go.part(t, 2.2, 3.2); glyph: Glyph.limit; ink: Theme.text2; text: "Waits silently"; }
+    if open: SmallPanel { x: 220px; y: 46px; head: 40px; foot: "1 message"; signs: [Glyph.position, Glyph.target, Glyph.quiet, Glyph.ticklet]; }
+    if open: Message { x: 40px; y: 76px; glyph: Glyph.limit; ink: Theme.amber; text: "Time limit reached"; }
+    Face { x: 323px; y: 50px; size: 0.72; secs: 1000 - t; }
+    Mouse { x: Go.mid(420px, 370px, Go.part(t, 3.8, 4.7)); y: Go.mid(205px, 70px, Go.part(t, 3.8, 4.7)); right: true; down: Go.during(t, 4.8, 5.1); }
+}
+
+export component TaskbarScene inherits Rectangle {
+    in property <float> t;
+    property <float> drag: Go.part(t, 1.3, 2.7);
+    Rectangle {
+        y: 180px;
+        height: 36px;
+        background: Theme.popup;
+        Rectangle { y: 0px; height: 1px; background: Theme.line; }
+        for c[i] in [#3b8ee0, #37b07c, #f2a53a, #9b6bdc]: Rectangle { x: 150px + i * 38px; width: 22px; height: 22px; border-radius: 5px; background: c; }
+        Label { x: parent.width - 52px; text: "10:24"; font-size: 12px; }
+    }
+    Face {
+        x: Go.mid(180px, 318px, drag);
+        y: Go.mid(70px, 185px, drag);
+        size: t < 2.6 ? 1 : 0.58;
+        quiet: t >= 2.6;
+        secs: 1000 - t;
+    }
+    Mouse {
+        x: Go.mid(Go.mid(400px, 230px, Go.part(t, 0.2, 1)), 345px, drag);
+        y: Go.mid(Go.mid(30px, 96px, Go.part(t, 0.2, 1)), 198px, drag);
+        down: Go.during(t, 1.1, 2.8);
+        visible: t < 4;
+    }
+}
+
+export component AwayScene inherits Rectangle {
+    in property <float> t;
+    property <float> write: Go.part(t, 0.4, 5.6);
+    property <float> move: Go.part(t, 4.2, 4.8);
+    AppWindow { x: 40px; y: 20px; width: 372px; height: 178px; name: "Report"; lines: 8; written: write; }
+    Face {
+        x: Go.mid(264px, 270px, move);
+        y: Go.mid(98px, 23px, move);
+        opacity: Go.during(t, 2, 4.4) ? 0.3 : 1;
+        animate opacity { duration: 300ms; }
+        size: t < 4.7 ? 1 : 0.58;
+        quiet: t >= 4.7;
+        backed: true;
+        secs: 1000 - t;
+    }
+}
+
+export component TypingScene inherits Rectangle {
+    in property <float> t;
+    property <string> typed: t < 2.2 ? "25" : t < 2.7 ? "4" : "45";
+    property <bool> marked: Go.during(t, 1.4, 4);
+    for unit[i] in ["hr", "min", "sec"]: Rectangle {
+        x: 96px + i * 90px;
+        y: 60px;
+        width: 80px;
+        height: 34px;
+        border-radius: 5px;
+        background: Theme.field;
+        border-width: i == 1 && marked ? 2px : 1px;
+        border-color: i == 1 && marked ? Theme.green : Theme.field-edge;
+        if i == 1 && Go.during(t, 1.4, 2.2): Rectangle { x: 14px; width: 24px; height: 22px; background: Theme.blue.with-alpha(0.35); }
+        Label { x: 17px; text: i == 1 ? typed : "00"; font-size: 15px; }
+        Label { x: 46px; text: unit; font-size: 12.5px; color: Theme.text2; }
+    }
+    Face { x: 165px; y: 130px; secs: t < 4 ? 1500 : 2700; fraction: 1; state: WidgetState.ready; }
+    Mouse {
+        x: Go.mid(Go.mid(400px, 220px, Go.part(t, 0.3, 1.2)), 390px, Go.part(t, 3, 3.8));
+        y: Go.mid(Go.mid(190px, 80px, Go.part(t, 0.3, 1.2)), 130px, Go.part(t, 3, 3.8));
+        down: Go.during(t, 1.3, 1.6) || Go.during(t, 3.9, 4.2);
+    }
+}
+
+export component HiddenScene inherits Rectangle {
+    in property <float> t;
+    for title[i] in ["What you see", "What a screenshot shows"]: Rectangle {
+        x: 16px + i * 214px;
+        y: 14px;
+        width: 206px;
+        height: 188px;
+        Label { y: 2px; text: title; font-size: 12.5px; strong: true; color: Theme.text2; }
+        AppWindow { y: 28px; width: 206px; height: 152px; name: "Slides"; }
+        if i == 0 || t < 2: Face { x: 100px; y: 126px; size: 0.72; secs: 1000 - t; }
+    }
+}
+
+export component FreezeScene inherits Rectangle {
+    in property <float> t;
+    property <bool> frozen: Go.during(t, 2, 6);
+    Face { x: 165px; y: 72px; secs: t < 2 ? 1002 - t : t < 6 ? 1000 : 1006 - t; state: frozen ? WidgetState.paused : WidgetState.running; }
+    Rectangle { background: Theme.blue.with-alpha(0.10 * (Go.part(t, 2, 2.5) - Go.part(t, 6, 6.5))); }
+    Label { y: 140px; text: frozen ? "Frozen. Nothing counts and nothing reminds" : t < 2 ? "The timer runs" : "It goes on by itself"; font-size: 13px; color: Theme.text2; }
+}
+
+export component AiScene inherits Rectangle {
+    in property <float> t;
+    AppWindow {
+        x: 40px;
+        y: 14px;
+        width: 372px;
+        height: 190px;
+        name: "An AI app";
+        lines: 0;
+        if t >= 0.8: Rectangle { x: 158px; y: 44px; width: 198px; height: 30px; border-radius: 12px; background: Theme.tint; Label { text: "How was my screen time?"; font-size: 12.5px; } }
+        if Go.during(t, 1.6, 3): Label { x: 18px; y: 90px; text: "Reads your usage from CountLet..."; font-size: 12px; color: Theme.text3; }
+        if t >= 3: Rectangle {
+            x: 16px;
+            y: 86px;
+            width: 270px;
+            height: 84px;
+            border-radius: 12px;
+            background: Theme.box;
+            Label { x: 14px; y: 12px; text: "5 h 22 min today, most of it writing."; font-size: 12.5px; }
+            Label { x: 14px; y: 34px; text: "Your longest time without a break"; font-size: 12.5px; }
+            Label { x: 14px; y: 54px; text: "was 1 h 40 min."; font-size: 12.5px; }
+        }
+    }
+}
+
+export component KeysScene inherits Rectangle {
+    in property <float> t;
+    property <bool> paused: Go.during(t, 2, 4.4);
+    AppWindow { x: 40px; y: 14px; width: 372px; height: 130px; name: "Report"; lines: 5; written: Go.part(t, 0, 7); }
+    Face { x: 272px; y: 82px; secs: t < 2 ? 1002 - t : t < 4.4 ? 1000 : 1004.4 - t; state: paused ? WidgetState.paused : WidgetState.running; }
+    Keys { y: 166px; opacity: Go.during(t, 1.6, 2.6) || Go.during(t, 4, 5) ? 1 : 0.35; animate opacity { duration: 150ms; } all: ["Alt", "1"]; }
+}

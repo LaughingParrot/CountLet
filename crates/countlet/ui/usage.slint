@@ -1,5 +1,5 @@
 import { Glyph, Theme } from "theme.slint";
-import { Live } from "live.slint";
+import { DemoKind, Live } from "live.slint";
 import { CountBox, DropDown, Stepper, TextButton, Toggle } from "controls.slint";
 import { Heading, Page, PageSwitch, Row } from "page.slint";
 
@@ -22,6 +22,7 @@ export component UsageTracking inherits Page {
         y: 84px;
         glyph: Glyph.tracking;
         name: "Usage tracking";
+        demo: DemoKind.usage;
         info: 5;
         detail: !on ? Live.usage-off + ". Nothing is being recorded" : Live.usage-trouble != "" ? Live.usage-trouble : Live.usage-today;
         faulty: on && Live.usage-trouble != "";

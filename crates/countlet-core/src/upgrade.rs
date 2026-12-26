@@ -2,14 +2,14 @@
 
 use crate::{
     alerts::Alert,
-    settings::{second_shortcuts, Settings, WhenFull},
+    settings::{second_shortcuts, Settings, Tour, WhenFull},
 };
 
 /// The version of the settings file that this CountLet writes.
-pub const NOW: u32 = 4;
+pub const NOW: u32 = 5;
 
 /// One step for each version, in order. A file of a later CountLet stays as it is.
-const STEPS: [fn(&mut Settings); NOW as usize] = [to_1, to_2, to_3, to_4];
+const STEPS: [fn(&mut Settings); NOW as usize] = [to_1, to_2, to_3, to_4, to_5];
 
 pub fn bring_up_to_date(s: &mut Settings) {
     for step in STEPS.iter().skip(s.version as usize) {
@@ -53,6 +53,11 @@ fn to_4(s: &mut Settings) {
     s.health.sleep.on &= s.usage.on;
 }
 
+/// Up to 1.2.0 there was no tour. Whoever knows CountLet already sees only what is new.
+fn to_5(s: &mut Settings) {
+    s.tour = Tour::News;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -71,7 +76,7 @@ mod tests {
 
     #[test]
     fn an_empty_file_gives_the_defaults() {
-        assert_eq!(old("{}"), Settings::default());
+        assert_eq!(old("{}"), Settings { tour: Tour::News, ..Default::default() });
     }
 
     #[test]

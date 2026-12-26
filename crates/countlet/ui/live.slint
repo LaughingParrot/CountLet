@@ -11,6 +11,12 @@ export struct NamedRow { name: string, note: string }
 // An app or website that the user calls with. A known one stays in the list when it is off.
 export struct CallerRow { name: string, note: string, known: bool, on: bool }
 // An app for which TickLet has a place, or for which the user has chosen something.
+// The examples that play buttons and the tour show.
+export enum DemoKind { none, click, snap, fit, panel, size, usage, limit, rest, target, sleep, call, quiet, taskbar, away, typing, hidden, freeze, ai, keys }
+
+// For someone new, or for someone who knows an earlier version.
+export enum TourKind { none, whole, news }
+
 export struct SnapRow { name: string, note: string }
 // What the small i beside a setting says. Without `action`, it asks nothing.
 export struct PrivacyNote { title: string, badge: string, warns: bool, gets: [string], never: [string], more: string, action: string }
@@ -360,6 +366,11 @@ export global Live {
     in property <int> finding;
     in property <[SnapRow]> snap-apps;
     in property <bool> remember-places;
+    in-out property <DemoKind> demo;
+    // A moment of the example to stand still at, for pictures.
+    in property <float> demo-still: -1;
+    in-out property <TourKind> tour;
+    in-out property <int> tour-step;
     in property <bool> explaining;
     in property <PrivacyNote> note;
     in property <bool> move-away;

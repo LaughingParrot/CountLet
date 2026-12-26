@@ -2,6 +2,12 @@
 
 ## 1.3.0
 
+**Welcome, tour and examples**
+- CountLet welcomes you the first time it opens, and shows in eleven short moving examples what it can do. Skip it whenever you like
+- After an update the settings show once what is new
+- A play button beside a setting shows how it behaves, in a small moving example with made-up apps
+- **Help and feedback** opens the tour and what's new again
+
 **Calls**
 - A break or a time limit never covers a call, cuts its sound or takes your keyboard, whatever the settings say. A short silent note says what waits, and it comes after the call
 - When a call begins during a break or under a pause screen, both open at once and everything can be heard again

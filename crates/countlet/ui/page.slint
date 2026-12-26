@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
-import { Icon, InfoSign, Label, TextButton, Toggle } from "controls.slint";
-import { Live } from "live.slint";
+import { Icon, InfoSign, Label, PlaySign, TextButton, Toggle } from "controls.slint";
+import { DemoKind, Live } from "live.slint";
 
 export component Row inherits Rectangle {
     in property <string> name;
@@ -14,10 +14,13 @@ export component Row inherits Rectangle {
     in property <length> kept: 0px;
     // The note about privacy that belongs to it, or -1.
     in property <int> info: -1;
+    in property <DemoKind> demo;
+    property <length> signs: (info >= 0 ? 26px : 0px) + (demo != DemoKind.none ? 26px : 0px);
     height: 63px;
-    title := Label { x: sub ? 14px : 0px; y: 20px - self.height / 2; width: min(self.preferred-width, root.width - self.x - kept - (info >= 0 ? 26px : 0px)); text: name; font-size: 15px; strong: true; color: enabled ? Theme.text : Theme.disabled; overflow: elide; }
+    title := Label { x: sub ? 14px : 0px; y: 20px - self.height / 2; width: min(self.preferred-width, root.width - self.x - kept - signs); text: name; font-size: 15px; strong: true; color: enabled ? Theme.text : Theme.disabled; overflow: elide; }
     Label { x: sub ? 14px : 0px; y: 41px - self.height / 2; width: root.width - self.x - kept; text: detail; font-size: 12.5px; color: enabled ? detail-ink : Theme.disabled; overflow: elide; }
     if info >= 0: InfoSign { x: title.x + title.width + 9px; y: 20px - self.height / 2; name: "About privacy: " + root.name; clicked => { Live.explain(info); } }
+    if demo != DemoKind.none: PlaySign { x: title.x + title.width + 9px + (info >= 0 ? 26px : 0px); y: 20px - self.height / 2; name: "Show how it behaves: " + root.name; clicked => { Live.demo = demo; } }
     if sub: Rectangle { x: 0px; y: 8px; width: 2px; height: 44px; background: Theme.line; }
     if !last: Rectangle { y: parent.height - 2px; height: 1px; background: Theme.line; }
     Rectangle { y: 0px; height: 60px; @children }
@@ -61,6 +64,7 @@ export component PageSwitch inherits Rectangle {
     in property <bool> faulty;
     // The note about privacy that belongs to it, or -1.
     in property <int> info: -1;
+    in property <DemoKind> demo;
     callback switched(bool);
     height: 74px;
     border-radius: 8px;
@@ -78,6 +82,7 @@ export component PageSwitch inherits Rectangle {
     }
     title := Label { x: 72px; y: 14px; height: 24px; text: name; font-size: 17px; strong: true; }
     if info >= 0: InfoSign { x: title.x + title.width + 10px; y: 18px; name: "About privacy: " + root.name; clicked => { Live.explain(info); } }
+    if demo != DemoKind.none: PlaySign { x: title.x + title.width + 10px + (info >= 0 ? 26px : 0px); y: 18px; name: "Show how it behaves: " + root.name; clicked => { Live.demo = demo; } }
     Label { x: 72px; y: 39px; width: parent.width - 150px; height: 18px; text: detail; font-size: 13px; color: faulty ? Theme.danger : on ? Theme.text : Theme.text2; overflow: elide; }
     Toggle { x: parent.width - self.width - 18px; scale: 1.25; name: root.name; on: root.on; switched(on) => { root.switched(on); } }
 }

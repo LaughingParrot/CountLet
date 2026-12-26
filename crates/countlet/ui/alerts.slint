@@ -1,5 +1,5 @@
 import { Glyph, Theme } from "theme.slint";
-import { AlertRow, Live } from "live.slint";
+import { AlertRow, DemoKind, Live } from "live.slint";
 import { DropDown, EntryRow, Icon, IconButton, Label, Link, MinuteBoxes, Slider, TextButton, Toggle } from "controls.slint";
 import { Overlay, Sheet } from "overlay.slint";
 import { Heading, Page, Row } from "page.slint";
@@ -88,6 +88,7 @@ export component Alerts inherits Page {
     Row {
         y: places;
         name: "Do not disturb in apps and games";
+        demo: DemoKind.quiet;
         detail: "By itself, while one of these is in front";
         kept: 48px;
         Toggle { x: parent.width - self.width; name: "Do not disturb in apps and games"; on: Live.quiet-on; switched(on) => { Live.set-quiet-on(on); } }
@@ -105,6 +106,7 @@ export component Alerts inherits Page {
         sub: true;
         enabled: Live.quiet-on;
         name: "During calls";
+        demo: DemoKind.call;
         info: 9;
         detail: Live.quiet-on ? "Reminders wait until the call is over" : "Breaks and limits never cover a call or cut its sound";
         kept: 150px;

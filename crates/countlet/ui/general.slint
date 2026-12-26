@@ -1,5 +1,5 @@
 import { Glyph, Theme } from "theme.slint";
-import { Live } from "live.slint";
+import { DemoKind, Live } from "live.slint";
 import { DropDown, Label, TextButton, Tile, Toggle } from "controls.slint";
 import { Heading, Page, Row } from "page.slint";
 import { PauseRow } from "pause.slint";
@@ -56,6 +56,7 @@ export component General inherits Page {
     PauseRow {
         y: 509px;
         name: Live.frozen == "" ? "Freeze CountLet" : "CountLet is frozen";
+        demo: DemoKind.freeze;
         about: "Everything stops, also the timer";
         verb: "Freeze";
         last: true;
@@ -67,6 +68,7 @@ export component General inherits Page {
     Row {
         y: 605px;
         name: "Hide in screenshots";
+        demo: DemoKind.hidden;
         detail: "Screenshots, recordings and shared screens don't show CountLet";
         Toggle { x: parent.width - self.width; name: "Hide in screenshots"; on: Live.hide-in-captures; switched(on) => { Live.set-hide-in-captures(on); } }
     }

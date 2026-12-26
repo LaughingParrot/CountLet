@@ -117,6 +117,35 @@ fn every_page() {
     });
 }
 
+/// Every example at some moments, and the tour.
+#[test]
+#[ignore = "makes pictures to look at"]
+fn examples() {
+    use crate::{DemoKind::*, TourKind};
+    alone(concat!(module_path!(), "::examples"), |d| {
+        d.open();
+        d.open_settings();
+        for demo in [Click, Snap, Fit, Panel, Size, Usage, Limit, Rest, Target, Sleep, Call, Quiet, Taskbar, Away, Typing, Hidden, Freeze, Ai, Keys] {
+            for (i, at) in [1.5, 2.1, 3.1, 5.3, 6.5].into_iter().enumerate() {
+                d.live(|l| {
+                    l.set_demo_still(at);
+                    l.set_demo(demo);
+                });
+                d.live(|l| l.invoke_choose_theme(1 + i as i32 % 2));
+                d.run(MINUTE / 60);
+                d.picture(&format!("demo-{demo:?}-{i}").to_lowercase(), (860, 690));
+            }
+        }
+        d.live(|l| l.set_demo(None));
+        for (name, kind, step) in [("start", TourKind::Whole, 0), ("news", TourKind::News, 0), ("step", TourKind::Whole, 4), ("end", TourKind::Whole, 12)] {
+            take(d, &format!("tour-{name}"), (860, 690), |l| {
+                l.set_tour(kind);
+                l.set_tour_step(step);
+            });
+        }
+    });
+}
+
 #[test]
 #[ignore = "makes pictures to look at"]
 fn small_windows() {

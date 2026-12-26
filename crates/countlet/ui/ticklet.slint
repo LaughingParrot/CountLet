@@ -1,5 +1,5 @@
 import { Glyph, Theme } from "theme.slint";
-import { Live, PageName } from "live.slint";
+import { DemoKind, Live, PageName } from "live.slint";
 import { CloseCross, DropDown, DurationBoxes, Icon, KeyCap, Label, Stepper, TextButton, Toggle } from "controls.slint";
 import { Heading, Page, PageSwitch, Row } from "page.slint";
 import { WidgetFace } from "widget.slint";
@@ -15,6 +15,7 @@ export component TickLet inherits Page {
         y: 84px;
         glyph: Glyph.ticklet;
         name: "TickLet";
+        demo: DemoKind.click;
         detail: Live.ticklet ? "On. Shown on your desktop" : "Off. The timer still works here, in the quick panel and with shortcuts";
         on: Live.ticklet;
         switched(on) => { Live.turn-ticklet(on); }
@@ -29,6 +30,7 @@ export component TickLet inherits Page {
     Row {
         y: 256px;
         name: Live.stopwatch ? "Alert every" : "Duration";
+        demo: DemoKind.typing;
         detail: Live.stopwatch ? "You are told each time the ring fills" : "How long the timer runs";
         last: true;
         DurationBoxes {
@@ -53,6 +55,7 @@ export component TickLet inherits Page {
     Row {
         y: 410px;
         name: "Size";
+        demo: DemoKind.size;
         detail: "While it floats. Or hold Ctrl and turn the mouse wheel over TickLet";
         Stepper { x: parent.width - self.width; value: Live.ticklet-size; minimum: 75; maximum: 200; step-size: 5; unit: "%"; changed-to(n) => { Live.set-ticklet-size(n); } }
     }
@@ -143,6 +146,7 @@ export component Position inherits Page {
     Row {
         y: 180px;
         name: "Snap to title bar";
+        demo: DemoKind.snap;
         detail: "Use the free space in a window's title bar";
         Toggle { x: parent.width - self.width; on: Live.snap-title; switched(on) => { Live.set-snap-title(on); } }
     }
@@ -157,6 +161,7 @@ export component Position inherits Page {
     Row {
         y: 306px;
         name: "Find free space";
+        demo: DemoKind.fit;
         detail: ["The window is asked. No picture is taken", "Works in fewer apps. No picture is taken", "You drag TickLet to a place in each app", "Used only where asking isn't enough"][Live.finding];
         sub: true;
         info: Live.finding;
@@ -175,6 +180,7 @@ export component Position inherits Page {
     Row {
         y: 432px;
         name: "Snap to taskbar";
+        demo: DemoKind.taskbar;
         info: 4;
         detail: "Drag TickLet there to use its free space";
         Toggle { x: parent.width - self.width; on: Live.snap-taskbar; switched(on) => { Live.set-snap-taskbar(on); } }
@@ -182,6 +188,7 @@ export component Position inherits Page {
     Row {
         y: 495px;
         name: "Avoid covering your work";
+        demo: DemoKind.away;
         detail: "Make room when TickLet is over what you're doing";
         Toggle { x: parent.width - self.width; on: Live.move-away; switched(on) => { Live.set-move-away(on); } }
     }
@@ -254,6 +261,7 @@ export component Clicks inherits Page {
     Row {
         y: 80px;
         name: "Click profile";
+        demo: DemoKind.click;
         detail: "Use the same actions in both modes, or set them separately";
         DropDown { x: parent.width - self.width; choices: ["Shared", "Separate"]; current: Live.per-mode ? 1 : 0; chosen(i) => { Live.choose-per-mode(i == 1); } }
     }

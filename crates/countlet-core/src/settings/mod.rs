@@ -55,6 +55,17 @@ pub enum Theme {
     Dark,
 }
 
+/// What the settings window still has to show by itself.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Tour {
+    /// To somebody new.
+    #[default]
+    Welcome,
+    /// To somebody who knows an earlier version.
+    News,
+    Seen,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Diagnostics {
@@ -135,6 +146,7 @@ pub struct Settings {
     pub health: HealthSettings,
     pub focus: FocusSettings,
     pub privacy: PrivacySettings,
+    pub tour: Tour,
     /// TickLet is on the screen.
     pub ticklet: bool,
     /// Where TickLet sits in the title bar of the settings window, from the left in hundredths. Nothing if it is below.
@@ -173,6 +185,7 @@ impl Default for Settings {
             health: HealthSettings::default(),
             focus: FocusSettings::default(),
             privacy: PrivacySettings::default(),
+            tour: Tour::default(),
             ticklet: true,
             seat_in_settings: None,
             window: None,

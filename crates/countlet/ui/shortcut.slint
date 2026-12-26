@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { Live, ShortcutRow } from "live.slint";
+import { DemoKind, Live, ShortcutRow } from "live.slint";
 import { Icon, KeyCap, Label, TextButton } from "controls.slint";
 import { Page, Row } from "page.slint";
 
@@ -35,6 +35,7 @@ export component Shortcuts inherits Page {
     for s[i] in Live.shortcuts: Row {
         y: 84px + i * 63px;
         name: s.name;
+        demo: i == 0 ? DemoKind.keys : DemoKind.none;
         detail: Live.recording == i ? "Press Esc to cancel or Backspace to clear" : s.warning != "" ? s.warning : s.detail;
         detail-ink: Live.recording != i && s.warning != "" ? Theme.warn : Theme.text2;
         last: i == Live.shortcuts.length - 1;

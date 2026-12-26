@@ -14,7 +14,7 @@ use crate::{
         addresses::AddressesPage, alerts::AlertsPage, browser::BrowserPage, care::CarePage, clicks::ClicksPage, clip::Clip, data::DataPage, dialogs::Dialogs,
         failures::Failures, focus::FocusPage, freeze::FreezePage, help::HelpPage,
         looks::LooksPage, calls::CallsPage, chats::ChatsPage, notes::NotesPage, picking::Picking, places::PlacesPage, questions::Questions, quiet::QuietPage, rings::RingsPage, rules::RulesPage,
-        shortcuts::ShortcutsPage, sleep::SleepPage, timer::TimerPage, updates::UpdatesPage, usage::UsagePage, Page,
+        shortcuts::ShortcutsPage, sleep::SleepPage, timer::TimerPage, tour::TourPage, updates::UpdatesPage, usage::UsagePage, Page,
     },
     parts::{
         body::Body, message::Speaker, saved::Saved, shortcuts::Shortcuts, sounds::Sounds, tray_icon::TrayIcon,
@@ -75,6 +75,7 @@ pub struct App {
     shortcuts_page: Rc<ShortcutsPage>,
     picking: Rc<Picking>,
     data: Rc<DataPage>,
+    tour: Rc<TourPage>,
     /// It opens by itself.
     _around: Rc<AroundPage>,
 }
@@ -135,6 +136,7 @@ impl App {
         let data = DataPage::new(tracking.clone(), questions.clone(), views.clone(), speaker.clone());
         let failures = Failures::new(stage.clone(), announcer.clone(), help.clone(), views.clone());
         let focus = FocusPage::new(saved.clone(), tracking.clone(), views.clone(), speaker.clone());
+        let tour = TourPage::new(saved.clone());
         let pages: Vec<Rc<dyn Page>> = vec![
             timer_page.clone(),
             UpdatesPage::new(saved.clone(), updates.clone()),
@@ -181,6 +183,7 @@ impl App {
             questions,
             clip,
             picking.clone(),
+            tour.clone(),
         ];
         let around = AroundPage::new(
             stage.clone(),
@@ -222,6 +225,7 @@ impl App {
             shortcuts_page,
             picking,
             data,
+            tour,
             _around: around,
         });
         app.connect();
@@ -334,6 +338,9 @@ impl App {
         self.stage.place();
         self.snap.start();
         self.away.sync();
+        if self.tour.is_wanted() {
+            self.dialogs.open_settings();
+        }
     }
 
     /// Writes what is left. Nothing can be shown any more, so a busy file gets a little more time.

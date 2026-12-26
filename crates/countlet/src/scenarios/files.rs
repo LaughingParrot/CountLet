@@ -37,7 +37,7 @@ scenario!(a_new_user_gets_the_defaults_and_no_word_about_it, closed |d| {
     let json = |s: &Settings| serde_json::to_value(s).unwrap();
     let (kept, usual) = (json(&d.kept()), json(&Settings::default()));
     let changed: Vec<_> = usual.as_object().unwrap().keys().filter(|k| kept[*k] != usual[*k]).cloned().collect();
-    assert_eq!(changed, ["alert_secs", "fixed_edge", "position"], "and the place on this screen");
+    assert_eq!(changed, ["alert_secs", "fixed_edge", "position", "tour"], "and the place on this screen");
 });
 
 scenario!(damaged_settings_are_kept_beside_and_replaced, closed |d| {
@@ -119,7 +119,7 @@ scenario!(nothing_can_be_written_and_the_timer_still_works, closed |d| {
     // Files where the folders should be.
     write(d.settings_file().parent().unwrap(), "in the way");
     write(&d.local(), "in the way");
-    d.open();
+    d.open_as_it_is();
     d.click((false, false));
     d.run(25 * 60 * SECOND);
     assert_eq!(d.win.rung.get(), 1);

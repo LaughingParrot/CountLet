@@ -1,11 +1,12 @@
 //! What is said when a component fails, and the reports to the developer.
 
 use super::desk::{scenario, Desk, SECOND};
-use crate::{diag, PageName};
+use crate::{diag, PageName, TourKind};
 use countlet_core::{
     alerts::Alert,
     geometry::Rect,
     health::{Component, Problem, Remedy},
+    settings::Tour,
 };
 use slint::Model;
 
@@ -75,6 +76,49 @@ scenario!(whoever_wants_no_cards_gets_none, |d| {
     d.run(60 * SECOND);
     assert!(d.card().is_none());
     assert_eq!(component(d, Component::Sound).0, 2);
+});
+
+scenario!(somebody_new_is_welcomed_once, closed |d| {
+    let tour = |d: &Desk| d.live(|l| l.get_tour());
+    d.open_as_it_is();
+    assert_eq!(tour(d), TourKind::Whole);
+    let before = d.kept();
+    // To the end and back, by the same buttons that the user has.
+    for step in 0..14 {
+        d.live(|l| l.set_tour_step(step));
+        d.run(SECOND);
+    }
+    d.live(|l| l.set_tour(TourKind::None));
+    let after = d.kept();
+    assert_eq!((after.usage.clone(), after.health.clone(), after.updates.look), (before.usage, before.health, false), "it turns nothing on");
+    assert_eq!(after.tour, Tour::Seen);
+    d.close();
+    d.open_as_it_is();
+    assert!(d.app().views.settings.borrow().is_none());
+    d.open_settings();
+    assert_eq!(tour(d), TourKind::None);
+});
+
+scenario!(whoever_updates_sees_only_what_is_new_and_only_in_the_settings, closed |d| {
+    std::fs::create_dir_all(d.settings_file().parent().unwrap()).unwrap();
+    std::fs::write(d.settings_file(), r#"{"version": 3, "duration_secs": 600}"#).unwrap();
+    d.open_as_it_is();
+    assert!(d.app().views.settings.borrow().is_none(), "no window comes by itself");
+    d.open_settings();
+    assert_eq!((d.live(|l| l.get_tour()), d.kept().duration_secs), (TourKind::News, 600));
+});
+
+scenario!(every_example_plays_from_start_to_end, |d| {
+    use crate::DemoKind::*;
+    d.open_settings();
+    for demo in [Click, Snap, Fit, Panel, Size, Usage, Limit, Rest, Target, Sleep, Call, Quiet, Taskbar, Away, Typing, Hidden, Freeze, Ai, Keys] {
+        d.live(|l| l.set_demo(demo));
+        for _ in 0..10 {
+            d.run(SECOND);
+            d.draw();
+        }
+    }
+    d.live(|l| l.set_demo(None));
 });
 
 scenario!(the_list_tells_what_is_off, |d| {

@@ -1,0 +1,59 @@
+import { Theme } from "theme.slint";
+import { DemoKind, Live, TourKind } from "live.slint";
+import { Label, TextButton } from "controls.slint";
+import { Demos, DemoStage } from "demo.slint";
+import { Overlay, Sheet } from "overlay.slint";
+
+// Shows what CountLet can do, one thing after the other. It changes no setting.
+export component Tour inherits Rectangle {
+    property <bool> whole: Live.tour == TourKind.whole;
+    property <[DemoKind]> steps: whole
+        ? [DemoKind.click, DemoKind.snap, DemoKind.fit, DemoKind.panel, DemoKind.size, DemoKind.typing, DemoKind.usage, DemoKind.limit, DemoKind.target, DemoKind.sleep, DemoKind.call]
+        : [DemoKind.panel, DemoKind.fit, DemoKind.size, DemoKind.limit, DemoKind.call, DemoKind.typing, DemoKind.hidden];
+    // 0 is the greeting, and the one after the last step the end.
+    property <int> at: Live.tour-step;
+    property <bool> last: at > steps.length;
+    function leave() { Live.tour-step = 0; Live.tour = TourKind.none; }
+    function go(by: int) { Live.tour-step = clamp(at + by, 0, steps.length + 1); }
+
+    Overlay {
+        done => { leave(); }
+        Sheet {
+            width: 500px;
+            height: 404px;
+            if at == 0 || last: Rectangle {
+                Image { y: 52px; width: 76px; height: 76px; source: @image-url("../assets/countlet.png"); image-rendering: smooth; }
+                Label { y: 146px; text: last ? "That's it" : whole ? "Welcome to CountLet" : "What's new in CountLet"; font-size: 24px; strong: true; }
+                Label {
+                    x: 50px;
+                    y: 190px;
+                    width: parent.width - 100px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                    font-size: 14px;
+                    color: Theme.text2;
+                    text: last ? "The play button beside a setting shows how it behaves, and the small i what CountLet gets for it. You find this tour again under Help and feedback."
+                        : whole ? "A small timer that stays in view, and an honest look at your screen time. The timer is called TickLet. This tour takes about two minutes and changes nothing."
+                        : "TickLet has a panel of its own, finds its place without pictures, and breaks and limits wait while you are in a call. This takes about a minute and changes nothing.";
+                }
+                if !last: Label { x: 50px; y: 268px; width: parent.width - 100px; horizontal-alignment: center; wrap: word-wrap; font-size: 13px; color: Theme.text3; text: "No account and no ads. What CountLet saves stays on this computer, and usage tracking, AI access and looking for updates are off until you turn them on."; }
+            }
+            if at > 0 && !last: Rectangle {
+                Label { x: 24px; y: 20px; text: Demos.about(steps[at - 1]).title; font-size: 18px; strong: true; }
+                DemoStage { x: 24px; y: 56px; kind: steps[at - 1]; }
+                Label { x: 24px; y: 284px; width: parent.width - 48px; text: Demos.about(steps[at - 1]).text; font-size: 13.5px; color: Theme.text2; wrap: word-wrap; }
+            }
+            for i in steps.length + 2: Rectangle {
+                x: parent.width / 2 - (steps.length + 2) * 6px + i * 12px + 3px;
+                y: parent.height - 36px;
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: i == at ? Theme.green : Theme.off;
+            }
+            if !last: TextButton { x: 24px; y: parent.height - 48px; text: "Skip"; clicked => { leave(); } }
+            if at > 0: TextButton { x: parent.width - 24px - 74px - 8px - self.width; y: parent.height - 48px; text: "Back"; clicked => { go(-1); } }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; width: 74px; text: last ? "Done" : at == 0 ? "Start" : "Next"; main: true; clicked => { if (last) { leave(); } else { go(1); } } }
+        }
+    }
+}

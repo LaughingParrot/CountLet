@@ -1,5 +1,5 @@
 import { Glyph, Theme } from "theme.slint";
-import { Live } from "live.slint";
+import { DemoKind, Live } from "live.slint";
 import { Label, TextButton, Toggle } from "controls.slint";
 import { Heading, Page, PageSwitch, Row } from "page.slint";
 
@@ -15,6 +15,7 @@ export component AiAccess inherits Page {
         y: 84px;
         glyph: Glyph.ai;
         name: "AI access";
+        demo: DemoKind.ai;
         info: 8;
         detail: Live.ai-on ? Live.ai-read : "Off. AI apps can't read your usage";
         on: Live.ai-on;

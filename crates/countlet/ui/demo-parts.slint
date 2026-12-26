@@ -1,0 +1,177 @@
+import { Theme } from "theme.slint";
+import { Icon, KeyCap, Label } from "controls.slint";
+import { DrainButton } from "note.slint";
+import { IconKind, WidgetFace, WidgetState } from "widget.slint";
+
+// What the examples of the features are made of. Every name and time in them is made up.
+
+export global Go {
+    // How far something is that begins at `a` and ends at `b`, both in seconds. Slow at both ends.
+    public pure function part(t: float, a: float, b: float) -> float {
+        return smooth(clamp((t - a) / (b - a), 0, 1));
+    }
+    pure function smooth(p: float) -> float { return p * p * (3 - 2 * p); }
+    // Between two values.
+    public pure function mid(a: length, b: length, p: float) -> length { return a + (b - a) * p; }
+    public pure function during(t: float, a: float, b: float) -> bool { return t >= a && t < b; }
+}
+
+// The real TickLet with a time of so many seconds.
+export component Face inherits WidgetFace {
+    in property <float> secs: 1000;
+    pure function digit(n: float) -> string { return "\{mod(floor(n), 10)}"; }
+    digits: [digit(secs / 600), digit(secs / 60), ":", digit(mod(floor(secs), 60) / 10), digit(mod(floor(secs), 60))];
+    time-width: 59.3px;
+    fraction: 0.66;
+    state: running;
+    action: dot;
+}
+
+export component Mouse inherits Rectangle {
+    in property <bool> down;
+    in property <bool> right;
+    width: 0px;
+    height: 0px;
+    if down: Rectangle {
+        x: -13px;
+        y: -13px;
+        width: 26px;
+        height: 26px;
+        border-radius: 13px;
+        background: (right ? Theme.blue : Theme.green).with-alpha(0.35);
+        border-width: 1.5px;
+        border-color: right ? Theme.blue : Theme.green;
+    }
+    Path {
+        x: -1px;
+        y: -1px;
+        width: 14px;
+        height: 21px;
+        viewbox-width: 13;
+        viewbox-height: 19;
+        commands: "M 0.5 0.5 L 0.5 15.5 L 4.2 12.2 L 6.8 18.2 L 9.2 17.2 L 6.7 11.3 L 11.6 11.3 Z";
+        fill: white;
+        stroke: #1c2028;
+        stroke-width: 1px;
+    }
+}
+
+export component Keys inherits HorizontalLayout {
+    in property <[string]> all;
+    spacing: 5px;
+    alignment: center;
+    height: 26px;
+    for k in all: KeyCap { text: k; }
+}
+
+// Lines that stand for a text.
+export component Lines inherits Rectangle {
+    in property <int> count: 4;
+    in property <float> written: 1;
+    for i in count: Rectangle {
+        property <float> long: mod(i * 37, 30) / 100 + 0.62;
+        x: 0px;
+        y: i * 15px;
+        width: parent.width * long * clamp(written * count - i, 0, 1);
+        height: 6px;
+        border-radius: 3px;
+        background: Theme.text.with-alpha(0.14);
+    }
+}
+
+export component AppWindow inherits Rectangle {
+    in property <string> name;
+    in property <bool> front: true;
+    in property <int> lines: 4;
+    in property <float> written: 1;
+    out property <length> bar: 30px;
+    border-radius: 7px;
+    background: Theme.popup;
+    border-width: 1px;
+    border-color: Theme.field-edge;
+    drop-shadow-blur: front ? 14px : 4px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #00000050;
+    Rectangle {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: bar;
+        border-top-left-radius: 6px;
+        border-top-right-radius: 6px;
+        background: front ? Theme.picked : Theme.box;
+        Label { x: 12px; text: name; font-size: 12px; color: front ? Theme.text : Theme.text2; }
+        for glyph[i] in ["\u{E921}", "\u{E922}", "\u{E8BB}"]: Icon { x: parent.width - 72px + i * 24px; width: 12px; text: glyph; font-size: 8px; color: Theme.text2; }
+    }
+    if lines > 0: Lines { x: 16px; y: bar + 18px; width: parent.width - 32px; height: 1px; count: lines; written: root.written; }
+    @children
+}
+
+// A small message, as it appears beside TickLet.
+export component Message inherits Rectangle {
+    in property <string> glyph;
+    in property <string> text;
+    in property <color> ink: Theme.green;
+    // Says no to what begins by itself.
+    in property <string> no;
+    in property <float> left;
+    width: row.preferred-width;
+    height: 38px;
+    border-radius: 19px;
+    background: Theme.body;
+    border-width: 1px;
+    border-color: Theme.edge;
+    drop-shadow-blur: 8px;
+    drop-shadow-offset-y: 2px;
+    drop-shadow-color: #00000050;
+    row := HorizontalLayout {
+        padding-left: 13px;
+        padding-right: no == "" ? 15px : 6px;
+        spacing: 9px;
+        Icon { text: glyph; font-size: 14px; color: ink; }
+        Text { text: root.text; font-size: 12.5px; font-weight: 600; color: Theme.ink; vertical-alignment: center; }
+        if no != "": VerticalLayout { alignment: center; DrainButton { text: no; left: root.left; warns: true; } }
+    }
+}
+
+// The panel that a right click opens. `at` is the sign that the mouse points at, from 0 to 7, or -1.
+export component SmallPanel inherits Rectangle {
+    in property <[string]> signs;
+    in property <int> at: -1;
+    in property <string> foot;
+    in property <bool> asks;
+    in property <int> chosen;
+    in property <length> head: 44px;
+    width: 196px;
+    height: head + (signs.length > 4 ? 72px : 36px) + 30px;
+    border-radius: 8px;
+    background: Theme.popup;
+    border-width: 1px;
+    border-color: Theme.field-edge;
+    drop-shadow-blur: 14px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: #00000060;
+    for s[i] in signs: Rectangle {
+        x: mod(i, 4) * 47px + 11px;
+        y: head + floor(i / 4) * 36px + 2px;
+        width: 32px;
+        height: 32px;
+        border-radius: 16px;
+        background: i == at ? Theme.picked : transparent;
+        Icon { text: s; font-size: 16px; color: i == 1 || i == 7 ? Theme.text2 : Theme.accent-text; }
+    }
+    if !asks: Label { y: parent.height - 24px; text: foot; font-size: 12.5px; strong: true; }
+    if asks: HorizontalLayout {
+        y: parent.height - 28px;
+        height: 24px;
+        alignment: center;
+        spacing: 6px;
+        Label { text: "Fits here?"; font-size: 12.5px; color: Theme.text2; }
+        for glyph[i] in ["\u{E73E}", "\u{E711}"]: Rectangle {
+            width: 26px;
+            border-radius: 12px;
+            background: chosen == i + 1 ? Theme.picked : transparent;
+            Icon { text: glyph; font-size: 12px; color: i == 0 ? Theme.accent-text : Theme.danger; }
+        }
+    }
+}

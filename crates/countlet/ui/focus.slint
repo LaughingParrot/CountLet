@@ -1,5 +1,5 @@
 import { Glyph, Theme } from "theme.slint";
-import { Live } from "live.slint";
+import { DemoKind, Live } from "live.slint";
 import { DropDown, EntryRow, Label, MinuteBoxes, TextButton, TextField, TimeBoxes } from "controls.slint";
 import { Overlay, Sheet } from "overlay.slint";
 import { Heading, NeedsTracking, Page, PageSwitch, Row } from "page.slint";
@@ -20,6 +20,7 @@ export component Focus inherits Page {
         glyph: Glyph.target;
         name: Live.focus-on ? "Target runs" : "Start target";
         detail: Live.focus-state;
+        demo: DemoKind.target;
         on: Live.focus-on;
         switched(on) => { Live.turn-focus(on); }
     }

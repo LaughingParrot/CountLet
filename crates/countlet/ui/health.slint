@@ -1,5 +1,5 @@
 import { Glyph, Theme } from "theme.slint";
-import { Live, NightRow, PageName } from "live.slint";
+import { DemoKind, Live, NightRow, PageName } from "live.slint";
 import { DropDown, DurationBoxes, Icon, IconButton, Label, MinuteBoxes, Stepper, TextButton, TimeBoxes, Toggle } from "controls.slint";
 import { Heading, NeedsTracking, Page, PageSwitch, Row } from "page.slint";
 import { Overlay, Sheet } from "overlay.slint";
@@ -29,6 +29,7 @@ export component Reminders inherits Page {
     Row {
         y: 170px;
         name: "Break reminder";
+        demo: DemoKind.rest;
         detail: "After continuous use without a break. Repeats until you take one";
         enabled: on;
         TimeBoxes {
@@ -138,6 +139,7 @@ export component Reminders inherits Page {
     Row {
         y: after;
         name: "Add a time limit";
+        demo: DemoKind.limit;
         detail: "Choose an app or website";
         enabled: on;
         TextButton { x: parent.width - self.width; y: 15px; text: "Add limit"; enabled: on; clicked => { add-limit(); } }
@@ -200,6 +202,7 @@ export component Sleep inherits Page {
         y: 84px;
         glyph: Glyph.sleep;
         name: "Sleep schedule";
+        demo: DemoKind.sleep;
         detail: Live.sleep-text;
         on: on;
         switched(on) => { Live.set-sleep(on); }

@@ -1,5 +1,5 @@
 import { Theme } from "theme.slint";
-import { ComponentRow, Live } from "live.slint";
+import { ComponentRow, Live, TourKind } from "live.slint";
 import { Icon, Label, TextButton, Toggle } from "controls.slint";
 import { Heading, Page, Row } from "page.slint";
 import { Overlay, ScrollMark, Sheet } from "overlay.slint";
@@ -20,32 +20,46 @@ export component Help inherits Page {
     callback about();
     title: "Help and feedback";
     detail: "Report a problem, share an idea or join in.";
-    out property <length> needed: 652px;
+    out property <length> needed: 807px;
     init => { Live.look-at-health(); }
     Timer { interval: 5s; triggered => { Live.look-at-health(); } }
-    Heading { y: 88px; text: "FEEDBACK"; }
+    Heading { y: 88px; text: "GET TO KNOW COUNTLET"; }
     Row {
         y: 105px;
+        name: "Tour";
+        detail: "What CountLet can do, in about two minutes";
+        TextButton { x: parent.width - self.width; y: 15px; text: "Show the tour"; clicked => { Live.tour = TourKind.whole; } }
+    }
+    Row {
+        y: 168px;
+        name: "What's new";
+        detail: "The most important changes of this version";
+        last: true;
+        TextButton { x: parent.width - self.width; y: 15px; text: "Show"; clicked => { Live.tour = TourKind.news; } }
+    }
+    Heading { y: 243px; text: "FEEDBACK"; }
+    Row {
+        y: 260px;
         name: "Report a problem";
         detail: "Tell us if something isn't working as expected";
         TextButton { x: parent.width - self.width; y: 15px; text: "Report"; clicked => { Live.start-report(1); } }
     }
     Row {
-        y: 168px;
+        y: 323px;
         name: "Suggest an idea";
         detail: "Tell us what would make CountLet better";
         TextButton { x: parent.width - self.width; y: 15px; text: "Suggest"; clicked => { Live.start-report(2); } }
     }
     Row {
-        y: 231px;
+        y: 386px;
         name: "You're welcome to join";
         detail: "Help with code, design, testing or translations";
         last: true;
         TextButton { x: parent.width - self.width; y: 15px; text: "Join in"; clicked => { Live.join(); } }
     }
-    Heading { y: 306px; text: "DIAGNOSTICS"; }
+    Heading { y: 461px; text: "DIAGNOSTICS"; }
     Row {
-        y: 323px;
+        y: 478px;
         name: "Component status";
         detail: "     " + Live.health-text;
         kept: 112px;
@@ -53,13 +67,13 @@ export component Help inherits Page {
         TextButton { x: parent.width - self.width; y: 15px; text: "View details"; clicked => { view-status(); } }
     }
     Row {
-        y: 386px;
+        y: 541px;
         name: "Diagnostic log";
         detail: "Kept on this computer for 14 days. Never sent automatically";
         TextButton { x: parent.width - self.width; y: 15px; text: "View log"; clicked => { view-log(); } }
     }
     Row {
-        y: 449px;
+        y: 604px;
         sub: true;
         name: "Detailed log";
         detail: "Also notes what you do with CountLet, such as starting a timer";
@@ -67,16 +81,16 @@ export component Help inherits Page {
         Toggle { x: parent.width - self.width; name: "Detailed log"; on: Live.detailed-log; switched(on) => { Live.set-detailed-log(on); } }
     }
     Row {
-        y: 512px;
+        y: 667px;
         name: "Notify me when a component fails";
         detail: "Shown once per problem, never over full-screen apps";
         last: true;
         Toggle { x: parent.width - self.width; on: Live.notify-failures; switched(on) => { Live.set-notify-failures(on); } }
     }
-    Label { x: 0px; y: 588px; height: 20px; text: Live.motto; font-size: 13.5px; strong: true; }
+    Label { x: 0px; y: 743px; height: 20px; text: Live.motto; font-size: 13.5px; strong: true; }
     HorizontalLayout {
         x: 0px;
-        y: 612px;
+        y: 767px;
         height: 20px;
         spacing: 8px;
         alignment: start;

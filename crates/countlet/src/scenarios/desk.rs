@@ -7,7 +7,7 @@ use crate::{
     win::{clock, hub::News, pretend::Desktop},
     CardWindow, CoverWindow, Live, MenuWindow, PageName, RestWindow,
 };
-use countlet_core::{engine::State, settings::Settings};
+use countlet_core::{engine::State, settings::{Settings, Tour}};
 use slint::{
     platform::{
         software_renderer::{MinimalSoftwareWindow, PremultipliedRgbaColor, RepaintBufferType},
@@ -206,13 +206,21 @@ impl Desk {
 
     /// Settings that an earlier time has left.
     pub fn prepare(&self, change: impl FnOnce(&mut Settings)) {
-        let mut s = Settings::default();
+        let mut s = Settings { tour: Tour::Seen, ..Default::default() };
         change(&mut s);
         s.save(&self.settings_file()).unwrap();
     }
 
-    /// Opens the app as `main` does.
+    /// Opens the app as `main` does. The user knows it already.
     pub fn open(&self) {
+        if !self.settings_file().exists() {
+            self.prepare(|_| {});
+        }
+        self.open_as_it_is();
+    }
+
+    /// The same for somebody who may be new.
+    pub fn open_as_it_is(&self) {
         QUIT.store(false, SeqCst);
         let last = diag::start(&self.local().join("Logs"));
         self.crashes.set(last.is_some());

@@ -1,0 +1,90 @@
+import { Theme } from "theme.slint";
+import { DemoKind, Live } from "live.slint";
+import { Label, TextButton } from "controls.slint";
+import { Overlay, Sheet } from "overlay.slint";
+import {
+    AiScene, AwayScene, BreakScene, CallScene, ClickScene, FitScene, FreezeScene, HiddenScene, KeysScene, LimitScene, PanelScene, QuietScene,
+    SizeScene, SleepScene, SnapScene, TargetScene, TaskbarScene, TypingScene, UsageScene,
+} from "demo-scenes.slint";
+
+struct About { title: string, text: string, secs: float }
+
+// What is said about each example, and how long it lasts.
+export global Demos {
+    public pure function about(k: DemoKind) -> About {
+        return k == DemoKind.click ? { title: "One click starts and pauses", text: "Point at TickLet, and its sign shows what a click will do. With Shift it restarts, with Ctrl it stops.", secs: 9 }
+            : k == DemoKind.snap ? { title: "Into the title bar", text: "Drag TickLet to the free space of a title bar. It comes along to the window you use.", secs: 7 }
+            : k == DemoKind.fit ? { title: "Does it fit here?", text: "The cross makes TickLet look for another place. The tick remembers this one for the app.", secs: 7.5 }
+            : k == DemoKind.panel ? { title: "A right click opens everything", text: "The first row is for all of CountLet, the second for the app you use. Point at a sign to read what it does.", secs: 9 }
+            : k == DemoKind.size ? { title: "Your size and shape", text: "Hold Ctrl and turn the mouse wheel over TickLet. As a disc, a ring shows how much time is left.", secs: 8.5 }
+            : k == DemoKind.usage ? { title: "See where your time goes", text: "Usage tracking is off until you turn it on. What it records stays on this computer.", secs: 7 }
+            : k == DemoKind.limit ? { title: "A limit warns you first", text: "At its daily limit an app can pause. One click on the button gives you more time.", secs: 9 }
+            : k == DemoKind.rest ? { title: "Breaks that you decide about", text: "After a while of use CountLet suggests a break, or starts one after a countdown. The button says no.", secs: 9 }
+            : k == DemoKind.target ? { title: "Stay with your target", text: "Choose the apps and websites for a task. If you are away from them for too long, CountLet asks you back.", secs: 8 }
+            : k == DemoKind.sleep ? { title: "A calm evening", text: "CountLet can remind you before bedtime, and take the colors off the screen while you should sleep.", secs: 9 }
+            : k == DemoKind.call ? { title: "Calls come first", text: "Nothing covers a call or cuts its sound. A silent note says what waits until later.", secs: 9 }
+            : k == DemoKind.quiet ? { title: "Do not disturb", text: "Alerts wait silently. A right click on TickLet shows them, and you decide when.", secs: 9 }
+            : k == DemoKind.taskbar ? { title: "Into the taskbar", text: "Drag TickLet to the taskbar. It uses the space that is free there.", secs: 6 }
+            : k == DemoKind.away ? { title: "Out of your way", text: "TickLet fades when your work comes near. With Fade and move it also finds a free place.", secs: 7 }
+            : k == DemoKind.typing ? { title: "Type a time", text: "Click a field and type. A click anywhere else counts it, and Esc brings the old time back.", secs: 6 }
+            : k == DemoKind.hidden ? { title: "Hidden on a shared screen", text: "You still see CountLet. Screenshots, recordings and people you share your screen with don't.", secs: 6 }
+            : k == DemoKind.freeze ? { title: "Everything stops", text: "While CountLet is frozen, the timer, tracking and all reminders rest. It goes on by itself.", secs: 8 }
+            : k == DemoKind.ai ? { title: "Ask an AI app about your day", text: "An AI app that you connect can read your usage and change nothing. Many AI apps work online.", secs: 8 }
+            : k == DemoKind.keys ? { title: "Keys that work everywhere", text: "A shortcut reaches TickLet while you work in another app.", secs: 7 }
+            : { title: "", text: "", secs: 1 };
+    }
+}
+
+// Plays an example again and again.
+export component DemoStage inherits Rectangle {
+    in property <DemoKind> kind;
+    // This moment of it, for a picture. Below 0 it plays.
+    in property <float> still: Live.demo-still;
+    property <duration> start;
+    property <float> t: still >= 0 ? still : mod(animation-tick() - start, Demos.about(kind).secs * 1s) / 1s;
+    changed kind => { start = animation-tick(); }
+    init => { start = animation-tick(); }
+    width: 452px;
+    height: 216px;
+    border-radius: 8px;
+    clip: true;
+    background: Theme.dark ? #1b2a35 : #d5e2ea;
+    accessible-role: image;
+    accessible-label: Demos.about(kind).title;
+    if kind == DemoKind.click: ClickScene { t: root.t; }
+    if kind == DemoKind.snap: SnapScene { t: root.t; }
+    if kind == DemoKind.fit: FitScene { t: root.t; }
+    if kind == DemoKind.panel: PanelScene { t: root.t; }
+    if kind == DemoKind.size: SizeScene { t: root.t; }
+    if kind == DemoKind.usage: UsageScene { t: root.t; }
+    if kind == DemoKind.limit: LimitScene { t: root.t; }
+    if kind == DemoKind.rest: BreakScene { t: root.t; }
+    if kind == DemoKind.target: TargetScene { t: root.t; }
+    if kind == DemoKind.sleep: SleepScene { t: root.t; }
+    if kind == DemoKind.call: CallScene { t: root.t; }
+    if kind == DemoKind.quiet: QuietScene { t: root.t; }
+    if kind == DemoKind.taskbar: TaskbarScene { t: root.t; }
+    if kind == DemoKind.away: AwayScene { t: root.t; }
+    if kind == DemoKind.typing: TypingScene { t: root.t; }
+    if kind == DemoKind.hidden: HiddenScene { t: root.t; }
+    if kind == DemoKind.freeze: FreezeScene { t: root.t; }
+    if kind == DemoKind.ai: AiScene { t: root.t; }
+    if kind == DemoKind.keys: KeysScene { t: root.t; }
+    // Nothing in it can be used.
+    TouchArea { }
+}
+
+// The example that a play button opens.
+export component DemoSheet inherits Rectangle {
+    Overlay {
+        done => { Live.demo = DemoKind.none; }
+        Sheet {
+            width: 500px;
+            height: 384px;
+            Label { x: 24px; y: 20px; text: Demos.about(Live.demo).title; font-size: 18px; strong: true; }
+            DemoStage { x: 24px; y: 56px; kind: Live.demo; }
+            Label { x: 24px; y: 284px; width: parent.width - 48px; text: Demos.about(Live.demo).text; font-size: 13.5px; color: Theme.text2; wrap: word-wrap; }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Close"; main: true; clicked => { Live.demo = DemoKind.none; } }
+        }
+    }
+}
