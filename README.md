@@ -39,7 +39,7 @@ Its floating timer and stopwatch is called **TickLet**: a small pill or disc tha
 | **Always in view, never in the way** | A small pill or disc that fits into the empty part of a title bar. It fades when it would cover your work or a film. |
 | **Honest about your time** | Time by app and by website, limits that you set, and an estimate of your sleep. No scores and no streaks. |
 | **Private by design** | No account, no advertising, no analytics. CountLet stays offline unless you let it look for updates, and tracking is off until you turn it on. |
-| **Small** | One program of about 17 MB, with no browser engine inside. It installs without administrator rights. |
+| **Small** | One program of about 22 MB, with no browser engine inside. It installs without administrator rights. |
 
 ## Features
 
