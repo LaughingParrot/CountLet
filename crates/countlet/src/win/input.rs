@@ -18,10 +18,7 @@ pub fn cursor_of_message() -> (i32, i32) {
 
 /// The text cursor of the app in front, if it tells where that is.
 pub fn caret() -> Option<(i32, i32)> {
-    pretend!(|d| {
-        let _ = d;
-        None
-    });
+    pretend!(|d| d.caret.get());
     unsafe {
         let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
         GetGUIThreadInfo(0, &mut info).ok()?;

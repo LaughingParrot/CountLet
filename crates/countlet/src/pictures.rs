@@ -652,6 +652,13 @@ fn pictures_of_the_widget() {
             ("pill-settings", false, WidgetState::Running, 0.668, IconKind::Gear),
             ("pill-shape", false, WidgetState::Running, 0.668, IconKind::Shape),
             ("pill-snapped", false, WidgetState::Running, 0.668, IconKind::Dot),
+            ("disc-pause", true, WidgetState::Running, 0.668, IconKind::Pause),
+            ("disc-start", true, WidgetState::Paused, 0.4, IconKind::Play),
+            ("disc-restart", true, WidgetState::Running, 0.668, IconKind::Restart),
+            ("disc-stop", true, WidgetState::Running, 0.668, IconKind::Stop),
+            ("disc-settings", true, WidgetState::Running, 0.668, IconKind::Gear),
+            ("disc-shape", true, WidgetState::Running, 0.668, IconKind::Shape),
+            ("disc-nothing", true, WidgetState::Ready, 1.0, IconKind::GreyStop),
             ("disc-over", true, WidgetState::TimeUp, 1.0, IconKind::Dot),
         ] {
             w.set_quiet(name == "pill-snapped");

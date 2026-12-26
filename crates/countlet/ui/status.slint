@@ -74,7 +74,7 @@ export component StatusBanner inherits Rectangle {
         if (moving) {
             Live.place-seat(above-strip ? round(aimed * 100) : -1);
             moving = false;
-        } else if (pressed && face.on-button) {
+        } else if (pressed && face.on-face) {
             Live.face-clicked();
         }
         pressed = false;
@@ -140,7 +140,7 @@ export component StatusBanner inherits Rectangle {
         pressed => { root.pressed = true; }
         dragged => { carry(); }
         released => { drop(); }
-        changed on-button => { Live.face-hovered(self.on-button); }
+        changed on-face => { Live.face-hovered(self.on-face); }
         property <length> place: self.x + self.y + self.width;
         init => { tell(); }
         changed place => { tell(); }

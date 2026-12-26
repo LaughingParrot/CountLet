@@ -47,7 +47,7 @@ impl Beside {
     }
 }
 
-/// Close to the widget but not on it.
+/// The mouse is close to the widget but not on it: there it wants to use it. The text cursor counts behind it as well.
 pub fn is_beside(widget: Rect, point: (i32, i32), margin: i32) -> bool {
     widget.contains(point, margin) && !widget.contains(point, 0)
 }

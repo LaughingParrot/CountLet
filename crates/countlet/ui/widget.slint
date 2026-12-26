@@ -3,42 +3,25 @@ import { Theme } from "theme.slint";
 export enum WidgetState { ready, running, paused, time-up }
 export enum IconKind { dot, play, pause, restart, stop, gear, shape, grey-stop, grey-dot }
 
-// One character. The old one slides up and out while the new one follows it.
+// One character. A new one is there at once; only the room it takes grows or shrinks slowly.
 component Slot inherits Rectangle {
     in property <string> ch;
     in property <color> ink;
     // Size of the widget, 1 when it floats.
     in property <float> scale: 1;
-    // Changes without sliding.
     in property <bool> still;
-    property <string> shown;
-    property <string> old;
-    property <bool> flip;
-    property <float> pos: flip ? 1 : 0;
-    property <float> k: flip ? pos : 1 - pos;
     property <length> place: ch == "" ? 0px : ch == ":" ? 6.5px : 13.2px;
 
     width: place * scale;
     height: 44px * scale;
     clip: true;
-    animate place, pos { duration: still ? 0ms : 320ms; easing: ease-in-out; }
+    animate place { duration: still ? 0ms : 320ms; easing: ease-in-out; }
 
-    init => { shown = ch; old = ch; }
-    changed ch => {
-        if (ch != shown) {
-            old = shown;
-            shown = ch;
-            flip = !flip;
-        }
-    }
-
-    for item in [{ t: old, y: -k * 26px * scale, o: 1 - k }, { t: shown, y: (1 - k) * 26px * scale, o: k }]: Text {
-        visible: item.o > 0;
+    Text {
         x: (parent.width - self.width) / 2;
-        y: (parent.height - self.height) / 2 + item.y - (item.t == ":" ? 2.4px : 1px) * scale;
-        text: item.t;
-        opacity: item.o;
-        color: root.ink;
+        y: (parent.height - self.height) / 2 - (ch == ":" ? 2.4px : 1px) * scale;
+        text: ch;
+        color: ink;
         font-family: Theme.font;
         font-size: 23px * scale;
         font-weight: 600;
@@ -67,9 +50,10 @@ component Spoke inherits Stroke {
     in property <float> from;
     in property <float> to;
     in property <angle> at;
-    size: 20.8px * scale;
+    // One unit is one pixel.
+    size: 24px * scale;
     stroke: Theme.blue;
-    stroke-width: 1.3px * scale;
+    stroke-width: 1.15px * scale;
     MoveTo { x: 12 + from * cos(at); y: 12 + from * sin(at); }
     LineTo { x: 12 + to * cos(at); y: 12 + to * sin(at); }
 }
@@ -82,26 +66,29 @@ export component ActionIcon inherits Rectangle {
     // From 0 to 1 while the action is done. Each one moves in its own way: start slides, pause gives way, stop shrinks,
     // restart and the gear turn, and the shape is squeezed.
     in property <float> p;
+    // Inside the ring of the disc there is less room. The sizes below look equal there.
+    in property <bool> ringed;
     property <float> wave: sin(p * 180deg);
     width: 24px * scale;
     height: 24px * scale;
 
     if kind == IconKind.dot || kind == IconKind.stop || kind == IconKind.grey-dot: Circle {
-        across: 9.2px * scale * (kind == IconKind.stop ? 1 - 0.6 * wave : 1);
+        across: scale * (kind == IconKind.stop ? (ringed ? 8.8px : 9.2px) * (1 - 0.6 * wave) : ringed ? 5px : 9.2px);
         fill: kind == IconKind.stop ? Theme.red : kind == IconKind.grey-dot ? Theme.ready : dot;
     }
     if kind == IconKind.play: Stroke {
         x: (parent.width - self.width) / 2 + wave * 4px * scale;
-        size: 19.2px * scale;
+        size: (ringed ? 16.5px : 19.2px) * scale;
         commands: "M 7 5 L 19.5 12 L 7 19 Z";
         fill: Theme.blue;
     }
     if kind == IconKind.pause: Rectangle {
         for side in [-1, 1]: Rectangle {
-            x: parent.width / 2 + side * 3px * scale * (1 - 0.35 * wave) - 1.6px * scale;
-            width: 3.2px * scale;
-            height: 11.2px * scale * (1 - 0.35 * wave);
-            border-radius: 1px * scale;
+            property <float> fit: scale * (ringed ? 0.82 : 1);
+            x: parent.width / 2 + side * 3px * fit * (1 - 0.35 * wave) - 1.6px * fit;
+            width: 3.2px * fit;
+            height: 11.2px * fit * (1 - 0.35 * wave);
+            border-radius: 1px * fit;
             background: Theme.amber;
         }
     }
@@ -115,14 +102,14 @@ export component ActionIcon inherits Rectangle {
         pure function px(x: float, y: float) -> float { return 12 + x * cos(turn) - y * sin(turn); }
         pure function py(x: float, y: float) -> float { return 12 + x * sin(turn) + y * cos(turn); }
         Stroke {
-            size: 19.2px * scale;
+            size: (ringed ? 15.2px : 19.2px) * scale;
             stroke: Theme.violet;
-            stroke-width: 1.8px * scale;
+            stroke-width: (ringed ? 1.65px : 1.8px) * scale;
             MoveTo { x: px(6.108, -2.223); y: py(6.108, -2.223); }
             ArcTo { x: px(1.129, -6.401); y: py(1.129, -6.401); radius-x: 6.5; radius-y: 6.5; sweep: true; large-arc: true; }
         }
         Stroke {
-            size: 19.2px * scale;
+            size: (ringed ? 15.2px : 19.2px) * scale;
             fill: Theme.violet;
             MoveTo { x: px(0.462, -10.533); y: py(0.462, -10.533); }
             LineTo { x: px(7.062, -5.733); y: py(7.062, -5.733); }
@@ -131,21 +118,18 @@ export component ActionIcon inherits Rectangle {
         }
     }
     if kind == IconKind.gear: Rectangle {
-        property <angle> turn: p * 90deg;
-        // The rim and the hub look the same however far they have turned.
-        Stroke {
-            size: 20.8px * scale;
-            commands: "M 18.3 12 A 6.3 6.3 0 1 1 5.7 12 A 6.3 6.3 0 1 1 18.3 12 M 13.85 12 A 1.85 1.85 0 1 1 10.15 12 A 1.85 1.85 0 1 1 13.85 12";
-            stroke: Theme.blue;
-            stroke-width: 1.3px * scale;
-        }
-        for i in 8: Spoke { scale: root.scale; from: 6.3; to: 8.7; at: turn + i * 45deg; }
-        for i in 3: Spoke { scale: root.scale; from: 2; to: 6.2; at: turn + 60deg + i * 120deg; }
+        property <angle> turn: p * 120deg - 90deg;
+        // The rim and the middle look the same however far they have turned.
+        Circle { across: 7.8px * scale; stroke: Theme.blue; stroke-width: 1.15px * scale; }
+        Circle { across: 2.3px * scale; fill: Theme.blue; }
+        for i in 6: Spoke { scale: root.scale; from: 3.9; to: 5.7; at: turn + i * 60deg; }
+        for i in 3: Spoke { scale: root.scale; from: 0; to: 3.9; at: turn + i * 120deg; }
     }
     if kind == IconKind.shape: Rectangle {
-        width: 15px * scale * (1 - 0.4 * wave);
-        height: 9px * scale;
-        border-radius: 4.5px * scale;
+        property <float> fit: scale * (ringed ? 0.85 : 1);
+        width: 15px * fit * (1 - 0.4 * wave);
+        height: 9px * fit;
+        border-radius: 4.5px * fit;
         border-width: 1.6px * scale;
         border-color: Theme.blue;
     }
@@ -214,8 +198,9 @@ export component WidgetFace inherits Rectangle {
     out property <length> pressed-x: touch.pressed-x;
     out property <length> pressed-y: touch.pressed-y;
     out property <bool> over: touch.has-hover;
-    // The mouse is where a click does something.
-    out property <bool> on-button: over && (disc ? pow((mouse-x - shape-w / 2) / 1px, 2) + pow((mouse-y - shape-h / 2) / 1px, 2) < pow(12.5 * k, 2) : mouse-x > shape-w - shape-h);
+    // The mouse is on the shape itself, not in one of the corners around it. As `is_on` in the calculations.
+    out property <bool> on-face: over
+        && pow((mouse-x - clamp(mouse-x, shape-h / 2, max(shape-h / 2, shape-w - shape-h / 2))) / 1px, 2) + pow((mouse-y - shape-h / 2) / 1px, 2) <= pow(shape-h / 2px, 2);
 
     // Without the size factor.
     out property <length> unit-w: unit == "" ? 0px : 27px;
@@ -230,7 +215,7 @@ export component WidgetFace inherits Rectangle {
     property <float> ring: alerting ? 1 : fraction;
     property <color> state-colour: time-up ? Theme.red
         : state == WidgetState.paused ? Theme.amber
-        : state == WidgetState.running ? Theme.green : Theme.ready;
+        : state == WidgetState.running ? (low ? Theme.red : Theme.green) : Theme.ready;
     property <color> ring-colour: state == WidgetState.paused ? Theme.amber : low ? Theme.red : Theme.green;
 
     // Runs only during the alert.
@@ -287,15 +272,35 @@ export component WidgetFace inherits Rectangle {
         background: f > 0.999 ? full : @linear-gradient(90deg, full 0%, full f * 100%, empty f * 100%, empty 100%);
     }
 
+    // A soft shadow, and a fine line around the pill. Both lie outside the body, so the pill has a clean edge.
+    for i in q < 1 ? [4, 3, 2, 1] : []: Rectangle {
+        property <length> out: i * 1px + (disc ? 0px : bump * 2px);
+        x: -out;
+        y: 1px - out;
+        width: shape-w + 2 * out;
+        height: shape-h + 2 * out;
+        border-radius: self.height / 2;
+        background: black.with-alpha(0.055 * (1 - q));
+    }
+    if q < 1 && !disc: Rectangle {
+        x: body.x - 1px;
+        y: body.y - 1px;
+        width: body.width + 2px;
+        height: body.height + 2px;
+        border-radius: self.height / 2;
+        border-width: 1px;
+        border-color: (Theme.dark ? white : black).with-alpha((Theme.dark ? 0.17 : 0.15) * (1 - q));
+    }
+
     body := Rectangle {
-        x: -bump * 2px;
-        y: -bump * 2px;
-        width: shape-w + bump * 4px;
-        height: shape-h + bump * 4px;
+        // The ring lies on the edge of the disc, and nothing may show outside it.
+        property <length> out: bump * 2px - (disc ? 1px * k : 0px);
+        x: -out;
+        y: -out;
+        width: shape-w + 2 * out;
+        height: shape-h + 2 * out;
         border-radius: self.height / 2;
         background: Theme.body.with-alpha(1 - q);
-        border-width: 1px;
-        border-color: Theme.edge.with-alpha(1 - q);
     }
 
     content := Rectangle {
@@ -336,7 +341,7 @@ export component WidgetFace inherits Rectangle {
             visible: self.opacity > 0;
             animate opacity { duration: 200ms; }
             if !time-up: Circle {
-                across: 33px * k;
+                across: 40px * k;
                 stroke-width: 4px * k;
                 stroke: ring > 0.999 ? ring-colour : Theme.track;
             }
@@ -344,33 +349,22 @@ export component WidgetFace inherits Rectangle {
                 property <float> f: ring;
                 animate f { duration: 320ms; easing: ease-in-out; }
                 scale: k;
-                r: 16.5;
+                r: 20;
                 // The moving end goes clockwise from 12: a timer empties behind it, a stopwatch fills.
                 from: stopwatch ? -90deg : 270deg - f * 360deg;
                 sweep-by: f * 360deg;
                 stroke: ring-colour;
                 stroke-width: 4px * k;
             }
-            // The ring breaks into sound waves: ((•))
-            for a in time-up ? [0deg, 180deg] : []: Rectangle {
-                Arc {
-                    scale: k;
-                    r: 16.85;
-                    from: a - 44deg;
-                    sweep-by: 88deg;
-                    stroke: Theme.red;
-                    stroke-width: 3.3px * k;
-                    opacity: 0.55 + 0.45 * abs(sin((beat - 0.15) * 180deg));
-                }
-                if action == IconKind.dot: Arc {
-                    scale: k;
-                    r: 10.85;
-                    from: a - 40.5deg;
-                    sweep-by: 81deg;
-                    stroke: Theme.red;
-                    stroke-width: 2.7px * k;
-                    opacity: 0.55 + 0.45 * abs(sin(beat * 180deg));
-                }
+            // The ring breaks into sound waves: (•)
+            for a in time-up ? [0deg, 180deg] : []: Arc {
+                scale: k;
+                r: 20.2;
+                from: a - 44deg;
+                sweep-by: 88deg;
+                stroke: Theme.red;
+                stroke-width: 3.4px * k;
+                opacity: 0.55 + 0.45 * abs(sin((beat - 0.15) * 180deg));
             }
         }
 
@@ -381,6 +375,7 @@ export component WidgetFace inherits Rectangle {
             x: parent.width - inset * k - self.width / 2;
             y: 10px * k;
             opacity: 1 - q;
+            ringed: disc;
             kind: acting ? done : action;
             p: act-p;
             dot: state-colour;

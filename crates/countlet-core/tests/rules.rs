@@ -4,7 +4,7 @@ use countlet_core::{
     clicks::{hover_icon, Click, ClickAction, ClickTable, Column, HoverIcon},
     engine::{Action, Engine, Event, Mode, Refused, State},
     format::time_text,
-    geometry::{anchor_for, fit, is_on_button, keep_visible, message_spot, nearest, panel_spot, Rect},
+    geometry::{anchor_for, fit, is_on, keep_visible, message_spot, nearest, panel_spot, Rect},
     hotkey::Hotkey,
     settings::{Settings, Shape, Theme},
 };
@@ -401,17 +401,15 @@ fn wrong_or_unknown_settings() {
     assert_eq!(Settings::load(&path).0.duration_secs, 60);
 }
 
-/// "The button is active only near the dot": the free right end of the pill, and the inside of the ring.
 #[test]
-fn the_button_is_a_small_part_of_the_widget_at_every_scale() {
-    for (at, h) in [((0, 0), 27), ((-1900, 300), 44), ((50, -900), 66), ((7, 9), 132)] {
-        let pill = Rect::new(at.0, at.1, h * 5 / 2, h);
-        let disc = Rect::new(at.0, at.1, h, h);
-        let on = |r: Rect, disc| (r.x - 3..r.x + r.w + 3).flat_map(|x| (r.y - 3..r.y + r.h + 3).map(move |y| (x, y))).filter(|p| is_on_button(r, disc, *p)).count() as f32;
-        assert_eq!(on(pill, false), (h * h) as f32, "one square at the right end");
-        assert!(is_on_button(pill, false, (pill.x + pill.w - 1, pill.y)) && !is_on_button(pill, false, (pill.x + pill.w - h - 1, pill.y + 1)));
-        let inside = std::f32::consts::PI * (15.0 / 44.0 * h as f32).powi(2);
-        assert!((on(disc, true) / inside - 1.0).abs() < 0.08, "a circle within the ring");
-        assert!(is_on_button(disc, true, (disc.x + h / 2, disc.y + h / 2)) && !is_on_button(disc, true, (disc.x + 2, disc.y + h / 2)));
+fn a_click_counts_anywhere_on_the_shape() {
+    let pill = Rect::new(100, 100, 120, 44);
+    for p in [(104, 122), (160, 101), (216, 122)] {
+        assert!(is_on(pill, p), "{p:?}");
     }
+    for p in [(100, 100), (219, 143), (99, 122), (160, 144)] {
+        assert!(!is_on(pill, p), "{p:?}");
+    }
+    let disc = Rect::new(0, 0, 44, 44);
+    assert!(is_on(disc, (22, 2)) && is_on(disc, (22, 22)) && !is_on(disc, (3, 3)));
 }

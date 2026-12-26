@@ -38,6 +38,7 @@ pub struct Desktop {
     pub idle: Cell<Duration>,
     pub screens: RefCell<Vec<Screen>>,
     pub mouse: Cell<(i32, i32)>,
+    pub caret: Cell<Option<(i32, i32)>>,
     pub button: Cell<bool>,
     /// Ctrl and Shift.
     pub keys: Cell<(bool, bool)>,
@@ -130,6 +131,7 @@ impl Desktop {
             idle: Cell::default(),
             screens: RefCell::new(vec![Screen::new(Rect::new(0, 0, 1920, 1080), Rect::new(0, 0, 1920, 1032), true)]),
             mouse: Cell::new((960, 900)),
+            caret: Cell::default(),
             button: Cell::default(),
             keys: Cell::default(),
             settings_minimised: Cell::default(),

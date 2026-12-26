@@ -38,7 +38,7 @@ pub struct Hand {
     views: Rc<Views>,
     drag_check: Timer,
     key_check: Timer,
-    /// The mouse is over the button of the working widget in the settings window or the panel.
+    /// The mouse is over the working widget in the settings window or the panel.
     face_hovered: Cell<bool>,
     /// A click that opens the quick panel.
     pub wants_panel: Signal,
@@ -112,14 +112,13 @@ impl Hand {
         self.stage.hovered.get() || self.face_hovered.get()
     }
 
-    /// The mouse is where a click does something.
-    fn is_on_button(&self) -> bool {
-        let stage = &self.stage;
-        geometry::is_on_button(stage.body.shape(), stage.is_disc(), input::cursor())
+    /// The mouse is on the shape itself, not in one of the corners around it.
+    fn is_on(&self) -> bool {
+        geometry::is_on(self.stage.body.shape(), input::cursor())
     }
 
     fn show_icon(&self, v: &View) {
-        let icon = if self.face_hovered.get() || self.stage.hovered.get() && self.is_on_button() {
+        let icon = if self.face_hovered.get() || self.stage.hovered.get() && self.is_on() {
             let click = held_click();
             let action = self.stage.saved.settings().borrow().clicks.table(self.mode()).get(click, v.state);
             hover_icon(action, click, v.state).into()
@@ -266,7 +265,7 @@ impl Hand {
         }
         match self.stage.grip.release() {
             Some(Released::Move) => self.end_move(),
-            Some(Released::Click) if self.is_on_button() => self.click(),
+            Some(Released::Click) if self.is_on() => self.click(),
             Some(Released::Click) | None => {}
         }
     }

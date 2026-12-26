@@ -123,7 +123,7 @@ impl Away {
         let busy = clock::since_input() < WORKING;
         let caret = if floats && busy { input::caret() } else { None };
         let close = |p| is_beside(r, p, stage.body.px(CLOSE));
-        let beside = floats && busy && (close(mouse) || caret.is_some_and(close)) && !r.contains(mouse, 0);
+        let beside = floats && busy && (close(mouse) || caret.is_some_and(|p| r.contains(p, stage.body.px(CLOSE)))) && !r.contains(mouse, 0);
         let mut state = self.beside.get();
         // A short pause in the work keeps it faint, so it does not blink with every thought.
         let pause = !busy && clock::since_input() < THINKING;

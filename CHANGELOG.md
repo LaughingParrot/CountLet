@@ -10,6 +10,13 @@
 - Muting yourself doesn't end the call. It ends two minutes after its last sign
 - **In a call** in the quick panel shows what CountLet noticed, and lets you correct it
 
+**TickLet**
+- A click counts anywhere on TickLet, no longer only on its dot
+- Its digits change at once instead of sliding
+- The ring of the disc reaches its edge, with room for clearer symbols
+- The pill has a soft shadow, and a fine line that no longer eats into it
+- TickLet stays faint while you write under it, until your text cursor has left
+
 ## 1.2.0
 
 **Browsers in the usage report**

@@ -331,20 +331,30 @@ scenario!(the_stopwatch_takes_another_interval_at_once, closed |d| {
     assert_eq!((d.question(), d.state(), d.kept().stopwatch_every_secs), ("".into(), State::Running, 10));
 });
 
-scenario!(only_the_button_of_the_widget_reacts_to_a_click, |d| {
-    for disc in [false, true] {
+scenario!(a_click_counts_anywhere_on_the_widget, |d| {
+    for _pill_then_disc in 0..2 {
         let r = d.app().stage.body.shape();
         let middle = r.y + r.h / 2;
-        // The time of the pill, or the ring of the disc.
-        for at in [(r.x + 2, middle), (r.x + r.w / 2, r.y + 1)].into_iter().chain((!disc).then_some((r.x + r.w / 3, middle))) {
+        // The left end, the edge above and the digits of the pill, or the ring and the middle of the disc.
+        for at in [(r.x + 2, middle), (r.x + r.w / 2, r.y + 1), (r.x + r.w / 3, middle), (r.x + r.w - 2, middle)] {
             d.click_at(at, PLAIN);
-            assert_eq!((d.state(), d.said()), (State::Ready, String::new()), "{at:?}");
+            assert_eq!(d.state(), State::Running, "{at:?}");
+            d.click_at(at, PLAIN);
+            assert_eq!(d.state(), State::Paused, "{at:?}");
+            d.click(CTRL);
         }
-        d.click(PLAIN);
-        assert_eq!(d.state(), State::Running);
-        d.click(CTRL);
+        // Beside the round end.
+        d.click_at((r.x, r.y), PLAIN);
+        assert_eq!((d.state(), d.said()), (State::Ready, String::new()));
         d.app().hand.switch_shape();
     }
+});
+
+scenario!(a_short_drag_does_not_click, |d| {
+    let was = d.app().stage.body.shape();
+    d.drag((-60, 5));
+    assert_eq!(d.state(), State::Ready);
+    assert_ne!(d.app().stage.body.shape(), was);
 });
 
 scenario!(the_status_names_the_length_that_was_set, |d| {
@@ -404,7 +414,10 @@ scenario!(the_icon_follows_the_keys_that_are_held, |d| {
     d.win.mouse.set((r.x + r.w / 3, r.y + r.h / 2));
     ui.invoke_hovered(true);
     d.run(2 * MOMENT);
-    assert_eq!(ui.get_action(), IconKind::Dot, "nothing would happen here");
+    assert_eq!(ui.get_action(), IconKind::Play, "also over the digits");
+    d.win.mouse.set((r.x, r.y));
+    d.run(2 * MOMENT);
+    assert_eq!(ui.get_action(), IconKind::Dot, "nothing would happen in the corner");
     d.win.mouse.set((r.x + r.w - r.h / 2, r.y + r.h / 2));
     let icons = [(PLAIN, IconKind::Play), (SHIFT, IconKind::GreyDot), (CTRL, IconKind::GreyStop), (BOTH, IconKind::Gear)];
     for (keys, icon) in icons {

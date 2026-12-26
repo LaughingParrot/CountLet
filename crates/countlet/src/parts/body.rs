@@ -130,8 +130,8 @@ impl Body {
             Anchor::Left => self.px(ui.get_side()),
             Anchor::Right => ui.window().size().width as i32 - self.px(ui.get_side()) - w,
         };
-        // Enough for the double pulse, or for the glow of an alert.
-        let edge = self.px(if ui.get_state() == WidgetState::TimeUp || ui.get_alerting() { 17.0 } else { 3.0 });
+        // Enough for the double pulse and the shadow, or for the glow of an alert.
+        let edge = self.px(if ui.get_state() == WidgetState::TimeUp || ui.get_alerting() { 17.0 } else { 5.0 });
         let top = self.px(ui.get_top()) + self.px(HEIGHT) / 2 - h / 2;
         let body = Rect::new(left - edge, top - edge, w + 2 * edge, h + 2 * edge);
         let mut shapes = vec![(body, body.h / 2)];

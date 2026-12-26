@@ -62,7 +62,7 @@ scenario!(it_cannot_be_dragged_off_the_screen, |d| {
 scenario!(a_shaky_click_is_no_move, |d| {
     let before = shape(d);
     d.drag((3, -3));
-    assert_eq!((shape(d).x, shape(d).y, d.state()), (before.x, before.y, State::Ready));
+    assert_eq!((shape(d).x, shape(d).y, d.state()), (before.x, before.y, State::Running), "it is a click");
 });
 
 scenario!(a_drag_whose_end_windows_never_told, |d| {
@@ -517,6 +517,26 @@ scenario!(work_beside_the_widget_makes_it_faint, |d| {
     d.win.mouse.set((r.x + 10, r.y + 10));
     d.run(3 * SECOND);
     assert!(!d.app().stage.body.ui.get_faint(), "on the widget is not beside it");
+});
+
+scenario!(it_stays_faint_while_the_text_runs_under_it, |d| {
+    let r = shape(d);
+    let faint = || d.app().stage.body.ui.get_faint();
+    d.win.caret.set(Some((r.x - 20, r.y + 10)));
+    d.run(3 * SECOND);
+    assert!(faint());
+    d.win.caret.set(Some((r.x + r.w / 2, r.y + r.h / 2)));
+    d.run(3 * SECOND);
+    assert!(faint(), "the text cursor is behind it now");
+    d.win.mouse.set((r.x + 10, r.y + 10));
+    d.run(3 * SECOND);
+    assert!(!faint(), "the mouse on it wants to use it");
+    d.win.mouse.set((200, 900));
+    d.run(3 * SECOND);
+    assert!(faint());
+    d.win.caret.set(Some((300, 900)));
+    d.run(3 * SECOND);
+    assert!(!faint());
 });
 
 /// The user writes beside the widget for a while, and then stops.
