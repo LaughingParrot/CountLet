@@ -14,7 +14,7 @@ use countlet_core::{
     clicks::{hover_icon, no_action_message, Click, ClickAction, Column, HoverIcon},
     engine::{Action, Mode, View},
     geometry::{self, Rect},
-    settings::Shape,
+    settings::{Shape, SnappedLook},
 };
 use slint::{
     winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor},
@@ -26,6 +26,8 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// One turn of the wheel, in percent.
+const STEP: i32 = 5;
 const DRAG_START: f32 = 4.0;
 const FRAME: Duration = Duration::from_millis(8);
 const KEYS: Duration = Duration::from_millis(50);
@@ -73,6 +75,7 @@ impl Hand {
         ui.on_released(self.me.call(Hand::release));
         ui.on_asked(self.me.call(|h| h.stage.asked.send(())));
         ui.on_hovered(self.me.link(Hand::hover));
+        ui.on_turned(self.me.link(Hand::turn_wheel));
         self.stage.concealed.connect(self.me.link(|h, ()| h.hover(false)));
         // Another display scale: every size in pixels is different now.
         let rescaled = Rc::new(self.me.call(|h| {
@@ -207,6 +210,27 @@ impl Hand {
             let mut s = self.stage.saved.settings().borrow_mut();
             s.shape = if s.shape == Shape::Pill { Shape::Disc } else { Shape::Pill };
         }
+        self.fit();
+        self.stage.saved.changed();
+    }
+
+    /// The wheel turns over TickLet. With Ctrl that changes its size, as in a browser.
+    fn turn_wheel(&self, up: bool) {
+        if held_click() == Click::from_keys(true, false) && !self.stage.seat.is_taken() {
+            let now = i32::from(self.stage.saved.settings().borrow().size);
+            self.resize(now + if up { STEP } else { -STEP });
+        }
+    }
+
+    pub fn resize(&self, percent: i32) {
+        if self.stage.resize(percent) {
+            self.fit();
+            self.stage.saved.changed();
+        }
+    }
+
+    pub fn choose_snapped_look(&self, l: SnappedLook) {
+        self.stage.saved.settings().borrow_mut().snapped_look = l;
         self.fit();
         self.stage.saved.changed();
     }

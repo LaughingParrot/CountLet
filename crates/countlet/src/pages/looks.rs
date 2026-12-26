@@ -11,7 +11,7 @@ use crate::{
 };
 use countlet_core::{
     health::Problem,
-    settings::{Shape, Theme},
+    settings::{Shape, SnappedLook, Theme},
 };
 use std::rc::Rc;
 
@@ -45,6 +45,10 @@ impl Page for LooksPage {
                 p.hand.switch_shape();
             }
         }));
+        l.on_set_ticklet_size(self.me.link(|p, n| p.hand.resize(n)));
+        l.on_choose_snapped_look(self.me.link(|p, i| {
+            p.hand.choose_snapped_look(if i == 1 { SnappedLook::Minimal } else { SnappedLook::Battery });
+        }));
         l.on_choose_theme(self.me.link(|p, i: i32| {
             let theme = [Theme::System, Theme::Light, Theme::Dark][i.clamp(0, 2) as usize];
             p.saved.settings().borrow_mut().theme = theme;
@@ -67,6 +71,8 @@ impl Page for LooksPage {
         let s = self.saved.settings().borrow();
         views.each(|l| {
             l.set_shape(i32::from(s.shape == Shape::Disc));
+            l.set_ticklet_size(s.size.into());
+            l.set_snapped_look(s.snapped_look as i32);
             l.set_theme(s.theme as i32);
             l.set_startup(startup);
             l.set_ticklet(s.ticklet);

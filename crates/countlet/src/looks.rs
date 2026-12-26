@@ -168,3 +168,31 @@ fn the_line_of_the_pill_lies_outside_it_and_goes_with_the_quiet_look() {
     let p = l.picture();
     assert!(is_empty(l.at(&p, 45.0, -0.7)) && is_empty(l.at(&p, 45.0, 45.5)));
 }
+
+#[test]
+fn minimal_has_no_fill() {
+    let mut l = Look::new();
+    l.ui.set_quiet(true);
+    l.ui.set_minimal(true);
+    l.at_scale(2.0);
+    let dot = |l: &Look| l.at(&l.picture(), 12.0, 22.0);
+    let p = l.picture();
+    for (x, y) in [(22.0, 5.0), (60.0, 3.0), (100.0, 22.0), (3.0, 22.0)] {
+        assert!(is_empty(l.at(&p, x, y)), "{x} {y}: {:?}", l.at(&p, x, y));
+    }
+    assert!(is_near(dot(&l), GREEN), "{:?}", dot(&l));
+    l.ui.set_state(WidgetState::Paused);
+    assert!(is_near(dot(&l), (0xea, 0xaa, 0x14)));
+    l.ui.set_state(WidgetState::Ready);
+    assert!(is_near(dot(&l), (0xaa, 0xb2, 0xc2)));
+    l.ui.set_state(WidgetState::Running);
+    l.ui.set_low(true);
+    assert!(is_near(dot(&l), (0xff, 0x5c, 0x7c)));
+    // The disc is the same with it.
+    l.ui.set_disc(true);
+    l.pass(LONG);
+    let with = l.picture();
+    l.ui.set_minimal(false);
+    l.pass(LONG);
+    assert!(with == l.picture());
+}

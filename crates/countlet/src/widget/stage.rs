@@ -18,7 +18,7 @@ use countlet_core::{
     alerts::Alert,
     engine::{Mode, State},
     geometry::{self, Anchor, Rect},
-    settings::{Shape, WhenFull},
+    settings::{Settings, Shape, SnappedLook, WhenFull},
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -78,7 +78,9 @@ impl Stage {
         }
         let (ui, noticed) = (&self.body.ui, self.is_noticed());
         let quiet = self.seat.is_taken() && !noticed;
-        ui.set_size(self.seat.size());
+        ui.set_size(self.size());
+        ui.set_largest(self.floating_size());
+        ui.set_minimal(self.saved.settings().borrow().snapped_look == SnappedLook::Minimal);
         ui.set_quiet(quiet);
         ui.set_disc(self.is_disc());
         ui.set_dark(self.seat.dark_bar().filter(|_| quiet).unwrap_or_else(|| self.is_dark()));
@@ -182,10 +184,27 @@ impl Stage {
 
     // ---- Size and place ----
 
+    /// As the user wants it while it floats.
+    fn floating_size(&self) -> f32 {
+        f32::from(self.saved.settings().borrow().size) / 100.0
+    }
+
+    /// Now. In a bar that decides.
+    pub fn size(&self) -> f32 {
+        self.seat.size().unwrap_or_else(|| self.floating_size())
+    }
+
+    /// Another size for the floating TickLet, in percent. Whether that is new.
+    pub fn resize(&self, percent: i32) -> bool {
+        let (least, most) = (*Settings::SIZES.start(), *Settings::SIZES.end());
+        let new = percent.clamp(least.into(), most.into()) as u8;
+        std::mem::replace(&mut self.saved.settings().borrow_mut().size, new) != new
+    }
+
     /// Size of the shape once any narrowing has finished.
     pub fn shape_size(&self) -> (i32, i32) {
         let quiet = self.seat.is_taken() && !self.is_noticed();
-        self.body.size_at(self.seat.size(), self.is_disc(), quiet)
+        self.body.size_at(self.size(), self.is_disc(), quiet)
     }
 
     /// The same place with today's size; the fixed edge and the middle stay put.

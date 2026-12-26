@@ -571,3 +571,34 @@ scenario!(it_moves_to_a_quiet_place_once_for_each_window, closed |d| {
     d.app().hand.switch_shape();
     assert_eq!(d.kept().shape, Shape::Disc);
 });
+
+scenario!(the_floating_ticklet_has_the_size_the_user_wants, |d| {
+    let usual = shape(d);
+    let wheel = |up: bool, ctrl: bool| {
+        d.win.keys.set((ctrl, false));
+        d.app().stage.body.ui.invoke_turned(up);
+        d.run(SECOND);
+        d.win.keys.set((false, false));
+    };
+    wheel(true, false);
+    assert_eq!(shape(d), usual, "only with Ctrl");
+    (0..4).for_each(|_| wheel(true, true));
+    let large = shape(d);
+    assert_eq!(d.kept().size, 120);
+    assert!((large.h - usual.h * 12 / 10).abs() <= 1 && large.w > usual.w, "{large:?}");
+    assert_eq!((large.y, large.x + large.w), (usual.y, usual.x + usual.w), "it keeps its place at the edge");
+    // In a bar it has the size of the bar, and afterwards its own again.
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    assert!(sits(d) && shape(d).h == 27);
+    wheel(true, true);
+    assert_eq!(d.kept().size, 120);
+    d.open_settings();
+    d.live(|l| l.invoke_set_ticklet_size(500));
+    assert_eq!(d.kept().size, 200);
+    d.live(|l| l.invoke_choose_snapped_look(1));
+    d.run(SECOND);
+    let minimal = shape(d).w;
+    d.live(|l| l.invoke_choose_snapped_look(0));
+    d.run(SECOND);
+    assert!(minimal > shape(d).w);
+});

@@ -22,6 +22,10 @@
 - The status bar and the tray icon say when tracking is off, when TickLet is hidden, and when CountLet is frozen
 - The Pause of usage tracking is gone. Turn tracking off and on instead
 
+**Size and look of TickLet**
+- TickLet can be larger or smaller while it floats, from 75% to 200%. Hold Ctrl and turn the mouse wheel over it, or set **Size** on the TickLet page
+- In a title bar or in the taskbar the pill can be **Minimal**: only the time and a dot. Choose it with **Snapped pill** on the TickLet page
+
 **The panel around TickLet**
 - A right click on TickLet opens a small panel around it. One row is for everything: shape, target, Do not disturb and TickLet itself
 - The other row is for the app in front, or for the website if the browser extension is connected: tracking, its own alerts, a daily limit, snapping, and whether you call with it. Green is on, grey is off

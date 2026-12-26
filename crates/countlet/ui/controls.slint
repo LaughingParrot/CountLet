@@ -304,13 +304,14 @@ export component Stepper inherits Field {
     in property <int> minimum;
     in property <int> maximum;
     in property <string> unit;
+    in property <int> step-size: 1;
     in property <bool> enabled: true;
     callback changed-to(int);
     width: 112px;
     forward-focus: keys;
     accessible-role: spinbox;
     accessible-value: value;
-    function step(by: int) { changed-to(clamp(value + by, minimum, maximum)); }
+    function step(by: int) { changed-to(clamp(value + by * step-size, minimum, maximum)); }
     keys := FocusScope {
         enabled: root.enabled;
         key-pressed(e) => {

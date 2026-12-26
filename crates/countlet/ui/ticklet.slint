@@ -9,7 +9,7 @@ export component TickLet inherits Page {
     detail: "Your floating timer and stopwatch.";
     // A stopwatch goes on by itself, so it has no choice there.
     property <length> choice: Live.stopwatch ? 0px : 63px;
-    out property <length> needed: 588px + choice;
+    out property <length> needed: 714px + choice;
     PageSwitch {
         y: 84px;
         glyph: Glyph.ticklet;
@@ -47,24 +47,50 @@ export component TickLet inherits Page {
         y: 347px;
         name: "Shape";
         detail: "The pill shows the time. The disc shows a ring";
-        last: true;
         DropDown { x: parent.width - self.width; choices: ["Pill", "Disc"]; current: Live.shape; chosen(i) => { Live.choose-shape(i); } }
     }
-    Heading { y: 421px; text: Live.stopwatch ? "AT EACH INTERVAL" : "WHEN TIME IS UP"; }
+    Row {
+        y: 410px;
+        name: "Size";
+        detail: "While it floats. Or hold Ctrl and turn the mouse wheel over TickLet";
+        Stepper { x: parent.width - self.width; value: Live.ticklet-size; minimum: 75; maximum: 200; step-size: 5; unit: "%"; changed-to(n) => { Live.set-ticklet-size(n); } }
+    }
+    Row {
+        y: 473px;
+        name: "Snapped pill";
+        detail: Live.snapped-look == 1 ? "Only the time and a dot" : "Fills like a battery";
+        last: true;
+        WidgetFace {
+            x: parent.width - look.width - self.width - 18px;
+            y: 30px - self.height / 2;
+            size: 27 / 44;
+            quiet: true;
+            minimal: Live.snapped-look == 1;
+            digits: Live.digits;
+            time-width: Live.time-width;
+            unit: Live.unit;
+            fraction: Live.fraction;
+            state: Live.state;
+            low: Live.low;
+            stopwatch: Live.stopwatch;
+        }
+        look := DropDown { x: parent.width - self.width; choices: ["Battery", "Minimal"]; current: Live.snapped-look; chosen(i) => { Live.choose-snapped-look(i); } }
+    }
+    Heading { y: 547px; text: Live.stopwatch ? "AT EACH INTERVAL" : "WHEN TIME IS UP"; }
     if !Live.stopwatch: Row {
-        y: 438px;
+        y: 564px;
         name: "The timer";
         detail: "Stops and waits for you, or starts again by itself";
         DropDown { x: parent.width - self.width; choices: ["Stops", "Restarts"]; current: Live.time-up; chosen(i) => { Live.choose-time-up(i); } }
     }
     Row {
-        y: 438px + choice;
+        y: 564px + choice;
         name: "TickLet pulses for";
         detail: "It glows, and its sound repeats, until this is over";
         Stepper { x: parent.width - self.width; value: Live.alert-secs; minimum: 1; maximum: 30; unit: "sec"; changed-to(n) => { Live.set-alert(n); } }
     }
     Row {
-        y: 501px + choice;
+        y: 627px + choice;
         name: "Sound and notification";
         detail: "Set for all of CountLet on the Alerts page";
         last: true;
@@ -99,6 +125,7 @@ export component Position inherits Page {
             y: middle - self.height / 2;
             size: Live.snap-title ? 27 / 44 : 0.75;
             quiet: Live.snap-title;
+            minimal: Live.snapped-look == 1;
             digits: Live.digits;
             time-width: Live.time-width;
             unit: Live.unit;

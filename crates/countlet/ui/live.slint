@@ -75,6 +75,10 @@ export global Live {
     in property <int> minutes;
     in property <int> seconds;
     in property <int> shape;
+    // Of the floating TickLet, in percent.
+    in property <int> ticklet-size: 100;
+    // 0 fills like a battery, 1 has only the time and a dot.
+    in property <int> snapped-look;
     in property <int> theme;
     in property <int> alert-secs;
     // What the timer does when time is up: 0 stops, 1 starts again.
@@ -338,6 +342,8 @@ export global Live {
     callback type-duration(int, int, int);
     callback end-duration();
     callback choose-shape(int);
+    callback set-ticklet-size(int);
+    callback choose-snapped-look(int);
     callback choose-theme(int);
     callback turn-ticklet(bool);
     callback place-seat(int);

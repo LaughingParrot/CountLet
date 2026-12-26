@@ -34,6 +34,16 @@ pub enum Shape {
     Disc,
 }
 
+/// How the pill looks in a title bar or in the taskbar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum SnappedLook {
+    /// It fills like a battery.
+    #[default]
+    Battery,
+    /// Only the time and a dot.
+    Minimal,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Theme {
     System,
@@ -97,6 +107,9 @@ pub struct Settings {
     /// The timer begins again by itself when time is up.
     pub restarts: bool,
     pub shape: Shape,
+    /// Of the floating TickLet, in percent.
+    pub size: u8,
+    pub snapped_look: SnappedLook,
     pub theme: Theme,
     pub alerts: Alerts,
     /// How long TickLet glows, and its sound lasts, when time is up.
@@ -138,6 +151,8 @@ impl Default for Settings {
             stopwatch_every_secs: 60,
             restarts: false,
             shape: Shape::Pill,
+            size: 100,
+            snapped_look: SnappedLook::default(),
             theme: Theme::System,
             alerts: Alerts::default(),
             alert_secs: 2,
@@ -163,6 +178,8 @@ impl Default for Settings {
 }
 
 impl Settings {
+    pub const SIZES: std::ops::RangeInclusive<u8> = 75..=200;
+
     /// What the user has changed since then, for the detailed log.
     pub fn changes_since(&self, old: &Settings) -> Vec<Deed> {
         let (a, b) = (self, old);
@@ -172,7 +189,7 @@ impl Settings {
             (!a.ticklet && b.ticklet, Deed::Hidden),
             ((a.position, a.fixed_edge) != (b.position, b.fixed_edge) || a.seat_in_settings != b.seat_in_settings, Deed::Moved),
             (timer(a) != timer(b), Deed::TimerSet),
-            ((a.shape, a.theme) != (b.shape, b.theme), Deed::LookSet),
+            ((a.shape, a.theme, a.size, a.snapped_look) != (b.shape, b.theme, b.size, b.snapped_look), Deed::LookSet),
             (a.alerts != b.alerts, Deed::AlertsSet),
             (a.shortcuts != b.shortcuts, Deed::ShortcutsSet),
             (a.clicks != b.clicks, Deed::ClicksSet),
@@ -209,6 +226,7 @@ impl Settings {
         s.stopwatch_every_secs = s.stopwatch_every_secs.clamp(1, MAX_DURATION_SECS);
         s.alert_secs = s.alert_secs.clamp(1, MAX_ALERT_SECS);
         s.position = s.position.map(|(x, y)| (x.clamp(-MAX_PLACE, MAX_PLACE), y.clamp(-MAX_PLACE, MAX_PLACE)));
+        s.size = s.size.clamp(*Self::SIZES.start(), *Self::SIZES.end());
         s.alerts.repair();
         s.repair_shortcuts();
         s.snap.repair();

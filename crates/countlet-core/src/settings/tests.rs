@@ -480,3 +480,10 @@ fn recording_a_shortcut() {
     let own = Command::StartPause.default_key().unwrap();
     assert_eq!(try_it(own), Recorded::Accept(own));
 }
+
+#[test]
+fn the_size_and_the_snapped_look() {
+    let of = |json: &str| Settings::parse(json.as_bytes()).unwrap();
+    assert_eq!((of("{}").size, of("{}").snapped_look), (100, SnappedLook::Battery));
+    assert_eq!([r#"{"size":10}"#, r#"{"size":250}"#, r#"{"size":130}"#].map(|j| of(j).size), [75, 200, 130]);
+}

@@ -87,9 +87,9 @@ impl Seat {
         }
     }
 
-    /// 1 while floating.
-    pub fn size(&self) -> f32 {
-        self.with(|s| s.size).unwrap_or(1.0)
+    /// Nothing while floating.
+    pub fn size(&self) -> Option<f32> {
+        self.with(|s| s.size)
     }
 
     pub fn is_taken(&self) -> bool {
@@ -149,7 +149,7 @@ mod tests {
     fn a_seat_outlives_its_window() {
         let bar = Bar { width: 500, top: 0, height: 32, dark: true, free: vec![(0, 300)] };
         let s = Seat::default();
-        assert_eq!((s.size(), s.is_taken(), s.must_be_disc(), s.dark_bar()), (1.0, false, false, None));
+        assert_eq!((s.size(), s.is_taken(), s.must_be_disc(), s.dark_bar()), (None, false, false, None));
         s.put(Sitting { window: 7, taskbar: false, app: "a".into(), bar, off: 10, disc: true, size: 0.6 });
         assert!(s.is_in(7) && s.must_be_disc() && s.taskbar().is_none());
         s.lose_window();

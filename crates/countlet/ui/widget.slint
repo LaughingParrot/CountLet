@@ -176,6 +176,8 @@ export component WidgetFace inherits Rectangle {
     in property <float> size: 1;
     // The look in a title bar: no dot and no body, and it fills like a battery.
     in property <bool> quiet;
+    // Only the time and the dot are left then.
+    in property <bool> minimal;
     // Over a film or a game nothing moves.
     in property <bool> still;
 
@@ -186,6 +188,8 @@ export component WidgetFace inherits Rectangle {
     callback asked();
     callback clicked();
     callback hovered(bool);
+    // The wheel was turned up over it, or down.
+    callback turned(bool);
 
     property <float> k: size;
     property <float> q: quiet ? 1 : 0;
@@ -204,7 +208,7 @@ export component WidgetFace inherits Rectangle {
 
     // Without the size factor.
     out property <length> unit-w: unit == "" ? 0px : 27px;
-    property <length> plain-w: disc ? 44px : (quiet ? 30px : 63px) + time-width + unit-w;
+    property <length> plain-w: disc ? 44px : (!quiet ? 63px : minimal ? 47px : 30px) + time-width + unit-w;
     animate plain-w { duration: 320ms; easing: ease-in-out; }
     property <length> shape-w: plain-w * k;
     property <length> shape-h: 44px * k;
@@ -261,7 +265,7 @@ export component WidgetFace inherits Rectangle {
     }
 
     // The quiet look.
-    if q > 0 && !disc: Rectangle {
+    if q > 0 && !disc && !minimal: Rectangle {
         property <float> f: ring;
         animate f { duration: 320ms; easing: ease-in-out; }
         property <color> empty: Theme.ready.with-alpha(0.22 * q);
@@ -368,13 +372,13 @@ export component WidgetFace inherits Rectangle {
             }
         }
 
-        if q < 1: ActionIcon {
-            property <length> inset: disc ? 22px : 21px;
+        if q < 1 || (minimal && !disc): ActionIcon {
+            property <length> inset: disc ? 22px : quiet ? 12px : 21px;
             animate inset { duration: 320ms; easing: ease-in-out; }
             scale: k;
             x: parent.width - inset * k - self.width / 2;
             y: 10px * k;
-            opacity: 1 - q;
+            opacity: minimal && !disc ? 1 : 1 - q;
             ringed: disc;
             kind: acting ? done : action;
             p: act-p;
@@ -404,6 +408,10 @@ export component WidgetFace inherits Rectangle {
         changed has-hover => { hovered(self.has-hover); }
         moved => { dragged(); }
         clicked => { root.clicked(); }
+        scroll-event(e) => {
+            if (e.delta-y != 0) { turned(e.delta-y > 0); }
+            return accept;
+        }
         pointer-event(e) => {
             if (e.button == PointerEventButton.left) {
                 if (e.kind == PointerEventKind.down) { pressed(); }
@@ -430,6 +438,9 @@ export component WidgetWindow inherits Window {
     in property <bool> left;
     in property <float> size: 1;
     in property <bool> quiet;
+    in property <bool> minimal;
+    // The largest size that it can have now. The window has room for it, so that it need not change with each move.
+    in property <float> largest: 1;
     // It is moving from one bar to another: up and out, then down and in.
     in property <bool> away;
     in property <bool> faint;
@@ -441,12 +452,15 @@ export component WidgetWindow inherits Window {
     callback released();
     callback asked();
     callback hovered(bool);
+    callback turned(bool);
     // Flipping this redraws everything, needed after Windows uncovers a new part of the window.
     in property <bool> redraw;
 
     // Room around the shape for the glow and the final time.
-    out property <length> side: 24px;
-    out property <length> top: 20px;
+    property <float> grown: max(1, largest);
+    out property <length> side: 24px * grown;
+    // The middle of the shape.
+    out property <length> middle: 42px * grown;
     out property <bool> label: face.label;
     out property <length> label-w: face.label-w;
     out property <length> unit-w: face.unit-w;
@@ -462,8 +476,8 @@ export component WidgetWindow inherits Window {
     no-frame: true;
     always-on-top: true;
     background: transparent;
-    width: 218px;
-    height: 100px;
+    width: 218px * grown;
+    height: 100px * grown;
     default-font-family: Theme.font;
 
     // Too faint to see. Its only purpose is `redraw`.
@@ -472,10 +486,11 @@ export component WidgetWindow inherits Window {
     face := WidgetFace {
         x: left ? side : root.width - side - self.width;
         // Its middle stays at the same height whatever its size.
-        y: top + (44px - self.height) / 2 - gone * 24px * size;
+        y: middle - self.height / 2 - gone * 24px * size;
         opacity: (1 - gone) * strength;
         size: root.size;
         quiet: root.quiet;
+        minimal: root.minimal;
         still: root.still;
         digits: root.digits;
         time-width: root.time-width;
@@ -493,5 +508,6 @@ export component WidgetWindow inherits Window {
         released => { root.released(); }
         asked => { root.asked(); }
         hovered(on) => { root.hovered(on); }
+        turned(up) => { root.turned(up); }
     }
 }

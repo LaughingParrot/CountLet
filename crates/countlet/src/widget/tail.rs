@@ -161,7 +161,7 @@ impl Tail {
         let body = &self.stage.body;
         t.set_dark(self.stage.is_dark());
         t.set_still(!shell::animations());
-        t.set_size(self.stage.seat.size());
+        t.set_size(self.stage.size());
         t.set_body(body.shape().w as f32 / body.scale());
         let form = if calm { self.choose(&t, &words) } else { Form::Flap };
         if form == Form::Flap {

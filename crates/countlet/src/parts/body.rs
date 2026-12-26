@@ -81,8 +81,17 @@ impl Body {
     }
 
     pub fn size_at(&self, size: f32, disc: bool, quiet: bool) -> (i32, i32) {
-        let w = if disc { HEIGHT } else { self.pill_width() - if quiet { 33.0 } else { 0.0 } };
+        let w = if disc { HEIGHT } else { self.pill_width() - self.narrower(quiet) };
         (self.px(w * size), self.px(HEIGHT * size))
+    }
+
+    /// Matches `plain-w` in `widget.slint`.
+    fn narrower(&self, quiet: bool) -> f32 {
+        match (quiet, self.ui.get_minimal()) {
+            (false, _) => 0.0,
+            (true, true) => 16.0,
+            (true, false) => 33.0,
+        }
     }
 
     /// With the dot, at the size of the floating widget.
@@ -120,7 +129,7 @@ impl Body {
             Anchor::Right => r.x + r.w + side - self.ui.window().size().width as i32,
         };
         // The middle of the shape always has the same height in the window.
-        (x, r.y + r.h / 2 - self.px(HEIGHT) / 2 - self.px(self.ui.get_top()))
+        (x, r.y + r.h / 2 - self.px(self.ui.get_middle()))
     }
 
     /// Where the widget can be clicked and drawn, relative to its window.
@@ -131,8 +140,9 @@ impl Body {
             Anchor::Right => ui.window().size().width as i32 - self.px(ui.get_side()) - w,
         };
         // Enough for the double pulse and the shadow, or for the glow of an alert.
-        let edge = self.px(if ui.get_state() == WidgetState::TimeUp || ui.get_alerting() { 17.0 } else { 5.0 });
-        let top = self.px(ui.get_top()) + self.px(HEIGHT) / 2 - h / 2;
+        let glows = ui.get_state() == WidgetState::TimeUp || ui.get_alerting();
+        let edge = self.px(if glows { 17.0 * ui.get_largest().max(1.0) } else { 5.0 });
+        let top = self.px(ui.get_middle()) - h / 2;
         let body = Rect::new(left - edge, top - edge, w + 2 * edge, h + 2 * edge);
         let mut shapes = vec![(body, body.h / 2)];
         if ui.get_label() {
