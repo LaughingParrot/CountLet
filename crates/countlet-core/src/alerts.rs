@@ -107,7 +107,7 @@ impl Alert {
             Alert::Break => "Break reminder",
             Alert::Spent => "Time spent in an app",
             Alert::Limit => "Time limit reached",
-            Alert::Focus => "Away from focus",
+            Alert::Focus => "Away from target",
             Alert::Bedtime => "Bedtime",
             Alert::Failure => "Something went wrong",
             Alert::Browser => "Browser not connected",

@@ -164,7 +164,7 @@ export component MenuWindow inherits Window {
             Line { glyph: Glyph.reminders; text: "Reminders"; pointed: at == 3; entered => { enter(3, 0px); } clicked => { run(3); } }
             Line { glyph: Glyph.alerts; text: "Alerts"; pointed: at == 4; entered => { enter(4, 0px); } clicked => { run(4); } }
             Line { glyph: Glyph.shortcuts; text: "Shortcuts"; pointed: at == 5; entered => { enter(5, 0px); } clicked => { run(5); } }
-            Line { glyph: Glyph.focus; text: Live.focus-on ? "End focus" : "Start focus"; more: opens(6); pointed: at == 6; entered => { enter(6, 209px); } clicked => { run(6); } }
+            Line { glyph: Glyph.target; text: Live.focus-on ? "End target" : "Start target"; more: opens(6); pointed: at == 6; entered => { enter(6, 209px); } clicked => { run(6); } }
             Gap { }
             Line { glyph: Glyph.quiet; text: Live.care-paused != "" ? "End do not disturb" : "Do not disturb"; more: opens(7); pointed: at == 7; entered => { enter(7, 252px); } clicked => { run(7); } }
             Line { glyph: Glyph.ticklet; text: Live.ticklet ? "Hide TickLet" : "Show TickLet"; pointed: at == 8; entered => { enter(8, 0px); } clicked => { run(8); } }

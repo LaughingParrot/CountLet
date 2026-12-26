@@ -179,7 +179,7 @@ impl Updates {
                 (format!("Version {} is available", r.version), does, true)
             }
             Step::Loading(r) => known(format!("Downloading version {}…", r.version)),
-            Step::Ready(r, _) => known(format!("Version {} installs as soon as no timer, break or focus runs", r.version)),
+            Step::Ready(r, _) => known(format!("Version {} installs as soon as no timer, break or target runs", r.version)),
             Step::Installing(r, _) => known(format!("Installing version {}. CountLet opens again by itself", r.version)),
             Step::Broken(r) => (format!("Version {} couldn't be installed", r.version), "Open website", true),
         }

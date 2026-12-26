@@ -44,7 +44,7 @@ fn note(a: Alert, s: &Settings) -> String {
         Alert::Break => format!("Every {} of use", every(u32::from(s.health.break_mins) * 60)),
         Alert::Spent => format!("Every {}", every(s.health.regular_secs)),
         Alert::Limit => "Apps and websites".into(),
-        Alert::Focus => "While a focus runs".into(),
+        Alert::Focus => "While a target runs".into(),
         Alert::Bedtime if s.health.sleep.before => "And 30 minutes before".into(),
         Alert::Bedtime => "During your sleep time".into(),
         Alert::Failure => "A crash or a problem".into(),
@@ -89,7 +89,7 @@ fn example(a: Alert, s: &Settings) -> Telling {
         }
         Alert::Focus => {
             let n = FocusNotice::Away { ms: i64::from(s.focus.list().away_secs) * 1000 };
-            Telling::new(a, n.texts(), ["End focus", "Back to focus"]).with_short("", n.short())
+            Telling::new(a, n.texts(), ["End target", "Back to target"]).with_short("", n.short())
         }
         Alert::Bedtime => {
             let (bed, wake) = (s.health.sleep.bed, s.health.sleep.wake);

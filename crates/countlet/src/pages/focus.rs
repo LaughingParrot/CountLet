@@ -91,7 +91,7 @@ impl FocusPage {
             if !self.views.any_open() {
                 self.views.open_page(PageName::Focus);
             }
-            return self.questions.ask(needs_tracking("A focus needs"), self.me.call(|p| {
+            return self.questions.ask(needs_tracking("A target needs"), self.me.call(|p| {
                 p.tracking.run();
                 p.turn(true);
             }));
@@ -136,7 +136,7 @@ impl FocusPage {
         let Some((site, name, title)) = self.tracking.known.at(kind, i) else { return };
         let full = self.saved.settings().borrow().focus.list().targets.len() >= FocusList::MOST_TARGETS;
         if full {
-            return self.speaker.say("This focus has no room for more");
+            return self.speaker.say("This target has no room for more");
         }
         self.change(|f| {
             f.list_mut().add(Target { site, name, title });
@@ -156,7 +156,7 @@ impl Page for FocusPage {
         l.on_add_focus(self.me.call(|p| {
             p.end_times();
             if p.saved.settings().borrow().focus.lists.len() >= FocusSettings::MOST_LISTS {
-                return p.speaker.say("You have reached the maximum number of saved focuses");
+                return p.speaker.say("You have reached the maximum number of saved targets");
             }
             p.change(|f| {
                 f.add();

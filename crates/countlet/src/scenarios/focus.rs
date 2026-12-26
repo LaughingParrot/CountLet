@@ -76,7 +76,7 @@ scenario!(several_focuses_are_kept, |d| {
     for _ in 0..20 {
         d.live(|l| l.invoke_add_focus());
     }
-    assert_eq!(d.said(), "You have reached the maximum number of saved focuses");
+    assert_eq!(d.said(), "You have reached the maximum number of saved targets");
     assert_eq!(d.live(|l| (l.get_focus_lists().row_count(), l.get_focus_list())), (12, 11));
     d.live(|l| l.invoke_choose_focus(3));
     d.live(|l| l.invoke_name_focus("Third".into()));
@@ -113,7 +113,7 @@ scenario!(a_focus_needs_something_to_focus_on_and_tracking, |d| {
     // Its list stays as it is meanwhile.
     d.live(|l| l.invoke_add_target(1, 0));
     d.live(|l| l.invoke_name_focus("X".into()));
-    assert_eq!((d.kept().focus.list().targets.len(), d.kept().focus.list().name.as_str()), (1, "Focus"));
+    assert_eq!((d.kept().focus.list().targets.len(), d.kept().focus.list().name.as_str()), (1, "Target"));
     d.live(|l| l.invoke_turn_focus(false));
     d.until("it has ended", || !d.live(|l| l.get_focus_on()));
     // Freezing ends it as well.
@@ -129,12 +129,12 @@ scenario!(whoever_leaves_a_focus_is_asked_back, closed |d| {
     tell(d, going(40 * MIN));
     let away = || Report::FocusNotice(FocusNotice::Away { ms: 5 * MIN }, 0);
     tell(d, away());
-    assert_eq!(d.card_name(), "Back to your focus?");
+    assert_eq!(d.card_name(), "Back to your target?");
     d.answer_card(true);
     tell(d, away());
     d.answer_card(false);
     tell(d, Report::FocusNotice(FocusNotice::Over { within: 50 * MIN, whole: 60 * MIN }, 0));
-    assert_eq!((d.card_name(), d.card().unwrap().get_first()), ("Your focus time is over".into(), "".into()));
+    assert_eq!((d.card_name(), d.card().unwrap().get_first()), ("Your target time is over".into(), "".into()));
     d.answer_card(true);
     d.live_in_panel(|l| assert_eq!(l.get_focus_short(), "40 min left"));
     tell(d, Report::Focus(None));

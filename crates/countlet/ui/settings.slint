@@ -147,7 +147,7 @@ export component SettingsWindow inherits Window {
             NavItem { y: 3 * menu.gap + 8 * menu.step - 6px; glyph: Glyph.ai; text: "AI access"; current: page == PageName.ai; clicked => { page = PageName.ai; } }
             Group { y: 3px + 3 * menu.gap + 9 * menu.step; text: "HEALTH"; }
             NavItem { y: 4 * menu.gap + 9 * menu.step - 6px; glyph: Glyph.reminders; text: "Reminders"; current: page == PageName.reminders; clicked => { page = PageName.reminders; } }
-            NavItem { y: 4 * menu.gap + 10 * menu.step - 6px; glyph: Glyph.focus; text: "Focus"; current: page == PageName.focus; clicked => { page = PageName.focus; } }
+            NavItem { y: 4 * menu.gap + 10 * menu.step - 6px; glyph: Glyph.target; text: "Target"; current: page == PageName.focus; clicked => { page = PageName.focus; } }
             NavItem { y: 4 * menu.gap + 11 * menu.step - 6px; glyph: Glyph.sleep; text: "Sleep"; current: page == PageName.sleep; clicked => { page = PageName.sleep; } }
             Group { y: 3px + 4 * menu.gap + 12 * menu.step; text: "SUPPORT"; }
             NavItem { y: 5 * menu.gap + 12 * menu.step - 6px; glyph: Glyph.help; text: "Help and feedback"; current: page == PageName.help; clicked => { page = PageName.help; } }

@@ -76,7 +76,7 @@ export component PanelWindow inherits Window {
 
         Tile { x: 18px; y: 140px; width: tile; glyph: Glyph.ticklet; name: "TickLet"; on: Live.ticklet; text: Live.ticklet ? "On" : "Off"; clicked => { Live.turn-ticklet(!Live.ticklet); } }
         Tile { x: 18px + tile + 8px; y: 140px; width: tile; glyph: Glyph.quiet; name: "Do not disturb"; on: Live.care-paused != ""; text: Live.care-paused != "" ? Live.care-paused : "Off"; clicked => { Live.pause-care(Live.care-paused != "" ? 0 : 1); } }
-        Tile { x: 18px + 2 * (tile + 8px); y: 140px; width: tile; glyph: Glyph.focus; name: "Focus"; on: Live.focus-on; text: Live.focus-short; clicked => { Live.turn-focus(!Live.focus-on); } }
+        Tile { x: 18px + 2 * (tile + 8px); y: 140px; width: tile; glyph: Glyph.target; name: "Target"; on: Live.focus-on; text: Live.focus-short; clicked => { Live.turn-focus(!Live.focus-on); } }
         Tile { x: 18px; y: 224px; width: tile; glyph: Glyph.reminders; name: "Reminders"; on: Live.care-on; text: Live.care-on ? "On" : "Off"; clicked => { Live.set-care(!Live.care-on); } }
         Tile { x: 18px + tile + 8px; y: 224px; width: tile; glyph: Glyph.tracking; name: "Tracking"; on: Live.usage-on; text: !Live.usage-on ? "Off" : Live.usage-paused != "" ? "Paused" : "On"; clicked => { Live.set-usage(!Live.usage-on); } }
         Tile { x: 18px + 2 * (tile + 8px); y: 224px; width: tile; glyph: Glyph.gray; name: "Grayscale"; on: Live.gray-now; text: Live.gray-now ? "On" : "Off"; clicked => { Live.turn-gray(!Live.gray-now); } }

@@ -76,7 +76,7 @@ export component General inherits Page {
         last: true;
         enabled: possible;
         name: "Install updates automatically";
-        detail: Live.update-installs ? "Only while no timer, break or focus runs. CountLet opens again by itself" : "Only if CountLet was installed with CountLet-Setup.exe";
+        detail: Live.update-installs ? "Only while no timer, break or target runs. CountLet opens again by itself" : "Only if CountLet was installed with CountLet-Setup.exe";
         kept: 48px;
         Toggle { x: parent.width - self.width; name: "Install updates automatically"; enabled: possible; on: Live.update-install; switched(on) => { Live.set-update-install(on); } }
     }

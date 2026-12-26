@@ -77,7 +77,7 @@ Its floating timer and stopwatch is called **TickLet**: a small pill or disc tha
 
 ### Stay with what matters
 
-<img src="docs/images/focus.png" alt="The Focus page and the TickLet page" width="100%">
+<img src="docs/images/focus.png" alt="The Target page and the TickLet page" width="100%">
 
 Name the apps and websites that you want to use, and for how long. CountLet reminds you when you have been elsewhere for too long, and tells you at the end how much of the time you stayed. Nothing is blocked.
 
@@ -168,7 +168,7 @@ The extension mutes its tabs, and other tabs play on. The video itself isn't pau
 <details>
 <summary><b>How do I stop everything for a while?</b></summary>
 <br>
-Choose <b>Freeze</b> in the quick panel, or in the menu of the icon next to the clock. Tracking, reminders, limits and focus rest until the time you choose. A running timer goes on.
+Choose <b>Freeze</b> in the quick panel, or in the menu of the icon next to the clock. Tracking, reminders, limits and target rest until the time you choose. A running timer goes on.
 </details>
 
 <details>

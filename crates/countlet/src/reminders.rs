@@ -132,7 +132,7 @@ impl Reminders {
     /// `window` is where the user was last with the focus, or 0.
     fn focus_notice(&self, n: &FocusNotice, window: isize) {
         let buttons = match n {
-            FocusNotice::Away { .. } => ["End focus", "Back to focus"],
+            FocusNotice::Away { .. } => ["End target", "Back to target"],
             FocusNotice::Over { .. } => ["", "OK"],
         };
         let away = matches!(n, FocusNotice::Away { .. });

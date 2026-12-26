@@ -10,21 +10,21 @@ export component Focus inherits Page {
     property <bool> free: !Live.focus-on;
     property <length> box: 58px + max(1, Live.focus-targets.length) * 33px;
     out property <length> needed: 457px + box + 60px;
-    title: "Focus";
+    title: "Target";
     detail: "Stay with a few apps and websites. CountLet reminds you when you drift away.";
     init => { Live.look-at-focus(); }
     Timer { interval: 1s; running: Live.focus-on; triggered => { Live.look-at-focus(); } }
     PageSwitch {
         y: 84px;
-        glyph: Glyph.focus;
-        name: Live.focus-on ? "Focusing" : "Start focus";
+        glyph: Glyph.target;
+        name: Live.focus-on ? "Target runs" : "Start target";
         detail: Live.focus-state;
         on: Live.focus-on;
         switched(on) => { Live.turn-focus(on); }
     }
     Row {
         y: 170px;
-        name: "Saved focus";
+        name: "Saved target";
         detail: "One for each thing you do, such as Study or Work";
         enabled: free;
         DropDown { x: new.x - self.width - 6px; choices: Live.focus-lists; current: Live.focus-list; enabled: free; chosen(i) => { Live.choose-focus(i); } }
@@ -34,7 +34,7 @@ export component Focus inherits Page {
     Row {
         y: 233px;
         name: "Name";
-        detail: "Shown while you focus";
+        detail: "Shown while it runs";
         enabled: free;
         name-field := TextField {
             property <string> kept: Live.focus-name;
@@ -44,14 +44,14 @@ export component Focus inherits Page {
             y: 15px;
             width: 200px;
             enabled: free;
-            hint: "Focus";
+            hint: "Target";
             edited => { Live.name-focus(self.text); }
         }
     }
     Row {
         y: 296px;
         name: "Duration";
-        detail: "How long you want to focus";
+        detail: "How long you want to stay with it";
         enabled: free;
         TimeBoxes {
             x: parent.width - self.width;
@@ -101,7 +101,7 @@ export component Focus inherits Page {
         height: 34px;
         vertical-alignment: top;
         wrap: word-wrap;
-        text: "Focus needs usage tracking, and the browser extension for websites. TickLet and its timer are not changed by it.";
+        text: "A target needs usage tracking, and the browser extension for websites. TickLet and its timer are not changed by it.";
         font-size: 12px;
         color: Theme.text3;
     }
@@ -114,8 +114,8 @@ export component AddTarget inherits Rectangle {
         Sheet {
             width: 500px;
             height: min(root.height - 40px, 500px);
-            Label { x: 24px; y: 20px; text: "Add to this focus"; font-size: 17px; strong: true; }
-            Label { x: 24px; y: 47px; text: "Time in it counts as focused."; font-size: 13px; color: Theme.text2; }
+            Label { x: 24px; y: 20px; text: "Add to this target"; font-size: 17px; strong: true; }
+            Label { x: 24px; y: 47px; text: "Time in it counts for the target."; font-size: 13px; color: Theme.text2; }
             picker := Picker { x: 24px; y: 78px; width: parent.width - 48px; height: parent.height - 78px - 62px; about-sites: "Everything below its address belongs to it as well."; }
             TextButton { x: save.x - self.width - 8px; y: parent.height - 48px; text: "Cancel"; clicked => { done(); } }
             save := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Add"; main: true; enabled: picker.picked >= 0; clicked => { Live.add-target(picker.kind, picker.picked); done(); } }

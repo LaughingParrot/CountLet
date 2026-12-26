@@ -10,6 +10,10 @@
 - Muting yourself doesn't end the call. It ends two minutes after its last sign
 - **In a call** in the quick panel shows what CountLet noticed, and lets you correct it
 
+**Names and signs**
+- Focus is called **Target** now, and has a sign of its own. Your saved lists, the shortcut and the settings stay
+- The app icon has no grey line around it any more, and a larger ring
+
 **TickLet**
 - A click counts anywhere on TickLet, no longer only on its dot
 - Its digits change at once instead of sliding

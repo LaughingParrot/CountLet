@@ -1,0 +1,53 @@
+import { Glyph, Theme } from "theme.slint";
+
+// The signs that no font of Windows has. They are drawn here, in a square of 20.
+// Slint shrinks a path by its line width, so the line width is added back.
+component Outline inherits Path {
+    in property <length> size;
+    in property <float> line;
+    in property <color> ink;
+    viewbox-width: 20;
+    viewbox-height: 20;
+    stroke-width: size * line / 20;
+    stroke: ink;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    width: size + self.stroke-width;
+    height: size + self.stroke-width;
+}
+
+component Shape inherits Path {
+    in property <length> size;
+    viewbox-width: 20;
+    viewbox-height: 20;
+    width: size;
+    height: size;
+}
+
+// A ring with an arrow in its middle.
+component TargetSign inherits Rectangle {
+    in property <length> size;
+    in property <color> ink;
+    Outline { size: size; ink: ink; line: 1.2; commands: "M 18.83 6.79 A 9.4 9.4 0 1 1 13.52 1.28"; }
+    Outline { size: size; ink: ink; line: 1.2; commands: "M 10 10 L 14.2 5.8 M 14.2 5.8 L 14.2 3.3 L 16.7 0.8 L 17 3 L 19.2 3.3 L 16.7 5.8 Z"; }
+    Shape { size: size; fill: ink; commands: "M 8.1 10 A 1.9 1.9 0 1 1 11.9 10 A 1.9 1.9 0 1 1 8.1 10 Z"; }
+}
+
+// Both shapes of TickLet: a disc in front of a pill. The one it has now is filled.
+export component ShapeSign inherits Rectangle {
+    in property <length> size: 17px;
+    in property <color> ink: Theme.text;
+    in property <bool> disc;
+    if disc: Outline { size: size; ink: ink; line: 1.35; stroke-line-cap: butt; commands: "M 6.629 10.8 L 4.9 10.8 A 4 4 0 0 1 4.9 2.8 L 12.3 2.8 A 4 4 0 0 1 16.194 5.883"; }
+    if !disc: Shape { size: size; fill: ink; commands: "M 6.488 11.475 L 4.9 11.475 A 4.675 4.675 0 0 1 4.9 2.125 L 12.3 2.125 A 4.675 4.675 0 0 1 16.939 6.221 A 7.2 7.2 0 0 0 6.488 11.475 Z"; }
+    Outline { size: size; ink: ink; line: 1.35; fill: disc ? ink : transparent; commands: "M 8.2 12.6 A 5.4 5.4 0 1 1 19 12.6 A 5.4 5.4 0 1 1 8.2 12.6 Z"; }
+}
+
+// A sign of the Windows font, or one of those above.
+export component Icon inherits Text {
+    font-family: Theme.icons;
+    color: Theme.text;
+    horizontal-alignment: center;
+    vertical-alignment: center;
+    if root.text == Glyph.target: TargetSign { width: root.font-size; height: root.font-size; size: root.font-size; ink: root.color; }
+}

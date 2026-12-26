@@ -20,7 +20,7 @@ impl Coming {
     fn text(self, ms: i64) -> String {
         let what = match self {
             Coming::TimerEnd => "timer ends",
-            Coming::FocusEnd => "focus ends",
+            Coming::FocusEnd => "target ends",
             Coming::Break => "break",
             Coming::Bedtime => "bedtime",
         };
@@ -69,7 +69,7 @@ mod tests {
         assert_eq!(g.text(), "3 h 20 min today");
         let next = |coming: &[(Coming, i64)]| Glance { coming: coming.to_vec(), ..g.clone() }.text();
         assert_eq!(next(&[(Coming::Break, 40 * MINUTE), (Coming::TimerEnd, 11 * MINUTE + 1)]), "3 h 20 min today\nNext: timer ends in 12 min");
-        assert_eq!(next(&[(Coming::FocusEnd, 1)]), "3 h 20 min today\nNext: focus ends in 1 min");
+        assert_eq!(next(&[(Coming::FocusEnd, 1)]), "3 h 20 min today\nNext: target ends in 1 min");
         assert_eq!(next(&[(Coming::Bedtime, 121 * MINUTE)]), "3 h 20 min today", "that is far away");
         assert_eq!(next(&[(Coming::Bedtime, 90 * MINUTE), (Coming::Break, -5)]), "3 h 20 min today\nNext: bedtime in 1 h 30 min");
         assert_eq!(Glance { today: Some(5), ..Default::default() }.text(), "Under a minute today");

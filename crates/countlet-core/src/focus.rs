@@ -34,7 +34,7 @@ pub struct FocusList {
 
 impl Default for FocusList {
     fn default() -> Self {
-        FocusList { name: "Focus".into(), mins: 60, away_secs: 5 * 60, targets: Vec::new() }
+        FocusList { name: "Target".into(), mins: 60, away_secs: 5 * 60, targets: Vec::new() }
     }
 }
 
@@ -97,8 +97,8 @@ impl FocusSettings {
         if self.lists.len() >= Self::MOST_LISTS {
             return false;
         }
-        let free = |n: &usize| !self.lists.iter().any(|l| l.name == format!("Focus {n}"));
-        let name = (2..).find(free).map(|n| format!("Focus {n}")).unwrap_or_default();
+        let free = |n: &usize| !self.lists.iter().any(|l| l.name == format!("Target {n}"));
+        let name = (2..).find(free).map(|n| format!("Target {n}")).unwrap_or_default();
         self.lists.push(FocusList { name, ..Default::default() });
         self.chosen = self.lists.len() - 1;
         true
@@ -117,11 +117,22 @@ impl FocusSettings {
         }
         self.lists.iter_mut().for_each(FocusList::repair);
         for i in 0..self.lists.len() {
-            if self.lists[i].name.is_empty() {
-                self.lists[i].name = format!("Focus {}", i + 1);
+            if let Some(name) = renamed(&self.lists[i].name, i + 1) {
+                self.lists[i].name = name;
             }
         }
         self.chosen = self.chosen.min(self.lists.len() - 1);
+    }
+}
+
+/// A list without a name gets one. "Focus" and "Focus 2" were given by CountLet before it said "Target";
+/// a name of the user stays.
+fn renamed(name: &str, place: usize) -> Option<String> {
+    match name.strip_prefix("Focus") {
+        _ if name.is_empty() => Some(format!("Target {place}")),
+        Some("") => Some("Target".into()),
+        Some(n) if n.strip_prefix(' ').is_some_and(|n| n.parse::<u8>().is_ok()) => Some(format!("Target{n}")),
+        _ => None,
     }
 }
 
@@ -145,10 +156,10 @@ impl FocusNotice {
     pub fn texts(&self) -> [String; 2] {
         match self {
             FocusNotice::Away { ms } => {
-                ["Back to your focus?".into(), format!("You have been away from it for {}.", spoken(*ms))]
+                ["Back to your target?".into(), format!("You have been away from it for {}.", spoken(*ms))]
             }
             FocusNotice::Over { within, whole } => {
-                ["Your focus time is over".into(), format!("You stayed with it for {} of {}.", spoken(*within), length(*whole))]
+                ["Your target time is over".into(), format!("You stayed with it for {} of {}.", spoken(*within), length(*whole))]
             }
         }
     }
@@ -156,8 +167,8 @@ impl FocusNotice {
     /// For a small pill.
     pub fn short(&self) -> String {
         match self {
-            FocusNotice::Away { .. } => "Back to your focus?".into(),
-            FocusNotice::Over { within, whole } => format!("Focus over: {} of {}", spoken(*within), length(*whole)),
+            FocusNotice::Away { .. } => "Back to your target?".into(),
+            FocusNotice::Over { within, whole } => format!("Target over: {} of {}", spoken(*within), length(*whole)),
         }
     }
 }
@@ -284,6 +295,27 @@ mod tests {
     const S: i64 = SECOND;
 
     #[test]
+    fn an_unnamed_old_list_is_called_target() {
+        let old = ["Focus", "Focus 2", "Focus time", "Focus group 3", "Study", ""];
+        let lists = old.map(|name| FocusList { name: name.into(), ..Default::default() }).to_vec();
+        let mut s = FocusSettings { lists, chosen: 0 };
+        s.repair();
+        let names: Vec<_> = s.lists.iter().map(|l| l.name.as_str()).collect();
+        assert_eq!(names, ["Target", "Target 2", "Focus time", "Focus group 3", "Study", "Target 6"]);
+    }
+
+    #[test]
+    fn the_word_focus_is_gone() {
+        let notices = [FocusNotice::Away { ms: 90_000 }, FocusNotice::Over { within: 60_000, whole: 120_000 }];
+        let mut texts: Vec<String> = notices.iter().flat_map(|n| n.texts().into_iter().chain([n.short()])).collect();
+        texts.extend(crate::alerts::Alert::ALL.iter().map(|a| a.name().to_string()));
+        let mut lists = FocusSettings::default();
+        lists.add();
+        texts.extend(lists.lists.into_iter().map(|l| l.name));
+        assert!(texts.iter().all(|t| !t.contains("ocus")), "{texts:?}");
+    }
+
+    #[test]
     fn an_app_and_everything_below_a_website_belong_to_it() {
         let f = focus(60, 300);
         assert!(f.is_target(&app("write.exe", None)) && f.is_target(&app("chrome.exe", Some("docs.example/a"))));
@@ -355,13 +387,13 @@ mod tests {
         )
         .unwrap();
         s.repair();
-        assert_eq!((s.chosen, s.list().name.as_str(), s.list().mins, s.list().away_secs), (0, "Focus 1", 1, 10));
+        assert_eq!((s.chosen, s.list().name.as_str(), s.list().mins, s.list().away_secs), (0, "Target 1", 1, 10));
         assert_eq!(s.list().targets, [Target { title: "A".into(), ..target(false, "a.exe") }]);
         s.lists.clear();
         s.repair();
         assert_eq!(s, FocusSettings::default());
         while s.add() {}
-        assert_eq!((s.lists.len(), s.list().name.as_str()), (FocusSettings::MOST_LISTS, "Focus 12"));
+        assert_eq!((s.lists.len(), s.list().name.as_str()), (FocusSettings::MOST_LISTS, "Target 12"));
         (0..20).for_each(|_| s.remove());
         assert_eq!(s, FocusSettings::default(), "the last one is only emptied");
     }

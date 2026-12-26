@@ -1,11 +1,6 @@
 import { Theme } from "theme.slint";
-
-export component Icon inherits Text {
-    font-family: Theme.icons;
-    color: Theme.text;
-    horizontal-alignment: center;
-    vertical-alignment: center;
-}
+import { Icon } from "symbols.slint";
+export { Icon }
 
 export component Label inherits Text {
     in property <bool> strong;
