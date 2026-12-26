@@ -7,14 +7,23 @@ use std::{
     process::{Command, Stdio},
 };
 
-const FILES: [(&str, &str); 7] = [
+const FILES: [(&str, &str); 16] = [
+    ("kit.js", include_str!("../../../extension/kit.js")),
     ("pages.js", include_str!("../../../extension/pages.js")),
-    ("question.js", include_str!("../../../extension/question.js")),
+    ("icon.js", include_str!("../../../extension/icon.js")),
     ("background.js", include_str!("../../../extension/background.js")),
+    ("symbols.js", include_str!("../../../extension/symbols.js")),
+    ("look.css", include_str!("../../../extension/look.css")),
     ("popup.html", include_str!("../../../extension/popup.html")),
+    ("popup.css", include_str!("../../../extension/popup.css")),
     ("popup.js", include_str!("../../../extension/popup.js")),
+    ("here.js", include_str!("../../../extension/here.js")),
+    ("day.js", include_str!("../../../extension/day.js")),
     ("chat.js", include_str!("../../../extension/chat.js")),
     ("insert.js", include_str!("../../../extension/insert.js")),
+    ("options.html", include_str!("../../../extension/options.html")),
+    ("options.css", include_str!("../../../extension/options.css")),
+    ("options.js", include_str!("../../../extension/options.js")),
 ];
 
 fn edge() -> Option<PathBuf> {

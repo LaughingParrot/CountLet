@@ -6,7 +6,7 @@ function makeBrowser() {
     const all = [];
     return { addListener: (f) => all.push(f), fire: (...given) => all.map((f) => f(...given)) };
   };
-  const b = { ports: [], sent: [], muted: [], scripts: [], tabs: [], badge: "", opened: 0, allowed: true, front: { id: 1, focused: true, incognito: false } };
+  const b = { ports: [], sent: [], muted: [], scripts: [], tabs: [], icons: [], opened: [], asked: [], badge: "", allowed: true, kept: {}, front: { id: 1, focused: true, incognito: false } };
   // What the page answers to the text for its message box.
   b.box = { done: true };
   b.usage = { text: "Usage text" };
@@ -22,12 +22,31 @@ function makeBrowser() {
       },
       sendMessage: async (m) => {
         b.sent.push(m);
+        if (m?.do) b.asked.push(m.do);
+        if (m === "popup") return b.view;
+        if (m?.do) return b.answer?.(m.do) ?? null;
         return m?.usage ? (typeof b.usage === "function" ? b.usage(m.usage) : b.usage) : undefined;
       },
       onMessage: event(),
       onStartup: event(),
       onInstalled: event(),
+      onUpdateAvailable: event(),
+      getManifest: () => ({ version: "1.4.0" }),
+      requestUpdateCheck: async () => ({ status: "no_update" }),
+      reload: () => (b.reloaded = true),
+      openOptionsPage: () => (b.options = true),
     },
+    storage: {
+      local: {
+        get: async (first) => ({ ...first, ...b.kept }),
+        set: async (change) => {
+          Object.assign(b.kept, change);
+          b.chrome.storage.onChanged.fire(change);
+        },
+      },
+      onChanged: event(),
+    },
+    management: { getSelf: async () => ({ installType: b.fromStore ? "normal" : "development" }) },
     windows: {
       getLastFocused: async () => {
         if (!b.front) throw new Error("no window");
@@ -38,6 +57,7 @@ function makeBrowser() {
     },
     tabs: {
       query: async (q) => b.tabs.filter((t) => (!q.active || t.active) && (!q.audible || t.audible) && (q.windowId === undefined || t.windowId === q.windowId)),
+      create: async ({ url }) => b.opened.push(url),
       get: async (id) => b.tabs.find((t) => t.id === id),
       update: async (id, change) => {
         b.muted.push([id, change.muted]);
@@ -56,10 +76,7 @@ function makeBrowser() {
     action: {
       setBadgeText: ({ text }) => (b.badge = text),
       setBadgeBackgroundColor: () => {},
-      openPopup: async () => {
-        b.opened += 1;
-        if (b.opened > 1) throw new Error("only after a click");
-      },
+      setIcon: async ({ tabId, path }) => b.icons.push([tabId, path[16]]),
     },
     scripting: {
       executeScript: async (what) => {

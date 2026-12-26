@@ -17,8 +17,8 @@ struct Relay {
     number: Option<u32>,
     /// Whether the extension may see private windows, once it has said so.
     private: Option<bool>,
-    /// A website that the user calls with can be heard there.
-    calling: bool,
+    /// What it has shown last while it was in front.
+    said: Option<Shown>,
 }
 
 /// A browser with the extension.
@@ -29,11 +29,12 @@ pub struct Connected {
     pub private: Option<bool>,
 }
 
-/// A window of a browser that showed a website when it was last in front.
+/// A window of a browser, and what it showed when it was last in front.
 struct Tab {
     window: isize,
     relay: isize,
     number: Option<u32>,
+    /// See `Shown::key`.
     site: String,
 }
 
@@ -56,13 +57,18 @@ impl Browsers {
     /// True if the list of connected browsers has changed.
     pub fn heard(&mut self, window: isize, exe: &str, page: Option<(Page, Option<u32>)>) -> bool {
         if let Some(r) = self.relays.iter_mut().find(|r| r.window == window) {
-            if let Some(page) = page {
-                (r.page, r.number) = page;
+            if let Some((page, number)) = page {
+                // A window of the browser itself may take its place for a moment, such as that of the extension.
+                if page != Page::Elsewhere {
+                    r.said = page.shown().cloned();
+                }
+                (r.page, r.number) = (page, number);
             }
             return false;
         }
         let (page, number) = page.unwrap_or((Page::Elsewhere, None));
-        self.relays.push(Relay { window, exe: exe.into(), page, number, private: None, calling: false });
+        let said = page.shown().cloned();
+        self.relays.push(Relay { window, exe: exe.into(), page, number, private: None, said });
         true
     }
 
@@ -84,13 +90,9 @@ impl Browsers {
         relay.is_some_and(|r| r.private.replace(private) != Some(private))
     }
 
-    pub fn calls(&mut self, window: isize, on: bool) {
-        self.relays.iter_mut().filter(|r| r.window == window).for_each(|r| r.calling = on);
-    }
-
-    /// A website that the user calls with can be heard in one of them.
-    pub fn is_calling(&self) -> bool {
-        self.relays.iter().any(|r| r.calling)
+    /// What this connection has shown last while its browser was in front.
+    pub fn said(&self, window: isize) -> Option<&Shown> {
+        self.relays.iter().find(|r| r.window == window).and_then(|r| r.said.as_ref())
     }
 
     /// The connected browsers, each once.
@@ -153,9 +155,15 @@ impl Browsers {
         let Some(r) = telling else { return };
         // The browser gives each number to one window only.
         self.tabs.retain(|t| t.window != window && !(t.relay == r.window && t.number.is_some() && t.number == r.number));
-        if let Page::Shown(Shown::Site(site)) = &r.page {
-            self.tabs.push(Tab { window, relay: r.window, number: r.number, site: site.clone() });
+        if let Page::Shown(shown) = &r.page {
+            self.tabs.push(Tab { window, relay: r.window, number: r.number, site: shown.key() });
         }
+    }
+
+    /// Windows itself shows that this window is private. It stays so until it closes.
+    pub fn is_private(&mut self, window: isize) {
+        self.tabs.retain(|t| t.window != window);
+        self.tabs.push(Tab { window, relay: window, number: None, site: Shown::Private.key() });
     }
 
     /// Another tab is open now in a window that may be in the background.
@@ -163,12 +171,12 @@ impl Browsers {
         self.tabs.retain(|t| (t.relay, t.number) != (relay, Some(number)));
     }
 
-    /// Every window with the website in it.
+    /// Every window with what it shows.
     pub fn shown(&self) -> Vec<(isize, String)> {
         self.tabs.iter().map(|t| (t.window, t.site.clone())).collect()
     }
 
-    /// The website in a window, also in the background.
+    /// What a window shows, also in the background.
     pub fn site_in(&self, window: isize) -> Option<&str> {
         self.tabs.iter().find(|t| t.window == window).map(|t| t.site.as_str())
     }
@@ -323,5 +331,30 @@ mod tests {
         let mut b = Browsers::default();
         assert_eq!(b.now(Some("firefox.exe"), true, false, at(1)), Now::Known(Some(Shown::Private), at(1)));
         assert_eq!(b.now(Some("firefox.exe"), false, false, at(2)), Now::Known(None, at(2)));
+        b.is_private(100);
+        assert!(!b.check(|w| w == 100) && b.site_in(100) == Some("private:windows"));
+        b.keep_windows(|w| w != 100);
+        assert_eq!(b.site_in(100), None);
+    }
+
+    #[test]
+    fn what_a_browser_has_shown_last() {
+        let mut b = Browsers::default();
+        b.heard(1, "chrome.exe", Some(site("a.org")));
+        b.heard(1, "chrome.exe", Some(elsewhere()));
+        b.came_to_front("chrome.exe");
+        assert_eq!(b.said(1), Some(&Shown::Site("a.org".into())), "its own small window is open");
+        b.heard(1, "chrome.exe", Some((Page::Nothing, None)));
+        assert_eq!([b.said(1), b.said(2)], [None, None]);
+    }
+
+    #[test]
+    fn a_window_with_a_page_of_the_browser_is_known_too() {
+        let mut b = Browsers::default();
+        b.heard(1, "chrome.exe", Some((Page::Shown(Shown::Page("wallet".into())), Some(4))));
+        b.is_shown_in(100, "chrome.exe");
+        assert_eq!(b.site_in(100), Some("page:wallet"));
+        b.left(1, 4);
+        assert_eq!(b.site_in(100), None);
     }
 }

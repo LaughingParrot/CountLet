@@ -4,6 +4,8 @@ import { Label, TextButton, Toggle } from "controls.slint";
 import { Heading, Page, PageSwitch, Row } from "page.slint";
 
 export component AiAccess inherits Page {
+    callback choose-chats();
+    out property <length> needed: 565px;
     title: "AI access";
     detail: "Let an AI app on this computer read your usage to help you manage screen time.";
     init => { Live.look-at-ai(); }
@@ -20,7 +22,7 @@ export component AiAccess inherits Page {
     Row {
         y: 170px;
         name: "Connect an AI app";
-        detail: "For desktop AI apps with MCP. In web chats, use the extension";
+        detail: "For desktop AI apps with MCP";
         kept: 116px;
         enabled: Live.ai-on;
         last: true;
@@ -48,5 +50,15 @@ export component AiAccess inherits Page {
         enabled: Live.ai-on && Live.save-private;
         last: true;
         Toggle { x: parent.width - self.width; on: Live.ai-private; enabled: Live.ai-on && Live.save-private; switched(on) => { Live.set-ai-private(on); } }
+    }
+    Heading { y: 463px; text: "AI CHATS IN THE BROWSER"; }
+    Row {
+        y: 480px;
+        name: "AI chat websites";
+        detail: Live.ai-on ? Live.chats-text + ". The extension adds your usage, you press Send" : "The browser extension can add your usage to a chat";
+        kept: 84px;
+        enabled: Live.ai-on;
+        last: true;
+        TextButton { x: parent.width - self.width; y: 15px; text: "Change"; enabled: Live.ai-on; clicked => { choose-chats(); } }
     }
 }

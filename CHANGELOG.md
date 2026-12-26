@@ -22,6 +22,14 @@
 - The status bar and the tray icon say when tracking is off, when TickLet is hidden, and when CountLet is frozen
 - The Pause of usage tracking is gone. Turn tracking off and on instead
 
+**Browser extension**
+- Its window shows your day: total time, the website in front, its limit and what waits. From there you can set a limit, start a target or stop tracking a website
+- It has a settings page of its own, with its look, private windows, browser pages and AI chats
+- When CountLet doesn't know a page of the browser, a small pill beside TickLet asks where its time should count. It goes by itself, and **Ask about new pages** turns it off
+- All private windows together can have one time limit. CountLet still knows only that a private window is in use
+- **Add to chat** also works with AI websites that you add yourself, and brings small bars of your most used apps
+- The extension asks for one more permission, to keep its own settings in your browser
+
 **Size and look of TickLet**
 - TickLet can be larger or smaller while it floats, from 75% to 200%. Hold Ctrl and turn the mouse wheel over it, or set **Size** on the TickLet page
 - In a title bar or in the taskbar the pill can be **Minimal**: only the time and a dot. Choose it with **Snapped pill** on the TickLet page

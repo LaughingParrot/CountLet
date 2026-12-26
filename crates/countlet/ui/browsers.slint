@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Live } from "live.slint";
-import { CloseCross, DropDown, Label, TextButton, TextField } from "controls.slint";
+import { CloseCross, DropDown, Label, TextButton, TextField, Toggle } from "controls.slint";
 import { Overlay, ScrollMark, Sheet } from "overlay.slint";
 
 component Step inherits Rectangle {
@@ -180,11 +180,13 @@ export component BrowserPages inherits Rectangle {
                 width: parent.width - 48px;
                 height: 52px;
                 vertical-alignment: top;
-                text: wrong != "" ? wrong : "CountLet knows only the first word of these addresses. The ones with a yellow dot wait for your answer and count as Miscellaneous until then.";
+                text: wrong != "" ? wrong : "CountLet knows only the first word of these addresses. It asks once about a page that is new to it. Without an answer it counts as Miscellaneous.";
                 font-size: 12.5px;
                 color: wrong != "" ? Theme.danger : Theme.text2;
                 wrap: word-wrap;
             }
+            Toggle { x: 24px; y: parent.height - 43px; name: "Ask about new pages"; on: Live.page-asks; switched(on) => { Live.set-page-asks(on); } }
+            Label { x: 74px; y: parent.height - 42px; text: "Ask about new pages"; font-size: 13px; }
             TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Done"; main: true; clicked => { root.done(); } }
         }
     }

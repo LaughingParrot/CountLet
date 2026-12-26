@@ -14,6 +14,7 @@ const MOST_SITES: usize = 8;
 /// Of each day of several.
 const FEW_APPS: usize = 5;
 const LONGEST_NAME: usize = 80;
+const BARS: usize = 4;
 
 /// What the extension wants: the days from the first to the last, both included. Without them it is today.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -48,16 +49,37 @@ pub enum Refused {
 }
 
 /// The answer for the extension.
-pub fn answer(text: Result<String, Refused>) -> String {
-    let said = match text {
-        Ok(text) => json!({ "text": text }),
+/// `summary` is what the tool `usage_summary` gives to AI apps, so both can only see the same.
+pub fn answer(summary: Result<Value, Refused>) -> String {
+    let said = match summary {
+        Ok(summary) => json!({ "text": text(&summary), "bars": bars(&summary) }),
         Err(Refused::Off) => json!({ "off": true }),
         Err(Refused::Unreadable) => json!({ "failed": true }),
     };
     json!({ "usage": said }).to_string()
 }
 
-/// `summary` is what the tool `usage_summary` gives to AI apps, so both can only see the same.
+/// The websites with the most time and their milliseconds, for a small picture above the text. The apps if the text has
+/// no website.
+fn bars(summary: &Value) -> Vec<(String, i64)> {
+    let part = if summary["all_days"].is_null() { &summary["days"][0] } else { &summary["all_days"] };
+    let apps = part["apps"].as_array().map_or(&[][..], Vec::as_slice);
+    let mut sites: Vec<(String, i64)> = Vec::new();
+    for site in apps.iter().filter_map(|a| a["websites"].as_array()).flatten() {
+        let (name, ms) = (name(&site["site"]), ms(&site["minutes"]));
+        match sites.iter_mut().find(|(known, _)| *known == name) {
+            Some((_, all)) => *all += ms,
+            None => sites.push((name, ms)),
+        }
+    }
+    if sites.is_empty() {
+        sites = apps.iter().map(|a| (name(&a["app"]), ms(&a["minutes"]))).collect();
+    }
+    sites.sort_by_key(|(_, ms)| -ms);
+    sites.truncate(BARS);
+    sites
+}
+
 pub fn text(summary: &Value) -> String {
     let days = summary["days"].as_array().map_or(&[][..], Vec::as_slice);
     let mut lines = vec!["My computer use, recorded by CountLet on my PC. \"Time\" is time with an app in front.".to_owned()];
@@ -198,12 +220,21 @@ mod tests {
     #[test]
     fn what_the_extension_hears() {
         for (said, want) in [
-            (Ok("a \"b\"\nc".to_owned()), json!({ "usage": { "text": "a \"b\"\nc" } })),
             (Err(Refused::Off), json!({ "usage": { "off": true } })),
             (Err(Refused::Unreadable), json!({ "usage": { "failed": true } })),
         ] {
             assert_eq!(serde_json::from_str::<Value>(&answer(said)).unwrap(), want);
         }
+        let mut browser = app("Browser", 90.0, 1);
+        browser["websites"] = (0..6).map(|i| json!({ "site": format!("{i}.org"), "minutes": i, "visits": 1 })).collect();
+        let mut second = app("Second", 5.0, 1);
+        second["websites"] = json!([{ "site": "1.org", "minutes": 3.5, "visits": 1 }]);
+        let with_sites = json!({ "days": [day("2026-12-24", 95.0, vec![browser, second])] });
+        let said = |s: &Value| serde_json::from_str::<Value>(&answer(Ok(s.clone()))).unwrap()["usage"].clone();
+        assert_eq!(said(&with_sites)["text"], text(&with_sites));
+        assert_eq!(said(&with_sites)["bars"], json!([["5.org", 300_000], ["1.org", 270_000], ["4.org", 240_000], ["3.org", 180_000]]));
+        let without = json!({ "days": [day("2026-12-24", 2.0, vec![app("A", 2.0, 1)])] });
+        assert_eq!(said(&without)["bars"], json!([["A", 120_000]]));
     }
 
     #[test]

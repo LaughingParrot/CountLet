@@ -148,7 +148,10 @@ impl Tracking {
         call::set_apps(self.saved.settings().borrow().health.calls.all(false));
         self.usage.borrow_mut().set(&u, now);
         self.usage.borrow().care(&health);
-        self.link_browsers(u.needs_browsers());
+        self.link_browsers(u.sites || u.private);
+        if !u.runs_at(now) || !u.needs_browsers() {
+            self.known.browsers.take();
+        }
         match next {
             Some(until) => {
                 // The clock can be changed meanwhile, so it looks again at least every minute.
@@ -275,13 +278,11 @@ impl Tracking {
         self.folder().map(|f| f.join("Browser"))
     }
 
-    /// Lets the extension reach CountLet only while the user wants to save something from it.
+    /// Lets the extension reach CountLet only while the user wants to save something from it. It stays so while tracking
+    /// is off, because its window can turn that on again, and because nothing may cover a call.
     fn link_browsers(&self, on: bool) {
         if self.linked.replace(Some(on)) == Some(on) {
             return;
-        }
-        if !on {
-            self.known.browsers.take();
         }
         if let Some(folder) = self.browser_folder() {
             let done = link::register(&folder, on);

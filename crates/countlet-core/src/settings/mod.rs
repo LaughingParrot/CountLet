@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io, path::Path, thread, time::Duration};
 
 pub mod calls;
+mod chats;
 mod commands;
 mod health;
 mod pause;
@@ -14,6 +15,7 @@ mod places;
 mod usage;
 
 pub(crate) use commands::second_shortcuts;
+pub use chats::{ChatRow, ChatSettings};
 pub use commands::{Command, Recorded};
 pub use health::{HealthSettings, Limit, Quiet, SleepSettings};
 pub use pause::Pause;

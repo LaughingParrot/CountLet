@@ -11,6 +11,7 @@ mod watcher;
 use countlet_core::{
     call::CallNotice,
     care::{Cover, Notice, Reply, Warning},
+    extension::{Day, Request, Times},
     focus::{FocusList, FocusNotice, Going},
     nights::{NightReport, Schedule},
     rules::Kind,
@@ -54,8 +55,12 @@ pub enum Report {
     Has(Details, bool),
     /// The browsers whose extension is connected.
     Browsers(Vec<Connected>),
-    /// Where the user wants the time of a page of the browser to count, or nothing to decide later.
-    PageAnswer(String, Option<String>),
+    /// The page of a browser in front, and its window, if nobody has said yet where its time counts.
+    Unnamed(Option<(String, isize)>),
+    /// What was found for the window of the extension. Nothing if that browser does not show it any more.
+    Shown(Box<Look>, Option<Times>),
+    /// All websites of today for one browser, with the number of its question.
+    Day(isize, u32, Day),
     /// The saved words of such pages.
     Pages(Vec<String>),
     /// Why nothing is being saved, or nothing once it works again.
@@ -95,6 +100,21 @@ pub enum Report {
     Written(bool),
 }
 
+/// What the window of the extension wants, on its way through the usage thread.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Look {
+    pub relay: isize,
+    /// The number of the question.
+    pub id: u32,
+    /// See `Shown::key`.
+    pub name: String,
+    /// The daily limit that holds for it.
+    pub limit: Option<Limit>,
+    pub request: Request,
+    /// What the user has to hear with the answer.
+    pub note: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
     /// The time to look at. What the settings except is left out.
@@ -120,6 +140,9 @@ pub enum Ask {
     ForgetDetails(Details),
     ForgetOlder(Keep),
     DeleteAll,
+    /// Whether a browser shows this in front, and its time of today.
+    Shown(Box<Look>),
+    Day(isize, u32),
     HasAddress(String),
     /// The time stays with the website.
     ForgetAddress(String),

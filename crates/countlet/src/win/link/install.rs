@@ -85,17 +85,28 @@ macro_rules! file {
     };
 }
 
-const FILES: [(&str, &[u8]); 10] = [
+const FILES: [(&str, &[u8]); 21] = [
     file!("background.js"),
     file!("pages.js"),
-    file!("question.js"),
+    file!("icon.js"),
+    file!("kit.js"),
+    file!("symbols.js"),
+    file!("look.css"),
+    file!("options.html"),
+    file!("options.css"),
+    file!("options.js"),
     file!("popup.html"),
+    file!("popup.css"),
     file!("popup.js"),
+    file!("here.js"),
+    file!("day.js"),
     file!("chat.js"),
     file!("insert.js"),
     file!("icon-16.png"),
     file!("icon-48.png"),
     file!("icon-128.png"),
+    file!("icon-chat-16.png"),
+    file!("icon-chat-48.png"),
 ];
 
 fn extension_in(folder: &Path, firefox: bool) -> PathBuf {
@@ -168,8 +179,11 @@ mod tests {
             for part in text.split('"').filter(|p| [".js", ".html", ".png"].iter().any(|e| p.ends_with(e))) {
                 assert!(to.join(part).exists(), "{part}");
             }
-            for name in ["pages.js", "question.js", "chat.js", "insert.js"] {
-                assert!(to.join(name).exists(), "{name}");
+            // Everything that is named in it, and nothing that nobody names.
+            let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extension");
+            for file in fs::read_dir(source).unwrap().map(|f| f.unwrap().file_name()) {
+                let is_manifest = file.to_string_lossy().starts_with("manifest");
+                assert!(is_manifest || to.join(&file).exists(), "{file:?}");
             }
             assert!(!text.contains("http"), "it may not reach any site");
             assert_eq!(text.contains(FIREFOX_ID), firefox);

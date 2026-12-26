@@ -1,13 +1,15 @@
 //! The relay: CountLet without a window to see, started by a browser for as long as that runs.
 
-use super::{program, read_wishes, ASK, CHECK, CLASS, GONE, LOOK_AGAIN, PAGE, TRACKER, WISHED};
-use countlet_core::{browser::{Message, Page, State, Wishes, LONGEST_MESSAGE}, chat};
-use std::{cell::{Cell, RefCell}, ffi::c_void, io::{self, Read, Write}, sync::mpsc::channel};
+use super::{program, read_answer, talk::{ASKED, HELLO}, FromCountLet, ASK, CHECK, CLASS, GONE, LOOK_AGAIN, PAGE, TRACKER, WISHED};
+use crate::win::hub;
+use countlet_core::{browser::{Message, Page, State, Wishes, LONGEST_MESSAGE}, chat, extension::{Answer, Asked, Reply, Request}};
+use std::{cell::{Cell, RefCell}, collections::VecDeque, ffi::c_void, io::{self, Read, Write}, os::windows::process::CommandExt, process::Command, sync::mpsc::channel};
+use serde_json::json;
 use windows::{
     core::Result,
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, WPARAM},
-        System::{DataExchange::COPYDATASTRUCT, LibraryLoader::GetModuleHandleW},
+        System::{DataExchange::COPYDATASTRUCT, LibraryLoader::GetModuleHandleW, Threading::CREATE_BREAKAWAY_FROM_JOB},
         UI::WindowsAndMessaging::*,
     },
 };
@@ -37,19 +39,49 @@ struct Relay {
     wishes: Wishes,
 }
 
+/// The window of CountLet's main thread. It is there also while tracking is off.
+fn main_window() -> Option<HWND> {
+    unsafe { FindWindowW(hub::CLASS, None) }.ok()
+}
+
+/// Opens CountLet, or its settings if it is open already.
+fn open_countlet() {
+    if let Some(hub) = main_window() {
+        // Lets that copy bring its settings window to the front.
+        let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+        let _ = unsafe { PostMessageW(Some(hub), hub::OPENED_AGAIN, WPARAM(0), LPARAM(0)) };
+        return;
+    }
+    let Ok(me) = std::env::current_exe() else { return };
+    // Browsers end what they have started together with everything that it has started, unless it leaves their group.
+    // Some do not let it go.
+    if Command::new(&me).creation_flags(CREATE_BREAKAWAY_FROM_JOB.0).spawn().is_err() {
+        let _ = Command::new(me).spawn();
+    }
+}
+
 impl Relay {
     /// Nothing while CountLet is too busy to answer.
     fn send(&self, kind: usize, data: &[u8]) -> Option<State> {
         let tracker = unsafe { FindWindowW(TRACKER, None) };
         let Ok(tracker) = tracker else {
-            let running = unsafe { FindWindowW(crate::win::hub::CLASS, None) }.is_ok();
-            return Some(State { running, ..Default::default() });
+            return Some(State { running: main_window().is_some(), ..Default::default() });
         };
+        State::from_number(self.give(tracker, kind, data) as u32)
+    }
+
+    /// The same for the main thread. False if it is not there.
+    fn tell_main(&self, kind: usize, data: &[u8]) -> bool {
+        main_window().is_some_and(|hub| self.give(hub, kind, data) != 0)
+    }
+
+    /// Hands a copy to a window of CountLet. Gives its answer, or 0.
+    fn give(&self, to: HWND, kind: usize, data: &[u8]) -> usize {
         let copy = COPYDATASTRUCT { dwData: kind, cbData: data.len() as u32, lpData: data.as_ptr() as *mut c_void };
         let mut answer = 0usize;
         unsafe {
             SendMessageTimeoutW(
-                tracker,
+                to,
                 WM_COPYDATA,
                 WPARAM(self.window.0 as usize),
                 LPARAM(&raw const copy as isize),
@@ -58,7 +90,21 @@ impl Relay {
                 Some(&mut answer),
             );
         }
-        State::from_number(answer as u32)
+        answer
+    }
+
+    /// What the window of the extension asks. Each question has one answer.
+    fn asked(&self, said: &[u8], a: Asked) -> bool {
+        let answer = match a.request {
+            Request::Open {} => {
+                open_countlet();
+                Answer::Done {}
+            }
+            // The main thread answers.
+            _ if self.tell_main(ASKED, said) => return true,
+            _ => Answer::Closed {},
+        };
+        say(&Reply { id: a.id, answer })
     }
 
     /// False when the browser does not listen any more.
@@ -98,7 +144,15 @@ impl Relay {
             said = NOTHING.to_vec();
             Message::Page(Page::Nothing, None)
         });
+        if matches!(message, Message::Call(_)) {
+            // Also while tracking is off, because nothing may ever cover a call.
+            self.tell_main(PAGE, &said);
+            return true;
+        }
         let is_question = message == Message::Ask;
+        if is_question {
+            self.tell_main(HELLO, &[]);
+        }
         if matches!(message, Message::Page(..)) {
             self.page = Some(said.clone());
         }
@@ -140,6 +194,10 @@ impl Relay {
     }
 }
 
+fn say(r: &Reply) -> bool {
+    write(&mut io::stdout().lock(), &serde_json::to_string(r).unwrap_or_default()).is_ok()
+}
+
 fn write(to: &mut impl Write, text: &str) -> io::Result<()> {
     to.write_all(&(text.len() as u32).to_ne_bytes())?;
     to.write_all(text.as_bytes())?;
@@ -176,7 +234,7 @@ fn browser() -> String {
 thread_local! {
     static STOP: Cell<bool> = const { Cell::new(false) };
     /// What CountLet has sent. The message that brings it may arrive in the middle of other work.
-    static NEW_WISHES: RefCell<Option<Wishes>> = const { RefCell::new(None) };
+    static ANSWERS: RefCell<VecDeque<FromCountLet>> = const { RefCell::new(VecDeque::new()) };
 }
 
 unsafe extern "system" fn on_message(window: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -186,8 +244,8 @@ unsafe extern "system" fn on_message(window: HWND, message: u32, w: WPARAM, l: L
         return LRESULT(0);
     }
     if message == WM_COPYDATA {
-        let Some(wishes) = read_wishes(l) else { return LRESULT(0) };
-        NEW_WISHES.set(Some(wishes));
+        let Some(answer) = read_answer(l) else { return LRESULT(0) };
+        ANSWERS.with_borrow_mut(|a| a.push_back(answer));
         let _ = unsafe { PostMessageW(Some(window), WISHED, WPARAM(0), LPARAM(0)) };
         return LRESULT(1);
     }
@@ -226,7 +284,10 @@ pub fn relay(usage: impl Fn(&chat::Ask) -> String) -> Result<()> {
             FROM_BROWSER => news.try_iter().all(|said: Option<Vec<u8>>| {
                 said.is_some_and(|s| match chat::Ask::parse(&s) {
                     Some(ask) => write(&mut io::stdout().lock(), &usage(&ask)).is_ok(),
-                    None => r.heard(s),
+                    None => match Asked::parse(&s) {
+                        Some(a) => r.asked(&s, a),
+                        None => r.heard(s),
+                    },
                 })
             }),
             LOOK_AGAIN => r.look_again(),
@@ -237,7 +298,11 @@ pub fn relay(usage: impl Fn(&chat::Ask) -> String) -> Result<()> {
             }
             ASK => r.ask(),
             CHECK => write(&mut io::stdout().lock(), CHECK_QUESTION).is_ok(),
-            WISHED => NEW_WISHES.take().is_none_or(|w| r.wished(w)),
+            WISHED => ANSWERS.take().into_iter().all(|a| match a {
+                FromCountLet::Wishes(w) => r.wished(w),
+                FromCountLet::Status(s) => write(&mut io::stdout().lock(), &json!({ "status": s }).to_string()).is_ok(),
+                FromCountLet::Reply(reply) => say(&reply),
+            }),
             _ => {
                 unsafe { DispatchMessageW(&m) };
                 true
@@ -248,6 +313,7 @@ pub fn relay(usage: impl Fn(&chat::Ask) -> String) -> Result<()> {
         }
     }
     r.send(GONE, &[]);
+    r.tell_main(GONE, &[]);
     Ok(())
 }
 
@@ -259,11 +325,11 @@ mod tests {
     fn the_extension_hears_the_wishes_once_it_knows_the_state() {
         let window = HWND::default();
         let mut r = Relay { window, browser: String::new(), told: None, page: None, owed: None, wishes: Wishes::default() };
-        let w = Wishes { parts: vec!["b.org/x".into()], quiet: vec!["a.org".into()], ..Default::default() };
+        let w = Wishes { parts: vec!["b.org/x".into()], quiet: vec!["a.org".into()] };
         assert_eq!(r.wish_text(w.clone()), None);
         r.told = Some(State { running: true, sites: true, private: false });
         let text: serde_json::Value = serde_json::from_str(&r.wish_text(w).unwrap()).unwrap();
-        let want = serde_json::json!({ "running": true, "sites": true, "private": false, "parts": ["b.org/x"], "quiet": ["a.org"], "asks": [], "later": [], "pages": [], "calls": [] });
+        let want = serde_json::json!({ "running": true, "sites": true, "private": false, "parts": ["b.org/x"], "quiet": ["a.org"] });
         assert_eq!(text, want);
         r.told = Some(State::default());
         assert!(!r.wish_text(r.wishes.clone()).unwrap().contains("org"), "website tracking is off");

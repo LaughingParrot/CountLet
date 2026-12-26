@@ -1,0 +1,142 @@
+import { Theme } from "theme.slint";
+import { Icon, Label } from "controls.slint";
+
+component Entry inherits Rectangle {
+    in property <string> text;
+    in property <bool> picked;
+    in property <bool> quiet;
+    callback clicked();
+    height: 28px;
+    border-radius: 5px;
+    background: picked || touch.has-hover ? Theme.picked : transparent;
+    accessible-role: list-item;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    Label { x: 10px; width: parent.width - 20px; text: root.text; font-size: 13px; color: picked ? Theme.accent-text : quiet ? Theme.text2 : Theme.text; overflow: elide; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// Asks once where the time on an unknown page of the browser counts. A small pill below the toolbar of that browser,
+// which does nothing if it is left alone.
+export component QuestionWindow inherits Window {
+    in property <bool> dark <=> Theme.dark;
+    in property <string> word;
+    // Miscellaneous first.
+    in property <[string]> places;
+    in-out property <int> place;
+    in-out property <bool> open;
+    // The user types a name.
+    in-out property <bool> naming;
+    // The place was saved.
+    in property <bool> saved;
+    // The mouse is on it, or the user is choosing.
+    out property <bool> held: touch.has-hover || open;
+    callback chosen(int);
+    callback typed(string);
+    callback names();
+    callback never();
+    callback closed();
+
+    property <length> pill: 30px;
+    property <length> entry: 28px;
+    property <length> menu-width: 150px;
+    property <int> seen: min(places.length, 10);
+    property <length> menu-height: (seen + 2) * entry + 17px;
+    property <string> now: place < places.length ? places[place] : "";
+    out property <length> full-width: 30px + question.preferred-width + 8px + (naming ? 140px : name.preferred-width + 16px) + 34px;
+    out property <length> full-height: pill + (open ? 6px + menu-height : 0px);
+
+    title: "CountLet question";
+    no-frame: true;
+    always-on-top: true;
+    background: transparent;
+    default-font-family: Theme.font;
+    width: full-width;
+    height: full-height;
+
+    touch := TouchArea {
+        Rectangle {
+            y: 0px;
+            height: pill;
+            border-radius: pill / 2;
+            background: Theme.body;
+            border-width: 1px;
+            border-color: Theme.edge;
+            Image { x: 8px; width: 16px; height: 16px; source: @image-url("../assets/countlet.png"); }
+            question := Text { x: 30px; text: "Count \"" + word + "\" page as"; font-size: 12.5px; color: Theme.mute; vertical-alignment: center; }
+            if !naming: Rectangle {
+                x: question.x + question.width + 4px;
+                y: 3px;
+                width: name.preferred-width + 24px;
+                height: parent.height - 6px;
+                border-radius: self.height / 2;
+                background: choose.has-hover && !saved ? Theme.picked : transparent;
+                accessible-role: button;
+                accessible-label: "Counts as " + now;
+                accessible-action-default => { root.open = !root.open; }
+                Text { x: 4px; text: now; font-size: 12.5px; font-weight: 600; color: Theme.ink; vertical-alignment: center; }
+                Icon { x: parent.width - 16px; text: "\u{E70D}"; font-size: 8px; color: Theme.mute; }
+                choose := TouchArea { mouse-cursor: pointer; enabled: !saved; clicked => { root.open = !root.open; } }
+            }
+            if naming: Rectangle {
+                x: question.x + question.width + 8px;
+                y: 4px;
+                width: 132px;
+                height: parent.height - 8px;
+                border-radius: 5px;
+                clip: true;
+                background: Theme.box;
+                input := TextInput {
+                    x: 8px;
+                    width: parent.width - 16px;
+                    single-line: true;
+                    font-size: 12.5px;
+                    vertical-alignment: center;
+                    color: Theme.ink;
+                    accessible-label: "Own name";
+                    init => { self.focus(); }
+                    accepted => { typed(self.text); }
+                    key-pressed(e) => {
+                        if (e.text == Key.Escape) { closed(); return accept; }
+                        reject
+                    }
+                }
+            }
+            Rectangle {
+                x: parent.width - 29px;
+                width: 24px;
+                height: 24px;
+                border-radius: 12px;
+                background: cross.has-hover && !saved ? Theme.picked : transparent;
+                accessible-role: button;
+                accessible-label: saved ? "Saved" : "Close";
+                accessible-action-default => { closed(); }
+                Icon { text: saved ? "\u{E73E}" : "\u{E711}"; font-size: saved ? 12px : 9px; color: saved ? Theme.green : Theme.mute; }
+                cross := TouchArea { mouse-cursor: saved ? default : pointer; enabled: !saved; clicked => { closed(); } }
+            }
+        }
+        if open: Rectangle {
+            x: parent.width - self.width;
+            y: pill + 6px;
+            width: menu-width;
+            height: menu-height;
+            border-radius: 8px;
+            background: Theme.body;
+            border-width: 1px;
+            border-color: Theme.edge;
+            Flickable {
+                x: 4px;
+                y: 4px;
+                width: parent.width - 8px;
+                height: seen * entry;
+                content-height: places.length * entry;
+                for p[i] in places: Entry { y: i * entry; text: p; picked: i == place; clicked => { chosen(i); } }
+            }
+            Entry { x: 4px; y: 4px + seen * entry; width: parent.width - 8px; text: "Own name…"; clicked => { names(); } }
+            Rectangle { x: 8px; y: 8px + (seen + 1) * entry; width: parent.width - 16px; height: 1px; background: Theme.edge; }
+            Entry { x: 4px; y: 13px + (seen + 1) * entry; width: parent.width - 8px; text: "Don't ask again"; quiet: true; clicked => { never(); } }
+        }
+    }
+    // Known also while the name is not drawn.
+    name := Text { visible: false; text: now; font-size: 12.5px; font-weight: 600; }
+}

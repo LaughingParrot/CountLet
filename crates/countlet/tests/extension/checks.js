@@ -37,13 +37,18 @@ const ON = { running: true, sites: true, private: true, parts: [], quiet: [] };
 async function background(tabs, state) {
   const b = makeBrowser();
   b.tabs = tabs;
-  await page("<body>", ["pages.js", "background.js"], b);
+  await page("<body>", ["kit.js", "pages.js", "icon.js", "background.js"], b);
   if (state) b.port().onMessage.fire(state);
   await soon();
   return b;
 }
 
-const pages = (b) => b.port().said.filter((m) => m.is !== "ask");
+const pages = (b) => b.port().said.filter((m) => m.is && m.is !== "ask");
+
+const STATUS = {
+  version: "1.3.0", tracking: true, until: null, frozen: null, websites: true, private: true, pages: true,
+  categories: ["Miscellaneous", "Settings"], calls: [], in_call: false, chats: [{ name: "Claude", site: "claude.ai" }],
+};
 
 check("it asks before it says anything", async () => {
   const b = await background([tab(1, "https://a.example/secret?q=1")]);
@@ -60,7 +65,7 @@ check("only the site leaves the browser", async () => {
   b.chrome.tabs.onUpdated.fire(1, { url: "x" }, b.tabs[0]);
   await soon();
   same(pages(b).length, 1, "nothing twice");
-  for (const url of ["about:blank", "chrome://settings/x", "file:///C:/secret.txt", "view-source:https://a.example/", "", undefined]) {
+  for (const url of ["file:///C:/secret.txt", "view-source:https://a.example/", "", undefined]) {
     b.tabs[0].url = url;
     b.chrome.tabs.onUpdated.fire(1, { url: "x" }, b.tabs[0]);
     await soon();
@@ -69,7 +74,7 @@ check("only the site leaves the browser", async () => {
 });
 
 check("of a page of the browser only one word is said", async () => {
-  const b = await background([tab(1, "chrome://settings/passwords?q=secret#x")], { ...ON, asks: [], later: [], pages: [] });
+  const b = await background([tab(1, "chrome://settings/passwords?q=secret#x")], ON);
   same(pages(b), [{ is: "page", page: "settings", window: 1 }]);
   for (const [url, word] of [
     ["about:preferences#privacy", "preferences"],
@@ -91,35 +96,124 @@ check("of a page of the browser only one word is said", async () => {
   same(pages(b).pop(), { is: "nothing" });
 });
 
-check("the question about a page opens once and waits on the icon", async () => {
-  const known = { ...ON, private: false, asks: [], later: [], pages: ["New tab"] };
-  const b = await background([tab(1, "chrome://wallet/")], known);
-  b.port().onMessage.fire({ ...known, asks: ["wallet"] });
-  same([b.badge, b.opened], ["1", 0]);
-  await soon(9000);
-  same(b.opened, 0, "too early");
-  await soon(1100);
-  same([b.opened, pages(b).pop()], [1, { is: "answer", page: "wallet" }]);
-  b.port().onMessage.fire({ ...known, asks: ["wallet"], later: ["wallet"] });
-  await soon(11000);
-  same([b.opened, b.badge], [1, "1"]);
-  // One that is left sooner asks nothing by itself, and a browser that wants a click first does no harm.
-  b.port().onMessage.fire({ ...known, asks: ["wallet", "rewards"], later: ["wallet"] });
-  b.tabs[0].url = "chrome://rewards/";
+check("a page that stays in the background is forgotten when it shows something else", async () => {
+  const b = await background([tab(1, "chrome://settings/")], ON);
+  b.front = { id: 2, focused: true, incognito: false };
+  b.tabs[0].url = "chrome://settings/privacy";
   b.chrome.tabs.onUpdated.fire(1, { url: "x" }, b.tabs[0]);
-  await soon(5000);
+  await soon(5);
+  same(pages(b).filter((m) => m.is === "left"), []);
+  b.tabs[0].url = "https://b.example/";
+  b.chrome.tabs.onUpdated.fire(1, { url: "x" }, b.tabs[0]);
+  await soon(5);
+  same(pages(b).filter((m) => m.is === "left"), [{ is: "left", window: 1 }]);
+});
+
+check("each question gets its own answer", async () => {
+  const b = await background([tab(1, "https://a.example/")], ON);
+  const got = [];
+  const ask = (n, id = "me") => b.chrome.runtime.onMessage.fire({ do: { want: "day", n } }, { id }, (a) => got.push([n, a]));
+  same(ask(0, "somebody else"), [undefined]);
+  same([ask(1), ask(2), ask(3)], [[true], [true], [true]]);
+  const ids = b.port().said.filter((m) => m.do).map((m) => m.id);
+  b.port().onMessage.fire({ id: ids[1], answer: { done: {} } });
+  b.port().onMessage.fire({ id: ids[0], answer: { gone: {} } });
+  b.port().onMessage.fire({ id: 999, answer: { done: {} } });
+  same(got, [[2, { done: {} }], [1, { gone: {} }]]);
+  b.port().onDisconnect.fire();
+  same(got[2], [3, null], "CountLet has ended");
+  b.noHost = true;
+  ask(4);
+  same(got[3], [4, null]);
+});
+
+check("a question without an answer ends by itself", async () => {
+  const b = await background([], ON);
+  const got = [];
+  b.chrome.runtime.onMessage.fire({ do: { want: "day" } }, { id: "me" }, (a) => got.push(a));
+  await soon(5100);
+  same(got, [null]);
+});
+
+check("the window learns what is in front, in the words of CountLet", async () => {
+  const b = await background([tab(1, "https://www.claude.ai/chat/secret")], { ...ON, parts: ["a.example/images"] });
+  b.port().onMessage.fire({ status: { ...STATUS, calls: ["a.example"] } });
+  const view = async (url, incognito = false) => {
+    Object.assign(b.tabs[0], { url, incognito });
+    const got = [];
+    b.chrome.runtime.onMessage.fire("popup", { id: "me" }, (v) => got.push(v));
+    await soon(2);
+    same([got[0].connected, got[0].state.sites, got[0].status.version], [true, true, "1.3.0"]);
+    return got[0].front;
+  };
+  const chat = await view("https://www.claude.ai/chat/secret");
+  same([chat.kind, chat.key, chat.chat, chat.site, chat.call], ["site", "claude.ai", "Claude", "claude.ai", false]);
+  same((await view("http://claude.ai/")).chat, null, "nothing goes into a page that anybody could change");
+  for (const url of ["https://claude.ai.evil.example/", "https://a.example/?claude.ai", "https://notclaude.ai/"]) same((await view(url)).chat, null, url);
+  const part = await view("https://www.a.example/images/7?q=1");
+  same([part.key, part.part, part.call], ["a.example/images", true, true]);
+  same([(await view("chrome://password-manager/x")).key, (await view("chrome://password-manager/x")).title], ["page:password-manager", "Password manager"]);
+  same(await view("https://secret.example/", true), { kind: "private", key: "private:windows", title: "Private browsing" });
+  same((await view("file:///C:/secret.txt")).kind, "none");
+});
+
+check("the icon has a bubble only on the websites of AI chats", async () => {
+  const b = await background([tab(1, "https://claude.ai/"), tab(2, "https://a.example/", { active: false }), tab(3, "https://claude.ai/", { active: false, incognito: true })], ON);
+  b.port().onMessage.fire({ status: STATUS });
+  await soon(5);
+  same(b.icons, [[1, "icon-chat-16.png"]]);
   b.tabs[0].url = "https://a.example/";
   b.chrome.tabs.onUpdated.fire(1, { url: "x" }, b.tabs[0]);
-  await soon(11000);
-  same([b.opened, b.badge], [1, "2"]);
-  b.tabs[0].url = "chrome://rewards/";
-  b.chrome.tabs.onUpdated.fire(1, { url: "x" }, b.tabs[0]);
-  await soon(11000);
-  same([b.opened, pages(b).pop()], [2, { is: "answer", page: "rewards" }]);
-  b.chrome.runtime.onMessage.fire({ answer: { page: "wallet", category: "Money" } }, { id: "me" }, () => {});
-  same(pages(b).pop(), { is: "answer", page: "wallet", category: "Money" });
-  b.port().onDisconnect.fire();
-  same(b.badge, "");
+  await soon(5);
+  same(b.icons.slice(1), [[1, "icon-16.png"]]);
+  b.tabs[0].url = "https://claude.ai/";
+  b.icons.length = 0;
+  await b.chrome.storage.local.set({ chatIcon: false });
+  await soon(5);
+  same(b.icons, [], "turned off");
+});
+
+check("the minutes left are asked for only if the user wants to see them", async () => {
+  const b = await background([tab(1, "https://a.example/")], ON);
+  const asked = () => b.port().said.filter((m) => m.do);
+  b.port().onMessage.fire({ status: STATUS });
+  await soon(5);
+  same([asked().length, b.badge], [0, ""]);
+  await b.chrome.storage.local.set({ minutes: true });
+  await soon(5);
+  const answer = async (limit) => {
+    const q = asked().pop();
+    b.port().onMessage.fire({ id: q.id, answer: { here: { name: "a.example", limit } } });
+    await soon(5);
+    return b.badge;
+  };
+  same(asked().pop().do, { want: "here", name: "a.example" });
+  same(await answer({ spent: 60000, at: 600000, of: null, free: false }), "9");
+  for (const limit of [null, { spent: 0, at: 3600000, free: false }, { spent: 7, at: 7, free: false }, { spent: 60000, at: 600000, free: true }]) {
+    await b.chrome.storage.local.set({ minutes: true });
+    await soon(5);
+    same(await answer(limit), "", JSON.stringify(limit));
+  }
+  const before = asked().length;
+  b.port().onMessage.fire({ status: { ...STATUS, tracking: false } });
+  await soon(5);
+  same(asked().length, before, "nothing is asked while tracking is off");
+});
+
+check("an update waits if the user wants to be asked", async () => {
+  const b = await background([], ON);
+  await b.chrome.storage.local.set({ updates: "ask" });
+  b.chrome.runtime.onUpdateAvailable.fire({ version: "9" });
+  await soon(2);
+  same([b.reloaded, b.kept.ready], [undefined, "9"]);
+  await b.chrome.storage.local.set({ updates: "auto" });
+  b.chrome.runtime.onUpdateAvailable.fire({ version: "9" });
+  await soon(2);
+  same(b.reloaded, true);
+  b.chrome.runtime.onInstalled.fire({ reason: "update" });
+  same(b.opened, []);
+  b.chrome.runtime.onInstalled.fire({ reason: "install" });
+  same(b.opened, ["options.html#welcome"]);
 });
 
 check("whether private windows are allowed is said when CountLet wants to know", async () => {
@@ -189,6 +283,7 @@ check("only covered websites are muted, and the sound comes back", async () => {
     tab(3, "https://a.example/", { audible: true, active: false, mutedInfo: { muted: true, extensionId: null } }),
     tab(4, "https://a.example/", { audible: true, active: false, incognito: true }),
     tab(5, "https://a.example/", { audible: false, active: false }),
+    tab(6, "https://a.example/", { audible: true, active: false, incognito: true }),
   ], ON);
   b.port().onMessage.fire({ ...ON, quiet: ["a.example"] });
   await soon();
@@ -213,7 +308,7 @@ check("a call website is said without its name, also in the background", async (
   await soon();
   same(said(), [], "an earlier CountLet does not ask for it");
   b.tabs[1].audible = false;
-  b.port().onMessage.fire({ ...ON, calls: ["talk.example"] });
+  b.port().onMessage.fire({ status: { ...STATUS, calls: ["talk.example"] } });
   await soon();
   same(said(), [], "another website, and a private window");
   const turn = async (on) => {
@@ -230,6 +325,17 @@ check("a call website is said without its name, also in the background", async (
   b.chrome.tabs.onRemoved.fire(2);
   await soon();
   same(said().pop(), { is: "call", on: false }, "the tab was closed");
+});
+
+check("private windows and pages of the browser are muted under their own names", async () => {
+  const b = await background([
+    tab(1, "https://a.example/", { audible: true, active: false, incognito: true }),
+    tab(2, "https://a.example/", { audible: true, active: false }),
+    tab(3, "chrome://newtab/", { audible: true, active: false }),
+  ], ON);
+  b.port().onMessage.fire({ ...ON, quiet: ["private:windows", "page:newtab"] });
+  await soon();
+  same(b.muted, [[1, true], [3, true]]);
 });
 
 check("nothing stays muted when nothing is covered any more", async () => {
@@ -263,7 +369,7 @@ check("the usage goes to those who asked, in their order", async () => {
 
 check("anything strange from the other side changes nothing", async () => {
   const b = await background([tab(1, "https://a.example/")], ON);
-  for (const odd of [null, 7, "x", { parts: 7, quiet: "a.example" }, { parts: [null, {}], sites: "yes" }, { usage: {} }]) {
+  for (const odd of [null, 7, "x", { parts: 7, quiet: "a.example" }, { parts: [null, {}], sites: "yes" }, { usage: {} }, { status: 7 }, { status: { chats: "x", calls: 7 } }, { answer: {} }]) {
     b.port().onMessage.fire(odd);
     await soon();
   }
@@ -273,27 +379,154 @@ check("anything strange from the other side changes nothing", async () => {
 
 // ---- The small window ----
 
-async function popup(url, change = () => {}) {
+const tile = (text, more) => ({ on: text !== "Off" && text !== "None", usable: true, text, name: `x: ${text.toLowerCase()}`, ...more });
+const SITE = { kind: "site", key: "a.example", title: "a.example", part: false, call: false, tab: 9, chat: null, site: null };
+const HERE = {
+  name: "a.example", title: "a.example", ms: 4800000, visits: 5, limit: null, tracking: tile("On"), alerts: tile("On"),
+  time_limit: tile("None"), call: tile("Off"), counts_as: null, note: null,
+};
+const PAGE = { ...HERE, name: "page:wallet", title: "Wallet page", call: null, counts_as: "Miscellaneous" };
+const PRIVATE = { ...HERE, name: "private:windows", title: "Private browsing", call: null };
+const VIEW = { connected: true, state: { running: true, sites: true, private: true }, status: STATUS, front: SITE };
+const DAY = { ms: 9000000, sites: [["a.example", 4800000], ["b.example", 2100000]] };
+const styled = (html) => html.replace(/<link rel="stylesheet" href="([^"]+)">/g, (_, name) => `<style>${files[name]}</style>`);
+
+async function popup(view = {}, change = () => {}) {
   const b = makeBrowser();
-  b.tabs = [tab(9, url)];
+  b.view = { ...VIEW, ...view };
+  b.here = HERE;
+  b.answer = (what) => (what.want === "day" ? { day: DAY } : what.name ? { here: b.here } : { done: {} });
   change(b);
-  const w = await page(files["popup.html"], ["popup.js", "question.js", "chat.js"], b);
-  await soon();
-  return { b, at: (id) => w.document.getElementById(id), w };
+  const w = await page(styled(files["popup.html"]), ["kit.js", "symbols.js", "here.js", "day.js", "chat.js", "popup.js"], b);
+  let closed = false;
+  w.close = () => (closed = true);
+  await soon(5);
+  const all = (what) => [...w.document.querySelectorAll(what)];
+  const press = async (text) => {
+    const found = all("button").find((e) => e.textContent.includes(text) || e.title === text);
+    if (!found) throw new Error(`no button "${text}"`);
+    found.click();
+    await soon(5);
+  };
+  return { b, w, all, press, text: () => w.document.getElementById("main").innerText, at: (id) => w.document.getElementById(id), isClosed: () => closed };
 }
 
-const CHAT = "https://claude.ai/chat/1";
+check("the window shows the time and the buttons of what is in front", async () => {
+  const p = await popup();
+  same(p.b.asked, [{ want: "here", name: "a.example" }]);
+  same(p.all(".tile b").map((e) => e.textContent), ["Tracking", "Alerts", "Time limit", "Call site"]);
+  same(p.all(".tile small").map((e) => e.textContent), ["On", "On", "None", "Off"]);
+  same([p.all(".ring b")[0].textContent, p.all(".ring small")[0].textContent, p.all(".part").length], ["1 h 20 min", "today", 0]);
+  same(p.text().includes("5 visits") && p.text().includes("Only the website's name is shared"), true);
+  await p.press("Alerts");
+  same(p.b.asked.slice(1), [{ want: "press", name: "a.example", what: "alerts" }]);
+});
 
-check("adding is offered only on the websites of AI chats", async () => {
-  for (const [url, name] of [[CHAT, "Claude"], ["https://chatgpt.com/", "ChatGPT"], ["https://gemini.google.com/app", "Gemini"]]) {
-    const p = await popup(url);
-    same([p.at("chat").hidden, p.at("to").textContent], [false, `Add usage to ${name}`]);
-  }
-  const others = ["http://claude.ai/", "https://claude.ai.evil.example/", "https://a.example/?claude.ai", "https://notclaude.ai/", "about:blank", undefined, "https://constructor/"];
-  for (const url of others) {
-    const p = await popup(url);
-    same([p.at("chat").hidden, p.b.sent], [true, ["popup"]], url);
-  }
+check("a limit fills the ring, and its end has two buttons", async () => {
+  const p = await popup({}, (b) => (b.here = { ...HERE, limit: { spent: 5400000, at: 5400000, of: null, free: false }, time_limit: tile("1 h 30 min") }));
+  same([p.all(".ring.over").length, p.all(".ring small")[0].textContent], [1, "limit reached"]);
+  p.b.here = { ...HERE, limit: { spent: 5400000, at: 6300000, of: "b.example", free: false } };
+  await p.press("15 more minutes");
+  same(p.b.asked.filter((a) => a.want === "more"), [{ want: "more", name: "a.example" }]);
+  same([p.all(".ring.over").length, p.all(".ring small")[0].textContent, p.text().includes("Limit for b.example")], [0, "of 1 h 45 min", true]);
+});
+
+check("a page of the browser says where it counts", async () => {
+  const front = { kind: "page", key: "page:wallet", title: "Wallet", word: "wallet" };
+  const p = await popup({ front }, (b) => (b.here = PAGE));
+  same([p.all("h1")[0].textContent, p.all(".tile").length], ["Wallet", 4]);
+  same(p.text().includes('Only the word "wallet" is shared'), true);
+  const list = p.all("select")[0];
+  const choose = async (value) => {
+    const list = p.all("select")[0];
+    list.value = value;
+    list.dispatchEvent(new p.w.Event("change"));
+    await soon(5);
+  };
+  same([...list.options].map((o) => o.textContent), ["Miscellaneous", "Settings", "Own name…"]);
+  await choose("Settings");
+  same(p.b.asked.filter((a) => a.want === "counts"), [{ want: "counts", name: "page:wallet", category: "Settings" }]);
+  await choose(list.options[2].value);
+  p.all(".own input")[0].value = " <b>My  money ";
+  p.b.chrome.runtime.onMessage.fire({ view: { ...VIEW, front, status: { ...STATUS, in_call: true } } });
+  await soon(5);
+  same(p.all(".own input")[0].value, " <b>My  money ", "it stays while the user types");
+  await p.press("Save");
+  same(p.b.asked.filter((a) => a.want === "counts").pop().category, "<b>My money");
+  same(p.all(".own").length, 0);
+});
+
+check("private windows have one time together", async () => {
+  const front = { kind: "private", key: "private:windows", title: "Private browsing" };
+  const p = await popup({ front }, (b) => (b.here = PRIVATE));
+  same([p.all(".tile").length, p.text().includes("All private windows together"), p.text().includes('Only "private window" is shared')], [3, true, true]);
+  const off = await popup({ front, status: { ...STATUS, private: false } });
+  same(off.b.asked, [], "CountLet does not hear of it");
+  await off.press("Tracking");
+  same(off.b.asked, [{ want: "private", on: true }]);
+});
+
+check("while tracking is off nothing leaves the browser", async () => {
+  const p = await popup({ status: { ...STATUS, tracking: false, until: "until 7:45 PM" }, front: { ...SITE, call: true } });
+  same(p.b.asked, []);
+  same([p.text().includes("Tracking off until 7:45 PM"), p.text().includes("Nothing is shared now"), p.all(".ring b")[0].textContent], [true, true, "–"]);
+  same(p.all(".tile").map((e) => e.disabled), [true, true, true, false]);
+  await p.press("Turn on");
+  same(p.b.asked, [{ want: "track" }]);
+});
+
+check("the window says what is missing", async () => {
+  const said = async (view) => {
+    const p = await popup(view);
+    return [p.all(".message h1")[0]?.textContent, p.all(".message button")[0]?.textContent, p.b.asked.length];
+  };
+  same(await said({ connected: false }), ["Not connected to CountLet", undefined, 0]);
+  same(await said({ state: { running: false }, status: null }), ["CountLet is closed", "Open CountLet", 0]);
+  same(await said({ status: null }), ["CountLet is older than this extension", "Open CountLet", 0]);
+  same(await said({ status: { ...STATUS, frozen: "until 7:45 PM" } }), ["CountLet is frozen", "Resume", 0]);
+  same(await said({ status: { ...STATUS, websites: false } }), ["One step left", "Turn on Websites", 0]);
+  same(await said({ front: { kind: "none", key: null, title: "" } }), ["Nothing to count by name", undefined, 0]);
+  const p = await popup({ status: { ...STATUS, frozen: "until 7:45 PM" } });
+  await p.press("Resume");
+  same(p.b.asked, [{ want: "resume" }]);
+});
+
+check("my day, what is shared, and a window that is about something else", async () => {
+  const p = await popup();
+  await p.press("Show my day");
+  same([p.text().includes("2 h 30 min on websites today"), p.all(".bars li").length], [true, 2]);
+  await p.press("This page");
+  await p.press("Only the website's name");
+  same(p.all(".shared .no").length, 4);
+  same((await popup({}, (b) => (b.kept = { opens: "day" }))).all(".bars li").length, 2);
+  p.b.chrome.runtime.onMessage.fire({ view: VIEW });
+  await soon(5);
+  same(p.isClosed(), false);
+  p.b.chrome.runtime.onMessage.fire({ view: { ...VIEW, front: { ...SITE, key: "b.example" } } });
+  await soon(5);
+  same(p.isClosed(), true);
+});
+
+check("a call is said", async () => {
+  same((await popup({ status: { ...STATUS, in_call: true } })).text().includes("Nothing will cover or mute it"), true);
+});
+
+// ---- Usage for a chat ----
+
+const CHAT = { front: { ...SITE, key: "claude.ai", title: "claude.ai", chat: "Claude", site: "claude.ai" } };
+const chat = (change = () => {}) =>
+  popup(CHAT, (b) => {
+    b.kept = { hinted: ["claude.ai"] };
+    change(b);
+  });
+
+check("the first time an AI chat explains it, and only then", async () => {
+  const p = await popup(CHAT);
+  same([p.all(".steps li").length, p.b.kept.hinted], [4, ["claude.ai"]]);
+  await p.press("Try it now");
+  same(p.at("to").textContent, "Ask Claude about your day");
+  same((await chat()).all(".steps li").length, 0);
+  same((await popup()).at("chat"), null);
 });
 
 const choose = async (p, value) => {
@@ -308,7 +541,7 @@ const day = (ago) => {
 };
 
 check("the days are the user's own", async () => {
-  const p = await popup(CHAT);
+  const p = await chat();
   await choose(p, "week");
   same(p.at("day").hidden, true);
   await choose(p, "day");
@@ -321,13 +554,15 @@ check("the days are the user's own", async () => {
   p.at("day").value = "";
   p.at("day").dispatchEvent(new p.w.Event("change", { bubbles: true }));
   await soon();
-  same([p.at("add").disabled, p.at("preview").hidden, p.at("note").textContent], [true, true, "Choose a day"]);
+  same([p.at("add").disabled, p.at("exact").hidden, p.at("note").textContent], [true, true, "Choose a day"]);
 });
 
 check("the text is shown as text, then goes into the box", async () => {
   const text = "<b>1 h</b>\n<img src=x onerror=alert(1)>";
-  const p = await popup(CHAT, (b) => (b.usage = { text }));
-  same([p.at("preview").textContent, p.at("preview").children.length, p.at("add").disabled], [text, 0, false]);
+  const p = await chat((b) => (b.usage = { text, bars: [["<i>a", 60000]] }));
+  same([p.at("preview").hidden, p.all(".bars li span")[0].textContent], [true, "<i>a"]);
+  p.at("exact").click();
+  same([p.at("preview").hidden, p.at("preview").textContent, p.at("preview").children.length, p.at("add").disabled], [false, text, 0, false]);
   p.at("add").click();
   await soon();
   same(p.b.scripts, [{ target: { tabId: 9 }, files: ["insert.js"] }]);
@@ -336,14 +571,14 @@ check("the text is shown as text, then goes into the box", async () => {
 });
 
 check("it says why nothing can be added", async () => {
-  const off = await popup(CHAT, (b) => (b.usage = { off: true }));
+  const off = await chat((b) => (b.usage = { off: true }));
   same([off.at("add").disabled, off.at("copy").disabled, off.at("note").textContent.includes("turn on AI access")], [true, true, true]);
   for (const usage of [{ failed: true }, null, { text: 7 }, {}]) {
-    const p = await popup(CHAT, (b) => (b.usage = usage));
+    const p = await chat((b) => (b.usage = usage));
     same([p.at("add").disabled, p.at("note").textContent.startsWith("CountLet couldn't")], [true, true]);
   }
   for (const change of [(b) => (b.box = { done: false }), (b) => (b.box = undefined), (b) => (b.closed = true)]) {
-    const p = await popup(CHAT, change);
+    const p = await chat(change);
     p.at("add").click();
     await soon();
     same(p.at("note").textContent, "The message box wasn't found. Copy the text instead.");
@@ -352,7 +587,7 @@ check("it says why nothing can be added", async () => {
 
 check("a late answer for other days is not shown", async () => {
   const answers = [];
-  const p = await popup(CHAT, (b) => (b.usage = () => new Promise((done) => answers.push(done))));
+  const p = await chat((b) => (b.usage = () => new Promise((done) => answers.push(done))));
   await choose(p, "week");
   answers[1]({ text: "week" });
   await soon();
@@ -362,7 +597,7 @@ check("a late answer for other days is not shown", async () => {
 });
 
 check("Firefox adds in its own way", async () => {
-  const p = await popup(CHAT, (b) => {
+  const p = await chat((b) => {
     delete b.chrome.scripting;
     b.chrome.tabs.executeScript = async (...given) => b.scripts.push(given);
   });
@@ -371,41 +606,46 @@ check("Firefox adds in its own way", async () => {
   same(p.b.scripts, [[9, { file: "insert.js" }]]);
 });
 
-check("the window tells what is sent", async () => {
-  const p = await popup("https://a.example/");
-  const told = async (m) => {
-    p.b.chrome.runtime.onMessage.fire({ connected: true, running: true, sites: false, private: false, ...m });
-    return [p.at("state").textContent, p.at("sends").textContent];
-  };
-  same(await told({ connected: false }), ["Not connected. In CountLet, turn on Websites under Usage tracking.", "Nothing"]);
-  same(await told({ running: false }), ["CountLet isn't open", "Nothing"]);
-  same(await told({}), ["Connected. Website tracking is off in CountLet", "Nothing"]);
-  same(await told({ sites: true }), ["Connected to CountLet", "The website, such as example.com. Of a page of the browser itself, one word"]);
-  same((await told({ sites: true, parts: true, private: true }))[1],
-    "The website, such as example.com, and the parts of websites that you named. Of a page of the browser itself, one word. Whether a private window is in use");
+// ---- The settings page ----
+
+async function options(change = () => {}) {
+  const b = makeBrowser();
+  b.view = VIEW;
+  change(b);
+  const w = await page(styled(files["options.html"]), ["kit.js", "symbols.js", "here.js", "options.js"], b);
+  await soon(10);
+  return { b, w, text: () => w.document.getElementById("main").innerText, named: (name) => w.document.querySelector(`[aria-label="${name}"]`), all: (what) => [...w.document.querySelectorAll(what)] };
+}
+
+check("the settings page keeps its own settings in the browser", async () => {
+  const p = await options();
+  same(p.all(".card").length, 8);
+  same([p.text().includes("Connected to CountLet 1.3.0"), p.text().includes("Comes with CountLet")], [true, true]);
+  p.w.document.querySelector("input[value=dark]").click();
+  p.named("Minutes left on the icon").click();
+  await soon(5);
+  same([p.b.kept.theme, p.b.kept.minutes, p.w.document.documentElement.dataset.theme], ["dark", true, "dark"]);
+  p.named("Ask about new pages").click();
+  await soon(5);
+  same(p.b.asked, [{ want: "pages", on: false }], "this one belongs to CountLet");
+  p.named("Change private windows").click();
+  same(p.b.opened, ["chrome://extensions/?id=me"]);
 });
 
-check("the small window asks about one page after the other", async () => {
-  const p = await popup("https://a.example/");
-  const tell = (m) => p.b.chrome.runtime.onMessage.fire({ connected: true, running: true, sites: true, ...m });
-  const answers = () => p.b.sent.filter((m) => m.answer).map((m) => m.answer);
-  tell({});
-  same(p.at("ask").hidden, true, "an extension of before says nothing about it");
-  tell({ asks: ["wallet", "rewards"], pages: ["New tab", "new"], page: "rewards" });
-  same([p.at("ask").hidden, p.at("word").textContent], [false, "rewards"], "the one in front comes first");
-  same([...p.at("place").options].map((o) => o.textContent), ["Miscellaneous", "New tab", "new", "New category…"]);
-  same([p.at("name").hidden, p.at("save").disabled], [true, false]);
-  p.at("place").value = "new";
-  p.at("place").dispatchEvent(new p.w.Event("change"));
-  same([p.at("name").hidden, p.at("save").disabled], [false, true]);
-  p.at("name").value = " <b>Money ";
-  p.at("name").dispatchEvent(new p.w.Event("input"));
-  tell({ asks: ["wallet", "rewards"], pages: ["New tab", "new"], page: "wallet" });
-  same([p.at("word").textContent, p.at("name").value], ["rewards", " <b>Money "], "it stays while the user types");
-  p.at("save").click();
-  same([answers(), p.at("word").textContent], [[{ page: "rewards", category: "<b>Money" }], "wallet"]);
-  p.at("later").click();
-  same([answers()[1], p.at("ask").hidden], [{ page: "wallet" }, true]);
+check("updates of the version from a store", async () => {
+  const p = await options((b) => (b.fromStore = true));
+  p.all("button").find((e) => e.textContent === "Check now").click();
+  await soon(5);
+  same([p.text().includes("Up to date"), p.b.kept.checked > 0], [true, true]);
+  await p.b.chrome.storage.local.set({ ready: "9.9" });
+  await soon(5);
+  p.all("button").find((e) => e.textContent === "Use it now").click();
+  same([p.text().includes("Version 9.9 is ready"), p.b.reloaded], [true, true]);
+});
+
+check("the settings page without CountLet", async () => {
+  const p = await options((b) => (b.view = { connected: false, state: {}, status: null, front: { kind: "none" } }));
+  same([p.text().includes("Not connected"), p.named("Ask about new pages").disabled], [true, true]);
 });
 
 // ---- In the page of the chat ----

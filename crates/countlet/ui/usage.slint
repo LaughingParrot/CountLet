@@ -11,7 +11,7 @@ export component UsageTracking inherits Page {
     callback allow-private();
     callback choose-pages();
     callback view-data();
-    out property <length> needed: 816px;
+    out property <length> needed: 879px;
     property <bool> on: Live.usage-on;
     title: "Usage tracking";
     detail: "See how long you use each app. Your data stays on this computer.";
@@ -68,13 +68,21 @@ export component UsageTracking inherits Page {
         detail: !on || !Live.save-private ? "Time only, never what is in them. Requires the extension" : Live.private-text;
         kept: on && Live.save-private ? 116px : 50px;
         enabled: on;
-        last: true;
         if on && Live.save-private: TextButton { x: parent.width - self.width - 48px; y: 15px; text: "Set up"; clicked => { allow-private(); } }
         Toggle { x: parent.width - self.width; on: Live.save-private; enabled: on; switched(on) => { Live.set-save-private(on); } }
     }
-    Heading { y: 525px; text: "YOUR DATA"; }
     Row {
-        y: 542px;
+        y: 513px;
+        name: "Time limit";
+        detail: Live.care-on ? "For all private windows together" : "Needs Health reminders";
+        sub: true;
+        enabled: on && Live.save-private && Live.care-on;
+        last: true;
+        DropDown { x: parent.width - self.width; width: 128px; choices: Live.private-limits; current: Live.private-limit; enabled: on && Live.save-private && Live.care-on; chosen(i) => { Live.choose-private-limit(i); } }
+    }
+    Heading { y: 588px; text: "YOUR DATA"; }
+    Row {
+        y: 605px;
         name: "Excluded apps";
         detail: Live.excepted-text;
         kept: 96px;
@@ -82,7 +90,7 @@ export component UsageTracking inherits Page {
         TextButton { x: parent.width - self.width; y: 15px; text: "Edit rules"; enabled: on; clicked => { choose-apps(); } }
     }
     Row {
-        y: 605px;
+        y: 668px;
         name: "Excluded websites";
         detail: Live.excepted-sites-text;
         kept: 96px;
@@ -90,7 +98,7 @@ export component UsageTracking inherits Page {
         TextButton { x: parent.width - self.width; y: 15px; text: "Edit rules"; enabled: on && Live.save-sites; clicked => { choose-sites(); } }
     }
     Row {
-        y: 668px;
+        y: 731px;
         name: "Keep data for";
         detail: "Older data is deleted automatically";
         enabled: on;
@@ -98,7 +106,7 @@ export component UsageTracking inherits Page {
         DropDown { x: parent.width - self.width; width: 112px; choices: ["Days", "Months", "Years", "Forever"]; current: Live.keep-unit; enabled: on; chosen(i) => { Live.set-keep(Live.keep-count, i); } }
     }
     Row {
-        y: 731px;
+        y: 794px;
         name: "Your data";
         detail: "Not encrypted. Other apps could read it";
         kept: 320px;

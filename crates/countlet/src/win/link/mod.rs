@@ -3,7 +3,7 @@
 //! chat when the user asks for it there.
 
 use super::program;
-use countlet_core::browser::{Message, Wishes, LONGEST_MESSAGE};
+use countlet_core::{browser::{Message, Wishes, LONGEST_MESSAGE}, extension::{Reply, Status}};
 use std::ffi::c_void;
 use windows::{
     core::{w, PCWSTR},
@@ -15,11 +15,15 @@ use windows::{
     },
 };
 
+use talk::{REPLY, STATUS};
+
 mod install;
 mod relay;
+mod talk;
 
 pub use install::{refresh_extension, register, write_extension};
 pub use relay::relay;
+pub use talk::{give_status, heard, reply, tell_status, Word};
 
 /// The window of the usage thread.
 pub const TRACKER: PCWSTR = if cfg!(test) { w!("CountLetUsageTest") } else { w!("CountLetUsage") };
@@ -60,8 +64,22 @@ fn copied<'a>(l: LPARAM, longest: usize) -> Option<(usize, &'a [u8])> {
     (size <= longest).then(|| (data.dwData, unsafe { std::slice::from_raw_parts(data.lpData as *const u8, size) }))
 }
 
-fn read_wishes(l: LPARAM) -> Option<Wishes> {
-    copied(l, LONGEST_WISHES).filter(|(kind, _)| *kind == WISHES).and_then(|(_, bytes)| Wishes::parse(bytes))
+/// What CountLet has sent to a relay.
+#[derive(Debug, PartialEq, Eq)]
+enum FromCountLet {
+    Wishes(Wishes),
+    Status(Status),
+    Reply(Reply),
+}
+
+fn read_answer(l: LPARAM) -> Option<FromCountLet> {
+    let (kind, bytes) = copied(l, LONGEST_WISHES)?;
+    match kind {
+        WISHES => Wishes::parse(bytes).map(FromCountLet::Wishes),
+        STATUS => serde_json::from_slice(bytes).ok().map(FromCountLet::Status),
+        REPLY => serde_json::from_slice(bytes).ok().map(FromCountLet::Reply),
+        _ => None,
+    }
 }
 
 /// Reads what another process sent with `WM_COPYDATA`. Any program could send it, so nothing is trusted.
@@ -104,8 +122,11 @@ fn post(relay: isize, message: u32) {
 
 /// Tells one browser what it has to know. False if it did not hear it.
 pub fn wish(relay: isize, wishes: &Wishes) -> bool {
-    let text = serde_json::to_vec(wishes).unwrap_or_default();
-    let copy = COPYDATASTRUCT { dwData: WISHES, cbData: text.len() as u32, lpData: text.as_ptr() as *mut c_void };
+    send(relay, WISHES, &serde_json::to_vec(wishes).unwrap_or_default())
+}
+
+fn send(relay: isize, kind: usize, text: &[u8]) -> bool {
+    let copy = COPYDATASTRUCT { dwData: kind, cbData: text.len() as u32, lpData: text.as_ptr() as *mut c_void };
     let (relay, mut heard) = (HWND(relay as *mut c_void), 0usize);
     let copy = LPARAM(&raw const copy as isize);
     unsafe { SendMessageTimeoutW(relay, WM_COPYDATA, WPARAM(0), copy, SMTO_ABORTIFHUNG, RELAY_MS, Some(&mut heard)) };
@@ -140,6 +161,10 @@ mod tests {
         assert_eq!(plain_name(&"ü".repeat(300)), None);
     }
 
+    fn text_of_nothing() -> &'static [u8] {
+        br#"{"id":1,"do":{"want":"everything"}}"#
+    }
+
     #[test]
     fn nothing_from_other_programs_is_trusted() {
         let given = |kind, bytes: &[u8]| {
@@ -154,14 +179,27 @@ mod tests {
             assert_eq!(given(PAGE, bad), None);
         }
         assert_eq!(given(1, b"chrome.exe\n{\"is\":\"ask\"}"), None);
+        let to_main = |kind, bytes: &[u8]| {
+            let data = COPYDATASTRUCT { dwData: kind, cbData: bytes.len() as u32, lpData: bytes.as_ptr() as *mut c_void };
+            heard(WPARAM(7), LPARAM(&raw const data as isize)).map(|(_, w)| w)
+        };
+        assert_eq!(to_main(PAGE, br#"{"is":"call","on":true}"#), Some(Word::Call(true)));
+        assert_eq!(to_main(PAGE, br#"{"is":"site","site":"a.org"}"#), None, "that is for the usage thread");
+        assert_eq!([to_main(talk::HELLO, b""), to_main(GONE, b"")], [Some(Word::Hello), Some(Word::Gone)]);
+        assert!(to_main(talk::ASKED, br#"{"id":1,"do":{"want":"day"}}"#).is_some() && to_main(talk::ASKED, text_of_nothing()).is_none());
         let wished = |kind, bytes: &[u8]| {
             let data = COPYDATASTRUCT { dwData: kind, cbData: bytes.len() as u32, lpData: bytes.as_ptr() as *mut c_void };
-            read_wishes(LPARAM(&raw const data as isize))
+            read_answer(LPARAM(&raw const data as isize))
         };
         let text = br#"{"parts":["a.org/b"],"quiet":[]}"#;
-        assert_eq!(wished(WISHES, text).map(|w| w.parts), Some(vec!["a.org/b".to_owned()]));
+        let parts = vec!["a.org/b".to_owned()];
+        assert_eq!(wished(WISHES, text), Some(FromCountLet::Wishes(Wishes { parts, ..Default::default() })));
+        let status = serde_json::to_vec(&Status::default()).unwrap();
+        assert_eq!(wished(STATUS, &status), Some(FromCountLet::Status(Status::default())));
+        assert_eq!([wished(STATUS, text), wished(REPLY, text)], [None, None]);
         assert_eq!([wished(PAGE, text), wished(WISHES, b""), wished(WISHES, &vec![b' '; LONGEST_WISHES + 1])], [None, None, None]);
-        assert_eq!(read_wishes(LPARAM(0)), None);
+        assert_eq!(read_answer(LPARAM(0)), None);
+        assert_eq!(heard(WPARAM(0), LPARAM(0)), None);
         assert_eq!(read(WPARAM(0), LPARAM(0)), None);
     }
 }

@@ -3,6 +3,8 @@
 use crate::{
     vitals::Vitals,
     diag,
+    extension::ExtensionTalk,
+    page_question::PageQuestion,
     announcer::Announcer,
     browsers::BrowserWatch,
     glance::TrayTip,
@@ -11,7 +13,7 @@ use crate::{
         around::AroundPage,
         addresses::AddressesPage, alerts::AlertsPage, browser::BrowserPage, care::CarePage, clicks::ClicksPage, clip::Clip, data::DataPage, dialogs::Dialogs,
         failures::Failures, focus::FocusPage, freeze::FreezePage, help::HelpPage,
-        looks::LooksPage, calls::CallsPage, picking::Picking, places::PlacesPage, questions::Questions, quiet::QuietPage, rings::RingsPage, rules::RulesPage,
+        looks::LooksPage, calls::CallsPage, chats::ChatsPage, picking::Picking, places::PlacesPage, questions::Questions, quiet::QuietPage, rings::RingsPage, rules::RulesPage,
         shortcuts::ShortcutsPage, sleep::SleepPage, timer::TimerPage, updates::UpdatesPage, usage::UsagePage, Page,
     },
     parts::{
@@ -61,6 +63,8 @@ pub struct App {
     rest: Rc<Rest>,
     gray: Rc<GrayScreen>,
     browsers: Rc<BrowserWatch>,
+    extension: Rc<ExtensionTalk>,
+    page_question: Rc<PageQuestion>,
     updates: Rc<Updates>,
     vitals: Rc<Vitals>,
     dialogs: Rc<Dialogs>,
@@ -103,6 +107,8 @@ impl App {
         let reminders =
             Reminders::new(stage.clone(), announcer.clone(), tracking.clone(), rest.clone(), gray.clone());
         let browsers = BrowserWatch::new(saved.clone(), tracking.clone(), announcer.clone(), views.clone());
+        let extension = ExtensionTalk::new(saved.clone(), tracking.clone());
+        let page_question = PageQuestion::new(saved.clone(), tracking.clone());
         let updates = Updates::new(stage.clone(), announcer.clone(), rest.clone(), views.clone(), &beside);
         let vitals = Vitals::new(saved.clone());
 
@@ -136,6 +142,7 @@ impl App {
             alerts_page.clone(),
             QuietPage::new(saved.clone(), tracking.clone()),
             CallsPage::new(saved.clone(), tracking.clone()),
+            ChatsPage::new(saved.clone(), tracking.clone()),
             FreezePage::new(saved.clone(), tracking.clone()),
             focus.clone(),
             shortcuts_page.clone(),
@@ -203,6 +210,8 @@ impl App {
             rest,
             gray,
             browsers,
+            extension,
+            page_question,
             updates,
             vitals,
             dialogs,
@@ -232,6 +241,7 @@ impl App {
             a.reminders.follow_settings();
             a.gray.sync();
             a.vitals.follow();
+            a.extension.follow();
             a.views.fill();
         }));
         self.gray.turned.connect(self.me.link(|a, ()| a.views.fill()));
@@ -281,6 +291,7 @@ impl App {
         call::start(|on| hub::tell(News::Call(on)));
         self.updates.start();
         self.vitals.start();
+        self.extension.follow();
         Ok(())
     }
 
@@ -351,6 +362,7 @@ impl App {
             News::Release(r) => self.updates.take_release(r),
             News::Installer(file) => self.updates.take_installer(file),
             News::Call(on) => self.call_changed(on),
+            News::Extension(relay, word) => self.extension.heard(relay, word),
             News::LeaveBreak => self.rest.skip(),
             News::OwnSound(result) => self.alerts_page.take_own(result),
             News::AppChosen(chosen) => self.picking.take_app(chosen),
@@ -390,6 +402,7 @@ impl App {
             self.sounds.end_ringing();
         }
         self.tracking.in_call(on);
+        self.extension.follow();
         self.views.fill();
     }
 
@@ -407,7 +420,7 @@ impl App {
     }
 
     fn usage_told(&self, r: &Report) {
-        if self.reminders.take(r) {
+        if self.reminders.take(r) || self.extension.take(r) || self.page_question.take(r) {
             return;
         }
         if matches!(r, Report::Glance { .. }) {
@@ -464,7 +477,7 @@ mod tests {
         &["parts"],
         &["timing.rs"],
         &["widget", "announcer.rs"],
-        &["tracking.rs", "glance.rs", "reminders.rs", "rest.rs", "gray.rs", "browsers.rs", "updates.rs", "vitals.rs"],
+        &["tracking.rs", "glance.rs", "reminders.rs", "rest.rs", "gray.rs", "browsers.rs", "extension.rs", "page_question.rs", "updates.rs", "vitals.rs"],
         &["pages"],
     ];
 

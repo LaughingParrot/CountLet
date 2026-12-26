@@ -52,6 +52,8 @@ pub enum News {
     Installer(Option<std::path::PathBuf>),
     /// A call has begun or ended.
     Call(bool),
+    /// A browser with the extension has said something, or its window asks.
+    Extension(isize, super::link::Word),
     /// Esc was pressed in a break.
     LeaveBreak,
     /// The settings window lost the keyboard while recording.
@@ -182,6 +184,10 @@ unsafe extern "system" fn on_message(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM)
             }
         }
         OPENED_AGAIN => tell(News::OpenedAgain),
+        WM_COPYDATA => {
+            let Some((relay, word)) = super::link::heard(w, l) else { return LRESULT(0) };
+            tell(News::Extension(relay, word));
+        }
         _ => return unsafe { DefWindowProcW(hwnd, msg, w, l) },
     }
     LRESULT(1)

@@ -123,24 +123,28 @@ scenario!(a_pause_from_an_earlier_version_ends_at_its_time, |d| {
 });
 
 /// The hidden window of the thread that records in this process.
-fn recorder() -> HWND {
+pub fn recorder() -> HWND {
+    find_recorder().expect("nothing records")
+}
+
+pub fn find_recorder() -> Option<HWND> {
     let mut last = None;
     while let Ok(w) = unsafe { FindWindowExW(None, last, link::TRACKER, None) } {
         let mut id = 0;
         unsafe { GetWindowThreadProcessId(w, Some(&mut id)) };
         if id == std::process::id() {
-            return w;
+            return Some(w);
         }
         last = Some(w);
     }
-    panic!("nothing records");
+    None
 }
 
 scenario!(a_lock_and_sleep_are_written_down, |d| {
     d.use_real_clock();
     d.open_settings();
     d.live(|l| l.invoke_set_usage(true));
-    d.until("the database is there", || data(d).exists());
+    d.until("it records", || data(d).exists() && find_recorder().is_some());
     let send = |message, w: u32| unsafe { SendMessageW(recorder(), message, Some(WPARAM(w as usize)), Some(LPARAM(0))) };
     let kinds = || {
         Db::open(&data(d)).and_then(|db| db.rows("SELECT kind FROM break WHERE stop IS NOT NULL ORDER BY start", &[], |r| r.text(0).unwrap()))
@@ -163,7 +167,7 @@ scenario!(any_program_can_send_anything_as_a_browser, closed |d| {
     d.open();
     d.open_settings();
     d.live(|l| l.invoke_look_at_rings());
-    d.until("it records", || data(d).exists());
+    d.until("it records", || data(d).exists() && find_recorder().is_some());
     let page = 0x436F_756E;
     let send = |kind: usize, text: &[u8]| {
         let c = COPYDATASTRUCT { dwData: kind, cbData: text.len() as u32, lpData: text.as_ptr() as _ };
@@ -179,22 +183,16 @@ scenario!(any_program_can_send_anything_as_a_browser, closed |d| {
 {"is":"site","site":"shop.example"}"#);
     d.until("the browser is known", || !d.live(|l| l.get_browsers()).is_empty());
     assert_eq!(d.app().tracking.known.browsers.borrow()[..], [Connected { exe: "chrome.exe".into(), private: None }]);
-    // Only a page that waits for an answer gets one.
     for said in [
         &br#"{"is":"access","private":false}"#[..],
         br#"{"is":"page","page":"wallet"}"#,
-        br#"{"is":"answer","page":"downloads","category":"X"}"#,
-        br#"{"is":"answer","page":"wallet"}"#,
+        br#"{"is":"answer","page":"wallet","category":"X"}"#,
     ] {
         send(page, &[b"chrome.exe\n", said].concat());
     }
-    d.until("the question is put off", || d.kept().usage.pages.later().next().is_some());
     d.until("private windows are not allowed", || d.live(|l| l.get_private_text()) == "No browser is connected yet"
         || d.live(|l| l.get_private_text()).contains("Not allowed yet"));
-    send(page, br#"chrome.exe
-{"is":"answer","page":"wallet","category":"Money"}"#);
-    d.until("the answer is kept", || d.kept().usage.pages.category("wallet") == Some("Money"));
-    assert_eq!(d.kept().usage.pages.words().count(), 1);
+    assert_eq!(d.kept().usage.pages.words().count(), 0, "no program can say where a page counts");
     send(page + 1, b"");
     d.until("it is gone", || d.live(|l| l.get_browsers()).is_empty());
 });
@@ -599,8 +597,11 @@ scenario!(browsers_can_reach_countlet_only_while_it_is_wanted, |d| {
     d.live(|l| l.invoke_open_extension_folder(true));
     assert_eq!(d.win.opened.take(), [own.display().to_string()]);
     d.live(|l| l.invoke_set_usage(false));
+    assert_eq!(d.live(|l| l.get_browsers()), "", "nobody listens to them now");
+    assert!(link.exists(), "the window of the extension can turn it on again");
+    d.live(|l| l.invoke_set_save_sites(false));
+    d.answer(0);
     assert!(!link.exists());
-    assert_eq!(d.live(|l| l.get_browsers()), "");
 });
 
 scenario!(ai_apps_are_allowed_only_after_a_yes, |d| {

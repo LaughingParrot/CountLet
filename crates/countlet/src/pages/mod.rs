@@ -6,6 +6,7 @@ pub mod alerts;
 pub mod browser;
 pub mod calls;
 pub mod care;
+pub mod chats;
 pub mod clicks;
 pub mod clip;
 pub mod data;

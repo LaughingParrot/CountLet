@@ -10,6 +10,7 @@ import { Shortcuts } from "shortcut.slint";
 import { Clicks, Position, TickLet } from "ticklet.slint";
 import { UsageReport } from "report.slint";
 import { AiAccess } from "ai.slint";
+import { ChatList } from "chats.slint";
 import { UsageTracking } from "usage.slint";
 import { BrowserPages, ConnectBrowser, PrivateWindows } from "browsers.slint";
 import { Exclusions } from "rules.slint";
@@ -83,6 +84,7 @@ export component SettingsWindow inherits Window {
     property <bool> limiting;
     property <bool> quieting;
     in-out property <bool> calling;
+    in-out property <bool> chatting;
     property <bool> targeting;
     // The night that is being corrected, or -1.
     property <int> correcting: -1;
@@ -212,7 +214,12 @@ export component SettingsWindow inherits Window {
         if page == PageName.shortcuts: Shortcuts { x: view.page-x; width: view.page-width; }
         if page == PageName.clicks: Clicks { x: view.page-x; width: view.page-width; }
         if page == PageName.position: Position { x: view.page-x; width: view.page-width; }
-        if page == PageName.ai: AiAccess { x: view.page-x; width: view.page-width; }
+        if page == PageName.ai: AiAccess {
+            x: view.page-x;
+            width: view.page-width;
+            init => { view.page-height = self.needed; }
+            choose-chats => { chatting = true; }
+        }
         if page == PageName.report: UsageReport {
             x: view.page-x;
             width: view.page-width;
@@ -274,6 +281,7 @@ export component SettingsWindow inherits Window {
     if excluding >= 0: Exclusions { about: rules-about; kind: excluding; done => { excluding = -1; } }
     if Live.alert >= 0: EditAlert { }
     if calling: CallList { done => { calling = false; } }
+    if chatting: ChatList { done => { chatting = false; } }
     if quieting: AddQuiet { done => { quieting = false; } }
     if targeting: AddTarget { done => { targeting = false; } }
     if limiting: AddLimit { done => { limiting = false; } }

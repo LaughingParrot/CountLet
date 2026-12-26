@@ -3,7 +3,7 @@
 use super::store::{KnownApp, Rows};
 use crate::win::clock;
 use countlet_core::{
-    browser::{host, Shown},
+    browser::{host, is_within, Shown},
     pages::PageNames,
     report::{self, Span, Stay, Timeline, Total},
 };
@@ -92,6 +92,12 @@ fn times<'a>(
     totals.iter().map(time).collect()
 }
 
+/// Today's time and visits of one name in the lists of websites, see `Shown::key`.
+pub fn time_of<'a>(rows: &'a Rows, name: &'a str) -> (i64, u32) {
+    let mine = |s: &Shown| is_within(&s.key(), name).then_some(name);
+    times(&rows.sites, &rows.spans, &rows.stays, None, mine).first().map_or((0, 0), |t| (t.ms, t.visits))
+}
+
 /// The sites with their parts.
 fn site_times(shown: &[Shown], spans: &[Span], stays: &[Stay], app: Option<usize>) -> Vec<SiteTime> {
     fn address(s: &Shown) -> Option<&str> {
@@ -168,6 +174,20 @@ mod tests {
     use countlet_core::report::{Span, Stay};
 
     const HOUR: i64 = 3_600_000;
+
+    #[test]
+    fn the_time_of_one_name() {
+        let site = |n: &str| Shown::Site(n.into());
+        let rows = Rows {
+            sites: vec![site("a.org"), site("m.a.org/x"), site("b.org"), Shown::Page("wallet".into()), Shown::Private],
+            spans: vec![Span { app: Some(0), start: 0, stop: 10 }],
+            stays: (0..5).map(|i| Stay { span: 0, site: i, start: i as i64, stop: i as i64 + 1 }).collect(),
+            ..Default::default()
+        };
+        let time = |name: &str| time_of(&rows, name);
+        assert_eq!([time("a.org"), time("m.a.org/x"), time("c.org")], [(2, 1), (1, 1), (0, 0)]);
+        assert_eq!([time("page:wallet"), time("private:windows"), time("page:other")], [(1, 1), (1, 1), (0, 0)]);
+    }
 
     #[test]
     fn the_days_follow_each_other() {

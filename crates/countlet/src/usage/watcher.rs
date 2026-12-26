@@ -68,7 +68,7 @@ pub struct Watcher {
     resting: Vec<(Break, i64)>,
     /// When the last sleep ended, on the same clock.
     woken: i64,
-    /// The website in front, if it may be recorded.
+    /// The website, page of the browser or private window in front, if it may be recorded. See `Shown::key`.
     site: Option<String>,
     /// How often the time in front has ended, and when it last did, on the clock that only goes forward.
     stops: (u64, i64),
@@ -193,10 +193,7 @@ impl Watcher {
     /// What the browser in front shows. Written down only with the user's consent.
     pub fn shows(&mut self, shown: Option<Shown>, at: Stamp) {
         let shown = shown.filter(|s| self.settings.records(s));
-        self.site = match &shown {
-            Some(Shown::Site(name)) => Some(name.clone()),
-            _ => None,
-        };
+        self.site = shown.as_ref().map(Shown::key);
         self.tracker.detail(shown, at);
     }
 
@@ -206,7 +203,7 @@ impl Watcher {
             self.tracker.front(Front { run: None }, false, at);
         }
         self.settings = settings;
-        self.site = self.site.take().filter(|s| self.settings.records(&Shown::Site(s.clone())));
+        self.site = self.site.take().filter(|s| Shown::from_key(s).is_some_and(|s| self.settings.records(&s)));
     }
 
     pub fn locked(&mut self, yes: bool, at: Stamp) {
@@ -449,7 +446,7 @@ mod tests {
         let seen = |exe: &str, counted, site: Option<&str>| Some(InFront { exe: exe.into(), counted, site: site.map(Into::into) });
         assert_eq!(w.in_front(), seen("b.exe", true, Some("a.example")));
         w.shows(Some(Shown::Private), at(20));
-        assert_eq!(w.in_front(), seen("b.exe", true, None), "no limits for private windows");
+        assert_eq!(w.in_front(), seen("b.exe", true, Some("private:windows")), "all of them are one");
         w.shows(Some(Shown::Site("a.example".into())), at(30));
         show(&mut w, &app(2, "secret.exe"), 40);
         assert_eq!(w.in_front(), seen("secret.exe", false, None));

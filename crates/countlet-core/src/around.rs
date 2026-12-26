@@ -1,7 +1,7 @@
 //! The panel around TickLet: what its buttons say about the app or website in front, and what they change.
 
 use crate::{
-    browser::is_within,
+    browser::{called, is_inside, is_within, PRIVATE_KEY},
     rules::Rules,
     settings::{Limit, Pause, Settings, Shape, Tracks},
 };
@@ -31,7 +31,7 @@ pub struct Here {
     pub exe: String,
     /// What the user reads.
     pub title: String,
-    /// The website in it, if CountLet may know it.
+    /// The website in it, if CountLet may know it, or the page of the browser or private window, see `Shown::key`.
     pub site: Option<String>,
     /// TickLet sits in its title bar.
     pub snapped: bool,
@@ -61,11 +61,25 @@ impl Here {
         self.site.as_deref().map_or((false, &self.exe), |s| (true, s))
     }
 
+    /// What a call belongs to. Only a website can be called with, so it is the browser for everything else in it.
+    fn caller(&self) -> (bool, &str) {
+        match self.site.as_deref() {
+            Some(s) if !is_inside(s) => (true, s),
+            _ => (false, &self.exe),
+        }
+    }
+
     /// The daily limit for exactly this.
     fn limit<'a>(&self, s: &'a Settings) -> Option<&'a Limit> {
         let (site, name) = self.thing();
-        s.health.limits.iter().find(|l| l.site == site && if site { is_within(name, &l.name) } else { l.name == name })
+        limit_for(s, site, name)
     }
+}
+
+/// The daily limit for an app or website. Of several that hold for a website it is the one that is meant most exactly.
+pub fn limit_for<'a>(s: &'a Settings, site: bool, name: &str) -> Option<&'a Limit> {
+    let holds = |l: &&Limit| l.site == site && if site { is_within(name, &l.name) } else { l.name == name };
+    s.health.limits.iter().filter(holds).max_by_key(|l| l.name.len())
 }
 
 /// The next daily limit: from none through the usual ones to none again.
@@ -106,7 +120,7 @@ pub fn around(s: &Settings, h: &Here, now: i64) -> Around {
         button(Deed::DoNotDisturb, "Do not disturb", s.health.is_paused(now)),
         button(Deed::TickLet, "TickLet", s.ticklet),
     ];
-    let title = h.site.clone().unwrap_or_else(|| h.title.clone());
+    let title = h.site.as_deref().map_or_else(|| h.title.clone(), called);
     let here = if h.exe.is_empty() { Vec::new() } else { about(s, h, tracks) };
     let asks_fit = h.snapped && !here.is_empty();
     Around { title: if here.is_empty() { String::new() } else { title }, all, here, asks_fit }
@@ -116,7 +130,12 @@ fn about(s: &Settings, h: &Here, tracks: bool) -> Vec<Button> {
     let (site, name) = h.thing();
     let recorded = !is_untracked(s, site, name);
     let tracking = if tracks { button(Deed::Tracking, "Tracking", recorded) } else { needs(Deed::Tracking, "Tracking", "usage tracking") };
-    let limit = if site { "Site limit" } else { "App limit" };
+    let limit = match site {
+        true if is_inside(name) => "Time limit",
+        true => "Site limit",
+        false => "App limit",
+    };
+    let (by_site, caller) = h.caller();
     let own = |deed, what, b: Button| match () {
         _ if !tracks || !recorded => needs(deed, what, "tracking"),
         _ if !s.health.on => needs(deed, what, "reminders"),
@@ -138,12 +157,14 @@ fn about(s: &Settings, h: &Here, tracks: bool) -> Vec<Button> {
         own(Deed::Alerts, "Alerts", button(Deed::Alerts, "Alerts", !s.health.is_silent(site, name))),
         own(Deed::TimeLimit, limit, time_limit),
         snapping,
-        button(Deed::CallApp, if site { "Call site" } else { "Call app" }, s.health.calls.has(site, name)),
+        button(Deed::CallApp, if by_site { "Call site" } else { "Call app" }, s.health.calls.has(by_site, caller)),
     ]
 }
 
-fn is_untracked(s: &Settings, site: bool, name: &str) -> bool {
-    if site { s.usage.is_excepted_site(name) } else { s.usage.is_excepted(name) }
+pub(crate) fn is_untracked(s: &Settings, site: bool, name: &str) -> bool {
+    if site && name == PRIVATE_KEY {
+        !s.usage.private
+    } else if site { s.usage.is_excepted_site(name) } else { s.usage.is_excepted(name) }
 }
 
 /// Changes what one of the buttons stands for, in the same lists as the settings. False if a rule that the user has
@@ -159,6 +180,7 @@ pub fn press(s: &mut Settings, deed: Deed, h: &Here, now: i64) -> bool {
             let on = !s.health.is_paused(now);
             s.health.pause(on.then_some(Pause::Until(now + QUIET)));
         }
+        Deed::Tracking if site && name == PRIVATE_KEY => s.usage.private = !s.usage.private,
         Deed::Tracking => return turn(if site { &mut s.usage.hidden_sites } else { &mut s.usage.hidden_apps }),
         Deed::Alerts => return turn(if site { &mut s.health.own_off_sites } else { &mut s.health.regular_except }),
         Deed::TimeLimit => {
@@ -166,7 +188,7 @@ pub fn press(s: &mut Settings, deed: Deed, h: &Here, now: i64) -> bool {
             let new = old.clone().unwrap_or(Limit {
                 site,
                 name: name.into(),
-                title: if site { name.into() } else { h.title.clone() },
+                title: if site { called(name) } else { h.title.clone() },
                 ..Default::default()
             });
             match next_limit(old.map(|l| l.mins)) {
@@ -179,6 +201,7 @@ pub fn press(s: &mut Settings, deed: Deed, h: &Here, now: i64) -> bool {
             s.snap.except(&h.exe, !on);
         }
         Deed::CallApp => {
+            let (site, name) = h.caller();
             let on = !s.health.calls.has(site, name);
             s.health.calls.set(site, name, on);
         }
@@ -249,6 +272,28 @@ mod tests {
                 press(&mut s, d, &h, 0);
                 assert_eq!(s, all_on(), "{d:?}");
             }
+        }
+    }
+
+    #[test]
+    fn a_page_of_a_browser_and_private_windows_have_their_own_entries() {
+        for (key, title) in [("page:wallet", "Wallet page"), (PRIVATE_KEY, "Private browsing")] {
+            let mut s = all_on();
+            s.usage.private = true;
+            let h = site(key);
+            assert_eq!(around(&s, &h, 0).title, title);
+            for d in [Deed::Tracking, Deed::Alerts, Deed::TimeLimit] {
+                let before = (s.clone(), get(&s, &h, d).on);
+                assert!(press(&mut s, d, &h, 0));
+                assert_ne!(get(&s, &h, d).on, before.1, "{key} {d:?}");
+                assert_eq!(get(&s, &site("a.org"), d), get(&before.0, &site("a.org"), d), "nothing else");
+                if d == Deed::TimeLimit {
+                    assert_eq!((s.health.limits[0].name.as_str(), s.health.limits[0].title.as_str()), (key, title));
+                }
+                s = before.0;
+            }
+            assert!(press(&mut s, Deed::CallApp, &h, 0));
+            assert!(s.health.calls.has(false, "browser.exe"), "no website to call with, so it is the browser");
         }
     }
 

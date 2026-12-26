@@ -261,6 +261,12 @@ impl Care {
         self.total(l.site, &l.name, up)
     }
 
+    /// The same, and where its limit is reached now. That is later when the user has asked for more time.
+    pub fn bound(&self, l: &Limit, up: i64) -> (i64, i64) {
+        let at = self.at(l);
+        (self.spent(l, up), if at == i64::MAX { i64::from(l.mins) * MINUTE } else { at })
+    }
+
     /// The app in front with its time in seconds and the step before now, if it has regular reminders.
     fn step(&mut self, up: i64) -> Option<(String, i64, i64)> {
         let s = &self.settings;

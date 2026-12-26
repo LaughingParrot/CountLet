@@ -15,7 +15,7 @@ use crate::{
         figures::{Figures, Reach},
         store::{KnownApp, Rows},
     },
-    AppEntry, CardWindow, AroundWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, InboxWindow, Told, DataRow, IconKind, LimitRow, Live, PageName, PageWord, PanelWindow, NoteText, PillWindow, PrivateRow, RestWindow,
+    AppEntry, CardWindow, AroundWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, InboxWindow, Told, DataRow, IconKind, LimitRow, Live, PageName, PageWord, PanelWindow, NoteText, PillWindow, PrivateRow, QuestionWindow, RestWindow,
     SettingsWindow, ShortcutRow, TailForm, TailWindow, WidgetState, WidgetWindow,
 };
 use countlet_core::{
@@ -496,6 +496,27 @@ fn pictures_of_the_reminder_pill() {
 
 #[test]
 #[ignore = "makes pictures to look at"]
+fn pictures_of_the_question_about_a_page() {
+    let paper = sharp_paper();
+    let q = QuestionWindow::new().unwrap();
+    q.set_word("wallet".into());
+    q.set_places(strings(["Miscellaneous", "New tab", "Settings", "History", "Downloads", "Bookmarks", "Extensions"].map(str::to_owned).to_vec()));
+    q.show().unwrap();
+    for (look, dark) in [("dark", true), ("light", false)] {
+        q.set_dark(dark);
+        for (how, open, naming, saved) in [("ask", false, false, false), ("open", true, false, false), ("name", false, true, false), ("saved", false, false, true)] {
+            q.set_open(open);
+            q.set_naming(naming);
+            q.set_saved(saved);
+            let size = (q.get_full_width().ceil() as u32, q.get_full_height().ceil() as u32);
+            resize(&paper, size);
+            take_sharp(&paper, &format!("question-{how}-{look}"), size);
+        }
+    }
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
 fn pictures_of_the_messages_below_ticklet() {
     let paper = sharp_paper();
     let w = InboxWindow::new().unwrap();
@@ -865,7 +886,7 @@ fn typing_starts_at_once() {
     s.set_page(PageName::Tracking);
     draw();
     paper.dispatch_event(WindowEvent::PointerScrolled { position: LogicalPosition::new(500.0, 400.0), delta_x: 0.0, delta_y: -200.0 });
-    c.click(780.0, 461.0);
+    c.click(780.0, 524.0);
     draw();
     typed("ab*");
     assert_eq!(*seen.borrow(), "ab*|");

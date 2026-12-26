@@ -11,6 +11,7 @@ pub mod countdown;
 pub mod chat;
 pub mod clicks;
 pub mod engine;
+pub mod extension;
 pub mod focus;
 pub mod feedback;
 pub mod format;

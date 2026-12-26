@@ -184,6 +184,8 @@ export global Live {
     in property <bool> private-checking;
     // Miscellaneous is the first category, and the last entry stands for a new one.
     in property <[string]> page-places;
+    // Whether to ask about a page that is not known yet.
+    in property <bool> page-asks;
     in property <[PageWord]> page-words;
     in property <string> page-names-text;
     in property <string> extension-folder;
@@ -222,6 +224,10 @@ export global Live {
     in property <string> regular-site-rules;
     in property <string> regular-text;
     in property <[LimitRow]> limits;
+    // For all private windows together: "None", and the ones above.
+    in property <[string]> private-limits;
+    in property <int> private-limit;
+    callback choose-private-limit(int);
     in property <[string]> limit-choices;
     // "Until 7:45 PM" while nothing disturbs on the whole computer, or nothing.
     in property <string> care-paused;
@@ -235,6 +241,9 @@ export global Live {
     in property <[NamedRow]> quiet;
     in property <bool> in-call;
     in property <[CallerRow]> callers;
+    // The websites of AI chats, with their address as the note, and the names of those that are on.
+    in property <[CallerRow]> chats;
+    in property <string> chats-text;
 
     // Focus.
     in property <bool> focus-on;
@@ -465,6 +474,7 @@ export global Live {
     callback place-page(int, int);
     // Puts a page into a new category. Gives why that cannot be, or nothing.
     callback name-page(int, string) -> string;
+    callback set-page-asks(bool);
     // Whether it is the one for Firefox.
     callback open-extension-folder(bool);
     callback copy(int);
@@ -515,6 +525,9 @@ export global Live {
     callback set-care-full(bool);
     callback set-care-calls(bool);
     callback say-call(bool);
+    callback turn-chat(int, bool);
+    // False if it is no website.
+    callback add-chat(string) -> bool;
     callback turn-caller(int, bool);
     // Apps or websites, and the place in that list.
     callback add-caller(int, int);

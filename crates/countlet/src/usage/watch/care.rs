@@ -4,7 +4,7 @@ use super::{events::{last_input, now}, Thread, CARE};
 use crate::{usage::{store::Rows, watcher::Now, Report}, win::{call, clock, hush::{self, Hush, Scene}, link, program::{behind, each_window, Seen}, quiet}};
 use countlet_core::{
     alerts::Alert,
-    browser::{is_within, Shown},
+    browser::is_within,
     care::{cover_of, Care, Cover, Moment, Warning, REST},
     focus::{Focus, FocusList, FocusNotice},
     report,
@@ -211,7 +211,8 @@ impl<T: Fn(Report)> Thread<T> {
             self.stale = self.path.exists();
             return;
         };
-        rows.hide(self.watcher.settings());
+        let settings = self.watcher.settings();
+        rows.hide(settings);
         let stretch = stretch(&rows, t.at.wall);
         report::clip(&mut rows.spans, &mut rows.stays, from, to);
         let mut apps = HashMap::new();
@@ -222,8 +223,9 @@ impl<T: Fn(Report)> Thread<T> {
         }
         let mut sites = HashMap::new();
         for s in &rows.stays {
-            if let Shown::Site(name) = &rows.sites[s.site] {
-                *sites.entry(name.clone()).or_default() += s.stop - s.start;
+            let shown = &rows.sites[s.site];
+            if settings.records(shown) {
+                *sites.entry(shown.key()).or_default() += s.stop - s.start;
             }
         }
         self.care.seed(apps, sites, stretch, t.at.up);

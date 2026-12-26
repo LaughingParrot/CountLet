@@ -1,0 +1,58 @@
+import { Theme } from "theme.slint";
+import { Live } from "live.slint";
+import { CloseCross, Label, TextButton, TextField, Toggle } from "controls.slint";
+import { Overlay, ScrollMark, Sheet } from "overlay.slint";
+
+// The websites of AI chats on which the browser extension offers to add usage.
+export component ChatList inherits Rectangle {
+    callback done();
+    property <bool> wrong;
+    Overlay {
+        done => { root.done(); }
+        Sheet {
+            width: 480px;
+            height: min(root.height - 40px, 500px);
+            Label { x: 24px; y: 20px; text: "AI chat websites"; font-size: 17px; strong: true; }
+            Label { x: 24px; y: 47px; width: parent.width - 48px; text: "On these, the browser extension offers to add your usage."; font-size: 13px; color: Theme.text2; overflow: elide; }
+            Rectangle {
+                x: 24px;
+                y: 78px;
+                width: parent.width - 48px;
+                height: parent.height - 78px - 124px;
+                border-radius: 8px;
+                background: Theme.box;
+                clip: true;
+                list := Flickable {
+                    x: 0px;
+                    y: 4px;
+                    width: parent.width;
+                    height: parent.height - 8px;
+                    content-width: self.width;
+                    content-height: Live.chats.length * 48px;
+                    for c[i] in Live.chats: Rectangle {
+                        y: i * 48px;
+                        height: 48px;
+                        Label { x: 14px; y: 6px; height: 18px; width: parent.width - 80px; text: c.name; font-size: 14px; strong: true; overflow: elide; color: c.on ? Theme.text : Theme.text2; }
+                        Label { x: 14px; y: 25px; height: 16px; width: parent.width - 80px; text: c.note; font-size: 12.5px; color: Theme.text2; overflow: elide; }
+                        if c.known: Toggle { x: parent.width - self.width - 14px; name: c.name; on: c.on; switched(on) => { Live.turn-chat(i, on); } }
+                        if !c.known: CloseCross { x: parent.width - 38px; accessible-label: "Remove " + c.name; clicked => { Live.turn-chat(i, false); } }
+                        if i > 0: Rectangle { x: 14px; y: 0px; width: parent.width - 28px; height: 1px; background: Theme.line; }
+                    }
+                }
+                ScrollMark { x: parent.width - 7px; y: 3px; height: parent.height - 6px; content: list.content-height; at: list.content-y; }
+            }
+            field := TextField {
+                function add() { wrong = !Live.add-chat(self.text); if (!wrong) { self.text = ""; } }
+                x: 24px;
+                y: parent.height - 108px;
+                width: parent.width - 48px - 72px;
+                hint: "Add a website, such as chat.example";
+                edited => { wrong = false; }
+                accepted => { self.add(); }
+            }
+            TextButton { x: parent.width - self.width - 24px; y: field.y; width: 64px; text: "Add"; enabled: field.text != ""; clicked => { field.add(); } }
+            if wrong: Label { x: 24px; y: parent.height - 72px; text: "Enter the address of a website"; font-size: 12.5px; color: Theme.danger; }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Done"; main: true; clicked => { root.done(); } }
+        }
+    }
+}

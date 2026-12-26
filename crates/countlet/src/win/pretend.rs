@@ -2,7 +2,7 @@
 //! sounds. It answers only on the thread that made it, and only in tests, so nothing there touches the real desktop.
 
 use super::screens::Screen;
-use crate::{CardWindow, CoverWindow, AroundWindow, InboxWindow, MessageWindow, PillWindow, RestWindow, TailWindow};
+use crate::{CardWindow, CoverWindow, AroundWindow, InboxWindow, MessageWindow, PillWindow, QuestionWindow, RestWindow, TailWindow};
 use countlet_core::{gaps::Bar, geometry::Rect};
 use std::{
     cell::{Cell, RefCell},
@@ -68,6 +68,8 @@ pub struct Desktop {
     pub tail: RefCell<slint::Weak<TailWindow>>,
     /// The messages below TickLet.
     pub inbox: RefCell<slint::Weak<InboxWindow>>,
+    /// The question about a page of the browser.
+    pub question: RefCell<slint::Weak<QuestionWindow>>,
     /// The panel around TickLet.
     pub around: RefCell<slint::Weak<AroundWindow>>,
     /// The website in the app in front.
@@ -86,6 +88,9 @@ pub struct Desktop {
     pub gray: Cell<bool>,
     /// The file names of apps with a window.
     pub open_apps: RefCell<Vec<String>>,
+    /// What the browsers with the extension were told.
+    pub statuses: RefCell<Vec<countlet_core::extension::Status>>,
+    pub replies: RefCell<Vec<(isize, countlet_core::extension::Reply)>>,
     /// What the tray icon says.
     pub tip: RefCell<String>,
     /// How often the window for choosing a sound was opened.
@@ -161,6 +166,7 @@ impl Desktop {
             pill: RefCell::default(),
             tail: RefCell::default(),
             inbox: RefCell::default(),
+            question: RefCell::default(),
             around: RefCell::default(),
             site: RefCell::default(),
             in_game: Cell::default(),
@@ -171,6 +177,8 @@ impl Desktop {
             taken: Cell::default(),
             gray: Cell::default(),
             open_apps: RefCell::default(),
+            statuses: RefCell::default(),
+            replies: RefCell::default(),
             tip: RefCell::default(),
             chooses: Cell::default(),
             taskbar: RefCell::default(),

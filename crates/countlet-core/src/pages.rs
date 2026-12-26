@@ -54,18 +54,30 @@ fn usual(word: &str) -> Option<&'static str> {
 }
 
 /// What the user has said about words that are not in the list.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PageNames {
+    /// Whether to ask about a page that is not known yet. Otherwise it counts as Miscellaneous.
+    pub asks: bool,
     /// The category of each word. Empty means Miscellaneous.
     places: BTreeMap<String, String>,
-    /// The user was asked and has not decided. The browser does not ask by itself again.
+    /// The user was asked and has not decided. They count as Miscellaneous, and nobody asks again.
     later: BTreeSet<String>,
+}
+
+impl Default for PageNames {
+    fn default() -> Self {
+        PageNames { asks: true, places: BTreeMap::new(), later: BTreeSet::new() }
+    }
 }
 
 impl PageNames {
     /// Empty for Miscellaneous, and nothing if only the user can say it.
     pub fn category(&self, word: &str) -> Option<&str> {
+        self.known(word).or_else(|| (!self.asks || self.later.contains(word)).then_some(""))
+    }
+
+    fn known(&self, word: &str) -> Option<&str> {
         self.places.get(word).map(String::as_str).or_else(|| usual(word))
     }
 
@@ -103,13 +115,14 @@ impl PageNames {
     }
 
     pub fn put_off(&mut self, word: &str) {
-        if is_word(word) && self.category(word).is_none() && self.later.len() < MOST_WORDS {
+        if is_word(word) && self.known(word).is_none() && self.later.len() < MOST_WORDS {
             self.later.insert(word.into());
         }
     }
 
     pub fn repair(&mut self) {
         let typed = std::mem::take(self);
+        self.asks = typed.asks;
         for (word, name) in typed.places {
             self.put(&word, if name.is_empty() { MISCELLANEOUS } else { &name });
         }
@@ -165,6 +178,12 @@ mod tests {
         p.put_off("wallet");
         p.put_off("settings");
         assert_eq!(p.later().collect::<Vec<_>>(), ["wallet"], "nothing to ask about the other one");
+        assert_eq!((p.category("wallet"), p.category("upstart")), (Some(""), None), "asked once is enough");
+        p.asks = false;
+        assert_eq!(p.category("upstart"), Some(""));
+        p.repair();
+        p.asks = true;
+        assert_eq!((p.category("wallet"), p.category("upstart")), (Some(""), None), "nothing is forgotten");
         assert!(p.put("wallet", "  My   money ") && p.later().next().is_none());
         assert_eq!(p.category("wallet"), Some("My money"));
         assert!(p.put("rewards", "MY MONEY") && p.put("games", "miscellaneous") && p.put("history", "new TAB"));

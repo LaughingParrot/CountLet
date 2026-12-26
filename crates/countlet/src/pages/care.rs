@@ -15,6 +15,7 @@ use crate::{
     LimitRow, Live,
 };
 use countlet_core::{
+    browser::{called, PRIVATE_KEY},
     report::length,
     settings::{HealthSettings, Limit},
     status::short_length,
@@ -69,9 +70,15 @@ fn limit_row(l: &Limit, spent: i64, now: i64) -> LimitRow {
     LimitRow { name: l.title.as_str().into(), used: used.into(), part, choice: closest(&LIMITS, l.mins), pause: l.pause, free }
 }
 
+fn is_for_private(l: &Limit) -> bool {
+    l.site && l.name == PRIVATE_KEY
+}
+
 /// What the lists on this page offer.
 pub fn set_choices(l: &Live<'_>) {
-    l.set_limit_choices(strings(LIMITS.map(|m| format!("{} a day", minutes_text(m)))));
+    let all = LIMITS.map(|m| format!("{} a day", minutes_text(m)));
+    l.set_limit_choices(strings(all.clone()));
+    l.set_private_limits(strings(["None".to_owned()].into_iter().chain(all)));
 }
 
 impl CarePage {
@@ -161,6 +168,23 @@ impl CarePage {
         self.look();
     }
 
+    /// `i` is a place in the list that begins with "None".
+    fn limit_private(&self, i: i32) {
+        let mins = at(&LIMITS, i - 1);
+        self.tracking.change_care(|h| match (h.limits.iter().position(is_for_private), mins) {
+            (Some(row), Some(mins)) => h.limits[row].mins = mins,
+            (Some(row), None) => {
+                h.limits.remove(row);
+            }
+            (None, Some(mins)) => {
+                let (name, title) = (PRIVATE_KEY.to_owned(), called(PRIVATE_KEY));
+                h.set_limit(Limit { site: true, name, title, mins, ..Default::default() });
+            }
+            (None, None) => {}
+        });
+        self.look();
+    }
+
     fn connect_limits(&self, l: &Live<'_>) {
         l.set_limits(self.rows.clone().into());
         let f = self.me.link(|p, (row, choice): (i32, i32)| {
@@ -171,6 +195,7 @@ impl CarePage {
                 }
             });
         });
+        l.on_choose_private_limit(self.me.link(CarePage::limit_private));
         l.on_choose_limit(move |row, choice| f((row, choice)));
         let f = self.me.link(|p, (row, pause): (i32, bool)| {
             p.tracking.change_care(|h| {
@@ -280,7 +305,9 @@ impl Page for CarePage {
             (0, _) => rules_text(&h.own_off_sites),
             (apps, sites) => format!("{} rules", apps + sites),
         };
+        let private = h.limits.iter().find(|l| is_for_private(l)).map_or(0, |l| closest(&LIMITS, l.mins) + 1);
         views.each(|l| {
+            l.set_private_limit(private);
             l.set_care_on(h.on);
             l.set_care_state(state.into());
             l.set_break_on(h.break_on);

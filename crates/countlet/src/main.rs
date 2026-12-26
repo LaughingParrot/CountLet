@@ -7,10 +7,12 @@ mod ai;
 mod announcer;
 mod app;
 mod browsers;
+mod extension;
 mod diag;
 mod glance;
 mod gray;
 mod lists;
+mod page_question;
 mod pages;
 mod parts;
 #[cfg(test)]

@@ -482,6 +482,19 @@ fn page(browser: &str, site: &str) -> Front {
 
 /// The browser has a limit as an app, and a website in it has its own.
 #[test]
+fn private_windows_share_one_limit_and_cover_nothing_else() {
+    let mut b = Bench::new(on(|s| s.set_limit(Limit { pause: true, ..site_limit("private:windows", 1) })));
+    b.care.settings.limit_warn_secs = 0;
+    let shows = |exe: &str, site: Option<&str>| Front { site: site.map(Into::into), ..app(exe) };
+    b.front(shows("a.exe", Some("private:windows")), 0);
+    b.front(shows("b.exe", Some("private:windows")), MIN / 2);
+    let covers = b.look(MIN + 1).covers;
+    assert_eq!(covers.len(), 1);
+    assert!(cover_of(&covers, "c.exe", Some("private:windows")).is_some());
+    assert!([None, Some("a.org"), Some("page:wallet")].iter().all(|s| cover_of(&covers, "a.exe", *s).is_none()));
+}
+
+#[test]
 fn a_website_obeys_its_limit_and_that_of_the_browser() {
     for turned in [false, true] {
         let mut limits = vec![Limit { pause: true, ..limit("web.exe", 60) }, site_limit("v.example", 30)];

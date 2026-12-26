@@ -4,15 +4,15 @@ use super::{events::{last_input, now}, saving::forget_older, Thread};
 use crate::{
     diag,
     usage::{
-        figures::{Figures, Reach},
+        figures::{time_of, Figures, Reach},
         nights::last_nights,
         raw::{Part, Table},
         store::{delete_all, Details, Fault, KnownApp, Rows, Store},
-        AppRow, Ask, Report,
+        AppRow, Ask, Look, Report,
     },
     win::{link, program::each_window},
 };
-use countlet_core::{browser::host, health::Problem, report, rules::Kind, settings::UsageSettings, usage::Ended};
+use countlet_core::{browser::host, extension::{Day, Times}, health::Problem, report, rules::Kind, settings::UsageSettings, usage::Ended};
 use std::{collections::BTreeMap, path::Path};
 use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
 
@@ -33,6 +33,19 @@ impl<T: Fn(Report)> Thread<T> {
         Report::Glance { today, rest, focus: self.focus.as_mut().map(|(f, _)| f.going(up).left) }
     }
 
+    fn times_of(&mut self, look: &Look) -> Times {
+        self.attend();
+        let settings = self.watcher.settings().clone();
+        let (ms, visits) = self.recent(Reach::Today).map_or((0, 0), |mut rows| {
+            rows.hide(&settings);
+            let days = Reach::Today.days();
+            report::clip(&mut rows.spans, &mut rows.stays, days[0], days[1]);
+            time_of(&rows, &look.name)
+        });
+        let up = now().at.up;
+        Times { ms, visits, limit: look.limit.as_ref().filter(|_| self.health.on).map(|l| self.care.bound(l, up)) }
+    }
+
     pub(super) fn answer(&mut self, a: Ask) {
         if let Ask::Spent(limits) = &a {
             self.attend();
@@ -45,6 +58,16 @@ impl<T: Fn(Report)> Thread<T> {
         }
         if a == Ask::Access {
             return self.browsers.relays().into_iter().for_each(link::check);
+        }
+        if let Ask::Shown(look) = a {
+            let is_there = self.browsers.said(look.relay).is_some_and(|s| s.key() == look.name);
+            let times = is_there.then(|| self.times_of(&look));
+            return (self.tell)(Report::Shown(look, times));
+        }
+        if let Ask::Day(relay, id) = a {
+            let settings = self.watcher.settings().clone();
+            let day = self.recent(Reach::Today).map(|rows| day_of(rows, &settings)).unwrap_or_default();
+            return (self.tell)(Report::Day(relay, id, day));
         }
         if a == Ask::Focus {
             self.attend();
@@ -107,6 +130,9 @@ fn answer(store: &mut Store, a: Ask) -> Result<Report, Fault> {
             return Ok(Report::Has(d, has));
         }
         Ask::Spent(limits) => return Ok(Report::Spent(vec![0; limits.len()])),
+        // The same: nobody knows what they show.
+        Ask::Shown(look) => return Ok(Report::Shown(look, None)),
+        Ask::Day(relay, id) => return Ok(Report::Day(relay, id, Day::default())),
         Ask::Glance => return Ok(NO_GLANCE),
         Ask::Focus => return Ok(Report::Focus(None)),
         Ask::Nights(plan) => return Ok(Report::Nights(last_nights(store, &plan)?)),
@@ -146,6 +172,13 @@ fn write(store: &Store, table: Table, path: &Path) -> std::io::Result<()> {
     done
 }
 
+/// The websites of today, those with the most time.
+fn day_of(mut rows: Rows, settings: &UsageSettings) -> Day {
+    rows.hide(settings);
+    let all = Figures::new(Reach::Today, &Reach::Today.days(), rows, &settings.pages).sites;
+    Day { ms: all.iter().map(|s| s.ms).sum(), sites: all.into_iter().take(Day::SITES).map(|s| (s.name, s.ms)).collect() }
+}
+
 fn figures(reach: Reach, mut rows: Rows, settings: &UsageSettings) -> Report {
     rows.hide(settings);
     Report::Figures(Box::new(Figures::new(reach, &reach.days(), rows, &settings.pages)))
@@ -163,6 +196,8 @@ pub fn answer_alone(path: &Path, a: Ask) -> Report {
         Ask::Access => Report::Browsers(Vec::new()),
         Ask::Has(d) => Report::Has(d.clone(), false),
         Ask::Spent(limits) => Report::Spent(vec![0; limits.len()]),
+        Ask::Shown(look) => Report::Shown(look.clone(), None),
+        Ask::Day(relay, id) => Report::Day(*relay, *id, Day::default()),
         Ask::Glance => NO_GLANCE,
         Ask::Focus => Report::Focus(None),
         Ask::Nights(_) | Ask::CorrectNight(..) => Report::Nights(Vec::new()),

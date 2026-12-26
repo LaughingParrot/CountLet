@@ -2,6 +2,7 @@
 
 use super::desk::{alone, Desk, MINUTE, PAGES};
 use crate::{win::pretend::TASKBAR, Live};
+use slint::ComponentHandle;
 use countlet_core::{focus::Target, settings::{Limit, Settings}};
 
 /// Someone who uses everything.
@@ -66,6 +67,13 @@ fn every_page() {
         connect(false);
         let log = |on| d.app().views.settings.borrow().as_ref().unwrap().set_showing_log(on);
         let calls = |on| d.app().views.settings.borrow().as_ref().unwrap().set_calling(on);
+        let settings = || d.app().views.settings.borrow().as_ref().unwrap().clone_strong();
+        settings().set_chatting(true);
+        take(d, "chats", (860, 690), |_| {});
+        settings().set_chatting(false);
+        settings().set_placing(true);
+        take(d, "pages", (860, 690), |_| {});
+        settings().set_placing(false);
         calls(true);
         take(d, "calls", (860, 690), |_| {});
         calls(false);

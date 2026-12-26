@@ -146,6 +146,7 @@ impl Page for BrowserPage {
     fn connect(&self, l: &Live<'_>) {
         l.on_check_browsers(self.me.call(BrowserPage::check));
         l.on_look_at_pages(self.me.call(|p| p.tracking.ask(Ask::Pages)));
+        l.on_set_page_asks(self.me.link(|p, on| p.tracking.change(|u| u.pages.asks = on)));
         let place = self.me.link(BrowserPage::place);
         l.on_place_page(move |i, n| place((i, n)));
         let me = self.me.weak();
@@ -163,6 +164,7 @@ impl Page for BrowserPage {
         views.each(|l| {
             l.set_page_places(strings(places.iter().cloned()));
             l.set_page_words(ModelRc::new(VecModel::from(rows.clone())));
+            l.set_page_asks(names.asks);
             l.set_page_names_text(text.as_str().into());
             l.set_private_rows(ModelRc::new(VecModel::from(connected.iter().map(private_row).collect::<Vec<_>>())));
             l.set_private_text(private.as_str().into());
@@ -171,11 +173,8 @@ impl Page for BrowserPage {
     }
 
     fn news(&self, r: &Report) {
-        match r {
-            Report::Pages(words) => drop(self.recorded.replace(words.clone())),
-            Report::PageAnswer(word, Some(category)) => drop(self.put(word, category)),
-            Report::PageAnswer(word, None) => self.tracking.change(|u| u.pages.put_off(word)),
-            _ => {}
+        if let Report::Pages(words) = r {
+            self.recorded.replace(words.clone());
         }
     }
 }
@@ -210,7 +209,7 @@ mod tests {
         let places = places(&names);
         let rows = page_rows(&names, &words, &places);
         let told: Vec<_> = rows.iter().map(|r| (places[r.place as usize].as_str(), r.asks)).collect();
-        assert_eq!(told, [("Miscellaneous", false), ("New tab", false), ("Shopping", false), ("Miscellaneous", true)]);
+        assert_eq!(told, [("Miscellaneous", false), ("New tab", false), ("Shopping", false), ("Miscellaneous", false)]);
         assert_eq!(places.last().map(String::as_str), Some(NEW_CATEGORY));
     }
 }

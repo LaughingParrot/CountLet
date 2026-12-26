@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "CountLet",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Shows your screen time by website in CountLet. Website names go only to CountLet on this computer.",
   "icons": {
     "16": "icon-16.png",
@@ -21,17 +21,24 @@
   },
   "permissions": [
     "nativeMessaging",
+    "storage",
     "tabs",
     "activeTab"
   ],
   "background": {
     "scripts": [
+      "kit.js",
       "pages.js",
+      "icon.js",
       "background.js"
     ]
   },
   "browser_action": {
     "default_popup": "popup.html",
     "default_title": "CountLet"
+  },
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
   }
 }

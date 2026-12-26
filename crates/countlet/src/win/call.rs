@@ -92,6 +92,11 @@ pub fn set_apps(apps: Vec<String>) {
 
 /// The browser extension says whether a website that the user calls with can be heard.
 pub fn set_site(on: bool) {
+    pretend!(|d| {
+        if d.in_call.replace(on) != on {
+            super::hub::tell(super::hub::News::Call(on));
+        }
+    });
     if asked(|a| std::mem::replace(&mut a.site, on) != on) {
         tell(News::Changed);
     }

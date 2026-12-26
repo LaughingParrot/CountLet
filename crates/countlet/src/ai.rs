@@ -122,10 +122,10 @@ fn watched(settings: &Path) -> UsageSettings {
     Settings::peek(settings).to_watch(clock::utc()).0
 }
 
-fn chat_text(u: &UsageSettings, data: &Path, ask: &chat::Ask) -> Result<String, chat::Refused> {
+fn chat_text(u: &UsageSettings, data: &Path, ask: &chat::Ask) -> Result<Value, chat::Refused> {
     let days = [("from", &ask.from), ("to", &ask.to)].into_iter();
     let given = days.filter_map(|(name, day)| Some((name.to_owned(), day.clone()?.into()))).collect();
-    answer(u, data, "usage_summary", &given).map(|s| chat::text(&s)).map_err(|_| chat::Refused::Unreadable)
+    answer(u, data, "usage_summary", &given).map_err(|_| chat::Refused::Unreadable)
 }
 
 /// One line. Of one that is much too long, only enough to refuse it.

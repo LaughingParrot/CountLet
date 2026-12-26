@@ -34,7 +34,7 @@ impl Rows {
             s.app = s.app.filter(|a| !hidden[*a]);
         }
         let spans = &self.spans;
-        let hidden = |s: &Shown| matches!(s, Shown::Site(name) if settings.is_excepted_site(name));
+        let hidden = |s: &Shown| *s != Shown::Private && settings.is_excepted_site(&s.key());
         let hidden: Vec<bool> = self.sites.iter().map(hidden).collect();
         self.stays.retain(|s| spans[s.span].app.is_some() && !hidden[s.site]);
     }

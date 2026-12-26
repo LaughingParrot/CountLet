@@ -1,7 +1,7 @@
 //! The usage thread. It listens to Windows through a hidden window and writes about once a minute.
 
 use super::{browsers::Browsers, store::Store, watcher::{App, Presence, Watcher}, locked, Order, Report, Shown};
-use crate::{diag, win::{audible::is_audible, call, hush::Hush, link, program::{in_front, Seen}}};
+use crate::{diag, win::{audible::is_audible, hush::Hush, link, program::{in_front, Seen}}};
 use countlet_core::{
     browser::{State, Wishes},
     care::{Care, Warning},
@@ -13,7 +13,7 @@ use countlet_core::{
 };
 use events::{hidden_window, last_input, now, post, Ending, Hook, BROWSER, FRONT, HEARD, NEWS, ORDERS, POWER, PROGRAM_ENDED, SESSION, STATE, WINDOW};
 use std::{
-    collections::{BTreeSet, HashMap, VecDeque},
+    collections::{HashMap, VecDeque},
     ffi::c_void,
     path::PathBuf,
     sync::{atomic::{AtomicIsize, Ordering}, mpsc::Receiver},
@@ -77,7 +77,6 @@ pub fn run(path: PathBuf, tell: impl Fn(Report), orders: Receiver<Order>, place:
             }
             Thread::new(window, path, tell, orders, shown.clone()).work();
             locked(&shown).clear();
-            call::set_site(false);
             drop(front);
             place.store(0, Ordering::SeqCst);
             WINDOW.set(HWND::default());
@@ -146,8 +145,8 @@ struct Thread<T> {
     focus_window: isize,
     /// What each browser connection was told.
     wished: HashMap<isize, Wishes>,
-    /// The pages of browsers that were seen and for which nobody has said yet where their time counts.
-    unnamed: BTreeSet<String>,
+    /// The page of the browser in front, and its window, if nobody has said yet where its time counts.
+    unnamed: Option<(String, isize)>,
     /// The window under a pause screen that was asked to close, and until when its app has its sound back.
     closing: Option<(isize, i64)>,
 }
@@ -186,7 +185,7 @@ impl<T: Fn(Report)> Thread<T> {
             focus: None,
             focus_window: 0,
             wished: HashMap::new(),
-            unnamed: BTreeSet::new(),
+            unnamed: None,
             closing: None,
         }
     }
@@ -263,7 +262,6 @@ impl<T: Fn(Report)> Thread<T> {
         match id {
             WRITE => {
                 if self.browsers.check(link::exists) {
-                    call::set_site(self.browsers.is_calling());
                     (self.tell)(Report::Browsers(self.browsers.connected()));
                 }
                 // Also finds a change that Windows did not report.

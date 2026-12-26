@@ -1,5 +1,6 @@
 //! What usage tracking may save, for how long, and who may read it.
 
+use super::ChatSettings;
 use crate::{browser::{self, Shown}, pages::PageNames, rules::{self, Kind, Rules}};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -82,6 +83,7 @@ pub struct UsageSettings {
     /// Save that a private browser window was in front.
     pub private: bool,
     pub ai: AiSettings,
+    pub chats: ChatSettings,
     /// How earlier versions kept what is never recorded.
     #[serde(skip_serializing)]
     pub excepted: BTreeSet<String>,
@@ -112,6 +114,7 @@ impl Default for UsageSettings {
             pages: PageNames::default(),
             private: false,
             ai: AiSettings::default(),
+            chats: ChatSettings::default(),
             excepted: BTreeSet::new(),
             excepted_sites: BTreeSet::new(),
         }
@@ -134,9 +137,14 @@ impl UsageSettings {
     pub fn records(&self, shown: &Shown) -> bool {
         match shown {
             Shown::Private => self.private,
-            Shown::Page(_) => self.sites,
-            Shown::Site(name) => self.sites && !self.is_excepted_site(name),
+            Shown::Page(_) | Shown::Site(_) => self.sites && !self.is_excepted_site(&shown.key()),
         }
+    }
+
+    /// Whether a browser may name this at all, see `Shown::key`. Something that is not recorded can still be shown
+    /// with its switch.
+    pub fn may_know(&self, key: &str) -> bool {
+        if key == browser::PRIVATE_KEY { self.private } else { self.sites }
     }
 
     /// Whether an AI app may read this. Sharing always needs its own consent, on top of the one for saving.
@@ -169,6 +177,7 @@ impl UsageSettings {
             self.addresses.pop_last();
         }
         self.pages.repair();
+        self.chats.repair();
         // What is not saved cannot be shared, and saving it again must not share it silently.
         self.ai.sites &= self.sites;
         self.ai.private &= self.private;

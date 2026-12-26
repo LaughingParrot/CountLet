@@ -168,7 +168,7 @@ fn the_days_to_keep_count_when_the_field_is_left() {
     l.on_set_keep(move |n, _| told.borrow_mut().push(format!("keep {n}")));
     h.ui.set_page(PageName::Tracking);
     h.settle();
-    h.press(690.0, 798.0);
+    h.press(690.0, 861.0);
     h.keys("12");
     assert!(h.told().is_empty());
     h.press(400.0, 150.0);

@@ -1,6 +1,6 @@
 //! What the user never wants recorded: one rule per line, much like the lists of an ad blocker.
 
-use crate::browser::{host, is_within, typed_site};
+use crate::browser::{host, is_inside, is_within, typed_site};
 use regex_lite::{Regex, RegexBuilder};
 use serde::{Deserialize, Deserializer, Serializer};
 use std::sync::Arc;
@@ -102,6 +102,10 @@ impl Rules {
 
     pub fn matches(&self, name: &str) -> bool {
         let name = name.to_lowercase();
+        if self.kind == Kind::Sites && is_inside(&name) {
+            // What is written for websites is not meant for the pages of the browser itself.
+            return self.tests().any(|(_, t)| matches!(t, Test::Name(rule) if *rule == name));
+        }
         // A rule means the whole site, whatever part of it is shown.
         let name = if self.kind == Kind::Sites { host(&name) } else { &name };
         self.tests().any(|(_, t)| t.matches(self.kind, name))
@@ -211,6 +215,9 @@ fn site(line: &str, look: Look) -> Result<Test, &'static str> {
     // As ad blockers write it.
     let line = line.strip_prefix("||").unwrap_or(line);
     let line = line.strip_suffix('^').unwrap_or(line);
+    if look == Look::Name && is_inside(line) {
+        return Ok(Test::Name(line.to_owned()));
+    }
     if look == Look::Name {
         return typed_site(line).map(Test::Name).ok_or(WHOLE);
     }
@@ -345,6 +352,16 @@ mod tests {
         assert!(!apps("notes.exe").matches("notes"), "another file");
         assert!(apps("ÄRGER.exe").matches("ärger.exe"));
         assert!(!apps("a.exe").matches("aXexe"), "a point is only a point");
+    }
+
+    #[test]
+    fn pages_of_a_browser_are_meant_only_by_their_own_name() {
+        let mut r = sites("page:wallet\n*\n/page/");
+        assert!(r.faults().is_empty() && r.matches("page:wallet"));
+        assert!(!r.matches("page:rewards") && !r.matches("private:windows") && r.matches("page.example"));
+        r.add("page:rewards");
+        assert!(r.matches("page:rewards") && r.set("page:rewards", false) && !r.matches("page:rewards"));
+        assert_eq!(sites("page:Two words").count(), 0);
     }
 
     #[test]

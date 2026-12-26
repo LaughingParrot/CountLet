@@ -1,13 +1,15 @@
 //! What the browser extension and CountLet tell each other. The site passes, and of the rest of an address only a
 //! beginning that the user has named in CountLet.
 
-use crate::pages::{category_name, is_word};
+use crate::pages::is_word;
 use serde::{Deserialize, Serialize};
 
 /// The name under which browsers find CountLet.
 pub const HOST: &str = "com.countlet.host";
 /// Follows from the key in the extension's manifest.
 pub const CHROMIUM_ID: &str = "ngoadgaeicjpgflofdgdfhkpfbeoempe";
+/// A copy of the extension from a store has a name of its own. Every one that may start CountLet is listed here.
+pub const CHROMIUM_IDS: &[&str] = &[CHROMIUM_ID];
 pub const FIREFOX_ID: &str = "countlet@countlet.app";
 /// No message of the extension is longer.
 pub const LONGEST_MESSAGE: usize = 4096;
@@ -26,13 +28,56 @@ pub enum Shown {
     Private,
 }
 
+const PAGE_KEY: &str = "page:";
+/// All private windows of all browsers together.
+pub const PRIVATE_KEY: &str = "private:windows";
+
 impl Shown {
+    /// The name in the lists of websites, where a page of a browser and private windows have a place too. No website
+    /// can be called like the last two.
+    pub fn key(&self) -> String {
+        match self {
+            Shown::Site(name) => name.clone(),
+            Shown::Page(word) => format!("{PAGE_KEY}{word}"),
+            Shown::Private => PRIVATE_KEY.into(),
+        }
+    }
+
+    /// Nothing if the text is no name in the form in which it is saved.
+    pub fn from_key(key: &str) -> Option<Shown> {
+        if key == PRIVATE_KEY {
+            return Some(Shown::Private);
+        }
+        match key.strip_prefix(PAGE_KEY) {
+            Some(word) => is_word(word).then(|| Shown::Page(word.into())),
+            None => typed_address(key).filter(|a| a == key).map(Shown::Site),
+        }
+    }
+
     /// Without the part of the site.
     pub fn whole(&self) -> Shown {
         match self {
             Shown::Site(name) => Shown::Site(host(name).to_owned()),
             other => other.clone(),
         }
+    }
+}
+
+/// Whether a name in those lists is no website.
+pub fn is_inside(key: &str) -> bool {
+    matches!(Shown::from_key(key), Some(Shown::Page(_) | Shown::Private))
+}
+
+/// What the user reads for a name in those lists.
+pub fn called(key: &str) -> String {
+    match Shown::from_key(key) {
+        Some(Shown::Private) => "Private browsing".into(),
+        Some(Shown::Page(word)) => {
+            let word = word.replace('-', " ");
+            let (first, rest) = word.split_at(word.len().min(1));
+            format!("{}{rest} page", first.to_uppercase())
+        }
+        _ => key.to_owned(),
     }
 }
 
@@ -45,6 +90,12 @@ pub enum Page {
     Shown(Shown),
 }
 
+impl Page {
+    pub fn shown(&self) -> Option<&Shown> {
+        if let Page::Shown(s) = self { Some(s) } else { None }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Message {
     /// The extension wants to know what it may send.
@@ -55,8 +106,6 @@ pub enum Message {
     Left(u32),
     /// Whether the user has allowed the extension in private windows.
     Access(bool),
-    /// Where the user wants the time of this page to count, or nothing to decide later.
-    Answer(String, Option<String>),
     /// Whether a website that the user calls with can be heard, in whatever tab. Not which one.
     Call(bool),
 }
@@ -67,20 +116,8 @@ pub enum Message {
 pub struct Wishes {
     /// Parts of sites that the user has named, such as `video.example/shorts`.
     pub parts: Vec<String>,
-    /// The sites under a pause screen. Their tabs are muted.
+    /// What is under a pause screen, see `Shown::key`. Those tabs are muted.
     pub quiet: Vec<String>,
-    /// Pages of the browser itself about which only the user can say where their time counts.
-    #[serde(default)]
-    pub asks: Vec<String>,
-    /// Those of them for which the question no longer opens by itself.
-    #[serde(default)]
-    pub later: Vec<String>,
-    /// The categories to choose from.
-    #[serde(default)]
-    pub pages: Vec<String>,
-    /// The sites that the user calls with. The extension says only whether one of them can be heard.
-    #[serde(default)]
-    pub calls: Vec<String>,
 }
 
 impl Wishes {
@@ -88,9 +125,8 @@ impl Wishes {
     pub fn parse(bytes: &[u8]) -> Option<Wishes> {
         let raw: Wishes = serde_json::from_slice(bytes).ok()?;
         let fine = |all: Vec<String>| all.into_iter().filter(|a| typed_address(a).as_ref() == Some(a)).collect();
-        let words = |all: Vec<String>| all.into_iter().filter(|w| is_word(w)).collect();
-        let pages = raw.pages.into_iter().filter(|p| category_name(p).as_ref() == Some(p)).collect();
-        Some(Wishes { parts: fine(raw.parts), quiet: fine(raw.quiet), asks: words(raw.asks), later: words(raw.later), pages, calls: fine(raw.calls) })
+        let quiet = raw.quiet.into_iter().filter(|q| Shown::from_key(q).is_some()).collect();
+        Some(Wishes { parts: fine(raw.parts), quiet })
     }
 }
 
@@ -119,10 +155,6 @@ impl State {
         if self.running && self.sites {
             text["parts"] = wishes.parts.clone().into();
             text["quiet"] = wishes.quiet.clone().into();
-            text["asks"] = wishes.asks.clone().into();
-            text["later"] = wishes.later.clone().into();
-            text["pages"] = wishes.pages.clone().into();
-            text["calls"] = wishes.calls.clone().into();
         }
         if self.running && self.private {
             // An earlier CountLet would not understand the answer, so the extension waits for this.
@@ -147,7 +179,6 @@ enum Raw {
     Left { window: u32 },
     Page { page: String, window: Option<u32> },
     Access { private: bool },
-    Answer { page: String, category: Option<String> },
     Call { on: bool },
 }
 
@@ -175,13 +206,6 @@ impl Message {
             }
             Raw::Call { on } => Message::Call(on),
             Raw::Access { private } => Message::Access(private),
-            Raw::Answer { page, category } => {
-                let category = match category {
-                    Some(text) => Some(category_name(&text)?),
-                    None => None,
-                };
-                Message::Answer(Some(page).filter(|p| is_word(p))?, category)
-            }
         })
     }
 }
@@ -274,8 +298,12 @@ fn split(address: &str) -> (&str, &str) {
 
 /// Whether a browser started this program to talk to its extension.
 pub fn is_call(args: &[String]) -> bool {
+    is_call_of(args, CHROMIUM_IDS)
+}
+
+fn is_call_of(args: &[String], ids: &[&str]) -> bool {
     match args {
-        [first, ..] if first.trim_end_matches('/') == format!("chrome-extension://{CHROMIUM_ID}") => true,
+        [first, ..] if first.strip_prefix("chrome-extension://").is_some_and(|id| ids.contains(&id.trim_end_matches('/'))) => true,
         [_, id, ..] => id == FIREFOX_ID,
         _ => false,
     }
@@ -283,12 +311,12 @@ pub fn is_call(args: &[String]) -> bool {
 
 /// The file that tells browsers where CountLet is and which extension may start it.
 pub fn manifest(exe: &str, firefox: bool) -> String {
-    let (key, id) = if firefox {
-        ("allowed_extensions", FIREFOX_ID.to_owned())
+    let (key, ids) = if firefox {
+        ("allowed_extensions", vec![FIREFOX_ID.to_owned()])
     } else {
-        ("allowed_origins", format!("chrome-extension://{CHROMIUM_ID}/"))
+        ("allowed_origins", CHROMIUM_IDS.iter().map(|id| format!("chrome-extension://{id}/")).collect())
     };
-    serde_json::json!({ "name": HOST, "description": "CountLet usage tracking", "path": exe, "type": "stdio", key: [id] })
+    serde_json::json!({ "name": HOST, "description": "CountLet usage tracking", "path": exe, "type": "stdio", key: ids })
         .to_string()
 }
 
@@ -310,6 +338,24 @@ pub fn title(exe: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn everything_in_a_browser_has_one_name() {
+        for (shown, key, title) in [
+            (Shown::Site("video.example/shorts".into()), "video.example/shorts", "video.example/shorts"),
+            (Shown::Page("password-manager".into()), "page:password-manager", "Password manager page"),
+            (Shown::Private, "private:windows", "Private browsing"),
+        ] {
+            assert_eq!((shown.key().as_str(), called(key).as_str()), (key, title));
+            assert_eq!(Shown::from_key(key), Some(shown));
+        }
+        for odd in ["", "page:", "page:Wallet", "page:a/b", "private:", "A.org", "a.org/", "https://a.org", "a b"] {
+            assert_eq!(Shown::from_key(odd), None, "{odd}");
+        }
+        assert!(is_inside("page:wallet") && is_inside(PRIVATE_KEY) && !is_inside("a.org") && !is_inside("page:"));
+        assert!(!is_within("a.org", PRIVATE_KEY) && is_within(PRIVATE_KEY, PRIVATE_KEY));
+        assert_eq!([site("page:wallet"), site(PRIVATE_KEY)], [None, None], "no website can say that it is one");
+    }
 
     #[test]
     fn each_browser_has_its_own_way_to_allow_private_windows() {
@@ -412,17 +458,17 @@ mod tests {
 
     #[test]
     fn wishes_reach_only_an_extension_that_may_send_sites() {
-        let w = Wishes { parts: vec!["a.org/b".into()], quiet: vec!["c.org".into()], asks: vec!["wallet".into()], ..Default::default() };
+        let w = Wishes { parts: vec!["a.org/b".into()], quiet: vec!["c.org".into()] };
         let on = State { running: true, sites: true, private: false };
         let text: serde_json::Value = serde_json::from_str(&on.text(&w)).unwrap();
         assert_eq!((&text["parts"][0], &text["quiet"][0]), (&"a.org/b".into(), &"c.org".into()));
-        assert_eq!((&text["asks"][0], &text["access"]), (&"wallet".into(), &serde_json::Value::Null));
+        assert_eq!(text["access"], serde_json::Value::Null);
         let private = State { sites: false, private: true, ..on }.text(&w);
-        assert!(!private.contains("a.org") && !private.contains("wallet") && private.contains(r#""access":true"#));
+        assert!(!private.contains("a.org") && private.contains(r#""access":true"#));
         let there = Wishes::parse(&serde_json::to_vec(&w).unwrap());
         assert_eq!(there, Some(w));
-        let odd = Wishes::parse(br#"{"parts":["a.org/b","https://a.org/c","x","a.org/D"],"quiet":[""],"asks":["a/b"],"pages":["A"," B"]}"#).unwrap();
-        assert_eq!(odd, Wishes { parts: vec!["a.org/b".into()], pages: vec!["A".into()], ..Default::default() });
+        let odd = Wishes::parse(br#"{"parts":["a.org/b","https://a.org/c","x","a.org/D"],"quiet":["","page:wallet","page:A","private:windows"]}"#).unwrap();
+        assert_eq!(odd, Wishes { parts: vec!["a.org/b".into()], quiet: vec!["page:wallet".into(), "private:windows".into()] });
         for bad in [&b"1"[..], b"", br#"{"parts":[]}"#, br#"{"parts":[],"quiet":[],"x":1}"#] {
             assert_eq!(Wishes::parse(bad), None);
         }
@@ -442,8 +488,6 @@ mod tests {
         let page = |word: &str, window| Some(Message::Page(Page::Shown(Shown::Page(word.into())), window));
         assert_eq!(parse(r#"{"is":"page","page":"new-tab-page","window":7}"#), page("new-tab-page", Some(7)));
         assert_eq!(parse(r#"{"is":"access","private":true}"#), Some(Message::Access(true)));
-        assert_eq!(parse(r#"{"is":"answer","page":"wallet"}"#), Some(Message::Answer("wallet".into(), None)));
-        assert_eq!(parse(r#"{"is":"answer","page":"wallet","category":" My  money"}"#), Some(Message::Answer("wallet".into(), Some("My money".into()))));
         let long = format!(r#"{{"is":"site","site":"{}"}}"#, "a".repeat(5000));
         for bad in [
             "", "1", "{}", r#"{"is":"site"}"#, r#"{"is":"else"}"#, &long,
@@ -457,8 +501,7 @@ mod tests {
             r#"{"is":"left"}"#,
             r#"{"is":"page","page":"chrome://settings/passwords"}"#,
             r#"{"is":"page","page":""}"#,
-            r#"{"is":"answer","page":"wallet","category":"  "}"#,
-            r#"{"is":"answer","page":"a b","category":"A"}"#,
+            r#"{"is":"answer","page":"wallet"}"#,
         ] {
             assert_eq!(parse(bad), None, "{bad}");
         }
@@ -472,6 +515,16 @@ mod tests {
         }
         assert_eq!([0, 1, 7, 16, u32::MAX].map(State::from_number), [None; 5]);
         assert_eq!(State::default().text(&Wishes::default()), r#"{"private":false,"running":false,"sites":false}"#);
+    }
+
+    #[test]
+    fn every_store_version_is_let_in_and_another_extension_is_not() {
+        let ids = ["aaaa", "bbbb"];
+        for (address, yes) in [("chrome-extension://aaaa/", true), ("chrome-extension://bbbb", true), ("chrome-extension://cccc/", false), ("aaaa", false)] {
+            assert_eq!(is_call_of(&[address.to_owned()], &ids), yes, "{address}");
+        }
+        let m: serde_json::Value = serde_json::from_str(&manifest("x", false)).unwrap();
+        assert_eq!(m["allowed_origins"].as_array().unwrap().len(), CHROMIUM_IDS.len());
     }
 
     #[test]
