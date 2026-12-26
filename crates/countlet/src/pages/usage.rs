@@ -242,6 +242,7 @@ impl UsagePage {
         }));
         l.on_set_ai_sites(self.me.link(|p, on| p.tracking.change(|u| u.ai.sites = on && u.sites)));
         l.on_set_ai_private(self.me.link(|p, on| p.tracking.change(|u| u.ai.private = on && u.private)));
+        l.on_set_ai_health(self.me.link(|p, on| p.tracking.change(|u| u.ai.health = on)));
     }
 
     fn look_at_ai(&self) {
@@ -286,6 +287,7 @@ impl Page for UsagePage {
             l.set_ai_on(u.ai.on);
             l.set_ai_sites(u.ai.sites);
             l.set_ai_private(u.ai.private);
+            l.set_ai_health(u.ai.health);
             l.set_ai_read(self.ai_read.borrow().as_str().into());
             l.set_keep_count(count);
             l.set_keep_unit(unit);

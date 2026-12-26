@@ -12,6 +12,7 @@ mod commands;
 mod health;
 mod pause;
 mod places;
+mod privacy;
 mod usage;
 
 pub(crate) use commands::second_shortcuts;
@@ -20,6 +21,7 @@ pub use commands::{Command, Recorded};
 pub use health::{HealthSettings, Limit, Quiet, SleepSettings};
 pub use pause::Pause;
 pub use places::{app_key, file_of, AwaySettings, Place, SnapSettings, WhenFloating, WhenFull};
+pub use privacy::{at_start, PrivacySettings};
 pub use usage::{AiSettings, Keep, MAX_AWAY_MINS, MAX_KEEP, Unit, UsageSettings};
 
 /// 99:59:59
@@ -132,6 +134,7 @@ pub struct Settings {
     pub usage: UsageSettings,
     pub health: HealthSettings,
     pub focus: FocusSettings,
+    pub privacy: PrivacySettings,
     /// TickLet is on the screen.
     pub ticklet: bool,
     /// Where TickLet sits in the title bar of the settings window, from the left in hundredths. Nothing if it is below.
@@ -169,6 +172,7 @@ impl Default for Settings {
             usage: UsageSettings::default(),
             health: HealthSettings::default(),
             focus: FocusSettings::default(),
+            privacy: PrivacySettings::default(),
             ticklet: true,
             seat_in_settings: None,
             window: None,
@@ -306,6 +310,7 @@ impl Settings {
         (health.on, health.sleep.on) = (self.reminds(), self.sleeps());
         // What is not tracked has no limit. It is kept for the time when it is tracked again.
         health.limits.retain(|l| if l.site { !usage.is_excepted_site(&l.name) } else { !usage.is_excepted(&l.name) });
+        self.privacy.cover(&mut health.limits);
         health.passes = self.alerts.in_quiet();
         health.no_limit_notices = !self.has_alert(Alert::Limit);
         (usage, health)

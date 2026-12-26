@@ -140,6 +140,13 @@ pub fn longest(spans: &[Span]) -> i64 {
     best
 }
 
+/// How often the computer was left alone for a while between two times of use.
+pub fn breaks(spans: &[Span]) -> usize {
+    let mut end = None;
+    let used = spans.iter().filter(|s| s.stop > s.start);
+    used.filter(|s| end.replace(s.stop).is_some_and(|e| s.start - e >= BREAK)).count()
+}
+
 /// Recorded time in each of the parts between the given times.
 pub fn per_part(spans: &[Span], edges: &[i64]) -> Vec<i64> {
     let in_part = |a: i64, b: i64| {

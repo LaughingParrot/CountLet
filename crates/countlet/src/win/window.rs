@@ -10,7 +10,7 @@ use slint::winit_030::{
     },
     WinitWindowAccessor,
 };
-use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering::Relaxed};
 use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
@@ -51,8 +51,28 @@ pub fn as_panel<T>(create: impl FnOnce() -> T) -> T {
     create_as(Kind::Panel, create)
 }
 
+/// Whether screenshots, recordings and shared screens go without the windows of CountLet.
+static HIDDEN: AtomicBool = AtomicBool::new(false);
+
+/// For all windows, those that are open and those that come. Windows itself draws notifications and the tray icon.
+pub fn hide_in_captures(on: bool) {
+    unsafe extern "system" fn change(h: HWND, _: LPARAM) -> windows::core::BOOL {
+        let how = if HIDDEN.load(Relaxed) { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+        let _ = unsafe { SetWindowDisplayAffinity(h, how) };
+        true.into()
+    }
+    pretend!(|d| d.hidden.set(on));
+    if HIDDEN.swap(on, Relaxed) == on {
+        return;
+    }
+    unsafe {
+        let _ = EnumThreadWindows(GetCurrentThreadId(), Some(change), LPARAM(0));
+    }
+}
+
 /// Slint calls this for every new window.
 pub fn attributes(a: WindowAttributes) -> WindowAttributes {
+    let a = a.with_content_protected(HIDDEN.load(Relaxed));
     let kind = KIND.load(Relaxed);
     if kind == Kind::Quiet as u8 {
         return a.with_active(false).with_skip_taskbar(true);

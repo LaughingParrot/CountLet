@@ -335,10 +335,10 @@ mod tests {
         assert_eq!(h.summary(), (true, "All 11 components are working".into()));
         assert_eq!(h.any(), None);
         h.failed(Problem::LinkRegister, 5, "a");
-        assert_eq!(h.summary(), (false, "11 of 12 components working. Browser link needs attention".into()));
+        assert_eq!(h.summary(), (false, "10 of 11 components working. Browser link needs attention".into()));
         h.failed(Problem::LinkExtension, 5, "b");
         h.failed(Problem::SoundPlay, 5, "c");
-        assert_eq!(h.summary().1, "10 of 12 components working. 2 need attention");
+        assert_eq!(h.summary().1, "9 of 11 components working. 2 need attention");
         assert_eq!((h.problem(Component::Sound), h.any()), (Some(Problem::SoundPlay), Some(Problem::SoundPlay)));
         h.works(Problem::SoundPlay);
         assert_eq!((h.problem(Component::Sound), h.any()), (None, Some(Problem::LinkExtension)));

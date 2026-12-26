@@ -22,6 +22,7 @@ use countlet_core::{
     countdown::Countdown,
     focus::FocusNotice,
     note::Brief,
+    settings::at_start,
 };
 use slint::Timer;
 use std::{ffi::c_void, rc::Rc, time::Duration};
@@ -35,7 +36,7 @@ const LATER: u8 = 10;
 
 /// Before an app or website is paused. The first button says no.
 pub fn warning(title: &str, spent: i64) -> Telling {
-    let texts = [format!("{title} pauses in"), format!("You have used it for {} today.", about(spent))];
+    let texts = [format!("{} pauses in", at_start(title)), format!("You have used it for {} today.", about(spent))];
     let brief = Brief::new(Alert::Limit, "Pausing in", format!("{} today · {title}", spent_text(spent / 60_000 * 60)));
     Telling::new(Alert::Limit, texts, ["15 more minutes", "Unlimited for today"]).with_brief(brief)
 }

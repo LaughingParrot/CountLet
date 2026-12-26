@@ -8,7 +8,7 @@ import { AppDetail, TwoRings } from "ring.slint";
 export component General inherits Page {
     title: "General";
     detail: "Your day at a glance, and what CountLet does for you.";
-    out property <length> needed: 812px;
+    out property <length> needed: 971px;
     property <int> pointed: -1;
     property <string> needs: Live.usage-on ? "" : "Needs tracking";
     property <length> tile: (self.width - 3 * 10px) / 4;
@@ -63,16 +63,30 @@ export component General inherits Page {
         pause(how) => { Live.freeze(how); }
         pause-for(h, m) => { Live.freeze-for(h, m); }
     }
-    Heading { y: 588px; text: "UPDATES"; }
+    Heading { y: 588px; text: "ON A SHARED SCREEN"; }
     Row {
         y: 605px;
+        name: "Hide in screenshots";
+        detail: "Screenshots, recordings and shared screens don't show CountLet";
+        Toggle { x: parent.width - self.width; name: "Hide in screenshots"; on: Live.hide-in-captures; switched(on) => { Live.set-hide-in-captures(on); } }
+    }
+    Row {
+        y: 668px;
+        name: "Hide names in reminders";
+        detail: "Reminders say \"this app\" or \"this website\" instead of a name";
+        last: true;
+        Toggle { x: parent.width - self.width; name: "Hide names in reminders"; on: Live.hide-names; switched(on) => { Live.set-hide-names(on); } }
+    }
+    Heading { y: 747px; text: "UPDATES"; }
+    Row {
+        y: 764px;
         name: "Version " + Live.version;
         detail: Live.update-text;
         kept: 128px;
         TextButton { x: parent.width - self.width; y: 15px; text: Live.update-button; main: Live.update-button == "Install"; enabled: Live.update-ready; clicked => { Live.press-update(); } }
     }
     Row {
-        y: 668px;
+        y: 827px;
         name: "Look for updates";
         detail: "Asks GitHub when CountLet opens and once a day. Nothing about you is sent";
         kept: 48px;
@@ -80,7 +94,7 @@ export component General inherits Page {
     }
     Row {
         property <bool> possible: Live.update-look && Live.update-installs;
-        y: 731px;
+        y: 890px;
         sub: true;
         last: true;
         enabled: possible;

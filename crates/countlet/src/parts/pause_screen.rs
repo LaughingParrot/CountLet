@@ -9,6 +9,7 @@ use crate::{
 use countlet_core::{
     care::{about, Cover},
     geometry::Rect,
+    settings::at_start,
 };
 use slint::{ComponentHandle, PhysicalSize};
 use std::{
@@ -118,7 +119,7 @@ impl PauseScreen {
         let w = window::quietly(CoverWindow::new).ok()?;
         w.set_dark(dark);
         w.set_site(site);
-        w.set_spent(format!("{}: {} today", c.title, about(c.spent)).into());
+        w.set_spent(format!("{}: {} today", at_start(&c.title), about(c.spent)).into());
         let tell = |choice| {
             let (chosen, c) = (chosen.clone(), c.clone());
             move || chosen(choice, c.clone(), under)

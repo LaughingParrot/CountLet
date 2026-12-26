@@ -23,7 +23,11 @@ scenario!(each_switch_changes_its_own_setting_only, |d| {
     d.live(|l| l.invoke_set_snap_title(true));
     let mut wanted = d.kept();
     type Step = (fn(&Live), fn(&mut Settings));
-    let steps: [Step; 21] = [
+    let steps: [Step; 25] = [
+        (|l| l.invoke_set_hide_in_captures(true), |s| s.privacy.hide_in_captures = true),
+        (|l| l.invoke_set_hide_names(true), |s| s.privacy.hide_names = true),
+        (|l| l.invoke_set_hide_names(false), |s| s.privacy.hide_names = false),
+        (|l| l.invoke_set_ai_health(true), |s| s.usage.ai.health = true),
         (|l| l.invoke_choose_shape(1), |s| s.shape = Shape::Disc),
         (|l| l.invoke_choose_shape(1), |_| {}),
         (|l| l.invoke_choose_shape(0), |s| s.shape = Shape::Pill),
@@ -55,6 +59,17 @@ scenario!(each_switch_changes_its_own_setting_only, |d| {
     }
     let shown = d.live(|l| (l.get_theme(), l.get_alert_secs(), l.get_follow(), l.get_when_full(), l.get_notify_failures()));
     assert_eq!(shown, (2, 30, false, 1, false));
+});
+
+scenario!(countlet_can_be_missing_in_screenshots, |d| {
+    assert!(!d.win.hidden.get());
+    d.open_settings();
+    d.live(|l| l.invoke_set_hide_in_captures(true));
+    assert!(d.win.hidden.get() && d.live(|l| l.get_hide_in_captures()));
+    d.close();
+    d.win.hidden.set(false);
+    d.open();
+    assert!(d.win.hidden.get(), "from the start on");
 });
 
 scenario!(what_was_chosen_is_still_there_the_next_time, |d| {

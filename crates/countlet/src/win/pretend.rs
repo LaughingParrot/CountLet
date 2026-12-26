@@ -116,6 +116,8 @@ pub struct Desktop {
     pub answers: Cell<Level>,
     /// Every way that was tried.
     pub ways: RefCell<Vec<Level>>,
+    /// The windows of CountLet are missing in screenshots.
+    pub hidden: Cell<bool>,
     /// A bar that does not tell anything can be used by hand.
     pub by_hand: Cell<bool>,
     /// This copy was put here by the installer.
@@ -202,6 +204,7 @@ impl Desktop {
             answers: Cell::new(Level::Ask),
             ways: RefCell::default(),
             by_hand: Cell::default(),
+            hidden: Cell::default(),
             installed: Cell::default(),
             release: RefCell::default(),
             lookups: Cell::default(),

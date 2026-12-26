@@ -109,6 +109,20 @@ fn frozen_means_that_nothing_is_watched_for_the_longer_time() {
 }
 
 #[test]
+fn reminders_can_go_without_names() {
+    let mut s = Settings::default();
+    let limit = |site, name: &str| Limit { site, name: name.into(), title: "Secret".into(), mins: 30, ..Default::default() };
+    s.health.limits = vec![limit(false, "a.exe"), limit(true, "a.org")];
+    s.privacy.hide_names = true;
+    let told = s.to_watch(0).1.limits;
+    assert_eq!(told.iter().map(|l| l.title.as_str()).collect::<Vec<_>>(), ["this app", "this website"]);
+    assert_eq!((at_start(&told[0].title), at_start("eBay")), ("This app", "eBay"));
+    assert!(s.health.limits.iter().all(|l| l.title == "Secret"), "the settings themselves stay as they are");
+    s.privacy.hide_names = false;
+    assert_eq!(s.to_watch(0).1.limits[0].title, "Secret");
+}
+
+#[test]
 fn restart_ends_only_what_waits_for_it() {
     let with = |p| {
         let mut s = Settings { frozen_until: Some(p), ..Default::default() };

@@ -282,6 +282,7 @@ impl App {
 
     /// `last` is how CountLet ended before, if it crashed.
     pub fn start(&self, last: Option<Crash>) -> Result<(), slint::PlatformError> {
+        window::hide_in_captures(self.saved.settings().borrow().privacy.hide_in_captures);
         self.show()?;
         self.tray.show()?;
         self.tracking.sync();

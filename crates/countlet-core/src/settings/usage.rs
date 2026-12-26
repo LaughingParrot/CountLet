@@ -98,6 +98,8 @@ pub struct AiSettings {
     pub on: bool,
     pub sites: bool,
     pub private: bool,
+    /// Sleep, breaks and limits.
+    pub health: bool,
 }
 
 impl Default for UsageSettings {

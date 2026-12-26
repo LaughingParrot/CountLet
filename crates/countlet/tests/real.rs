@@ -17,7 +17,8 @@ use windows::{
     Win32::{
         Foundation::{HWND, LPARAM, WPARAM},
         UI::WindowsAndMessaging::{
-            FindWindowExW, GetWindowThreadProcessId, PostMessageW, WM_CLOSE, WM_ENDSESSION, WM_HOTKEY,
+            FindWindowExW, GetWindowDisplayAffinity, GetWindowThreadProcessId, IsWindowVisible, PostMessageW,
+            WDA_EXCLUDEFROMCAPTURE, WM_CLOSE, WM_ENDSESSION, WM_HOTKEY,
         },
     },
 };
@@ -190,6 +191,29 @@ fn a_killed_copy_is_noticed_and_nothing_is_lost() {
     until("it is noticed", || p.log().contains(&"NOT-CLOSED".to_owned()).then_some(()));
     post(hub, WM_CLOSE, 0);
     assert!(app.end().success());
+}
+
+/// Only Windows can say whether it agrees, because TickLet's window is see-through.
+#[test]
+fn ticklet_can_be_missing_in_screenshots() {
+    let Some(p) = Place::new("hidden") else { return };
+    let settings = p.folder.join("Roaming\\CountLet\\settings.json");
+    for (hide, wanted) in [(true, WDA_EXCLUDEFROMCAPTURE.0), (false, 0)] {
+        fs::write(&settings, format!(r#"{{"privacy": {{"hide_in_captures": {hide}}}}}"#)).unwrap();
+        let (mut app, hub) = p.open();
+        let id = app.0.id();
+        let seen = until("TickLet is on the screen", || {
+            let all: Vec<_> = windows_of(PCWSTR::null()).into_iter().filter(|w| w.1 == id && unsafe { IsWindowVisible(w.0) }.as_bool()).collect();
+            (!all.is_empty()).then_some(all)
+        });
+        for (w, _) in seen {
+            let mut how = 0;
+            unsafe { GetWindowDisplayAffinity(w, &mut how) }.unwrap();
+            assert_eq!(how, wanted);
+        }
+        post(hub, WM_CLOSE, 0);
+        assert!(app.end().success());
+    }
 }
 
 #[test]

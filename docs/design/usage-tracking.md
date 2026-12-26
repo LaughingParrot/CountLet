@@ -93,7 +93,7 @@ Measured with made-up data: 500 switches a day take 4 MB a year and 2,000 take 1
 - The page shows when an AI last read the data. That time is a small file beside the database, because the reading program must change neither the database nor the settings.
 - Switching anything off works at the next question, without restarting the AI app.
 - Turning off the saving of a detail also turns off sharing it, so saving it again later does not share it silently.
-- Two tools: `usage_summary` (up to 92 days) and `usage_timeline` (up to 31 days, in parts).
+- Two tools: `usage_summary` (up to 92 days) and `usage_timeline` (up to 31 days, in parts). A third, `health_summary` (up to 31 days), is offered only while **Sleep, breaks and limits** is shared.
 - **Copy setup** gives the entry that AI apps with a settings file want.
 
 ## 6. Rings and Usage report

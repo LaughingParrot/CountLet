@@ -42,6 +42,13 @@
 **Privacy notes**
 - An **i** beside a setting tells what CountLet gets for it, what it never does, and what to expect. You find it with snapping, tracking, websites, private windows, AI access and calls
 
+**On a shared screen**
+- **Hide in screenshots** on the General page: screenshots, recordings and shared screens don't show CountLet's windows. Off at first
+- **Hide names in reminders**: they say "this app" or "this website" instead of a name. Off at first
+
+**AI access**
+- **Sleep, breaks and limits** can be shared with an AI app that you connect, with a switch of its own. Off at first, and read-only as everything there. Websites need their own consent here too
+
 **Size and look of TickLet**
 - TickLet can be larger or smaller while it floats, from 75% to 200%. Hold Ctrl and turn the mouse wheel over it, or set **Size** on the TickLet page
 - In a title bar or in the taskbar the pill can be **Minimal**: only the time and a dot. Choose it with **Snapped pill** on the TickLet page

@@ -203,6 +203,9 @@ export global Live {
     in property <bool> ai-on;
     in property <bool> ai-sites;
     in property <bool> ai-private;
+    in property <bool> ai-health;
+    in property <bool> hide-in-captures;
+    in property <bool> hide-names;
     in property <string> ai-read;
 
     // Health reminders.
@@ -512,6 +515,9 @@ export global Live {
     callback set-ai(bool);
     callback set-ai-sites(bool);
     callback set-ai-private(bool);
+    callback set-ai-health(bool);
+    callback set-hide-in-captures(bool);
+    callback set-hide-names(bool);
     callback look-at-care();
     callback set-care(bool);
     callback set-break(bool);

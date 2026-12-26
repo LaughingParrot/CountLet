@@ -6,7 +6,7 @@ use crate::{
     parts::{message::Speaker, saved::Saved, views::Views},
     signal::Me,
     widget::{hand::Hand, stage::Stage},
-    win::{dialog, startup},
+    win::{dialog, startup, window},
     Live,
 };
 use countlet_core::{
@@ -60,6 +60,11 @@ impl Page for LooksPage {
         l.on_face_placed(|x, y, w, h| dialog::keep_free([x, y, w, h]));
         l.on_open_page(self.me.link(|p, page| p.views.open_page(page)));
         l.on_set_startup(self.me.link(LooksPage::set_startup));
+        l.on_set_hide_in_captures(self.me.link(|p, on| {
+            p.saved.set(|s| s.privacy.hide_in_captures = on);
+            window::hide_in_captures(on);
+        }));
+        l.on_set_hide_names(self.me.link(|p, on| p.saved.set(|s| s.privacy.hide_names = on)));
         l.on_open_settings(self.me.call(|p| p.views.open_settings()));
         l.on_quit(|| {
             let _ = slint::quit_event_loop();
@@ -75,6 +80,8 @@ impl Page for LooksPage {
             l.set_snapped_look(s.snapped_look as i32);
             l.set_theme(s.theme as i32);
             l.set_startup(startup);
+            l.set_hide_in_captures(s.privacy.hide_in_captures);
+            l.set_hide_names(s.privacy.hide_names);
             l.set_ticklet(s.ticklet);
             l.set_seat(s.seat_in_settings.map_or(-1, i32::from));
         });

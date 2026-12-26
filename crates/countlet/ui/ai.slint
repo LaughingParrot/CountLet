@@ -5,7 +5,7 @@ import { Heading, Page, PageSwitch, Row } from "page.slint";
 
 export component AiAccess inherits Page {
     callback choose-chats();
-    out property <length> needed: 565px;
+    out property <length> needed: 628px;
     title: "AI access";
     detail: "Let an AI app on this computer read your usage to help you manage screen time.";
     init => { Live.look-at-ai(); }
@@ -49,12 +49,19 @@ export component AiAccess inherits Page {
         name: "Private windows";
         detail: Live.save-private ? "Shared only if you turn this on" : "Not recorded, so there is nothing to share";
         enabled: Live.ai-on && Live.save-private;
-        last: true;
         Toggle { x: parent.width - self.width; on: Live.ai-private; enabled: Live.ai-on && Live.save-private; switched(on) => { Live.set-ai-private(on); } }
     }
-    Heading { y: 463px; text: "AI CHATS IN THE BROWSER"; }
     Row {
-        y: 480px;
+        y: 451px;
+        name: "Sleep, breaks and limits";
+        detail: "Shared only if you turn this on";
+        enabled: Live.ai-on;
+        last: true;
+        Toggle { x: parent.width - self.width; name: "Sleep, breaks and limits"; on: Live.ai-health; enabled: Live.ai-on; switched(on) => { Live.set-ai-health(on); } }
+    }
+    Heading { y: 526px; text: "AI CHATS IN THE BROWSER"; }
+    Row {
+        y: 543px;
         name: "AI chat websites";
         detail: Live.ai-on ? Live.chats-text + ". The extension adds your usage, you press Send" : "The browser extension can add your usage to a chat";
         kept: 84px;

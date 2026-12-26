@@ -120,7 +120,7 @@ impl Topic {
                 title: "AI access",
                 badge: Some(Badge::OffAtFirst),
                 gets: &["An AI app that you connect can read your usage, but not change it"],
-                never: &["Contact an AI app by itself", "Share websites or private browsing time without a switch of their own"],
+                never: &["Contact an AI app by itself", "Share websites, private browsing time or your sleep without a switch of their own"],
                 good_to_know: "Many AI apps work online, under their own privacy policy. What you have excluded is never shared.",
             },
             Topic::Calls => Note {

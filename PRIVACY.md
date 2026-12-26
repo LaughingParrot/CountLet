@@ -41,9 +41,11 @@ The pause screen makes only the app or website quiet that it covers. For an app,
 
 A break that covers the screen asks every player that Windows knows to pause, and turns off the sound of the others. CountLet never learns what they play. When the break is over, it starts what it paused and brings the sound back.
 
-Some reminders appear in the Windows notification center. Windows keeps them for up to 12 hours, and can show them on your lock screen, depending on your Windows settings. They can contain the name of an app or website that has a limit. CountLet removes them when it closes.
+Some reminders appear in the Windows notification center. Windows keeps them for up to 12 hours, and can show them on your lock screen, depending on your Windows settings. They can contain the name of an app or website that has a limit, unless you turn on **Hide names in reminders** on the General page. CountLet removes them when it closes.
 
 The browser extension keeps its own settings, such as its look and your list of AI chats, in your browser. It has no server.
+
+**Hide in screenshots** on the General page asks Windows to leave the windows of CountLet out of screenshots, recordings and shared screens. It doesn't cover notifications, the tray icon and the browser extension, and somebody who looks at your screen still sees everything.
 
 These files are not encrypted. Other programs that run under your Windows account could read them. They are in the folders `%APPDATA%\CountLet` and `%LOCALAPPDATA%\CountLet`.
 
@@ -56,10 +58,11 @@ CountLet sends no information about you, your computer or your usage, not even t
 Apart from the question for updates, only what you share yourself:
 - **Reports and ideas.** You see and can edit the whole text first. CountLet removes your user name, computer name, folder paths, email addresses, websites, app names, network addresses, account IDs, passwords or keys, and phone or card numbers that it recognizes, and puts labels such as [name removed] in their place. It can miss something, so please check the text. If you submit it on the project site, anyone can read it, and the rules of that site apply.
 - **A copy of your usage data**, if you choose **Save as CSV**. It is an ordinary file in the folder you choose. CountLet doesn't delete it later, and your retention time doesn't apply to it.
-- **AI access**, off at first. If you turn it on, an AI app that you connect can read your usage data. Many AI apps process data online, under their own privacy policy. Websites and private browsing time need a separate consent each, and your exclusion rules always apply. With AI access on, the browser extension can also put your usage into the message box of claude.ai, ChatGPT or Gemini, only when you press **Add to chat**. You see the whole text first, and nothing is sent before you press Send. The extension reads no messages.
+- **AI access**, off at first. If you turn it on, an AI app that you connect can read your usage data. Many AI apps process data online, under their own privacy policy. Websites, private browsing time, and **Sleep, breaks and limits** need a separate consent each, and your exclusion rules always apply. The last one lets the AI app read your sleep schedule, the estimated or corrected times of your sleep, your breaks, and how much of each limit you used. With AI access on, the browser extension can also put your usage into the message box of claude.ai, ChatGPT, Gemini or an AI website that you add, only when you press **Add to chat**. You see the whole text first, and nothing is sent before you press Send. The extension reads no messages.
 
 ## Your choices
 - Turn **Look for updates** on or off at any time.
+- Hide CountLet in screenshots, and names in reminders.
 - Choose how TickLet finds free space, and remove what it remembers.
 - Turn off usage tracking at any time. **Freeze** stops everything for a while.
 - Exclude apps and websites. Excluded ones are never recorded.
