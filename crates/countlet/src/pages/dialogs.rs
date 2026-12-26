@@ -1,12 +1,12 @@
 //! Opens and closes the quick panel, the menu of the tray icon and the settings window. Each exists only while it is open.
 
-use super::{Page, Place};
+use super::{typing::Presses, Page, Place};
 use crate::{
     parts::{self, views::Views},
     signal::Me,
     widget::stage::Stage,
     win::{clock, dialog, input, screens, window},
-    Live, MenuWindow, PanelWindow, SettingsWindow,
+    Live, MenuWindow, PanelWindow, SettingsWindow, Typing,
 };
 use countlet_core::{geometry::{self, Rect}, settings::Tracks};
 use slint::{
@@ -36,6 +36,19 @@ pub struct Dialogs {
     panel_closed: Cell<Option<Instant>>,
     /// The user has given the open settings window another size.
     sized: Cell<bool>,
+}
+
+/// A press beside a number field of this window ends typing in it.
+fn ends_typing<W: ComponentHandle + 'static>(ui: &W) -> impl Fn(&slint::Window, &WindowEvent) + 'static
+where
+    for<'a> Typing<'a>: slint::Global<'a, W>,
+{
+    let (ui, presses) = (ui.as_weak(), Presses::default());
+    move |w, e| {
+        if let Some(ui) = ui.upgrade() {
+            presses.see(e, w.scale_factor(), ui.global::<Typing>());
+        }
+    }
 }
 
 impl Dialogs {
@@ -82,9 +95,10 @@ impl Dialogs {
     }
 
     /// Runs `lost` a moment after another window has taken the keyboard.
-    fn on_lost_focus(&self, w: &slint::Window, lost: fn(&Dialogs)) {
+    fn on_lost_focus(&self, w: &slint::Window, lost: fn(&Dialogs), seen: impl Fn(&slint::Window, &WindowEvent) + 'static) {
         let lost = Rc::new(self.me.call(lost));
-        w.on_winit_window_event(move |_, e| {
+        w.on_winit_window_event(move |w, e| {
+            seen(w, e);
             if matches!(e, WindowEvent::Focused(false)) {
                 let lost = lost.clone();
                 Timer::single_shot(Duration::ZERO, move || lost());
@@ -111,7 +125,7 @@ impl Dialogs {
         let Ok(p) = window::as_panel(PanelWindow::new) else { return };
         self.enter(Place::Panel, &p.global::<Live>());
         p.on_dismiss(self.me.call(Dialogs::close_panel));
-        self.on_lost_focus(p.window(), Dialogs::panel_lost_focus);
+        self.on_lost_focus(p.window(), Dialogs::panel_lost_focus, ends_typing(&p));
         let (spot, ring) = self.panel_spot();
         p.set_ring(ring);
         parts::show(&p, (spot.x, spot.y), |_, h| window::focus(h));
@@ -172,7 +186,7 @@ impl Dialogs {
         let l = m.global::<Live>();
         self.pages.iter().for_each(|p| p.connect(&l));
         m.on_dismiss(self.me.call(Dialogs::close_menu));
-        self.on_lost_focus(m.window(), Dialogs::close_menu);
+        self.on_lost_focus(m.window(), Dialogs::close_menu, |_, _| {});
         let mouse = input::cursor();
         let scale = screens::scale_at(mouse);
         let size = [m.get_wide(), m.get_high()].map(|v| (v * scale).round() as i32);
@@ -239,7 +253,9 @@ impl Dialogs {
             d.settings_sized();
             d.stage.show_or_hide();
         }));
-        s.window().on_winit_window_event(move |_, e| {
+        let seen = ends_typing(s);
+        s.window().on_winit_window_event(move |w, e| {
+            seen(w, e);
             // Opening, minimising and restoring all bring one of these.
             if matches!(e, WindowEvent::Focused(_) | WindowEvent::Resized(_) | WindowEvent::Occluded(_)) {
                 let changed = changed.clone();

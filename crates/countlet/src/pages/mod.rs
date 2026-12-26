@@ -25,6 +25,7 @@ pub mod rules;
 pub mod shortcuts;
 pub mod sleep;
 pub mod timer;
+pub mod typing;
 pub mod updates;
 pub mod usage;
 

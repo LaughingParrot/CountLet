@@ -14,6 +14,8 @@ mod lists;
 mod pages;
 mod parts;
 #[cfg(test)]
+mod fields;
+#[cfg(test)]
 mod looks;
 #[cfg(test)]
 mod pictures;

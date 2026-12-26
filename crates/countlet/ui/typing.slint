@@ -1,0 +1,20 @@
+// The number field that has the keyboard, if any. Each window has its own.
+export global Typing {
+    // Counts the fields that were entered. The last one may still be in use.
+    property <int> entered;
+    // The field with this number gives the keyboard back.
+    out property <int> left: -1;
+    property <length> x;
+    property <length> y;
+    property <length> width;
+    property <length> height;
+
+    // Returns the number of the field.
+    public function enter() -> int { entered += 1; return entered; }
+    public function place(at: Point, wide: length, high: length) { x = at.x; y = at.y; width = wide; height = high; }
+    public function leave() { left = entered; }
+    // The mouse button goes down here. Beside the field it ends typing, and then does what it was meant for.
+    public function press(px: length, py: length) {
+        if (px < x || py < y || px >= x + width || py >= y + height) { leave(); }
+    }
+}

@@ -39,6 +39,10 @@
 - For every alert you set how long it stays at least and at most, from 2 seconds to 10 minutes, and apart from that how long its sound rings
 - Try it shows the alert exactly as it will come, with its buttons
 
+**Typing a time**
+- A time that you type counts as soon as you press anything else, and that press also does what it is meant for. Nothing stays marked
+- Esc brings the old time back, and an empty field keeps it. A click anywhere in the field starts typing
+
 **Opening CountLet**
 - Opening CountLet while it runs opens its settings. It only shook TickLet before
 

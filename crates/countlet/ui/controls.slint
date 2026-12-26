@@ -1,5 +1,6 @@
 import { Theme } from "theme.slint";
 import { Icon } from "symbols.slint";
+import { Typing } from "typing.slint";
 export { Icon }
 
 export component Label inherits Text {
@@ -137,10 +138,20 @@ export component NumberBox inherits Field {
     marked: input.has-focus;
     forward-focus: input;
 
+    // Of all the boxes of one time. Moving between them doesn't end typing.
+    in property <Point> area: self.absolute-position;
+    in property <length> area-width: self.width;
+    property <int> before;
+    property <int> turn: -2;
+    property <int> left: Typing.left;
+    changed area => { if (typing) { Typing.place(area, area-width, self.height); } }
+    changed left => { if (left == turn) { input.clear-focus(); } }
     pure function two(n: int) -> string { return n < 10 ? "0" + n : n; }
     changed value => { if (!input.has-focus) { input.text = two(value); } }
     init => { input.text = two(value); }
 
+    // Beside the digits a click starts typing as well.
+    TouchArea { enabled: root.enabled; clicked => { input.focus(); } }
     input := TextInput {
         x: 11px;
         width: 26px;
@@ -154,16 +165,26 @@ export component NumberBox inherits Field {
         selection-foreground-color: white;
         edited => {
             if (self.text.character-count > 2) { self.text = two(value); }
-            typed(self.text.to-float());
+            // Nothing typed is no wish for nothing.
+            typed(self.text == "" ? before : self.text.to-float());
         }
         accepted => { self.clear-focus(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { typed(before); self.clear-focus(); return accept; }
+            return reject;
+        }
         changed has-focus => {
-            if (self.has-focus) { self.select-all(); } else { self.text = two(value); }
+            if (self.has-focus) {
+                before = value;
+                turn = Typing.enter();
+                Typing.place(area, area-width, root.height);
+                self.select-all();
+            } else {
+                self.text = two(value);
+            }
         }
     }
     Label { x: parent.width - self.width - 10px; text: unit; font-size: 12px; color: enabled ? Theme.text2 : Theme.disabled; }
-    // Clicking the unit also starts typing.
-    TouchArea { x: 36px; width: parent.width - 36px; enabled: root.enabled; clicked => { input.focus(); } }
 }
 
 export component DurationBoxes inherits HorizontalLayout {
@@ -178,9 +199,9 @@ export component DurationBoxes inherits HorizontalLayout {
     // Stays true while moving from one box to the next.
     property <bool> typing: h.typing || m.typing || s.typing;
     changed typing => { if (!typing) { done(); } }
-    h := NumberBox { width: box-width; value: hours; unit: "hr"; enabled: root.enabled; typed(n) => { root.typed(n, minutes, seconds); } }
-    m := NumberBox { width: box-width; value: minutes; unit: "min"; enabled: root.enabled; typed(n) => { root.typed(hours, n, seconds); } }
-    s := NumberBox { width: box-width; value: seconds; unit: "sec"; enabled: root.enabled; typed(n) => { root.typed(hours, minutes, n); } }
+    h := NumberBox { area: root.absolute-position; area-width: root.width; width: box-width; value: hours; unit: "hr"; enabled: root.enabled; typed(n) => { root.typed(n, minutes, seconds); } }
+    m := NumberBox { area: root.absolute-position; area-width: root.width; width: box-width; value: minutes; unit: "min"; enabled: root.enabled; typed(n) => { root.typed(hours, n, seconds); } }
+    s := NumberBox { area: root.absolute-position; area-width: root.width; width: box-width; value: seconds; unit: "sec"; enabled: root.enabled; typed(n) => { root.typed(hours, minutes, n); } }
 }
 
 // Hours and minutes, for times where seconds make no sense.
@@ -195,8 +216,8 @@ export component MinuteBoxes inherits HorizontalLayout {
     spacing: 6px;
     property <bool> typing: m.typing || s.typing;
     changed typing => { if (!typing) { done(); } }
-    m := NumberBox { width: 66px; value: minutes; unit: "min"; enabled: root.enabled; typed(n) => { root.typed(n, seconds); } }
-    s := NumberBox { width: 66px; value: seconds; unit: "sec"; enabled: root.enabled; typed(n) => { root.typed(minutes, n); } }
+    m := NumberBox { area: root.absolute-position; area-width: root.width; width: 66px; value: minutes; unit: "min"; enabled: root.enabled; typed(n) => { root.typed(n, seconds); } }
+    s := NumberBox { area: root.absolute-position; area-width: root.width; width: 66px; value: seconds; unit: "sec"; enabled: root.enabled; typed(n) => { root.typed(minutes, n); } }
 }
 
 export component TimeBoxes inherits HorizontalLayout {
@@ -209,8 +230,8 @@ export component TimeBoxes inherits HorizontalLayout {
     spacing: 6px;
     property <bool> typing: h.typing || m.typing;
     changed typing => { if (!typing) { done(); } }
-    h := NumberBox { width: box-width; value: hours; unit: "hr"; enabled: root.enabled; typed(n) => { root.typed(n, minutes); } }
-    m := NumberBox { width: box-width; value: minutes; unit: "min"; enabled: root.enabled; typed(n) => { root.typed(hours, n); } }
+    h := NumberBox { area: root.absolute-position; area-width: root.width; width: box-width; value: hours; unit: "hr"; enabled: root.enabled; typed(n) => { root.typed(n, minutes); } }
+    m := NumberBox { area: root.absolute-position; area-width: root.width; width: box-width; value: minutes; unit: "min"; enabled: root.enabled; typed(n) => { root.typed(hours, n); } }
 }
 
 // One line of text.
@@ -342,6 +363,11 @@ export component CountBox inherits Field {
     width: 52px;
     marked: input.has-focus;
     forward-focus: input;
+    property <int> turn: -2;
+    property <Point> at: self.absolute-position;
+    property <int> left: Typing.left;
+    changed at => { if (input.has-focus) { Typing.place(at, self.width, self.height); } }
+    changed left => { if (left == turn) { input.clear-focus(); } }
     changed value => { input.text = value; }
     init => { input.text = value; }
     input := TextInput {
@@ -357,8 +383,14 @@ export component CountBox inherits Field {
         selection-foreground-color: white;
         edited => { if (self.text.character-count > 3) { self.text = "999"; } }
         accepted => { self.clear-focus(); }
+        key-pressed(e) => {
+            if (e.text == Key.Escape) { self.text = value; self.clear-focus(); return accept; }
+            return reject;
+        }
         changed has-focus => {
             if (self.has-focus) {
+                turn = Typing.enter();
+                Typing.place(at, root.width, root.height);
                 self.select-all();
             } else {
                 if (self.text != "" && self.text.to-float() != value) { entered(self.text.to-float()); }
