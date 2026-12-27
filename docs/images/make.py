@@ -25,7 +25,7 @@ def convert():
     for f in FROM.glob("*.ppm"):
         Image.open(f).save(f.with_suffix(".png"))
         f.unlink()
-    for f in FROM.glob("*.rgba"):
+    for f in FROM.glob("widget-*.rgba"):
         name, w, h = re.match(r"(.+)\.(\d+)x(\d+)\.rgba$", f.name).groups()
         Image.frombytes("RGBA", (int(w), int(h)), f.read_bytes(), "raw", "RGBa").save(FROM / f"{name}.png")
         f.unlink()
@@ -143,11 +143,36 @@ def around(height=760):
     heading(g, "A right click opens everything", "One row for all of CountLet, one for the app or website in front. Messages wait beside it.")
     # TickLet lies in the upper right corner of the panel.
     for name, look, x in [("app", "dark", 90), ("site", "light", 920)]:
-        window(g, f"around-{name}-{look}", x, 210, 590)
+        window(g, f"around-{name}-{look}", x, 210, 590, 56)
         widget(g, f"pill-snapped-{look}", x + 380, 226, 1.05)
     return g
 
 
+def rings():
+    """Every design of the ring while its time runs out. The test `pictures_of_growing` draws them."""
+    size, moments = 436 * 200 * 4, 5
+    # The third moment is on a light ground.
+    dark = [0, 1, 3, 4]
+    data = (FROM / "rings.436x200.frames").read_bytes()
+    pictures = []
+    for moment in dark:
+        g = paper(1200, 470)
+        for i, name in enumerate(DESIGNS):
+            at = (i * moments + moment) * size
+            ring = Image.frombytes("RGBA", (436, 200), data[at:at + size], "raw", "RGBa").crop((290, 0, 436, 200))
+            x, y = 50 + i % 5 * 226, 14 + i // 5 * 222
+            g.paste(ring, (x + 30, y), ring)
+            ImageDraw.Draw(g).text((x + 85, y + 186), name, font=font(21), fill=SOFT, anchor="mm")
+        pictures.append(g)
+    few = Image.new("RGB", (1200, 470 * 4))
+    for i, g in enumerate(pictures):
+        few.paste(g, (0, i * 470))
+    colors = few.quantize(200)
+    pictures = [g.quantize(palette=colors, dither=Image.Dither.NONE) for g in pictures]
+    pictures[0].save(HERE / "rings.gif", save_all=True, append_images=pictures[1:], duration=1100, loop=0)
+
+
+DESIGNS = ["Default", "Comet", "Ticks", "Water", "Orbit", "Seconds", "Aurora", "Slice", "Ripple", "Rainbow"]
 PAGES = {
     "hero": hero,
     "download": button,
@@ -155,6 +180,8 @@ PAGES = {
     "settings": lambda: pair("Set it once", "Timer or stopwatch, your own shortcuts, light and dark.", "use-general-dark", "use-shortcuts-light"),
     "usage": lambda: pair("See where your time went", "By app, and by website if you add the browser extension.", "web-report-dark-apps", "web-report-light-sites"),
     "health": lambda: pair("Breaks, limits and sleep", "Quiet reminders that wait for a good moment.", "health-reminders-dark", "health-sleep-light"),
+    "looks": lambda: pair("Make it yours", "Ten rings, colors for each stage, and a background of your own.", "app-ring-designs-dark-dark", "app-colours-light-light"),
+    "snapping": lambda: pair("It finds its own place", "Title bar, taskbar, or by hand. Another way for each app if you like.", "use-position-dark", "app-snap-apps-light-light"),
     "pause": pause,
     "alerts": lambda: pair("Every alert in one place", "How it appears, how it sounds, and when it may disturb you.", "app-alerts-dark", "app-alert-light"),
     "focus": lambda: pair("Stay with what matters", "Name a few apps and websites. CountLet tells you when you drift away.", "app-focus-dark", "app-ticklet-light"),
@@ -168,3 +195,4 @@ if __name__ == "__main__":
     for name, draw in PAGES.items():
         draw().save(HERE / f"{name}.png", optimize=True)
         print(name, (HERE / f"{name}.png").stat().st_size // 1024, "KB")
+    rings()

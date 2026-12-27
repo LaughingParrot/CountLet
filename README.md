@@ -14,8 +14,9 @@
 </p>
 
 <p align="center">
+  <a href="#main-features">Main features</a> &nbsp;·&nbsp;
   <a href="#see-it-in-action">See it in action</a> &nbsp;·&nbsp;
-  <a href="#features">Features</a> &nbsp;·&nbsp;
+  <a href="#every-feature">Every feature</a> &nbsp;·&nbsp;
   <a href="#install">Install</a> &nbsp;·&nbsp;
   <a href="#questions">Questions</a> &nbsp;·&nbsp;
   <a href="PRIVACY.md">Privacy</a>
@@ -23,44 +24,68 @@
 
 Its floating timer and stopwatch is called **TickLet**: a small pill or disc that stays on top of what you do. Everything else works without it too.
 
+## Main features
+
+| | |
+|---|---|
+| **[A timer that stays in view](#a-timer-you-can-always-see)** | A small pill or disc that floats, or sits in the empty part of a title bar or the taskbar |
+| **[Where your time went](#see-where-your-time-went)** | Time by app and by website, with a limit where you want one |
+| **[A target](#stay-with-what-matters)** | Name what you want to use, and hear when you drift away |
+| **[Breaks and sleep](#breaks-limits-and-sleep)** | Breaks that wait for a good moment, and a sleep schedule |
+| **[Quiet alerts](#every-alert-in-one-place)** | You choose how each one looks and sounds. All of them wait while you are in a call |
+| **[Private by design](PRIVACY.md)** | No account, no advertising, no analytics. It stays offline unless you let it look for updates, and tracking is off until you turn it on |
+
+It is one program of about 22 MB without a browser engine inside, and it installs without administrator rights.
+
 ## See it in action
 
 <img src="docs/images/demo.gif" alt="The pill counts down, is dragged into a title bar and out again, becomes a disc, is paused, and shows that time is up" width="100%">
 
 <p align="center">
-  <a href="docs/images/walkthrough.mp4"><img src="docs/images/walkthrough.png" alt="Watch the walkthrough of every page, 91 seconds, without sound" width="70%"></a><br>
-  <sub>Every page in 91 seconds, without sound</sub>
+  <a href="docs/images/walkthrough.mp4"><img src="docs/images/walkthrough.png" alt="Watch the walkthrough of every page, without sound" width="70%"></a><br>
+  <sub>Every page in about a minute and a half, without sound</sub>
 </p>
 
-## Why CountLet
+## Every feature
 
-| | |
-|---|---|
-| **Always in view, never in the way** | A small pill or disc that fits into the empty part of a title bar. It fades when it would cover your work or a film. |
-| **Honest about your time** | Time by app and by website, limits that you set, and an estimate of your sleep. No scores and no streaks. |
-| **Private by design** | No account, no advertising, no analytics. CountLet stays offline unless you let it look for updates, and tracking is off until you turn it on. |
-| **Small** | One program of about 22 MB, with no browser engine inside. It installs without administrator rights. |
-
-## Features
-
-### TickLet: a timer you can always see
+### A timer you can always see
 
 <img src="docs/images/widget.png" alt="The pill shows the time, the disc shows a ring. Both in dark, light and paused" width="100%">
 
 - **Timer or stopwatch**, as a pill with the time or a disc with a ring. A timer can start again by itself when time is up
-- **Snaps to title bars and the taskbar**, and follows the window you switch to. It asks the window for free space and takes no pictures of your screen, unless you allow it for apps that tell nothing
-- **The size you like**, from 75% to 200%: hold <kbd>Ctrl</kbd> and turn the mouse wheel over it
-- **Steps aside** when it covers your work or you watch something in full screen
+- **Or a countdown to your next break or reminder**, without setting anything
+- **The size you like**, from 75% to 200%: hold <kbd>Ctrl</kbd> and turn the mouse wheel over it. If you turn it on, the wheel alone changes the time
 - **Global shortcuts and click actions** that you can change
 - **Not needed all the time?** Turn it off. The timer still works from the quick panel and with shortcuts
 
-<img src="docs/images/settings.png" alt="General settings in the dark theme and shortcuts in the light theme" width="100%">
+*Example: press <kbd>Alt</kbd> + <kbd>1</kbd> in any app to start 25 minutes, and once more to pause.*
+
+### Make it yours
+
+<img src="docs/images/rings.gif" alt="Ten designs of the ring, each running down" width="100%">
+
+- **Ten designs for the ring**, and colors that change as the time runs out
+- **Backgrounds** in pairs, one for the dark and one for the light theme, or your own colors
+- **A soft pulse** while it runs. It keeps still if Windows shows no animations
+
+<img src="docs/images/looks.png" alt="Choosing a design for the ring, and mixing a background of one's own" width="100%">
+
+### It finds its own place
+
+<img src="docs/images/snapping.png" alt="The Position page, and the table of apps with the way TickLet finds its place in each" width="100%">
+
+- **Snaps to title bars and the taskbar**, and follows the window you switch to
+- **Asks instead of looking:** it asks the window for free space and takes no pictures of your screen, unless you allow that
+- **App by app:** a table shows how it finds its place in each app. Change it for one, for some or for all
+- **Steps aside** when it covers your work or you watch something in full screen
+
+*Example: it covers a button in one app? Right-click it and choose the cross next to **Fits here?**. It looks for a better place and remembers it.*
 
 ### A right click opens everything
 
 <img src="docs/images/panel.png" alt="The panel around TickLet, for an app and for a website" width="100%">
 
-Right-click TickLet for a small panel around it. One row is for all of CountLet: shape, target, Do not disturb and TickLet itself. The other is for the app or website in front: tracking, its alerts, a daily limit, snapping, and whether you call with it. Messages that wait lie beside it.
+One row is for all of CountLet: shape, target, Do not disturb and TickLet itself. The other is for the app or website in front: tracking, its alerts, a daily limit, snapping, and whether you call with it. Messages that wait lie beside it.
 
 ### Every alert in one place
 
@@ -70,7 +95,7 @@ Right-click TickLet for a small panel around it. One row is for all of CountLet:
 - **Messages wait in TickLet.** Right-click it to read and answer the last ones, for as long as you set
 - **Ten sounds made for CountLet**, the sounds of Windows, or a file of your own. You hear each one as you choose it
 - **Do not disturb** in games and full screen, in the apps you name, or for a time you set
-- **Calls come first.** While you are in a call, breaks and limits wait and every alert is silent
+- **Calls come first.** While an app uses your microphone or camera, breaks and limits wait and every alert is silent
 
 ### See where your time went
 
@@ -89,11 +114,14 @@ Right-click TickLet for a small panel around it. One row is for all of CountLet:
 
 Name the apps and websites that you want to use, and for how long. CountLet reminds you when you have been elsewhere for too long, and tells you at the end how much of the time you stayed. Nothing is blocked.
 
+*Example: a list called "Study" with your notes app and one website, for 90 minutes.*
+
 ### Breaks, limits and sleep
 
 <img src="docs/images/health.png" alt="Reminders and the sleep report" width="100%">
 
 - **Break and regular reminders** that wait for a good moment and stay quiet during calls and in full screen
+- **Start, in 10 minutes, or Skip:** you choose the minutes, and Skip starts the whole count again
 - **Daily limits** for an app, a website or a part of one
 - **Sleep schedule** with a reminder at bedtime, screens without colors at night, and an estimate of your last seven nights
 
@@ -115,11 +143,15 @@ When a limit is reached, CountLet can notify you or cover that app or website, a
 
 **Hide in screenshots** leaves CountLet's windows out of screenshots, recordings and shared screens. **Hide names in reminders** says "this app" instead of its name. Both are off at first.
 
+### Freeze it
+
+**Freeze** in the quick panel, or in the menu of the icon next to the clock, stops everything for a while: tracking, reminders and a running timer. It goes on at the time you choose.
+
 ### Find your way
 
 <img src="docs/images/tour.png" alt="The welcome at the first start, and a moving example of a time limit" width="100%">
 
-A short tour welcomes you. Later, a play button beside a setting shows how it behaves, and a small **i** tells what CountLet gets for it and what it never does.
+A short tour welcomes you, and **Help and feedback** answers common questions with moving examples. A play button beside a setting shows how it behaves, and a small **i** tells what CountLet gets for it and what it never does.
 
 ## Install
 
