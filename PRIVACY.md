@@ -1,6 +1,6 @@
 # CountLet privacy policy
 
-Last updated: 26 December 2026
+Last updated: 28 December 2026
 
 ## In short
 CountLet works on your computer only. It has no account, no advertising and no analytics, and it sends nothing to the developer by itself. It goes online only to look for updates, and only if you allow that.
@@ -16,6 +16,9 @@ CountLet works on your computer only. It has no account, no advertising and no a
 - **Target**: while it runs, how long you stayed with the apps and websites you named. This is only in memory and is gone when the target ends.
 - **A note about sound**, only while a pause screen or a break keeps apps muted: the file names of those apps. Windows remembers a muted app, so CountLet needs the note to turn its sound on again after a crash. It is deleted when the sound is back.
 - **A diagnostic log**: when CountLet was opened and closed, and which component failed, with an error number. If you turn on **Detailed log**, also what you did with CountLet, such as starting a timer or changing a kind of setting. It holds no names of apps, no websites and nothing you typed. Lines are deleted after 14 days.
+- **Your own alert sound**, only if you choose one: a copy of that sound file, so that the alert still works when you move the original.
+- **When an AI app last read your data**, only with AI access on: the time, shown on the AI access page. It doesn't keep what was read.
+- **Damaged files**: if CountLet can't read its settings or usage data, it sets that file aside in the same folder and starts a new one, so that nothing is lost. **Delete all data** under Usage tracking also deletes the usage data that was set aside.
 - **A crash note**, if CountLet closes unexpectedly: the place in the program and the error message. It stays until you decide about the report.
 
 ## How TickLet finds free space
@@ -24,6 +27,8 @@ CountLet takes no pictures of your screen, unless you allow it as described belo
 - **Ask the window** uses only the first of the two.
 - **Place by hand** asks nothing. You drag TickLet to a place in each app.
 - **Look at a picture too** is experimental and off. If the other ways find nothing, or you say that TickLet doesn't fit, CountLet looks at a small picture of the few places where TickLet could sit, never at the whole window. The picture can show parts of titles of tabs or of a web address. CountLet doesn't read it. It checks only whether the place is empty, in memory that Windows may not write to its page file, and erases it at once. It is never saved, sent, or part of a crash report. Two things are outside of CountLet: Windows and the graphics card hold their own copy of what is on the screen, and hibernation saves all of the memory.
+
+**Icons in the report**: CountLet reads the icon of an app from the program on this computer, only while the usage report is open, and doesn't save it. You can turn the icons off there. Websites have no icons, because CountLet would have to ask the internet for them.
 
 **Snap to taskbar**: CountLet asks Windows where the buttons of the taskbar are, not what they are called.
 
@@ -53,6 +58,11 @@ These files are not encrypted. Other programs that run under your Windows accoun
 Off until you say yes. If **Look for updates** is on, CountLet asks GitHub for the latest version when it opens and once a day. **Check now** does the same once. To install a new version, CountLet downloads it from GitHub and compares it with the checksum that GitHub gives.
 
 CountLet sends no information about you, your computer or your usage, not even the version you have. As with every website you open, GitHub sees your IP address, the time, and that CountLet is asking. GitHub's own privacy statement applies. The developer sees only how often a file was downloaded in total.
+
+## Links to GitHub
+CountLet opens pages of its project on GitHub in your browser only when you press a button for it, such as the star, the licence, or a report. The installer and the uninstaller do the same and send nothing by themselves.
+
+When you send a report, an idea, or a reason for uninstalling, the text is part of the address of the page that opens. So GitHub receives it as soon as the page opens, even if you don't submit it there. The text has the versions of CountLet and Windows. If you want to send nothing, do not press the button that opens the page.
 
 ## What can leave your computer
 Apart from the question for updates, only what you share yourself:

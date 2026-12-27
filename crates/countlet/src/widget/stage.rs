@@ -339,7 +339,9 @@ impl Stage {
         }
         if let Some(h) = self.body.handle() {
             let (x, y) = self.seat.on_the_way(self.body.window_spot(self.body.shape()));
-            window::move_to(h, x, y);
+            // With its size, so that a larger window and its new place come in one step.
+            let (w, height) = self.body.window_size();
+            window::put(h, Rect::new(x, y, w, height));
         }
     }
 

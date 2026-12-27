@@ -121,12 +121,17 @@ impl Body {
         }
     }
 
+    /// Of the whole window. Asking the window itself would give the old size until it has worked through a new one.
+    pub fn window_size(&self) -> (i32, i32) {
+        (self.px(self.ui.get_across()), self.px(self.ui.get_down()))
+    }
+
     /// Top left of the window for a shape at `r`.
     pub fn window_spot(&self, r: Rect) -> (i32, i32) {
         let side = self.px(self.ui.get_side());
         let x = match self.anchor() {
             Anchor::Left => r.x - side,
-            Anchor::Right => r.x + r.w + side - self.ui.window().size().width as i32,
+            Anchor::Right => r.x + r.w + side - self.window_size().0,
         };
         // The middle of the shape always has the same height in the window.
         (x, r.y + r.h / 2 - self.px(self.ui.get_middle()))
@@ -137,7 +142,7 @@ impl Body {
         let ui = &self.ui;
         let left = match self.anchor() {
             Anchor::Left => self.px(ui.get_side()),
-            Anchor::Right => ui.window().size().width as i32 - self.px(ui.get_side()) - w,
+            Anchor::Right => self.window_size().0 - self.px(ui.get_side()) - w,
         };
         // Enough for the double pulse and the shadow, or for the glow of an alert.
         let glows = ui.get_state() == WidgetState::TimeUp || ui.get_alerting();

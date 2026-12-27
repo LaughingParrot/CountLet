@@ -533,6 +533,20 @@ scenario!(a_screenshot_does_not_lift_it_out_of_the_taskbar, |d| {
     assert!(!sits(d), "a film is something else");
 });
 
+scenario!(a_larger_ticklet_is_whole_and_at_its_place_at_once, |d| {
+    let app = d.app();
+    let body = &app.stage.body;
+    let right_of_window = |size: f32| (218.0 * if size <= 1.0 { 1.0 } else if size <= 1.5 { 1.5 } else { 2.0 } * body.scale()).round() as i32;
+    let right = body.shape().x + body.shape().w;
+    for percent in [100, 105, 160, 95] {
+        app.hand.resize(percent);
+        // The window library gives the window its new size only later.
+        let (r, side) = (body.shape(), body.px(body.ui.get_side()));
+        assert_eq!(r.x + r.w, right, "{percent}");
+        assert_eq!(body.window_spot(r).0 + right_of_window(percent as f32 / 100.0), right + side, "{percent}");
+    }
+});
+
 scenario!(in_the_taskbar_it_stays_below_a_break_and_a_frozen_screen, |d| {
     d.win.taskbar.replace(taskbar(&[(900, 1500)]));
     let r = shape(d);

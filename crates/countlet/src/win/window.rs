@@ -138,6 +138,13 @@ pub fn move_to(h: HWND, x: i32, y: i32) {
     }
 }
 
+/// Moves a window and gives it this size, in one step.
+pub fn put(h: HWND, r: Rect) {
+    unsafe {
+        let _ = SetWindowPos(h, None, r.x, r.y, r.w, r.h, SWP_NOACTIVATE | SWP_NOZORDER);
+    }
+}
+
 /// Makes a floating window part of the taskbar, or of nothing. While Start or Search is open, Windows lifts the taskbar
 /// above every ordinary window, however high that is, and only what belonged to the taskbar before goes with it. If
 /// Explorer ends, the window stays and belongs to nothing.

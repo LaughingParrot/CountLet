@@ -14,6 +14,7 @@
 - The regular reminder always has its sign and its words. Before, in a crowded title bar only a time like "1h 20m" stood in the place of the timer. Now the message comes below TickLet there
 - The button with a countdown in a banner has the same corners as the others
 - The icon beside the clock opens CountLet's own menu even if the computer is busy when CountLet starts, and it comes back by itself if Windows loses it.
+- Fixed: after a change of its size, TickLet could be cut to a thin strip until it was moved
 - Fixed a rare crash that could happen when a part of Windows was unloaded while CountLet still used it.
 - TickLet and the settings window never cover each other: TickLet moves beside it and stays clear to see. When the settings are maximised it goes to the taskbar at once, snapped if that is allowed and as it is otherwise. Afterwards it returns to its place
 - Click actions offer **Quick panel** and **Settings**. What was called Settings opened the quick panel, and still does under its right name

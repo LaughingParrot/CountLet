@@ -515,6 +515,8 @@ export component WidgetWindow inherits Window {
     // Room around the shape for the glow and the final time.
     // Windows drops the picture of a window whose size changes, so that happens as rarely as possible.
     property <float> grown: largest <= 1 ? 1 : largest <= 1.5 ? 1.5 : 2;
+    out property <length> across: 218px * grown;
+    out property <length> down: 100px * grown;
     out property <length> side: 24px * grown;
     // The middle of the shape.
     out property <length> middle: 42px * grown;
@@ -533,8 +535,8 @@ export component WidgetWindow inherits Window {
     no-frame: true;
     always-on-top: true;
     background: transparent;
-    width: 218px * grown;
-    height: 100px * grown;
+    width: across;
+    height: down;
     default-font-family: Theme.font;
 
     // Too faint to see. Its only purpose is that the whole window is drawn again: for `redraw`, and for each step of a

@@ -603,16 +603,13 @@ impl Snap {
             }
         } else if stage.with_size(r) != r {
             let (same_edge, fitted) = (stage.with_size(r), stage.fitted());
-            if fitted == same_edge {
+            if fitted == same_edge || stage.grip.is_pressed() {
+                // The edge is chosen again when a drag ends.
                 stage.body.set_shape(fitted);
-            } else if stage.grip.is_pressed() {
-                // The edge is chosen again when the drag ends.
-                stage.body.set_shape(fitted);
-                stage.place();
             } else {
                 stage.settle(fitted);
-                stage.place();
             }
+            stage.place();
         }
         stage.update_outline();
     }
