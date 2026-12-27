@@ -37,6 +37,23 @@ Measured on 28 December 2026 on the same PC, twice for 8 to 12 seconds each. The
 - The program is 24.3 MB and the installer 9.3 MB. Version 1.3.0 had 22.3 MB and 9.0 MB.
 - Little happened on the PC during the test with tracking and snapping. It costs more while you change between apps.
 
+## With and without the plants
+
+Both built the same way from the same 1.4.0 and measured one after the other on 28 December 2026, twice. The figures are the means.
+
+| | Without | With | More |
+| --- | --- | --- | --- |
+| Program | 24.34 MB | 24.57 MB | 0.23 MB |
+| Installer | 9.29 MB | 9.36 MB | 0.07 MB |
+| Memory only it uses, settings closed | 2.9 MB | 2.9 MB | 0 |
+| The same, settings open | 7.9 MB | 11.1 MB | 3.2 MB |
+| The same while TickLet is dragged | 8.2 MB | 13.1 MB | 4.9 MB |
+| Processor, settings closed | 0.01 % | 0.01 % | 0 |
+| Processor, settings open, timer ready | 0.01 % | 0.22 % | 0.21 % |
+| Processor, settings open, timer running | 0.15 % | 0.37 % | 0.22 % |
+| Processor while TickLet is dragged | 0.66 % | 3.04 % | 2.4 % |
+| Processor in the first 5 seconds of a pause, autumn | 0.01 % | 0.94 % | 0.9 % |
+
 ## Finding free space, version 1.3.0
 
 Measured once on the same PC, with the windows that were open. This runs beside the timer, so TickLet never waits for it.
