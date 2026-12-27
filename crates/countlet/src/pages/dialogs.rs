@@ -178,7 +178,7 @@ impl Dialogs {
 
     /// Looks where the user is, as long as the panel or the menu is open.
     fn watch(&self) {
-        self.stay.set(Some(Stay::new(window::front_window().0 as isize, input::any_button_held())));
+        self.stay.set(Some(Stay::new(window::front_window().0 as isize, input::any_button_touched())));
         self.look.start(TimerMode::Repeated, LOOK, self.me.call(Dialogs::look));
     }
 
@@ -187,7 +187,7 @@ impl Dialogs {
             return self.look.stop();
         };
         let ours = window::ours_in_front() && !self.stage.settings_in_front();
-        let left = stay.is_left_by(input::any_button_held(), || !window::ours_at(input::cursor()));
+        let left = stay.is_left_by(input::any_button_touched(), || !window::ours_at(input::cursor()));
         let goes_on = stay.goes_on(window::front_window().0 as isize, ours) && !left;
         self.stay.set(Some(stay));
         if !goes_on {

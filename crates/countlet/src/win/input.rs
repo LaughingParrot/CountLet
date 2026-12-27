@@ -57,6 +57,13 @@ pub fn any_button_held() -> bool {
     [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].into_iter().any(|b| unsafe { GetAsyncKeyState(b.0.into()) } < 0)
 }
 
+/// Whether any mouse button is down, or was since the last question: a tap can be over between two looks.
+pub fn any_button_touched() -> bool {
+    pretend!(|d| d.button.get());
+    // All three are asked, because the question also clears what Windows remembers.
+    [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].map(|b| unsafe { GetAsyncKeyState(b.0.into()) }).iter().any(|s| *s != 0)
+}
+
 fn is_down(seen: bool, told: impl FnOnce() -> bool, shut_out: impl FnOnce() -> bool) -> bool {
     seen || told() && shut_out()
 }
