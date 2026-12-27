@@ -32,5 +32,5 @@ Approved on 2026-12-23.
 - The address of the project site is `feedback::SITE`. Without one, only copying is offered.
 
 ## Licence
-- GPL 3.0 for everything that belongs to CountLet, with the terms in NOTICE (changed on 25 December 2026, before that
-  Apache 2.0). Slint is used under GPL 3.0 too. Other libraries keep their own licences.
+- AGPL 3.0 for everything that belongs to CountLet, with the terms in NOTICE (since 28 December 2026, before that
+  GPL 3.0, and Apache 2.0 up to 25 December). Slint is used under GPL 3.0, which section 13 of both licences allows. Other libraries keep their own licences.

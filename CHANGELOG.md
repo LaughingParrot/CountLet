@@ -19,6 +19,10 @@
 - Click actions offer **Quick panel** and **Settings**. What was called Settings opened the quick panel, and still does under its right name
 - TickLet in the title bar of the settings window has the **Minimal** look too if that is chosen
 
+**License**
+- The packed browser extension contains the license and the notice as well
+- CountLet is now under the GNU Affero General Public License 3.0. Whoever lets others use a changed version over a network must offer them its source code too. Versions up to 1.3.0 keep the license they came with
+
 **The ring**
 - Ten designs for the ring, among them a comet, rising water, an orbit, the last minute and a rainbow. Each tile moves and says how much of the processor it needs
 - **Colours of the stages**: the ring can change its colour as the time runs out, with ready sets or your own colours and limits
@@ -34,6 +38,17 @@
 - Every list of durations also takes a number that you type, in seconds, minutes, hours, days, months or years where that makes sense
 - If you turn it on, the mouse wheel over TickLet changes the time, also while it runs
 
+**Calls**
+- An app that uses the camera counts as a call too, also when the microphone is off. CountLet only asks Windows which app it is. It never opens the camera and never gets a picture
+
+**Installing, updating and removing**
+- The installer, the update and the removal have CountLet's own windows. While it installs, short moving examples show what CountLet can do, the browser extension among them, and the version, the size and the publisher are always in sight
+- When you remove CountLet, you can say why if you like. That opens a page in your browser, and nothing is sent by itself
+
+**Help and feedback**
+- The page answers 24 common questions in four groups, most of them with a moving example and a button that leads to the right setting
+- If you like CountLet, a small star beside its name in the settings opens it on GitHub
+
 **Settings and usage**
 - The usage report shows the icons of apps, which CountLet reads from the programs on your computer. Websites have their first letter, and nothing is downloaded. A switch turns the icons off
 - The small **i** explains each way with a moving picture and an example
@@ -41,8 +56,9 @@
 - The settings window can be much narrower
 
 **Fixed**
-- **Hide in screenshots** also works while TickLet sits in the taskbar, and TickLet no longer comes to the front over the picture of a screenshot tool
+- **Hide in screenshots** also works while TickLet sits in the taskbar, and TickLet no longer comes to the front over the picture of a screenshot tool or over a break, also when its time gets shorter or longer meanwhile
 - The quick panel closes wherever you click next, also if you were in the taskbar in between
+- CountLet starts in the N editions of Windows too, which have no media library
 - TickLet grows and shrinks without cracks, missing edges or empty moments
 
 ## 1.3.0

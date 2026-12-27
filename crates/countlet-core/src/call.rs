@@ -3,7 +3,7 @@
 use std::collections::VecDeque;
 
 const SECOND: i64 = 1000;
-/// A call goes on for so long after its last sign, because a microphone is often let go for a moment.
+/// A call goes on for so long after its last sign, because a microphone or a camera is often let go for a moment.
 pub const AFTER: i64 = 120 * SECOND;
 /// Windows tells nothing for so long: then there is no sound system, and no call either.
 const BLIND: i64 = 600 * SECOND;
@@ -11,11 +11,11 @@ const BLIND: i64 = 600 * SECOND;
 const LISTEN: i64 = 10 * SECOND;
 const RINGS: usize = 5;
 
-/// What can be seen of the sound system at one moment. Apps are file names in lower case.
+/// What Windows tells at one moment. Apps are file names in lower case.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Signs {
-    /// They use a microphone.
-    pub mic: Vec<String>,
+    /// They use a microphone or a camera.
+    pub using: Vec<String>,
     /// They have a sound open, also if it is silent just now.
     pub sound: Vec<String>,
     /// An app that the user calls with can be heard. Nothing if none of them has a sound open.
@@ -28,7 +28,7 @@ pub struct Signs {
 pub struct Calls {
     /// The last answer. Nothing before the first look.
     on: Option<bool>,
-    /// The apps that had a microphone in this call.
+    /// The apps that used a microphone or a camera in this call.
     with: Vec<String>,
     last: Option<i64>,
     /// When a listed app was heard, within the last seconds.
@@ -37,7 +37,7 @@ pub struct Calls {
     blind: Option<i64>,
     /// The user says that there is a call.
     said: bool,
-    /// The user says that these are in no call. It counts until they let go of the microphone.
+    /// The user says that these are in no call. It counts until they let go of the microphone and the camera.
     refused: Vec<String>,
     /// The same for the sound of listed apps and websites, until it was quiet for a while: when it was heard last.
     sound_refused: Option<i64>,
@@ -64,8 +64,8 @@ impl Calls {
     }
 
     fn see(&mut self, up: i64, s: &Signs) -> bool {
-        self.refused.retain(|app| s.mic.contains(app));
-        let calling: Vec<_> = s.mic.iter().filter(|app| !self.refused.contains(app)).cloned().collect();
+        self.refused.retain(|app| s.using.contains(app));
+        let calling: Vec<_> = s.using.iter().filter(|app| !self.refused.contains(app)).cloned().collect();
         let goes_on = self.with.iter().any(|app| s.sound.contains(app));
         if !calling.is_empty() || goes_on || self.is_heard(up, s) {
             self.last = Some(up);
@@ -103,11 +103,11 @@ impl Calls {
         heard && self.last.is_some() || self.rings.len() >= RINGS
     }
 
-    /// The user knows better. "No call" counts until the apps of now have let go of the microphone.
+    /// The user knows better. "No call" counts until the apps of now have let go of the microphone and the camera.
     pub fn say(&mut self, on: bool, up: i64, now: Option<&Signs>) {
         self.said = on;
         if !on {
-            self.refused = now.map_or_else(|| self.with.clone(), |s| s.mic.clone());
+            self.refused = now.map_or_else(|| self.with.clone(), |s| s.using.clone());
             self.sound_refused = Some(up);
             self.with.clear();
             self.rings.clear();
@@ -165,9 +165,9 @@ impl CallNotice {
 mod tests {
     use super::*;
 
-    fn signs(mic: &[&str], sound: &[&str]) -> Signs {
+    fn signs(using: &[&str], sound: &[&str]) -> Signs {
         let all = |names: &[&str]| names.iter().map(|n| n.to_string()).collect();
-        Signs { mic: all(mic), sound: all(sound), ..Default::default() }
+        Signs { using: all(using), sound: all(sound), ..Default::default() }
     }
 
     fn heard(on: bool) -> Signs {
@@ -184,6 +184,16 @@ mod tests {
     fn the_microphone_makes_a_call() {
         let mut c = quiet();
         assert!(c.look(SECOND, Some(&signs(&["a.exe"], &[]))));
+    }
+
+    #[test]
+    fn a_camera_alone_is_a_call_and_keeps_it() {
+        let mut c = quiet();
+        // The microphone is off, and nobody can be heard.
+        let camera = signs(&["a.exe"], &[]);
+        assert!((0..100).all(|i| c.look(i * 60 * SECOND, Some(&camera))));
+        assert!(c.look(100 * 60 * SECOND, Some(&Signs::default())));
+        assert!(!c.look(102 * 60 * SECOND, Some(&Signs::default())));
     }
 
     #[test]

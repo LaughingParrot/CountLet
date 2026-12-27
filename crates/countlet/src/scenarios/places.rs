@@ -533,6 +533,23 @@ scenario!(a_screenshot_does_not_lift_it_out_of_the_taskbar, |d| {
     assert!(!sits(d), "a film is something else");
 });
 
+scenario!(in_the_taskbar_it_stays_below_a_break_and_a_frozen_screen, |d| {
+    d.win.taskbar.replace(taskbar(&[(900, 1500)]));
+    let r = shape(d);
+    d.drag((1200 - r.x, 1056 - r.y - r.h / 2));
+    d.run(SECOND);
+    assert!(sits(d));
+    d.click((false, false));
+    // The time gets shorter and longer, so it takes its seat anew each time. Something may cover the taskbar meanwhile.
+    d.win.raised.set(0);
+    for secs in [36_000, 600, 3 * 3600] {
+        d.app().timing.set_length(secs);
+        d.run(5 * SECOND);
+    }
+    assert!(sits(d));
+    assert_eq!(d.win.raised.get(), 0);
+});
+
 scenario!(in_the_taskbar_it_belongs_to_it_so_that_start_does_not_cover_it, |d| {
     let into_taskbar = || {
         let r = shape(d);

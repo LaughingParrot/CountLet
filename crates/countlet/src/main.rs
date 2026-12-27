@@ -8,6 +8,7 @@ mod announcer;
 mod app;
 mod browsers;
 mod extension;
+mod face;
 mod diag;
 mod glance;
 mod gray;
@@ -100,6 +101,10 @@ fn main() {
         Some("--uninstall") => return win::leave::clean_up(&browser),
         _ => {}
     }
+    if let Some(job) = face::Job::of(&args) {
+        let code = choose_drawing().map_or(face::ORDINARY, |()| job.run());
+        std::process::exit(code);
+    }
     if !win::single::claim() {
         return;
     }
@@ -128,13 +133,16 @@ fn note_crashes_beside() {
     std::panic::set_hook(Box::new(win::crash::give_up));
 }
 
-fn run(last: Option<Crash>) -> Result<(), Box<dyn std::error::Error>> {
+fn choose_drawing() -> Result<(), slint::PlatformError> {
     slint::BackendSelector::new()
         .backend_name("winit".into())
         .renderer_name("software".into())
         .with_winit_window_attributes_hook(win::window::attributes)
-        .select()?;
+        .select()
+}
 
+fn run(last: Option<Crash>) -> Result<(), Box<dyn std::error::Error>> {
+    choose_drawing()?;
     let app = App::new(settings_path(), usage_path())?;
     app.start(last)?;
     slint::run_event_loop_until_quit()?;

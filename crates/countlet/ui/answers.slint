@@ -1,0 +1,110 @@
+import { Theme } from "theme.slint";
+import { DemoKind, PageName } from "live.slint";
+import { Icon, Label, TextButton } from "controls.slint";
+import { DemoStage } from "demo.slint";
+import { Peek } from "peek.slint";
+
+// An answer, and what shows it: an example, or what CountLet sees (`peek`, as in peek.slint, or -1). `does` names the
+// button. On the page of the help itself it opens the privacy policy.
+struct Answer { question: string, answer: string, does: string, page: PageName, demo: DemoKind, peek: int }
+
+// Every group has the same number of questions, so that nothing below them moves when another one is chosen.
+export global Answers {
+    in-out property <int> group;
+    // The question whose answer is open, or -1.
+    in-out property <int> asked: -1;
+    out property <[string]> groups: ["TickLet", "Breaks and alerts", "Usage and privacy", "Problems"];
+    property <[Answer]> ticklet: [
+        { question: "Where did TickLet go?", answer: "It may be off, or hidden in full screen as you have set it. Turn it on here, or click the sign of CountLet beside the clock and turn on TickLet there.", does: "Open TickLet", page: PageName.ticklet, demo: DemoKind.none, peek: -1 },
+        { question: "How do I put it into a title bar or the taskbar?", answer: "Drag it to free space there and let go. With Follow active window it moves on to the window you use next.", does: "Open Position", page: PageName.position, demo: DemoKind.snap, peek: -1 },
+        { question: "It sits in a bad place", answer: "Right-click it and choose the cross beside Fits here?, or drag it to a better place. You can also choose for each app how a place is found.", does: "Open Position", page: PageName.position, demo: DemoKind.fit, peek: -1 },
+        { question: "How do I set the time?", answer: "Type it on the TickLet page or in the quick panel. If you turn on Scroll to change the time, the mouse wheel over TickLet does it too.", does: "Open TickLet", page: PageName.ticklet, demo: DemoKind.typing, peek: -1 },
+        { question: "How do I change how it looks?", answer: "Shape, ring, background and size are on the TickLet page. While TickLet floats, Ctrl and the mouse wheel change its size.", does: "Open TickLet", page: PageName.ticklet, demo: DemoKind.size, peek: -1 },
+        { question: "What do the clicks do?", answer: "At first a click starts and pauses, Shift and a click restarts, and Ctrl and a click stops. A right click opens the panel. You can change what the clicks do.", does: "Open Click actions", page: PageName.clicks, demo: DemoKind.click, peek: -1 },
+    ];
+    property <[Answer]> alerts: [
+        { question: "How do I get some quiet?", answer: "Right-click TickLet and choose Do not disturb. Alerts wait then, and TickLet shows them later. The Alerts page can do that by itself in apps, games and full screen.", does: "Open Alerts", page: PageName.alerts, demo: DemoKind.quiet, peek: -1 },
+        { question: "How do breaks work?", answer: "After the time you set, CountLet suggests a break. Start it, put it off or skip it. If you like, a break covers the screen or starts by itself after a countdown.", does: "Open Reminders", page: PageName.reminders, demo: DemoKind.rest, peek: -1 },
+        { question: "How do I limit an app or a website?", answer: "Choose Add limit on the Reminders page. At the limit CountLet tells you, or covers it with a pause screen that you can lift. Private browsing can have a limit too.", does: "Open Reminders", page: PageName.reminders, demo: DemoKind.limit, peek: -1 },
+        { question: "What happens during a call?", answer: "Breaks and limits wait, and every alert is silent. If CountLet misses a call, turn on In a call in the quick panel.", does: "Open Alerts", page: PageName.alerts, demo: DemoKind.call, peek: -1 },
+        { question: "How do I stay with one task?", answer: "Start a target with the apps and websites you need. CountLet asks you back when you are elsewhere for too long. Nothing is blocked.", does: "Open Target", page: PageName.focus, demo: DemoKind.target, peek: -1 },
+        { question: "Why is my screen gray?", answer: "That is Grayscale at bedtime. It ends at your wake time, with Not tonight, or when you turn it off.", does: "Open Sleep", page: PageName.sleep, demo: DemoKind.sleep, peek: -1 },
+    ];
+    property <[Answer]> privacy: [
+        { question: "What does usage tracking record?", answer: "Which app was in front, and for how long. Never window titles, file names, what you type or what is on your screen. It is off until you turn it on.", does: "Open Usage tracking", page: PageName.tracking, demo: DemoKind.none, peek: 5 },
+        { question: "Why are there no websites in my report?", answer: "They need the browser extension and a switch of their own. CountLet gets only the name of a website, never the full address.", does: "Open Usage tracking", page: PageName.tracking, demo: DemoKind.none, peek: 6 },
+        { question: "What about private windows?", answer: "They count for the browser, unless you turn on Private windows and allow the extension there. Then CountLet learns that one is in use, never what is in it.", does: "Open Usage tracking", page: PageName.tracking, demo: DemoKind.none, peek: 7 },
+        { question: "Can others see CountLet when I share my screen?", answer: "Yes, until you turn on Hide in screenshots. Then only you see it. Hide names in reminders leaves out the names of apps and websites.", does: "Open General", page: PageName.general, demo: DemoKind.hidden, peek: -1 },
+        { question: "Can I ask an AI app about my day?", answer: "Yes, if you turn on AI access. It can read your usage and change nothing. Many AI apps work online, so what yours reads can leave this computer.", does: "Open AI access", page: PageName.ai, demo: DemoKind.ai, peek: -1 },
+        { question: "Does anything leave this computer?", answer: "Nothing by itself, except the look for updates if it is on. Reports, AI access and saved files are up to you.", does: "Read the privacy policy", page: PageName.help, demo: DemoKind.none, peek: -1 },
+    ];
+    property <[Answer]> problems: [
+        { question: "A shortcut does nothing", answer: "Another app may use the same keys. The Shortcuts page shows a warning beside those it knows of. Choose other keys there.", does: "Open Shortcuts", page: PageName.shortcuts, demo: DemoKind.keys, peek: -1 },
+        { question: "TickLet covers what I am doing", answer: "Turn on Avoid covering your work. TickLet then fades or moves away when your work comes near.", does: "Open Position", page: PageName.position, demo: DemoKind.away, peek: -1 },
+        { question: "Time is missing in my report", answer: "Time counts only while tracking is on and you are there. Without input, and without sound from the app, you count as away. Excluded apps never count.", does: "Open Usage tracking", page: PageName.tracking, demo: DemoKind.usage, peek: -1 },
+        { question: "My browser is not connected", answer: "Turn on Websites, open Connect browsers and follow the steps there. Firefox forgets the extension when it closes, so it has to be added again.", does: "Open Usage tracking", page: PageName.tracking, demo: DemoKind.web, peek: -1 },
+        { question: "An app stays silent after a pause screen", answer: "Windows remembers that an app was muted if the app closed in that moment. Open the app while CountLet runs, or turn its sound on in the volume mixer of Windows.", does: "Open Reminders", page: PageName.reminders, demo: DemoKind.none, peek: -1 },
+        { question: "How do I stop everything for a while?", answer: "Freeze rests the timer, tracking and all reminders, and goes on by itself. Quit CountLet at the lower left ends it until you open it again.", does: "Open General", page: PageName.general, demo: DemoKind.freeze, peek: -1 },
+    ];
+    out property <[Answer]> all: group == 0 ? ticklet : group == 1 ? alerts : group == 2 ? privacy : problems;
+    // How much the open answer adds: three lines, its picture and its button.
+    public pure function room(i: int) -> length {
+        return i < 0 ? 0px : all[i].demo == DemoKind.none && all[i].peek < 0 ? 104px : 332px;
+    }
+}
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    callback clicked();
+    height: 28px;
+    border-radius: 14px;
+    background: current ? Theme.green : touch.has-hover ? Theme.picked : Theme.field;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-checked: current;
+    accessible-action-default => { clicked(); }
+    label := Label { width: parent.width; horizontal-alignment: center; text: root.text; font-size: 12.5px; strong: true; color: current ? white : Theme.text2; overflow: elide; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component Questions inherits Rectangle {
+    callback go(PageName);
+    callback read-privacy();
+    init => { Answers.asked = -1; }
+    height: 40px + Answers.all.length * 38px + Answers.room(Answers.asked);
+    for name[i] in Answers.groups: Tab {
+        property <length> each: (min(root.width, 564px) - 3 * 6px) / 4;
+        x: i * (each + 6px);
+        y: 0px;
+        width: each;
+        text: name;
+        current: Answers.group == i;
+        clicked => { Answers.asked = -1; Answers.group = i; }
+    }
+    for a[i] in Answers.all: Rectangle {
+        property <bool> open: Answers.asked == i;
+        property <bool> shown: a.demo != DemoKind.none || a.peek >= 0;
+        y: 40px + i * 38px + (Answers.asked >= 0 && i > Answers.asked ? Answers.room(Answers.asked) : 0px);
+        height: 38px + (open ? Answers.room(i) : 0px);
+        clip: true;
+        function turn() { Answers.asked = open ? -1 : i; }
+        Rectangle {
+            y: 0px;
+            height: 38px;
+            accessible-role: button;
+            accessible-label: a.question;
+            accessible-expandable: true;
+            accessible-expanded: open;
+            accessible-action-default => { turn(); }
+            Label { x: 0px; width: parent.width - 30px; text: a.question; font-size: 14px; strong: open; color: touch.has-hover || open ? Theme.text : Theme.text2; overflow: elide; }
+            Icon { x: parent.width - 20px; width: 20px; text: open ? "\u{E70E}" : "\u{E70D}"; font-size: 11px; color: Theme.text2; }
+            touch := TouchArea { mouse-cursor: pointer; clicked => { turn(); } }
+        }
+        if open: Label { x: 0px; y: 36px; width: min(parent.width - 30px, 560px); height: 54px; text: a.answer; font-size: 13px; color: Theme.text2; wrap: word-wrap; vertical-alignment: top; }
+        if open && a.demo != DemoKind.none: DemoStage { x: 0px; y: 94px; kind: a.demo; }
+        if open && a.peek >= 0: Peek { x: 0px; y: 100px; width: min(parent.width, 452px); kind: a.peek; }
+        if open: TextButton { x: 0px; y: shown ? 324px : 96px; tight: true; text: a.does; clicked => { if (a.page == PageName.help) { read-privacy(); } else { go(a.page); } } }
+        if i < Answers.all.length - 1: Rectangle { y: parent.height - 1px; height: 1px; background: Theme.line; }
+    }
+}

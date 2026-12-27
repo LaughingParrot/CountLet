@@ -9,6 +9,8 @@ use crate::{
 
 /// Where new issues are made. Without an address, reports can only be copied.
 pub const SITE: Option<&str> = Some("https://github.com/LaughingParrot/CountLet/issues/new");
+/// Where the project lives, and where it can get a star.
+pub const PROJECT: &str = "https://github.com/LaughingParrot/CountLet";
 /// How anybody can take part.
 pub const GUIDE: &str = "https://github.com/LaughingParrot/CountLet/blob/main/CONTRIBUTING.md";
 /// Browsers and sites refuse much longer addresses.
@@ -23,6 +25,8 @@ pub enum Subject {
     Problem(Option<Problem>),
     Crash(Crash),
     Idea,
+    /// CountLet is being uninstalled, perhaps with a reason.
+    Leaving(String),
 }
 
 /// How CountLet ended the last time.
@@ -91,6 +95,8 @@ impl Subject {
             Subject::Problem(Some(p)) => format!("{}: {}", p.of().name(), p.what()),
             Subject::Crash(c) => format!("Crash in version {}", c.version),
             Subject::Idea => "Idea: ".into(),
+            Subject::Leaving(why) if why.is_empty() => "Uninstalled".into(),
+            Subject::Leaving(why) => format!("Uninstalled: {why}"),
         }
     }
 
@@ -99,7 +105,7 @@ impl Subject {
         let mut rows: Vec<(&str, String)> = Vec::new();
         let mut removed = Removed::default();
         match self {
-            Subject::Idea => return Report::default(),
+            Subject::Idea | Subject::Leaving(_) => return Report::default(),
             Subject::Problem(None) => {}
             Subject::Problem(Some(p)) => {
                 rows.push(("Component", p.of().name().into()));

@@ -2,7 +2,8 @@ CountLet
 Copyright 2026 Rushil Dharwal
 
 CountLet, with its code, icon, sounds, pictures and documents, is free software: you can redistribute it and/or modify
-it under the terms of the GNU General Public License, version 3, as published by the Free Software Foundation (LICENSE).
+it under the terms of the GNU Affero General Public License, version 3, as published by the Free Software Foundation
+(LICENSE).
 It is distributed in the hope that it will be useful, but without any warranty; without even the implied warranty of
 merchantability or fitness for a particular purpose.
 
@@ -13,4 +14,5 @@ Additional terms under section 7 of that license, for the material of CountLet i
 - The license gives no right to use the name CountLet as a trademark (7e).
 
 The user interface is made with Slint (https://slint.dev), used under the GNU General Public License, version 3.
+Section 13 of both licenses allows this combination.
 THIRD-PARTY-NOTICES.txt lists all libraries and their licenses.

@@ -52,15 +52,17 @@ pub fn load(r: &Release, folder: &Path) {
     });
 }
 
-/// Starts the installer. It ends CountLet, replaces it and opens it again.
-pub fn install(r: &Release, file: &Path) -> bool {
+/// Starts the installer. It ends CountLet, replaces it and opens it again, with a window or without anything to see.
+pub fn install(r: &Release, file: &Path, shown: bool) -> bool {
+    let how: &[&str] = if shown { &["/ATONCE=1"] } else { &["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/OPENAFTER=1"] };
     pretend!(|d| {
+        d.install_shown.set(shown);
         d.installs.borrow_mut().push(r.version.to_string());
         d.can_install.get()
     });
     // It may have waited here for hours.
     fs::read(file).is_ok_and(|b| is_it(r, &b))
-        && Command::new(file).args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/OPENAFTER=1"]).spawn().is_ok()
+        && Command::new(file).args(how).spawn().is_ok()
 }
 
 /// Deletes what an earlier update has left.
@@ -157,9 +159,9 @@ mod tests {
         assert!(!is_it(&r, b"abd") && !is_it(&r, b"abcd") && !is_it(&r, b""));
         let folder = std::env::temp_dir().join(format!("countlet-update-{}", std::process::id()));
         let file = folder.join("CountLet-Setup.exe");
-        assert!(!install(&r, &file), "there is no file");
+        assert!(!install(&r, &file, false), "there is no file");
         replace_file(&file, b"abd").unwrap();
-        assert!(!install(&r, &file), "somebody has changed it");
+        assert!(!install(&r, &file, true), "somebody has changed it");
         tidy(&folder);
         assert!(!folder.exists());
     }

@@ -520,6 +520,64 @@ fn pictures_of_the_steps() {
 
 #[test]
 #[ignore = "makes pictures to look at"]
+fn pictures_of_setup() {
+    use crate::{Setup, SetupStep, SetupWindow, Theme};
+    const SIZE: (u32, u32) = (560, 540);
+    let paper = sharp_paper();
+    let w = SetupWindow::new().unwrap();
+    w.set_folder("C:\\Users\\You\\AppData\\Local\\Programs\\CountLet".into());
+    w.set_size_text("22 MB".into());
+    w.set_part(0.62);
+    w.show().unwrap();
+    resize(&paper, SIZE);
+    let g = w.global::<Setup>();
+    g.set_version("1.4.0".into());
+    g.set_still(true);
+    let all = [
+        ("first", SetupStep::Ready, "", false, 0, true),
+        ("update", SetupStep::Ready, "1.3.0", false, 3, false),
+        ("web", SetupStep::Working, "", false, 9, true),
+        ("older", SetupStep::Ready, "1.9.0", true, 9, true),
+        ("working", SetupStep::Working, "1.3.0", false, 14, false),
+        ("done", SetupStep::Done, "", false, 20, true),
+        ("wish", SetupStep::Done, "", false, 21, false),
+        ("wish-again", SetupStep::Done, "1.3.0", false, 21, true),
+        ("failed", SetupStep::Failed, "", false, 16, false),
+    ];
+    for (name, step, old, older, at, dark) in all {
+        w.global::<Theme>().set_dark(dark);
+        g.set_step(step);
+        w.set_old(old.into());
+        w.set_older(older);
+        w.set_at(at);
+        take_sharp(&paper, &format!("setup-{name}"), SIZE);
+    }
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_the_goodbye() {
+    use crate::{GoodbyeWindow, Setup, SetupStep, Theme};
+    const SIZE: (u32, u32) = (560, 540);
+    let paper = sharp_paper();
+    let w = GoodbyeWindow::new().unwrap();
+    w.set_reasons(crate::face::rows());
+    w.show().unwrap();
+    resize(&paper, SIZE);
+    let g = w.global::<Setup>();
+    g.set_version("1.4.0".into());
+    g.set_still(true);
+    for (name, step, reason, forget, dark) in [("ask", SetupStep::Ready, -1, false, true), ("why", SetupStep::Ready, 3, true, false), ("working", SetupStep::Working, 4, false, true), ("done", SetupStep::Done, 1, false, false)] {
+        w.global::<Theme>().set_dark(dark);
+        g.set_step(step);
+        w.set_reason(reason);
+        w.set_forget(forget);
+        take_sharp(&paper, &format!("goodbye-{name}"), SIZE);
+    }
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
 fn pictures_of_the_question_about_a_page() {
     let paper = sharp_paper();
     let q = QuestionWindow::new().unwrap();

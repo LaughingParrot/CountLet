@@ -107,6 +107,20 @@ fn every_page() {
         d.live(|l| l.invoke_choose_shape(1));
         take(d, "disc", (860, 690), |_| {});
         d.live(|l| l.invoke_choose_shape(0));
+        d.app().views.open_page(crate::PageName::Help);
+        let answers = |group, asked| {
+            let s = d.app().views.settings.borrow().as_ref().unwrap().clone_strong();
+            s.global::<crate::Answers>().set_group(group);
+            s.global::<crate::Answers>().set_asked(asked);
+        };
+        for group in 0..4 {
+            for asked in 0..6 {
+                answers(group, asked);
+                d.run(3 * MINUTE / 60);
+                d.picture(&format!("answer-{group}-{asked}"), if asked % 2 == 0 { (860, 960) } else { (620, 960) });
+            }
+        }
+        answers(0, -1);
         // The largest and the lowest.
         for page in PAGES {
             d.app().views.open_page(page);
@@ -125,7 +139,7 @@ fn examples() {
     alone(concat!(module_path!(), "::examples"), |d| {
         d.open();
         d.open_settings();
-        for demo in [Click, Snap, Fit, Panel, Size, Usage, Limit, Rest, Target, Sleep, Call, Quiet, Taskbar, Away, Typing, Hidden, Freeze, Ai, Keys] {
+        for demo in [Click, Snap, Fit, Panel, Size, Usage, Limit, Rest, Target, Sleep, Call, Quiet, Taskbar, Away, Typing, Hidden, Freeze, Ai, Keys, Web] {
             for (i, at) in [1.5, 2.1, 3.1, 5.3, 6.5].into_iter().enumerate() {
                 d.live(|l| {
                     l.set_demo_still(at);

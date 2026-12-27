@@ -1,8 +1,9 @@
 //! Whether the user is in a call. Everything that covers the screen or cuts sound asks here first.
-//! It never opens a microphone and never listens: Windows tells which apps use one, and which play sound.
+//! It never opens a microphone or a camera, and never listens or looks: Windows tells which apps use one, and which
+//! play sound.
 //! A thread waits for the news of Windows and does nothing in between.
 
-use super::{audible::{owner, runs}, clock, com::Com, program::{self, all}};
+use super::{audible::{owner, runs}, camera::Camera, clock, com::Com, program::{self, all}};
 use crate::diag;
 use countlet_core::{call::{Calls, Signs}, health::Problem};
 use std::{
@@ -50,7 +51,7 @@ struct Asked {
 }
 
 enum News {
-    /// An app has begun or stopped to use sound.
+    /// An app has begun or stopped to use sound or a camera.
     Changed,
     /// There is a new device or a new user of one.
     Anew,
@@ -132,6 +133,7 @@ impl Drop for Covering {
 
 fn watch(send: &Sender<News>, news: &Receiver<News>, changed: impl Fn(bool)) {
     let mut calls = Calls::default();
+    let mut eyes = Eyes::open(send);
     let (mut ears, mut opened) = (None::<Ears>, Instant::now());
     let mut anew = true;
     loop {
@@ -145,7 +147,12 @@ fn watch(send: &Sender<News>, news: &Receiver<News>, changed: impl Fn(bool)) {
             }
         }
         let (apps, site) = asked(|a| (a.apps.clone(), a.site));
-        let signs = ears.as_ref().map(|e| e.signs(&apps, site));
+        let mut signs = ears.as_ref().map(|e| e.signs(&apps, site));
+        let filmed = eyes.apps();
+        if !filmed.is_empty() {
+            // This also counts on a computer without sound.
+            signs.get_or_insert_default().using.extend_from_slice(filmed);
+        }
         let on = calls.look(clock::now().as_millis() as i64, signs.as_ref());
         if ON.swap(on, SeqCst) != on {
             changed(on);
@@ -174,6 +181,39 @@ fn watch(send: &Sender<News>, news: &Receiver<News>, changed: impl Fn(bool)) {
     }
 }
 
+/// The apps that use a camera.
+struct Eyes {
+    /// Nothing if Windows cannot tell. The other signs still work then.
+    camera: Option<Camera>,
+    users: Vec<u32>,
+    /// Their names, which take a look at all programs.
+    apps: Vec<String>,
+}
+
+impl Eyes {
+    fn open(news: &Sender<News>) -> Eyes {
+        let news = Mutex::new(news.clone());
+        let camera = Camera::watch(move || drop(news.lock().unwrap_or_else(PoisonError::into_inner).send(News::Changed)));
+        Eyes { camera: camera.ok(), users: Vec::new(), apps: Vec::new() }
+    }
+
+    fn apps(&mut self) -> &[String] {
+        let now = self.camera.as_ref().map(Camera::users).unwrap_or_default();
+        if now != self.users {
+            self.apps = if now.is_empty() { Vec::new() } else { names(&now) };
+            self.users = now;
+        }
+        &self.apps
+    }
+}
+
+/// The apps of programs, by their file names in lower case. Even an unknown one counts.
+fn names(pids: &[u32]) -> Vec<String> {
+    let programs = if pids.is_empty() { Default::default() } else { all() };
+    let name = |pid: &u32| owner(*pid, &programs, &program::place).unwrap_or_else(|| format!("?{pid}")).to_lowercase();
+    pids.iter().map(name).collect()
+}
+
 /// One use of a speaker or a microphone.
 struct Use {
     session: IAudioSessionControl2,
@@ -200,11 +240,9 @@ impl Ears {
         for (way, mic) in [(eCapture, true), (eRender, false)] {
             unsafe { ears.add(way, mic, news) }?;
         }
-        let programs = if ears.uses.is_empty() { Default::default() } else { all() };
-        for u in &mut ears.uses {
-            let pid = unsafe { u.session.GetProcessId() }.unwrap_or_default();
-            // Even an unknown app that uses the microphone is in a call.
-            u.app = owner(pid, &programs, &program::place).unwrap_or_else(|| format!("?{pid}")).to_lowercase();
+        let pids: Vec<_> = ears.uses.iter().map(|u| unsafe { u.session.GetProcessId() }.unwrap_or_default()).collect();
+        for (u, app) in ears.uses.iter_mut().zip(names(&pids)) {
+            u.app = app;
         }
         Ok(ears)
     }
@@ -250,7 +288,7 @@ impl Ears {
             let level = u.session.cast::<IAudioMeterInformation>().and_then(|m| unsafe { m.GetPeakValue() });
             heard = Some(heard == Some(true) || level.is_ok_and(|l| l > 0.0));
         }
-        Signs { mic: names(true), sound: names(false), heard, site }
+        Signs { using: names(true), sound: names(false), heard, site }
     }
 }
 
@@ -352,6 +390,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn an_app_with_a_camera_is_named_once_for_each_change() {
+        com();
+        let me = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().to_lowercase();
+        assert_eq!(names(&[]), [""; 0]);
+        let found = names(&[std::process::id(), u32::MAX]);
+        assert!(!found[0].is_empty() && !found[0].starts_with('?'), "{me} works for {}", found[0]);
+        assert_eq!(found[1], format!("?{}", u32::MAX));
+        // Without a camera to ask, there is nobody.
+        let mut eyes = Eyes { camera: None, users: vec![1], apps: vec!["old.exe".into()] };
+        assert!(eyes.apps().is_empty());
+    }
+
     /// Only a real microphone tells whether this works.
     #[test]
     #[ignore = "opens the microphone, but reads no sound from it"]
@@ -361,7 +412,7 @@ mod tests {
         let me = std::env::current_exe().unwrap().file_name().unwrap().to_string_lossy().to_lowercase();
         let told = |n: Receiver<News>| (n.recv_timeout(Duration::from_secs(3)).is_ok(), n);
         let mut ears = Ears::open(&send).unwrap();
-        assert!(!ears.signs(&[], false).mic.contains(&me));
+        assert!(!ears.signs(&[], false).using.contains(&me));
         unsafe {
             let microphone = ears.devices.GetDefaultAudioEndpoint(eCapture, eConsole).unwrap();
             let stream: IAudioClient = microphone.Activate(CLSCTX_ALL, None).unwrap();
@@ -373,12 +424,12 @@ mod tests {
             assert!(heard, "its beginning is told");
             drop(ears);
             ears = Ears::open(&send).unwrap();
-            assert!(ears.signs(&[], false).mic.contains(&me), "{:?}", ears.signs(&[], false).mic);
+            assert!(ears.signs(&[], false).using.contains(&me), "{:?}", ears.signs(&[], false).using);
             sleep(Duration::from_millis(300));
             news.try_iter().for_each(drop);
             stream.Stop().unwrap();
             assert!(told(news).0, "and its end");
-            assert!(!ears.signs(&[], false).mic.contains(&me));
+            assert!(!ears.signs(&[], false).using.contains(&me));
         }
     }
 }

@@ -101,7 +101,7 @@ scenario!(the_card_installs_it_too, closed |d| {
     open(d, looks);
     d.run(11 * SECOND);
     d.answer_card(true);
-    assert_eq!(*d.win.installs.borrow(), [NEW]);
+    assert_eq!((d.win.installs.borrow().as_slice(), d.win.install_shown.get()), (&[NEW.to_string()][..], true), "the user waits for it");
 });
 
 scenario!(it_installs_by_itself_when_nothing_is_disturbed, closed |d| {
@@ -114,7 +114,7 @@ scenario!(it_installs_by_itself_when_nothing_is_disturbed, closed |d| {
     d.run(20 * MINUTE);
     assert!(d.win.installs.borrow().is_empty(), "a timer runs");
     d.run(7 * MINUTE);
-    assert_eq!(*d.win.installs.borrow(), [NEW]);
+    assert_eq!((d.win.installs.borrow().as_slice(), d.win.install_shown.get()), (&[NEW.to_string()][..], false), "nobody has asked for a window");
     assert!(d.card().is_none(), "without a word");
 });
 

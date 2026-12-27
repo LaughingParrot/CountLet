@@ -18,7 +18,7 @@ export struct NamedRow { name: string, note: string }
 export struct CallerRow { name: string, note: string, known: bool, on: bool }
 // An app for which TickLet has a place, or for which the user has chosen something.
 // The examples that play buttons and the tour show.
-export enum DemoKind { none, click, snap, fit, panel, size, usage, limit, rest, target, sleep, call, quiet, taskbar, away, typing, hidden, freeze, ai, keys }
+export enum DemoKind { none, click, snap, fit, panel, size, usage, limit, rest, target, sleep, call, quiet, taskbar, away, typing, hidden, freeze, ai, keys, web }
 
 // For someone new, or for someone who knows an earlier version.
 export enum TourKind { none, whole, news }
@@ -585,6 +585,8 @@ export global Live {
     // Only the problems, or everything.
     callback read-log(bool);
     callback join();
+    // The page of the project, where it can get a star.
+    callback give-star();
     callback look-at-ai();
     callback set-ai(bool);
     callback set-ai-sites(bool);

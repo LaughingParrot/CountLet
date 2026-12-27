@@ -34,7 +34,7 @@ component SmallLine inherits HorizontalLayout {
     property <color> ink: Theme.dark ? #cdd4dc : Theme.text2;
     alignment: start;
     spacing: 7px;
-    if first != "": Label { text: first; font-size: 13px; color: ink; vertical-alignment: center; }
+    if first != "": Label { text: first; font-size: 13px; color: ink; vertical-alignment: center; overflow: elide; }
     if Live.aside != "" && first != "": Label { text: "·"; font-size: 13px; color: ink; vertical-alignment: center; }
     if Live.aside != "": Label { text: Live.aside; font-size: 13px; color: ink; vertical-alignment: center; }
     if Live.usage-off != "" && (first != "" || Live.aside != ""): Label { text: "·"; font-size: 13px; color: ink; vertical-alignment: center; }

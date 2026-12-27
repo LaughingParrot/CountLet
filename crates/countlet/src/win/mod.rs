@@ -22,6 +22,7 @@ pub mod audible;
 pub mod bars;
 pub mod call;
 pub mod calm;
+pub mod camera;
 pub mod choose;
 pub mod clipboard;
 pub mod clock;

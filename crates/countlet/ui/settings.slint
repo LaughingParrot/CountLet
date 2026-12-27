@@ -24,6 +24,7 @@ import { Addresses, SavedData } from "data.slint";
 import { AddLimit, CorrectNight, Reminders, Sleep } from "health.slint";
 import { AddTarget, Focus } from "focus.slint";
 import { ScrollMark } from "overlay.slint";
+import { Star } from "symbols.slint";
 import { Components, Document, Help, Log, Report } from "help.slint";
 
 // The menu on the left. In a narrow window it has only its symbols, and the mouse shows the name of one.
@@ -155,6 +156,25 @@ export component SettingsWindow inherits Window {
         background: Theme.side;
         Image { x: 17px; y: 19px; width: 18px; height: 18px; source: @image-url("../assets/tray-32.png"); image-rendering: smooth; }
         if !Menu.narrow: Label { x: 43px; y: 28px - self.height / 2; text: "CountLet"; font-size: 15px; strong: true; }
+        // Small, and nobody has to.
+        Rectangle {
+            x: Menu.narrow ? 14px : 114px;
+            y: Menu.narrow ? 42px : 17px;
+            width: Menu.narrow ? 24px : Menu.width - self.x - 8px;
+            height: 22px;
+            border-radius: 11px;
+            background: star.has-hover ? Theme.picked : transparent;
+            accessible-role: button;
+            accessible-label: "If you like CountLet, give it a star on GitHub";
+            accessible-action-default => { Live.give-star(); }
+            Star { x: Menu.narrow ? 5px : 7px; size: 14px; }
+            if !Menu.narrow: Label { x: 25px; text: "Like it? Star it"; font-size: 11.5px; color: star.has-hover ? Theme.text : Theme.text2; }
+            star := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { Live.give-star(); }
+                changed has-hover => { if (Menu.narrow) { Menu.hint = self.has-hover ? "Like it? Star it on GitHub" : ""; Menu.hint-y = 42px; } }
+            }
+        }
         menu := Flickable {
             // On a low window the entries move together, and scroll if that is not enough.
             property <length> step: root.height < 680px ? 32px : 33.5px;
@@ -215,6 +235,8 @@ export component SettingsWindow inherits Window {
             x: view.page-x;
             width: view.page-width;
             init => { view.page-height = self.needed; }
+            changed needed => { view.page-height = self.needed; }
+            go(to) => { page = to; }
             view-status => { showing-status = true; }
             view-log => { showing-log = true; }
             read(which) => { reading = which; }

@@ -26,7 +26,7 @@ CountLet is a free timer and screen time app for Windows 11. This extension adds
 
 You need the CountLet app for Windows 11. Without it, the extension does nothing.
 
-Private by design: no account, no server, no analytics. Only the name of a website goes to CountLet on your computer, never the full address. Free and open source under the GPL 3.0.
+Private by design: no account, no server, no analytics. Only the name of a website goes to CountLet on your computer, never the full address. Free and open source under the AGPL 3.0.
 
 Category: Productivity. Language: English.
 

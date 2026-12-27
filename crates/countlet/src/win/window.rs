@@ -396,6 +396,7 @@ pub fn front_window() -> HWND {
 
 /// Puts a window above all others, the taskbar included, without giving it the keyboard.
 pub fn raise(h: HWND) {
+    pretend!(|d| d.raised.set(d.raised.get() + 1));
     unsafe {
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }

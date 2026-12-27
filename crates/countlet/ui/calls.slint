@@ -27,7 +27,7 @@ export component CallList inherits Rectangle {
             width: 500px;
             height: min(root.height - 40px, 520px);
             Label { x: 24px; y: 20px; text: adding ? "Add an app or website" : "Apps and websites you call with"; font-size: 17px; strong: true; }
-            Label { x: 24px; y: 47px; width: parent.width - 48px; text: adding ? "When it plays sound for a while, CountLet takes it for a call." : "Sound in one of these counts as a call. The microphone always does."; font-size: 13px; color: Theme.text2; overflow: elide; }
+            Label { x: 24px; y: 47px; width: parent.width - 48px; text: adding ? "When it plays sound for a while, CountLet takes it for a call." : "Sound in one of these counts as a call. The microphone and the camera always do."; font-size: 13px; color: Theme.text2; overflow: elide; }
             if !adding: Rectangle {
                 x: 24px;
                 y: 78px;

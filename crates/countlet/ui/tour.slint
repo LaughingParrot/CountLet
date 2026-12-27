@@ -9,7 +9,7 @@ export component Tour inherits Rectangle {
     property <bool> whole: Live.tour == TourKind.whole;
     property <[DemoKind]> steps: whole
         ? [DemoKind.click, DemoKind.snap, DemoKind.fit, DemoKind.panel, DemoKind.size, DemoKind.typing, DemoKind.usage, DemoKind.limit, DemoKind.target, DemoKind.sleep, DemoKind.call]
-        : [DemoKind.panel, DemoKind.fit, DemoKind.size, DemoKind.limit, DemoKind.call, DemoKind.typing, DemoKind.hidden];
+        : [DemoKind.size, DemoKind.fit, DemoKind.rest, DemoKind.call, DemoKind.typing, DemoKind.web, DemoKind.hidden];
     // 0 is the greeting, and the one after the last step the end.
     property <int> at: Live.tour-step;
     property <bool> last: at > steps.length;
@@ -34,7 +34,7 @@ export component Tour inherits Rectangle {
                     color: Theme.text2;
                     text: last ? "The play button beside a setting shows how it behaves, and the small i what CountLet gets for it. You find this tour again under Help and feedback."
                         : whole ? "A small timer that stays in view, and an honest look at your screen time. The timer is called TickLet. This tour takes about two minutes and changes nothing."
-                        : "TickLet has a panel of its own, finds its place without pictures, and breaks and limits wait while you are in a call. This takes about a minute and changes nothing.";
+                        : "New designs for the ring, colors of your own, breaks that you can move or skip, and a place for TickLet in every app. This takes about a minute and changes nothing.";
                 }
                 if !last: Label { x: 50px; y: 268px; width: parent.width - 100px; horizontal-alignment: center; wrap: word-wrap; font-size: 13px; color: Theme.text3; text: "No account and no ads. What CountLet saves stays on this computer, and usage tracking, AI access and looking for updates are off until you turn them on."; }
             }

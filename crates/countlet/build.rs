@@ -9,6 +9,10 @@ fn main() {
     // This one brings another library with it that Windows would look for beside CountLet first.
     // Loaded later, both come under the rule that `main` sets.
     println!("cargo::rustc-link-arg-bins=/DELAYLOAD:wtsapi32.dll");
+    // The media library is missing in some editions of Windows, where CountLet must start too. The others are seldom needed.
+    for library in ["mfplat.dll", "mfreadwrite.dll", "magnification.dll"] {
+        println!("cargo::rustc-link-arg-bins=/DELAYLOAD:{library}");
+    }
     println!("cargo::rustc-link-arg-bins=delayimp.lib");
     // Windows' libraries come only from Windows' own folder, never from a file that lies beside CountLet.
     println!("cargo::rustc-link-arg-bins=/DEPENDENTLOADFLAG:0x800");

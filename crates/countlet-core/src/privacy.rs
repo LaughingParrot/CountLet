@@ -126,8 +126,8 @@ impl Topic {
             Topic::Calls => Note {
                 title: "Calls",
                 badge: None,
-                gets: &["Whether an app uses the microphone", "Whether an app or website that you call with plays sound"],
-                never: &["Open the microphone or listen", "Save whether or with whom you were in a call"],
+                gets: &["Whether an app uses the microphone or the camera", "Whether an app or website that you call with plays sound"],
+                never: &["Open the microphone or the camera, listen or look", "Save whether or with whom you were in a call"],
                 good_to_know: "During a call nothing covers your screen and nothing cuts the sound. If CountLet misses a call, turn on In a call in the quick panel.",
             },
         }

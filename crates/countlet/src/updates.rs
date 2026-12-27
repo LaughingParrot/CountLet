@@ -34,6 +34,8 @@ const DAY: Duration = Duration::from_secs(24 * 3600);
 const AGAIN: Duration = Duration::from_secs(30 * 60);
 /// The installer ends CountLet long before this.
 const INSTALLED_BY: Duration = Duration::from_secs(180);
+/// So long after pressing the button, a window of the installer is no surprise.
+const EXPECTED: Duration = Duration::from_secs(120);
 /// The first question stays until somebody has seen it.
 const QUESTION: Duration = Duration::from_secs(120);
 
@@ -63,6 +65,8 @@ pub struct Updates {
     step: RefCell<Step>,
     /// The user has asked for this one, so it does not wait until everything is closed.
     wanted: Cell<bool>,
+    /// When the user has asked for it.
+    pressed: Cell<Duration>,
     /// The user looks at the page, where the answer can be read.
     by_user: Cell<bool>,
     /// When it looks next by itself.
@@ -91,6 +95,7 @@ impl Updates {
             folder: update::folder(beside),
             step: Step::Idle.into(),
             wanted: Cell::default(),
+            pressed: Cell::default(),
             by_user: Cell::default(),
             due: Cell::default(),
             asked: Cell::default(),
@@ -103,6 +108,7 @@ impl Updates {
     pub fn start(&self) {
         self.tick.start(TimerMode::SingleShot, FIRST, self.me.call(|u| {
             update::tidy(&u.folder);
+            crate::face::tidy();
             u.tell_how_it_went();
             u.look_around();
         }));
@@ -156,6 +162,7 @@ impl Updates {
 
     fn want(&self) {
         self.wanted.set(true);
+        self.pressed.set(clock::now());
         self.go_on();
     }
 
@@ -329,7 +336,8 @@ impl Updates {
         // The next CountLet reads this.
         self.saved.settings().borrow_mut().updates.installing = Some(r.version.to_string());
         let _ = self.saved.save_now();
-        if update::install(&r, file) {
+        let shown = self.wanted.get() && clock::now() < self.pressed.get() + EXPECTED && self.can_tell();
+        if update::install(&r, file, shown) {
             diag::did(Deed::UpdateStarted);
             self.go(Step::Installing(r, clock::now()));
         } else {

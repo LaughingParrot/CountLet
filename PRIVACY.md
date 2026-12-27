@@ -31,7 +31,7 @@ With **Fade and move** on, TickLet moves out of your way. For this CountLet uses
 
 To fade TickLet when you come near, CountLet looks at where the mouse and the text cursor are, never at what you type. It doesn't save this.
 
-**Calls**: so that nothing disturbs a call, CountLet asks Windows whether an app is using the microphone, and whether an app or website that you call with is playing sound. It never opens the microphone and never listens, and it doesn't save whether you were in a call. The list of call apps is on the Alerts page. An app or website that you add yourself is part of the settings.
+**Calls**: so that nothing disturbs a call, CountLet asks Windows whether an app is using the microphone or the camera, and whether an app or website that you call with is playing sound. It never opens either of them, never listens and never gets a picture, and it doesn't save whether you were in a call. The list of call apps is on the Alerts page. An app or website that you add yourself is part of the settings.
 
 To recognize a game, it looks at where the program in front is installed, and whether Windows reports a game in full screen. It doesn't search your computer for games. The names of games you played while CountLet was open are kept in memory for the list on the Alerts page.
 

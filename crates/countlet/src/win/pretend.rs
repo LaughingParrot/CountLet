@@ -54,6 +54,8 @@ pub struct Desktop {
     pub concealed: Cell<bool>,
     /// Whether the widget belongs to the taskbar.
     pub in_taskbar: Cell<bool>,
+    /// How often a window went above everything else.
+    pub raised: Cell<u32>,
     /// The other apps have light title bars.
     pub light_titles: Cell<bool>,
     /// Start or Search is open, so Windows holds the taskbar above everything.
@@ -95,7 +97,7 @@ pub struct Desktop {
     pub no_lists: Cell<bool>,
     /// The app in front is a game.
     pub in_game: Cell<bool>,
-    /// Another app uses the microphone.
+    /// Another app uses the microphone or the camera.
     pub in_call: Cell<bool>,
     /// The screens of a break, and whether everything is quiet for it.
     pub rests: RefCell<Vec<slint::Weak<RestWindow>>>,
@@ -151,6 +153,8 @@ pub struct Desktop {
     pub can_load: Cell<bool>,
     /// The versions whose installer was started, and whether Windows allows it.
     pub installs: RefCell<Vec<String>>,
+    /// The last one has a window.
+    pub install_shown: Cell<bool>,
     pub can_install: Cell<bool>,
     own: HWND,
     others: Cell<HWND>,
@@ -190,6 +194,7 @@ impl Desktop {
             settings_frame: Cell::new(Rect::new(530, 171, 860, 690)),
             concealed: Cell::default(),
             in_taskbar: Cell::default(),
+            raised: Cell::default(),
             light_titles: Cell::default(),
             taskbar_lifted: Cell::default(),
             frozen: Cell::default(),
@@ -246,6 +251,7 @@ impl Desktop {
             loads: Cell::default(),
             can_load: Cell::new(true),
             installs: RefCell::default(),
+            install_shown: Cell::default(),
             can_install: Cell::new(true),
             own: hidden(),
             others: Cell::new(hidden()),

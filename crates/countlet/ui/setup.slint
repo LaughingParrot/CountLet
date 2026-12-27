@@ -1,0 +1,313 @@
+import { Theme } from "theme.slint";
+import { DemoKind } from "live.slint";
+import { CloseCross, IconButton, Label, Link, TextButton, Toggle } from "controls.slint";
+import { Demos, DemoStage } from "demo.slint";
+import { Glyph } from "theme.slint";
+import { Icon, Star } from "symbols.slint";
+
+export enum SetupStep { ready, working, done, failed }
+
+// What both windows need. Each has its own copy.
+export global Setup {
+    in property <string> version;
+    in-out property <SetupStep> step;
+    // Windows shows no movement.
+    in property <bool> still;
+    callback move();
+    callback leave();
+}
+
+// Both windows have no frame of Windows. Their upper edge moves them.
+component Face inherits Window {
+    no-frame: true;
+    icon: @image-url("../assets/countlet.png");
+    background: Theme.base;
+    default-font-family: Theme.font;
+    width: 560px;
+    height: 540px;
+    init => { Theme.window-height = root.height; }
+    // A band in the color of a running TickLet, as at the top of the settings.
+    in property <length> band: 0px;
+    if band > 0px: Rectangle { y: 0px; height: band; background: Theme.green.with-alpha(Theme.dark ? 0.275 : 0.23); }
+    TouchArea { height: 60px; pointer-event(e) => { if (e.kind == PointerEventKind.down) { Setup.move(); } } }
+    Image { x: 24px; y: 18px; width: 28px; height: 28px; source: @image-url("../assets/countlet.png"); image-rendering: smooth; }
+    Label { x: 62px; y: 14px; text: "CountLet"; font-size: 16px; strong: true; }
+    Label { x: 62px; y: 34px; text: "Version " + Setup.version; font-size: 12px; color: Theme.text2; }
+    // While it works, there is nothing to stop any more.
+    if Setup.step != SetupStep.working: CloseCross { x: root.width - 46px; y: 16px; clicked => { Setup.leave(); } }
+    @children
+}
+
+component Bar inherits Rectangle {
+    // From 0 to 1.
+    in property <float> part;
+    height: 6px;
+    border-radius: 3px;
+    background: Theme.box;
+    accessible-role: progress-indicator;
+    accessible-value: round(part * 100);
+    Rectangle {
+        x: 0px;
+        width: max(6px, parent.width * part);
+        border-radius: 3px;
+        background: Theme.green;
+        animate width { duration: 250ms; easing: ease-out; }
+    }
+}
+
+struct Feature { glyph: string, name: string }
+
+// Everything on one page. One after the other comes in.
+component AndMore inherits Rectangle {
+    in property <duration> since;
+    property <[Feature]> all: [
+        { glyph: Glyph.ticklet, name: "Timer, stopwatch" }, { glyph: Glyph.gray, name: "Ten ring designs" }, { glyph: Glyph.position, name: "Snaps into title bars" },
+        { glyph: Glyph.shortcuts, name: "Your own shortcuts" }, { glyph: Glyph.clicks, name: "Your own clicks" }, { glyph: Glyph.alerts, name: "Quiet alerts" },
+        { glyph: Glyph.report, name: "Usage report" }, { glyph: Glyph.web, name: "Browser extension" }, { glyph: Glyph.limit, name: "Time limits" },
+        { glyph: Glyph.reminders, name: "Breaks" }, { glyph: Glyph.target, name: "Target" }, { glyph: Glyph.sleep, name: "Sleep and grayscale" },
+        { glyph: Glyph.call, name: "Calls undisturbed" }, { glyph: Glyph.quiet, name: "Do not disturb" }, { glyph: Glyph.pause, name: "Freeze" },
+        { glyph: Glyph.ai, name: "AI access, if you like" }, { glyph: Glyph.tracking, name: "Stays on your PC" }, { glyph: Glyph.on, name: "And more inside" },
+    ];
+    for f[i] in all: Rectangle {
+        property <float> here: Setup.still ? 1 : clamp((animation-tick() - since - i * 60ms) / 240ms, 0, 1);
+        x: mod(i, 3) * 153px;
+        y: floor(i / 3) * 46px + (1 - here) * 10px;
+        width: 146px;
+        height: 41px;
+        border-radius: 7px;
+        opacity: here;
+        background: Theme.box;
+        Icon { x: 10px; width: 18px; text: f.glyph; font-size: 15px; color: Theme.accent-text; }
+        Label { x: 35px; width: parent.width - 40px; text: f.name; font-size: 12px; overflow: elide; }
+    }
+}
+
+export component SetupWindow inherits Face {
+    // The version that is there now, or nothing.
+    in property <string> old;
+    // It is newer than this one.
+    in property <bool> older;
+    in property <string> folder;
+    in property <string> size-text;
+    in property <float> part;
+    in-out property <int> at;
+    callback install();
+    callback ordinary();
+    callback open();
+    callback read-licence();
+    callback give-star();
+    title: old == "" ? "Install CountLet" : "Update CountLet";
+    property <[DemoKind]> slides: [
+        DemoKind.click, DemoKind.snap, DemoKind.fit, DemoKind.taskbar, DemoKind.panel, DemoKind.size, DemoKind.typing, DemoKind.away,
+        DemoKind.usage, DemoKind.web, DemoKind.limit, DemoKind.rest, DemoKind.target, DemoKind.sleep, DemoKind.quiet, DemoKind.call, DemoKind.freeze,
+        DemoKind.hidden, DemoKind.keys, DemoKind.ai,
+    ];
+    property <duration> since: -1s;
+    property <float> fresh: Setup.still ? 1 : clamp((animation-tick() - since) / 280ms, 0, 1);
+    // After the examples come one page with everything, and a last one with a wish.
+    property <int> pages: slides.length + 2;
+    property <bool> all: at == slides.length;
+    property <bool> wish: at == slides.length + 1;
+    public function show(page: int) {
+        at = mod(page + pages, pages);
+        since = animation-tick();
+        next.restart();
+    }
+    function go(by: int) { show(at + by); }
+    // The end of the work leads to the end of the slides.
+    public function finish() { show(slides.length); }
+    next := Timer {
+        interval: all || wish ? 7s : Demos.about(slides[at]).secs * 1s;
+        // The last one stays when everything is done.
+        running: !Setup.still && !(wish && Setup.step == SetupStep.done);
+        triggered => { root.go(1); }
+    }
+
+    Rectangle {
+        x: 54px + (1 - fresh) * 18px;
+        y: 72px;
+        width: 452px;
+        height: 296px;
+        opacity: fresh;
+        if !all && !wish: DemoStage { x: 0px; y: 0px; kind: slides[at]; still: Setup.still ? Demos.about(slides[at]).secs * 0.6 : -1; }
+        if !all && !wish: Label { x: 0px; y: 230px; text: Demos.about(slides[at]).title; font-size: 17px; strong: true; }
+        if !all && !wish: Label { x: 0px; y: 256px; width: 452px; text: Demos.about(slides[at]).text; font-size: 13px; color: Theme.text2; wrap: word-wrap; vertical-alignment: top; }
+        if all: AndMore { x: 0px; y: 4px; width: parent.width; height: 230px; since: root.since; }
+        if all: Label { x: 0px; y: 291px - self.height / 2; width: parent.width; horizontal-alignment: center; text: "And there is more. Take what you need, and leave the rest off."; font-size: 13px; color: Theme.text2; }
+        if wish: Rectangle {
+            property <float> beat: Setup.still ? 0 : sin(mod(animation-tick() - since, 2.4s) / 2.4s * 360deg);
+            Star { y: 40px - self.height / 2 + 34px; size: 76px + 5px * beat; }
+            Label { y: 130px; text: old == "" ? "Try it first" : "Do you like CountLet?"; font-size: 21px; strong: true; }
+            Label { x: 40px; y: 166px; width: parent.width - 80px; horizontal-alignment: center; wrap: word-wrap; font-size: 13.5px; color: Theme.text2; text: old == "" ? "If you like it later, give it a star on GitHub. The button waits beside the logo in the settings." : "Please give it a star on GitHub. It costs nothing and helps others to find it."; }
+            TextButton { y: 222px; text: old == "" ? "See it on GitHub" : "Star on GitHub"; clicked => { root.give-star(); } }
+        }
+    }
+    IconButton { x: 12px; y: 165px; glyph: "\u{E76B}"; accessible-label: "Back"; clicked => { go(-1); } }
+    IconButton { x: root.width - 42px; y: 165px; glyph: "\u{E76C}"; accessible-label: "Next"; clicked => { go(1); } }
+    for i in pages: Rectangle {
+        x: root.width / 2 - pages * 6px + i * 12px + 3px;
+        y: 382px;
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: i == at ? Theme.green : Theme.off;
+    }
+
+    Rectangle {
+        y: 408px;
+        height: parent.height - self.y;
+        background: Theme.side;
+        if Setup.step == SetupStep.ready: Rectangle {
+            Label {
+                x: 24px;
+                y: 14px;
+                font-size: 13px;
+                strong: true;
+                color: older ? Theme.warn : Theme.text;
+                text: old == "" ? "For your Windows account, without administrator rights" : older ? "Version " + old + " is installed. This one is older"
+                    : old == Setup.version ? "This version is installed already. You can install it again" : "Updates version " + old + ". Your settings and data stay";
+            }
+            Label { x: 24px; y: 37px; width: parent.width - 48px; text: folder + "  ·  " + size-text; font-size: 12px; color: Theme.text2; overflow: elide; }
+            Label { x: 24px; y: 58px; text: "By Rushil Dharwal. Free and open source:"; font-size: 12px; color: Theme.text2; }
+            Link { x: 246px; y: 58px; text: "AGPL 3.0"; font-size: 12px; clicked => { root.read-licence(); } }
+            Link { x: 24px; y: parent.height - 40px; text: "More options"; clicked => { root.ordinary(); } }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 46px; width: older ? 160px : 116px; text: old == "" ? "Install" : old == Setup.version ? "Install again" : older ? "Install the older one" : "Update"; main: true; clicked => { root.install(); } }
+        }
+        if Setup.step == SetupStep.working: Rectangle {
+            Label { x: 24px; y: 34px; text: old == "" ? "Installing…" : "Updating…"; font-size: 14px; strong: true; }
+            Bar { x: 24px; y: 66px; width: parent.width - 48px; part: root.part; }
+        }
+        if Setup.step == SetupStep.done: Rectangle {
+            Label { x: 24px; y: 22px; text: old == "" ? "CountLet is ready" : "CountLet is now version " + Setup.version; font-size: 16px; strong: true; }
+            Label { x: 24px; y: 50px; width: parent.width - 48px; text: "Its sign is beside the clock of Windows. Right-click TickLet for everything else."; font-size: 13px; color: Theme.text2; wrap: word-wrap; }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 46px; text: "Open CountLet"; main: true; clicked => { root.open(); } }
+            TextButton { x: parent.width - self.width - 158px; y: parent.height - 46px; text: "Close"; clicked => { Setup.leave(); } }
+        }
+        if Setup.step == SetupStep.failed: Rectangle {
+            Label { x: 24px; y: 22px; text: "That didn't work"; font-size: 16px; strong: true; }
+            Label { x: 24px; y: 50px; width: parent.width - 48px; text: "The ordinary setup of Windows can say more about the reason."; font-size: 13px; color: Theme.text2; wrap: word-wrap; }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 46px; text: "Open the ordinary setup"; main: true; clicked => { root.ordinary(); } }
+        }
+    }
+}
+
+component Chip inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback clicked();
+    width: words.preferred-width + 20px;
+    height: 24px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: on ? Theme.tint-edge : Theme.field-edge;
+    background: on ? Theme.tint : touch.has-hover ? Theme.picked : Theme.field;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-checkable: true;
+    accessible-checked: on;
+    accessible-action-default => { clicked(); }
+    words := Label { text: root.text; font-size: 11.5px; color: on ? Theme.accent-text : Theme.text; }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component GoodbyeWindow inherits Face {
+    in property <[[string]]> reasons;
+    // Of all of them, row after row, or -1.
+    in-out property <int> reason: -1;
+    in-out property <bool> forget;
+    callback remove();
+    callback tell();
+    callback ordinary();
+    title: "Uninstall CountLet";
+    band: 268px;
+
+    // Two hands that shake. Drawn for CountLet.
+    Path {
+        x: (root.width - self.width) / 2;
+        y: 62px;
+        width: 160px;
+        height: 120px;
+        viewbox-width: 48;
+        viewbox-height: 36;
+        stroke: Theme.accent-text;
+        stroke-width: 4px;
+        stroke-line-cap: round;
+        stroke-line-join: round;
+        commands: "M 1.5 9.5 L 7.5 6.5 L 13 19.5 L 7 22.5 Z M 46.5 9.5 L 40.5 6.5 L 35 19.5 L 41 22.5 Z M 8.6 9.2 L 16 8.6 C 18.4 8.4 19.8 8.9 21.4 9.8 M 39.4 9.2 L 32 7.8 L 26.6 7.6 C 24.2 7.5 22.6 8.4 21.4 9.8 L 17.2 14.8 C 15.6 16.8 17.8 19.6 20.2 18.6 C 22.4 17.7 23.8 16.2 25 14.4 L 27.4 14.4 L 34.6 21 M 12 18.4 L 14.2 19.4 L 21.2 27 C 22.8 28.7 25.4 27.4 24.8 25.2 M 24 27.6 C 25.8 29.2 28.6 27.7 27.8 25.2 M 27.8 26.6 C 29.8 27.7 32 26 31 23.6 M 31.2 24.4 C 33.4 25 35.6 23.2 34.4 20.8 L 35.6 18.6";
+    }
+    Label { x: 0px; y: 174px; width: root.width; horizontal-alignment: center; text: "Thank you for using CountLet"; font-size: 28px; strong: true; }
+    Label {
+        x: 60px;
+        y: 217px;
+        width: root.width - 120px;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+        vertical-alignment: top;
+        font-size: 13.5px;
+        color: Theme.dark ? #cdd4dc : Theme.text2;
+        text: Setup.step != SetupStep.done ? "We appreciate the time you gave it." : forget ? "CountLet has been removed, together with your settings and usage data. We wish you all the best."
+            : "CountLet has been removed. Your settings and usage data are kept, in case you return.";
+    }
+
+    Rectangle {
+        y: root.band;
+        height: 124px;
+        if Setup.step == SetupStep.ready: Rectangle {
+            Toggle { x: 24px; y: 23px; on: forget; name: "Delete my settings and usage data too"; switched(on) => { forget = on; } }
+            Label { x: 76px; y: 15px; text: "Delete my settings and usage data too"; font-size: 14px; }
+            Label { x: 76px; y: 37px; text: forget ? "They can't be brought back." : "They stay, in case you install CountLet again."; font-size: 12px; color: forget ? Theme.warn : Theme.text2; }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Uninstall"; clicked => { root.remove(); } }
+            TextButton { x: parent.width - self.width - 118px; y: parent.height - 48px; text: "Keep CountLet"; main: true; clicked => { Setup.leave(); } }
+        }
+        if Setup.step == SetupStep.working: Rectangle {
+            Label { x: 24px; y: 38px; text: "Removing CountLet…"; font-size: 14px; strong: true; }
+            // Nobody can say how far it is, so it only shows that it goes on.
+            Rectangle {
+                x: 24px;
+                y: 70px;
+                width: parent.width - 48px;
+                height: 6px;
+                border-radius: 3px;
+                clip: true;
+                background: Theme.box;
+                Rectangle { x: Setup.still ? 0px : (parent.width + self.width) * mod(animation-tick(), 1.6s) / 1.6s - self.width; width: 120px; border-radius: 3px; background: Theme.green; }
+            }
+        }
+        if Setup.step == SetupStep.done: TextButton { y: 46px; text: "Close"; main: true; clicked => { Setup.leave(); } }
+        if Setup.step == SetupStep.failed: Rectangle {
+            Label { x: 24px; y: 14px; text: "That didn't work"; font-size: 16px; strong: true; }
+            Label { x: 24px; y: 40px; text: "The ordinary uninstaller can say more about the reason."; font-size: 13px; color: Theme.text2; }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Open the ordinary uninstaller"; main: true; clicked => { root.ordinary(); } }
+        }
+    }
+
+    // Small, because nobody has to answer.
+    Rectangle {
+        y: root.band + 124px;
+        height: parent.height - self.y;
+        background: Theme.side;
+        why := Label { x: 24px; y: 13px; text: Setup.step == SetupStep.done ? "Why did you uninstall it?" : "Why are you uninstalling it?"; font-size: 12.5px; strong: true; color: Theme.text2; }
+        Label { x: why.x + why.width + 8px; y: 14px; text: "Optional"; font-size: 12px; color: Theme.text3; }
+        Link { x: parent.width - self.width - 24px; y: 13px; text: "Tell us in the browser"; clicked => { root.tell(); } }
+        VerticalLayout {
+            x: 24px;
+            y: 37px;
+            spacing: 6px;
+            for row[r] in reasons: HorizontalLayout {
+                spacing: 6px;
+                alignment: start;
+                for words[i] in row: Chip { text: words; on: reason == r * 3 + i; clicked => { reason = self.on ? -1 : r * 3 + i; } }
+            }
+        }
+        Label {
+            x: 24px;
+            y: 102px;
+            width: root.width - 48px;
+            wrap: word-wrap;
+            vertical-alignment: top;
+            font-size: 11.5px;
+            color: Theme.text3;
+            text: "The page on GitHub opens with your reason and the versions of CountLet and Windows filled in. It becomes public only if you submit it there, which needs a GitHub account.";
+        }
+    }
+}

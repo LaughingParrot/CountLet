@@ -15,7 +15,7 @@ use crate::{
     ComponentRow, Live, LogRow,
 };
 use countlet_core::{
-    feedback::{address, whole, Crash, Here, Subject, GUIDE, SITE},
+    feedback::{address, whole, Crash, Here, Subject, GUIDE, PROJECT, SITE},
     glance::MOTTO,
     health::Component,
     log::Entry,
@@ -30,14 +30,15 @@ use std::{
 pub const PRIVACY: &str = include_str!("../../../../PRIVACY.md");
 pub const LICENCES: &str = "CountLet\n\
 Copyright © 2026 Rushil Dharwal\n\n\
-CountLet is free software under the GNU General Public License, version 3. You may use, share, change and sell it.\n\n\
-If you share it or a version of your own, keep the copyright notice, show “Based on CountLet by Rushil Dharwal”, say \
+CountLet is free software under the GNU Affero General Public License, version 3. You may use, share, change and sell it.\n\n\
+If you share it or a version of your own, or let others use your version over a network, keep the copyright notice, show “Based on CountLet by Rushil Dharwal”, say \
 what you changed, and give everyone the source code under the same license:\n\
-https://www.gnu.org/licenses/gpl-3.0.html\n\n\
+https://www.gnu.org/licenses/agpl-3.0.html\n\n\
 The source code is on https://github.com/LaughingParrot/CountLet\n\n\
 CountLet comes without any warranty, as far as the law allows.\n\n\
 CountLet is built with libraries by other people. These keep their own licenses, which are in the third-party \
-notices. The interface is made with Slint, which is used under the GNU General Public License, version 3.";
+notices. The interface is made with Slint, which is used under the GNU General Public License, version 3. \
+Section 13 of both licenses allows this combination.";
 
 /// So many lines of the log are shown.
 const MOST_LINES: usize = 500;
@@ -69,7 +70,7 @@ fn kind_of(s: Option<&Subject>) -> i32 {
     match s {
         None => 0,
         Some(Subject::Problem(_) | Subject::Crash(_)) => 1,
-        Some(Subject::Idea) => 2,
+        Some(Subject::Idea | Subject::Leaving(_)) => 2,
     }
 }
 
@@ -181,6 +182,12 @@ impl HelpPage {
         self.log.set_vec(all.map(row).collect::<Vec<_>>());
     }
 
+    fn open_page(&self, address: &str) {
+        if !shell::open(address) {
+            self.speaker.say("Couldn't open your browser");
+        }
+    }
+
     fn connect_files(&self, l: &Live<'_>) {
         l.on_open_log(self.me.call(|p| match diag::folder().filter(|f| f.is_dir()) {
             Some(folder) => shell::open_folder(&folder),
@@ -197,11 +204,8 @@ impl HelpPage {
             p.only_problems.set(only);
             p.read_log();
         }));
-        l.on_join(self.me.call(|p| {
-            if !shell::open(GUIDE) {
-                p.speaker.say("Couldn't open your browser");
-            }
-        }));
+        l.on_join(self.me.call(|p| p.open_page(GUIDE)));
+        l.on_give_star(self.me.call(|p| p.open_page(PROJECT)));
         l.on_open_notices(self.me.call(|p| {
             let file = std::env::current_exe().ok().map(|e| e.with_file_name("THIRD-PARTY-NOTICES.txt"));
             if !file.filter(|f| f.is_file()).is_some_and(|f| shell::open(&f.to_string_lossy())) {

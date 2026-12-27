@@ -4,7 +4,7 @@ import { Label, TextButton } from "controls.slint";
 import { Overlay, Sheet } from "overlay.slint";
 import {
     AiScene, AwayScene, BreakScene, CallScene, ClickScene, FitScene, FreezeScene, HiddenScene, KeysScene, LimitScene, PanelScene, QuietScene,
-    SizeScene, SleepScene, SnapScene, TargetScene, TaskbarScene, TypingScene, UsageScene,
+    SizeScene, SleepScene, SnapScene, TargetScene, TaskbarScene, TypingScene, UsageScene, WebScene,
 } from "demo-scenes.slint";
 
 struct About { title: string, text: string, secs: float }
@@ -31,6 +31,7 @@ export global Demos {
             : k == DemoKind.freeze ? { title: "Everything stops", text: "While CountLet is frozen, the timer, tracking and all reminders rest. It goes on by itself.", secs: 8 }
             : k == DemoKind.ai ? { title: "Ask an AI app about your day", text: "An AI app that you connect can read your usage and change nothing. Many AI apps work online.", secs: 8 }
             : k == DemoKind.keys ? { title: "Keys that work everywhere", text: "A shortcut reaches TickLet while you work in another app.", secs: 7 }
+            : k == DemoKind.web ? { title: "Websites, with the browser extension", text: "If you add it, it shows the time of the website in front, and CountLet gets only its name.", secs: 9.6 }
             : { title: "", text: "", secs: 1 };
     }
 }
@@ -69,6 +70,7 @@ export component DemoStage inherits Rectangle {
     if kind == DemoKind.hidden: HiddenScene { t: root.t; }
     if kind == DemoKind.freeze: FreezeScene { t: root.t; }
     if kind == DemoKind.ai: AiScene { t: root.t; }
+    if kind == DemoKind.web: WebScene { t: root.t; }
     if kind == DemoKind.keys: KeysScene { t: root.t; }
     // Nothing in it can be used.
     TouchArea { }

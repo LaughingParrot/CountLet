@@ -12,6 +12,7 @@ use windows::{
     Win32::{
         Foundation::HWND,
         Media::MediaFoundation::*,
+        System::LibraryLoader::{LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32},
     },
 };
 
@@ -54,6 +55,10 @@ struct Media;
 
 impl Media {
     fn start() -> windows::core::Result<Self> {
+        // They are loaded only here, and some editions of Windows don't have them.
+        for library in [w!("mfplat.dll"), w!("mfreadwrite.dll")] {
+            unsafe { LoadLibraryExW(library, None, LOAD_LIBRARY_SEARCH_SYSTEM32) }?;
+        }
         unsafe { MFStartup(MF_VERSION, MFSTARTUP_LITE) }?;
         Ok(Media)
     }

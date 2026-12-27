@@ -146,7 +146,7 @@ scenario!(whoever_updates_sees_only_what_is_new_and_only_in_the_settings, closed
 scenario!(every_example_plays_from_start_to_end, |d| {
     use crate::DemoKind::*;
     d.open_settings();
-    for demo in [Click, Snap, Fit, Panel, Size, Usage, Limit, Rest, Target, Sleep, Call, Quiet, Taskbar, Away, Typing, Hidden, Freeze, Ai, Keys] {
+    for demo in [Click, Snap, Fit, Panel, Size, Usage, Limit, Rest, Target, Sleep, Call, Quiet, Taskbar, Away, Typing, Hidden, Freeze, Ai, Keys, Web] {
         d.live(|l| l.set_demo(demo));
         for _ in 0..10 {
             d.run(SECOND);
@@ -222,6 +222,12 @@ scenario!(a_question_ends_with_its_window, |d| {
     assert_eq!(d.win.opened.take(), [d.local().join("Logs").display().to_string()]);
     d.live(|l| l.invoke_open_notices());
     assert_eq!(d.said(), "The notices file isn't beside CountLet");
+});
+
+scenario!(a_star_is_given_on_the_page_of_the_project, |d| {
+    d.open_settings();
+    d.live(|l| l.invoke_give_star());
+    assert_eq!(d.win.opened.take(), [countlet_core::feedback::PROJECT]);
 });
 
 scenario!(whoever_wants_to_help_gets_the_guide, |d| {

@@ -168,6 +168,8 @@ impl Body {
         self.outline_end.start(TimerMode::SingleShot, Duration::from_millis(400), move || {
             if let Some(b) = me.upgrade() {
                 window::set_outline(h, &b.outline.borrow());
+                // Windows may drop what was drawn when the outline changes.
+                b.ui.set_redraw(!b.ui.get_redraw());
             }
         });
     }

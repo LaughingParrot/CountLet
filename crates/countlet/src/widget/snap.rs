@@ -639,7 +639,8 @@ impl Snap {
             self.watch.replace(Some(Watch::new(window)));
         }
         if let Some(h) = stage.body.handle().filter(|_| taskbar) {
-            window::raise(h);
+            // Not above everything: a break or the picture of a screenshot tool may cover the taskbar now.
+            window::raise_over(h, hwnd(window));
         }
         let Some(end) = stage.seat_rect() else { return self.window_gone(window) };
         let astray = self.astray.replace(false);

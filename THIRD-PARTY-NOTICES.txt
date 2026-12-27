@@ -4,7 +4,8 @@ CountLet contains the software listed here. Each part belongs to its authors and
 shown with it. These licences do not cover CountLet's own code.
 
 The user interface is made with Slint (https://slint.dev), used under the GNU General Public License,
-version 3, like CountLet itself.
+version 3. CountLet itself is under the GNU Affero General Public License, version 3. Section 13 of both
+licences allows this combination.
 
 ================================================================================
 adler2 2.0.1  (MIT)

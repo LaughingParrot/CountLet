@@ -161,6 +161,86 @@ export component UsageScene inherits Rectangle {
     }
 }
 
+// The website in front, and the window of the extension.
+export component WebScene inherits Rectangle {
+    in property <float> t;
+    property <bool> open: Go.during(t, 2.2, 9.2);
+    property <float> asked: Go.part(t, 5.4, 6.2);
+    property <[string]> tiles: ["Tracking", "Alerts", "Limit", "Call site"];
+    AppWindow {
+        x: 30px;
+        y: 14px;
+        width: 392px;
+        height: 190px;
+        name: "A browser";
+        lines: 0;
+        Rectangle {
+            x: 1px;
+            y: 31px;
+            width: parent.width - 2px;
+            height: 32px;
+            background: Theme.box;
+            Rectangle {
+                x: 10px;
+                y: 5px;
+                width: 300px;
+                height: 22px;
+                border-radius: 11px;
+                background: Theme.field;
+                site := Label { x: 12px; text: "video.example"; font-size: 11.5px; strong: true; color: asked > 0.5 ? Theme.accent-text : Theme.text; }
+                Label { x: site.x + site.width; text: "/watch?v=42"; font-size: 11.5px; color: Theme.text2; opacity: 1 - 0.75 * asked; }
+            }
+            Rectangle {
+                x: parent.width - 42px;
+                y: 4px;
+                width: 24px;
+                height: 24px;
+                border-radius: 6px;
+                background: open ? Theme.picked : transparent;
+                Image { width: 16px; height: 16px; source: @image-url("../assets/tray-32.png"); image-rendering: smooth; }
+            }
+        }
+        Rectangle { x: 16px; y: 78px; width: 176px; height: 98px; border-radius: 6px; background: Theme.text.with-alpha(0.10); Icon { text: Glyph.on; font-size: 22px; color: Theme.text3; } }
+        Label { x: 16px; y: 146px; width: 176px; horizontal-alignment: center; opacity: asked; text: "Only the name counts"; font-size: 12px; strong: true; color: Theme.accent-text; }
+    }
+    Rectangle {
+        x: 236px;
+        y: 80px;
+        width: 176px;
+        height: 118px;
+        opacity: open ? 1 : 0;
+        animate opacity { duration: 160ms; }
+        border-radius: 9px;
+        background: Theme.popup;
+        border-width: 1px;
+        border-color: Theme.field-edge;
+        drop-shadow-blur: 14px;
+        drop-shadow-offset-y: 4px;
+        drop-shadow-color: #00000060;
+        Rectangle {
+            x: 12px;
+            y: 10px;
+            width: 58px;
+            height: 58px;
+            Arc { viewbox-width: 44; r: 18; scale: 1.5; stroke-width: 4px; from: -90deg; sweep-by: 359.9deg; stroke: Theme.off; }
+            Arc { viewbox-width: 44; r: 18; scale: 1.5; stroke-width: 4px; from: -90deg; sweep-by: max(1deg, 216deg * Go.part(t, 2.4, 3.8)); stroke: Theme.green; }
+            Label { text: "\{floor(24 * Go.part(t, 2.4, 3.8))} min"; font-size: 11px; strong: true; }
+        }
+        Label { x: 80px; y: 18px; text: "video.example"; font-size: 12px; strong: true; }
+        Label { x: 80px; y: 36px; text: "3 visits today"; font-size: 11px; color: Theme.text2; }
+        for name[i] in tiles: Rectangle {
+            x: 8px + mod(i, 2) * 81px;
+            y: 72px + floor(i / 2) * 21px;
+            width: 78px;
+            height: 18px;
+            border-radius: 5px;
+            background: i <= 1 ? Theme.tint : Theme.box;
+            Label { text: name; font-size: 10.5px; color: i <= 1 ? Theme.text : Theme.text2; }
+        }
+    }
+    Mouse { x: Go.mid(300px, 393px, Go.part(t, 0.6, 1.9)); y: Go.mid(170px, 62px, Go.part(t, 0.6, 1.9)); down: Go.during(t, 2, 2.3); }
+}
+
 export component LimitScene inherits Rectangle {
     in property <float> t;
     property <bool> covered: Go.during(t, 5.5, 8.6);

@@ -1,6 +1,6 @@
 """Packs the browser extension for each kind of browser: dist/CountLet-Extension-Chrome.zip and -Firefox.zip.
 
-The files inside are those of this repository, with the same times and line ends everywhere, so anybody can compare a
+The files inside are those of this repository with its LICENSE and NOTICE, with the same times and line ends everywhere, so anybody can compare a
 release with it. The zips themselves may differ in their packing if another version of Python makes them.
 
 With `store` it makes dist/CountLet-Extension-Store.zip instead, for the Chrome Web Store and the store of Edge. They refuse
@@ -15,6 +15,8 @@ MANIFESTS = {"Chrome": "manifest.json", "Firefox": "manifest.firefox.json"}
 def pack(kind, to, store=False):
     files = {p.name: p.read_bytes() for p in sorted(SOURCE.iterdir()) if p.name not in MANIFESTS.values()}
     files["manifest.json"] = (SOURCE / MANIFESTS[kind]).read_bytes()
+    # The extension is handed out by itself, so its licence goes with it.
+    files.update({f"{name}.txt": (ROOT / name).read_bytes() for name in ("LICENSE", "NOTICE")})
     if store:
         manifest = json.loads(files["manifest.json"])
         del manifest["key"]

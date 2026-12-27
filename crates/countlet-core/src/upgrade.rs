@@ -59,10 +59,13 @@ fn to_5(s: &mut Settings) {
 }
 
 /// Up to 1.3.0 the click for the quick panel was called Settings. It still opens what it opened. And a background had one
-/// colour for both themes.
+/// colour for both themes. Whoever saw the tour sees what is new since then.
 fn to_6(s: &mut Settings) {
     s.clicks.rename();
     s.ground = s.ground.for_both_themes();
+    if s.tour == Tour::Seen {
+        s.tour = Tour::News;
+    }
 }
 
 #[cfg(test)]
@@ -130,6 +133,18 @@ mod tests {
         };
         assert_eq!(read(5), [ClickAction::QuickPanel, ClickAction::NoAction, ClickAction::QuickPanel]);
         assert_eq!(read(6), [ClickAction::Settings, ClickAction::NoAction, ClickAction::Settings], "now it is a choice");
+    }
+
+    #[test]
+    fn whoever_took_a_tour_sees_what_is_new_and_nobody_twice() {
+        let read = |version, tour: &str| {
+            let mut s: Settings = serde_json::from_str(&format!(r#"{{"version":{version},"tour":"{tour}"}}"#)).unwrap();
+            bring_up_to_date(&mut s);
+            s.tour
+        };
+        assert_eq!(read(5, "Seen"), Tour::News);
+        assert_eq!(read(5, "Welcome"), Tour::Welcome, "somebody new is still welcomed");
+        assert_eq!(read(6, "Seen"), Tour::Seen);
     }
 
     #[test]

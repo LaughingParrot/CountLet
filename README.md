@@ -192,7 +192,7 @@ Choose <b>Freeze</b> in the quick panel, or in the menu of the icon next to the 
 <details>
 <summary><b>How does CountLet know that I am in a call?</b></summary>
 <br>
-Windows tells which apps use the microphone and which play sound. CountLet never opens the microphone and never listens. You choose the apps and websites you call with on the Alerts page. If CountLet misses a call, turn on <b>In a call</b> in the quick panel. Websites need the browser extension.
+Windows tells which apps use the microphone or the camera, and which play sound. CountLet never opens either of them, never listens and never gets a picture. You choose the apps and websites you call with on the Alerts page. If CountLet misses a call, turn on <b>In a call</b> in the quick panel. Websites need the browser extension.
 </details>
 
 <details>
@@ -225,8 +225,8 @@ Written in Rust with [Slint](https://slint.dev). [How much it uses](docs/PERFORM
 
 Copyright 2026 Rushil Dharwal
 
-CountLet is licensed under the [GNU General Public License 3.0](LICENSE). You may use, share, change and sell it. If you share it or a version of your own, keep the copyright notice, show "Based on CountLet by Rushil Dharwal", and give everyone the source code under the same license. [NOTICE](NOTICE) has the exact terms.
+CountLet is licensed under the [GNU Affero General Public License 3.0](LICENSE). You may use, share, change and sell it. If you share it or a version of your own, or let others use your version over a network, keep the copyright notice, show "Based on CountLet by Rushil Dharwal", and give everyone the source code under the same license. [NOTICE](NOTICE) has the exact terms.
 
-The libraries inside, such as [Slint](https://slint.dev), keep [their own licenses](THIRD-PARTY-NOTICES.txt). Version 1.1.0 and earlier had CountLet's own code under the Apache License 2.0.
+The libraries inside, such as [Slint](https://slint.dev), keep [their own licenses](THIRD-PARTY-NOTICES.txt). Earlier versions keep the license they came with: the GNU General Public License 3.0 up to 1.3.0, and for CountLet's own code the Apache License 2.0 up to 1.1.0.
 
 Windows is a trademark of Microsoft. Other product names belong to their owners. CountLet is an independent project and is not connected with them. The pictures show made-up data.

@@ -41,6 +41,7 @@ export component UsageTracking inherits Page {
         y: 261px;
         name: "Websites";
         info: 6;
+        demo: DemoKind.web;
         detail: !on || !Live.save-sites ? "Website names only, never full addresses. Requires the extension" : Live.browsers != "" ? "Connected to " + Live.browsers : "No browser is connected yet";
         kept: on && Live.save-sites ? 196px : 50px;
         enabled: on;
