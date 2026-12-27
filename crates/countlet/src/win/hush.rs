@@ -3,6 +3,7 @@
 //! until their sound is back.
 
 use super::{
+    com::Com,
     audible::{is_audible, runs, sessions, sessions_of},
     call,
     media,
@@ -23,7 +24,6 @@ use windows::{
         Foundation::HWND,
         UI::WindowsAndMessaging::IsWindowVisible,
         Media::Audio::{eRender, IAudioSessionControl2, ISimpleAudioVolume},
-        System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED},
     },
 };
 
@@ -290,11 +290,8 @@ impl Hush {
         let (alive, ended) = channel::<()>();
         let thread = std::thread::Builder::new().name("quiet".into()).spawn(move || {
             let _alive = alive;
-            let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+            let _com = Com::shared();
             work(Quiet::new(Windows::default(), file), &scenes);
-            if com {
-                unsafe { CoUninitialize() };
-            }
         });
         thread.ok().map(|_| Hush { tell, ended, told: Scene::default() })
     }

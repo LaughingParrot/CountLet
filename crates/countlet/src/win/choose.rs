@@ -2,6 +2,7 @@
 //! gets one of its own, and the answer comes as news.
 
 use super::{
+    com::Com,
     hub::{tell, News},
     program::{file_name_of, name_of_file},
 };
@@ -28,25 +29,9 @@ pub struct Wanted {
     pub others: bool,
 }
 
-pub struct Com(bool);
-
-impl Com {
-    pub fn start(kind: COINIT) -> Self {
-        Com(unsafe { CoInitializeEx(None, kind) }.is_ok())
-    }
-}
-
-impl Drop for Com {
-    fn drop(&mut self) {
-        if self.0 {
-            unsafe { CoUninitialize() };
-        }
-    }
-}
-
 /// Waits for the user. Nothing if they cancel. A shortcut gives the file that it leads to.
 pub fn file(owner: HWND, wanted: &Wanted) -> Option<PathBuf> {
-    let _com = Com::start(COINIT_APARTMENTTHREADED);
+    let _com = Com::alone();
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let types = [
@@ -131,7 +116,7 @@ pub fn place_for_table(owner: HWND, name: &str) -> bool {
 /// Waits for the user. The answer is a path that they have agreed to replace.
 fn place(owner: HWND, name: &str) -> Option<PathBuf> {
     use windows::Win32::UI::Shell::{FileSaveDialog, IFileSaveDialog};
-    let _com = Com::start(COINIT_APARTMENTTHREADED);
+    let _com = Com::alone();
     unsafe {
         let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         let _ = dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: w!("Table (CSV)"), pszSpec: w!("*.csv") }]);

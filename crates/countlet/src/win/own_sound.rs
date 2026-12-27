@@ -1,7 +1,8 @@
 //! The user's own alert sound: choosing a file, and keeping a copy that Windows can always play.
 
 use super::{
-    choose::{self, Com, Wanted},
+    choose::{self, Wanted},
+    com::Com,
     hub::{tell, News},
 };
 use countlet_core::{replace_file, wave::Wave};
@@ -11,7 +12,6 @@ use windows::{
     Win32::{
         Foundation::HWND,
         Media::MediaFoundation::*,
-        System::Com::*,
     },
 };
 
@@ -67,7 +67,7 @@ impl Drop for Media {
 
 /// `None` when the file holds no sound.
 fn read(from: &Path) -> windows::core::Result<Option<Vec<u8>>> {
-    let _com = Com::start(COINIT_MULTITHREADED);
+    let _com = Com::shared();
     let _media = Media::start()?;
     let first = MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32;
     unsafe {

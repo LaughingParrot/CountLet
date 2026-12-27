@@ -450,6 +450,7 @@ impl App {
     fn surroundings_changed(&self) {
         self.tracking.check_pause();
         self.tray.fit();
+        self.tray.check();
         self.gray.sync();
         self.rest.fit();
         self.stage.show_look();

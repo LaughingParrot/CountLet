@@ -1,7 +1,7 @@
 //! What is said when a component fails, and the reports to the developer.
 
 use super::desk::{scenario, Desk, SECOND};
-use crate::{diag, PageName, TourKind};
+use crate::{diag, win::hub::News, PageName, TourKind};
 use countlet_core::{
     alerts::Alert,
     geometry::Rect,
@@ -67,6 +67,41 @@ scenario!(failures_come_one_after_the_other_and_not_over_a_film, |d| {
     assert_eq!(d.card_name(), Problem::SettingsSave.title());
     d.run(21 * SECOND);
     assert!(d.card().is_none(), "it leaves by itself");
+});
+
+scenario!(the_tray_icon_is_looked_for_until_it_is_there, |d| {
+    let works = || diag::health().problem(Component::Tray).is_none();
+    // The computer is busy, so the icon comes late.
+    d.win.tray_window.set(false);
+    d.app().tray.check();
+    d.run(8 * SECOND);
+    assert!(works(), "that is no failure yet");
+    d.run(4 * SECOND);
+    assert!(!works());
+    // It still goes on, and all is well again.
+    d.win.tray_window.set(true);
+    d.run(6 * SECOND);
+    assert!(works());
+    assert_eq!(d.win.tray_added.get(), 0);
+});
+
+scenario!(a_lost_tray_icon_comes_back_when_the_computer_wakes_up, |d| {
+    d.win.tray_icon.set(false);
+    d.news(News::Surroundings);
+    d.run(2 * SECOND);
+    assert!(d.win.tray_added.get() > 0);
+    d.win.tray_icon.set(true);
+    d.run(SECOND);
+    let added = d.win.tray_added.get();
+    d.run(60 * SECOND);
+    assert_eq!(d.win.tray_added.get(), added, "nothing is asked of Windows any more");
+    // Without a taskbar it does not go on for ever.
+    d.win.tray_icon.set(false);
+    d.news(News::Surroundings);
+    d.run(20 * SECOND);
+    let added = d.win.tray_added.get();
+    d.run(60 * SECOND);
+    assert_eq!(d.win.tray_added.get(), added);
 });
 
 scenario!(whoever_wants_no_cards_gets_none, |d| {

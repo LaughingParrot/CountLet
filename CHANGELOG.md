@@ -2,7 +2,7 @@
 
 ## Next version
 
-- While TickLet runs, it pulses softly like a light bulb: the digits or the ring turn green, grow a little and shine. It keeps still when Windows shows no animations
+- While TickLet runs, it pulses softly like a light bulb: the digits or the ring turn green, grow a little and shine. It keeps still when Windows shows no animations. Only the filled part of the ring and of the Battery pill shines, so the empty part stays easy to see
 - Choose the **Background** of TickLet and its messages: six colours, like the theme, or a colour of your own. It is near black at first, also in the light theme
 - TickLet can count down to the **next reminder** or the **next break** instead of a timer. Choose it under Mode, on the TickLet page or in the quick panel. A timer that you start for a break goes before it
 - Messages are easier to read: stronger colours and a filled sign
@@ -13,6 +13,8 @@
 - Messages that wait below TickLet are small cards, each with its own buttons and a cross to close it
 - The regular reminder always has its sign and its words. Before, in a crowded title bar only a time like "1h 20m" stood in the place of the timer. Now the message comes below TickLet there
 - The button with a countdown in a banner has the same corners as the others
+- The icon beside the clock opens CountLet's own menu even if the computer is busy when CountLet starts, and it comes back by itself if Windows loses it.
+- Fixed a rare crash that could happen when a part of Windows was unloaded while CountLet still used it.
 
 ## 1.3.0
 

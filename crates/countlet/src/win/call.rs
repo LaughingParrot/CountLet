@@ -2,7 +2,7 @@
 //! It never opens a microphone and never listens: Windows tells which apps use one, and which play sound.
 //! A thread waits for the news of Windows and does nothing in between.
 
-use super::{audible::{owner, runs}, clock, program::{self, all}};
+use super::{audible::{owner, runs}, clock, com::Com, program::{self, all}};
 use crate::diag;
 use countlet_core::{call::{Calls, Signs}, health::Problem};
 use std::{
@@ -25,7 +25,7 @@ use windows::{
             IMMDeviceEnumerator, IMMNotificationClient, IMMNotificationClient_Impl, MMDeviceEnumerator, DEVICE_STATE,
             DEVICE_STATE_ACTIVE,
         },
-        System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED},
+        System::Com::{CoCreateInstance, CLSCTX_ALL},
     },
 };
 
@@ -71,11 +71,8 @@ pub fn start(changed: impl Fn(bool) + Send + 'static) {
     let (send, news) = channel();
     asked(|a| a.news = Some(send.clone()));
     let thread = Builder::new().name("calls".into()).spawn(move || {
-        let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+        let _com = Com::shared();
         watch(&send, &news, changed);
-        if com {
-            unsafe { CoUninitialize() };
-        }
     });
     if let Err(e) = thread {
         diag::failed(Problem::CallsWatch, e.raw_os_error().unwrap_or(-1));
@@ -342,7 +339,7 @@ mod tests {
     };
 
     fn com() {
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.unwrap();
+        let _com = Com::shared();
     }
 
     /// Also on a computer without a microphone or without sound.

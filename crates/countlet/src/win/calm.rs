@@ -8,7 +8,7 @@ use std::{
     thread::Builder,
     time::Duration,
 };
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+use super::com::Com;
 
 /// Something may begin to play during the break.
 const LOOK: Duration = Duration::from_secs(2);
@@ -21,11 +21,8 @@ pub struct Calm {
 }
 
 fn with_com(work: impl FnOnce()) {
-    let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let _com = Com::shared();
     work();
-    if com {
-        unsafe { CoUninitialize() };
-    }
 }
 
 impl Calm {

@@ -1,7 +1,7 @@
 //! The usage thread. It listens to Windows through a hidden window and writes about once a minute.
 
 use super::{browsers::Browsers, store::Store, watcher::{App, Presence, Watcher}, locked, Order, Report, Shown};
-use crate::{diag, win::{audible::is_audible, hush::Hush, link, program::{in_front, Seen}}};
+use crate::{diag, win::{audible::is_audible, com::Com, hush::Hush, link, program::{in_front, Seen}}};
 use countlet_core::{
     browser::{State, Wishes},
     care::{Care, Warning},
@@ -21,7 +21,6 @@ use std::{
 use windows::Win32::{
     Foundation::HWND,
     System::{
-        Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED},
         RemoteDesktop::{WTSRegisterSessionNotification, WTSUnRegisterSessionNotification, NOTIFY_FOR_THIS_SESSION},
     },
     UI::WindowsAndMessaging::*,
@@ -62,7 +61,7 @@ const TRIES: u8 = 5;
 
 /// Ends when it is ordered to.
 pub fn run(path: PathBuf, tell: impl Fn(Report), orders: Receiver<Order>, place: &AtomicIsize, shown: Shown) {
-    let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let _com = Com::shared();
     match hidden_window() {
         Ok(window) => {
             WINDOW.set(window);
@@ -90,9 +89,6 @@ pub fn run(path: PathBuf, tell: impl Fn(Report), orders: Receiver<Order>, place:
             diag::failed(Problem::UsageStart, e.code().0);
             tell(Report::Trouble(Some(NOT_STARTED)));
         }
-    }
-    if com {
-        unsafe { CoUninitialize() };
     }
 }
 

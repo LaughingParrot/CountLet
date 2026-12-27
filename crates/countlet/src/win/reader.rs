@@ -2,6 +2,7 @@
 //! app never holds up CountLet.
 
 use super::{
+    com::Com,
     ask::{self, Strip},
     bars::{is_open_app, is_suitable, is_taskbar, is_whole_screen, sum_of_windows},
     glimpse,
@@ -28,7 +29,6 @@ use std::{
 };
 use windows::Win32::{
     Foundation::HWND,
-    System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED},
     UI::{
         Accessibility::{IUIAutomation2, UIA_ButtonControlTypeId},
         WindowsAndMessaging::IsHungAppWindow,
@@ -161,7 +161,7 @@ fn start() -> Option<Running> {
 }
 
 fn work(questions: &Receiver<Question>) {
-    let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let _com = Com::shared();
     let mut worker = Worker::default();
     while let Ok(mut q) = questions.recv() {
         // Only the latest question matters.
@@ -172,9 +172,6 @@ fn work(questions: &Receiver<Question>) {
         tell(News::Bar(Found { ticket: q.ticket, window: q.window, app, bar, by }));
     }
     drop(worker);
-    if com {
-        unsafe { CoUninitialize() };
-    }
 }
 
 /// What is known about the window that was looked at last.
@@ -373,7 +370,7 @@ mod tests {
     fn look_at_bars() {
         use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
         let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
-        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let _com = Com::shared();
         let mut w = Worker::default();
         let mut seen = Vec::new();
         super::super::program::each_window(|_| false, |h, _| seen.push(h));

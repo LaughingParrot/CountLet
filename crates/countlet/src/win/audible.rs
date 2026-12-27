@@ -1,6 +1,6 @@
 //! Whether a program is playing sound, so that watching a video does not count as being away.
 
-use super::program::{self, all, Listed, Place};
+use super::{com::Com, program::{self, all, Listed, Place}};
 use std::{collections::HashMap, thread::sleep, time::Duration};
 use windows::{
     core::{Interface, Result},
@@ -9,7 +9,7 @@ use windows::{
             eRender, AudioSessionStateActive, AudioSessionStateExpired, EDataFlow, Endpoints::IAudioMeterInformation,
             IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, MMDeviceEnumerator, DEVICE_STATE_ACTIVE,
         },
-        System::Com::{CoCreateInstance, CoInitializeEx, CoUninitialize, CLSCTX_ALL, COINIT_MULTITHREADED},
+        System::Com::{CoCreateInstance, CLSCTX_ALL},
     },
 };
 
@@ -18,14 +18,8 @@ const BETWEEN: Duration = Duration::from_millis(100);
 
 /// Takes up to a second, because sound can pause for a moment. Call it on a thread of its own.
 pub fn is_audible(exe: &str) -> bool {
-    unsafe {
-        let started = CoInitializeEx(None, COINIT_MULTITHREADED).is_ok();
-        let found = look(exe).unwrap_or(false);
-        if started {
-            CoUninitialize();
-        }
-        found
-    }
+    let _com = Com::shared();
+    unsafe { look(exe) }.unwrap_or(false)
 }
 
 unsafe fn look(exe: &str) -> Result<bool> {
@@ -127,7 +121,7 @@ mod tests {
     #[ignore = "needs a program with sound"]
     fn sound_of() {
         let exe = std::env::var("COUNTLET_EXE").unwrap();
-        unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.unwrap();
+        let _com = Com::shared();
         for s in sessions_of(&exe).unwrap() {
             let v: windows::Win32::Media::Audio::ISimpleAudioVolume = s.cast().unwrap();
             let c: windows::Win32::Media::Audio::IChannelAudioVolume = s.cast().unwrap();

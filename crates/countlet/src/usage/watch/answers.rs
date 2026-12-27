@@ -14,7 +14,7 @@ use crate::{
 };
 use countlet_core::{browser::host, extension::{Day, Times}, health::Problem, report, rules::Kind, settings::UsageSettings, usage::Ended};
 use std::{collections::BTreeMap, path::Path};
-use windows::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_MULTITHREADED};
+use crate::win::com::Com;
 
 const NO_GLANCE: Report = Report::Glance { today: None, rest: None, focus: None };
 
@@ -188,7 +188,7 @@ fn figures(reach: Reach, mut rows: Rows, settings: &UsageSettings) -> Report {
 
 /// While tracking is off. Makes no file.
 pub fn answer_alone(path: &Path, a: Ask) -> Report {
-    let com = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.is_ok();
+    let _com = Com::shared();
     let deletes = a.deletes();
     let nothing = |a: &Ask| match a {
         Ask::Figures(reach, settings) => figures(*reach, Rows::default(), settings),
@@ -209,7 +209,7 @@ pub fn answer_alone(path: &Path, a: Ask) -> Report {
         Ask::Write(..) => Report::Written(false),
         _ => Report::Deleted(true),
     };
-    let report = if a == Ask::DeleteAll {
+    if a == Ask::DeleteAll {
         Report::Deleted(delete_all(path).is_ok())
     } else if !path.exists() {
         nothing(&a)
@@ -221,11 +221,7 @@ pub fn answer_alone(path: &Path, a: Ask) -> Report {
                 nothing(&a)
             }
         })
-    };
-    if com {
-        unsafe { CoUninitialize() };
     }
-    report
 }
 
 /// The apps in the database, and those that are open now.

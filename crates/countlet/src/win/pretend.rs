@@ -102,6 +102,10 @@ pub struct Desktop {
     /// What the browsers with the extension were told.
     pub statuses: RefCell<Vec<countlet_core::extension::Status>>,
     pub replies: RefCell<Vec<(isize, countlet_core::extension::Reply)>>,
+    /// The window of the tray icon is there, Windows shows the icon, and how often it was asked to.
+    pub tray_window: Cell<bool>,
+    pub tray_icon: Cell<bool>,
+    pub tray_added: Cell<u32>,
     /// What the tray icon says.
     pub tip: RefCell<String>,
     /// How often the window for choosing a sound was opened.
@@ -174,6 +178,9 @@ impl Desktop {
             in_taskbar: Cell::default(),
             light_titles: Cell::default(),
             taskbar_lifted: Cell::default(),
+            tray_window: Cell::new(true),
+            tray_icon: Cell::new(true),
+            tray_added: Cell::default(),
             other: RefCell::default(),
             behind: RefCell::default(),
             clipboard: RefCell::default(),
