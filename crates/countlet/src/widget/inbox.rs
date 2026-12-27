@@ -11,6 +11,7 @@ use crate::{
 use countlet_core::{
     alerts::Alert,
     geometry::{beside_spot, nearest, Rect},
+    note::Button,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::{
@@ -23,8 +24,8 @@ use std::{
 const MOST: usize = 5;
 const GAP: f32 = 4.0;
 
-/// True for the main button, false for the other one, nothing if it was only closed.
-type Answered = Rc<dyn Fn(Option<bool>)>;
+/// Nothing if it was only closed.
+type Answered = Rc<dyn Fn(Option<Button>)>;
 
 pub struct Message {
     pub alert: Alert,
@@ -204,10 +205,6 @@ impl Inbox {
         if self.all.borrow().is_empty() {
             self.answered.send(());
         }
-        then(match answer {
-            0 => Some(false),
-            1 => Some(true),
-            _ => None,
-        });
+        then(Button::at(answer));
     }
 }

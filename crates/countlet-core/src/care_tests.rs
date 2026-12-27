@@ -683,7 +683,7 @@ fn a_covered_app_in_the_background_does_not_silence_the_others() {
 }
 
 #[test]
-fn a_break_that_is_overdue_is_said_as_soon_as_the_reminder_is_on() {
+fn a_break_never_comes_just_because_its_time_was_changed() {
     let mut b = Bench::new(on(|s| s.limits = vec![limit("a.exe", 60)]));
     b.idle = 0;
     b.front(app("a.exe"), 0);
@@ -692,18 +692,23 @@ fn a_break_that_is_overdue_is_said_as_soon_as_the_reminder_is_on() {
     let mut s = b.care.settings().clone();
     (s.break_on, s.break_mins) = (true, 50);
     b.care.set(s.clone());
-    assert_eq!(b.notice(66 * MIN), Some(Notice::Break { used: 66 * MIN }), "neither a pause nor the distance matters");
+    assert_eq!((b.notice(66 * MIN), b.care.next_break(66 * MIN)), (None, Some(50 * MIN)));
+    // Neither with a shorter time, nor with another length of the break.
+    s.break_mins = 40;
+    b.care.set(s.clone());
+    assert_eq!((b.notice(70 * MIN), b.care.next_break(70 * MIN)), (None, Some(40 * MIN)));
+    s.rest_mins = 7;
+    b.care.set(s.clone());
+    assert_eq!((b.notice(90 * MIN), b.care.next_break(90 * MIN)), (None, Some(40 * MIN)));
+    b.idle = 60_000;
+    assert_eq!(b.notice(130 * MIN), Some(Notice::Break { used: 130 * MIN }));
     // The second one comes within two minutes, although the user goes on typing.
-    let mut up = 66 * MIN;
+    b.idle = 0;
+    let mut up = 130 * MIN;
     while b.notice(up).is_none() {
         up += 1000;
     }
-    assert!((MIN..2 * MIN).contains(&(up - 66 * MIN)), "{up}");
-    // Do not disturb holds it back all the same.
-    s.break_mins = 40;
-    b.disturbed = true;
-    b.care.set(s);
-    assert_eq!(b.look(70 * MIN), Step { next: Some(MIN), ..Step::default() });
+    assert!((MIN..2 * MIN).contains(&(up - 130 * MIN)), "{up}");
 }
 
 #[test]
@@ -873,4 +878,43 @@ fn a_break_comes_where_alerts_or_tracking_are_off() {
         b.front(Front { counted, ..app("a.exe") }, 0);
         assert!(matches!(b.notice(31 * MIN), Some(Notice::Break { .. })), "counted: {counted}");
     }
+}
+
+#[test]
+fn a_break_that_may_come_does_not_wait_for_an_alert_that_may_not() {
+    let mut s = on(|s| (s.break_on, s.break_mins) = (true, 50));
+    s.limits.push(limit("a.exe", 30));
+    s.passes.insert(Alert::Break);
+    let mut b = Bench::new(s);
+    b.front(app("a.exe"), 0);
+    b.disturbed = true;
+    assert_eq!(b.notice(30 * MIN), None);
+    assert_eq!(b.notice(50 * MIN), Some(Notice::Break { used: 50 * MIN }));
+    // The limit is still told once that is possible.
+    b.disturbed = false;
+    assert!(matches!(b.notice(56 * MIN), Some(Notice::Limit { .. })));
+}
+
+#[test]
+fn who_stays_away_after_a_break_is_not_at_the_computer() {
+    let mut b = Bench::new(on(|s| (s.break_on, s.break_mins) = (true, 50)));
+    b.front(app("a.exe"), 0);
+    b.care.reply(&Reply::BreakSeen, 50 * MIN);
+    b.care.stop(50 * MIN);
+    b.care.reply(&Reply::BreakTaken, 55 * MIN);
+    b.front(app("a.exe"), 75 * MIN);
+    assert_eq!(b.care.next_break(75 * MIN), Some(50 * MIN));
+}
+
+#[test]
+fn a_skipped_break_comes_again_after_the_whole_time() {
+    let mut b = Bench::new(on(|s| (s.break_on, s.break_mins) = (true, 50)));
+    b.front(app("a.exe"), 0);
+    assert!(b.notice(50 * MIN).is_some());
+    b.care.reply(&Reply::BreakSeen, 53 * MIN);
+    assert_eq!(b.care.next_break(53 * MIN), Some(50 * MIN));
+    b.care.reply(&Reply::BreakLater(25), 53 * MIN);
+    b.idle = 0;
+    assert_eq!(b.notice(78 * MIN), None);
+    assert!(b.notice(78 * MIN + 20_000).is_some(), "at most a moment later, also while the user types");
 }

@@ -1,0 +1,76 @@
+import { Icon, Label } from "controls.slint";
+import { Theme } from "theme.slint";
+
+// How TickLet finds its place in an app now, and how it did before.
+export struct LevelNote {
+    app: string,
+    from: int,
+    to: int,
+    // Browsers have no such step.
+    no-positions: bool,
+    fits: bool,
+    text: string,
+    hint: string,
+}
+
+// The four ways from the most private one on. A mark walks from the one that did not fit to the new one.
+export component LevelSteps inherits Rectangle {
+    in property <LevelNote> note;
+    in property <bool> shown;
+    in property <bool> still;
+    property <length> step: (self.width - 24px) / 3;
+    property <float> at: shown || still ? note.to : note.from;
+    animate at { duration: still ? 0ms : 900ms; delay: still ? 0ms : 450ms; easing: ease-in-out; }
+    height: 44px;
+    Rectangle { x: 12px; y: 11px; width: parent.width - 24px; height: 2px; background: #ffffff30; }
+    Rectangle { x: 12px + note.from * step; y: 11px; width: (at - note.from) * step; height: 2px; background: #10b981; }
+    for name[i] in ["Ask", "Positions", "Picture", "By hand"]: Rectangle {
+        property <bool> tried: !note.fits && i >= note.from && i < at - 0.5 && !(i == 1 && note.no-positions);
+        x: 12px + i * step - self.width / 2;
+        width: step;
+        Rectangle {
+            y: 4px;
+            width: 16px;
+            height: 16px;
+            border-radius: 8px;
+            background: tried ? #6b7280 : #4b5160;
+            opacity: i == 1 && note.no-positions ? 0.45 : 1;
+            if tried: Icon { text: "\u{E711}"; font-size: 8px; color: white; }
+        }
+        Text {
+            y: 26px;
+            text: name;
+            font-size: 11.5px;
+            font-weight: abs(at - i) < 0.5 ? 600 : 400;
+            color: abs(at - i) < 0.5 ? white : #ffffffa0;
+        }
+    }
+    Rectangle {
+        x: 12px + at * step - 11px;
+        y: 1px;
+        width: 22px;
+        height: 22px;
+        border-radius: 11px;
+        background: #10b981;
+        Icon { text: note.to == 3 && !note.fits ? "\u{E7C2}" : "\u{E73E}"; font-size: 11px; color: white; opacity: abs(at - note.to) < 0.1 ? 1 : 0; animate opacity { duration: 150ms; } }
+    }
+}
+
+// The four ways as small dots, for a line in a list. None of them stands out while all apps have the same.
+export component LevelDots inherits HorizontalLayout {
+    in property <int> level: -1;
+    in property <bool> off;
+    spacing: 4px;
+    for _[i] in 4: Rectangle {
+        width: 7px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                height: 7px;
+                border-radius: 3.5px;
+                background: off ? Theme.line : i == level ? Theme.green : i < level ? Theme.text3 : Theme.off;
+                animate background { duration: 250ms; delay: i * 60ms; }
+            }
+        }
+    }
+}

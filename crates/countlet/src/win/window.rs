@@ -61,8 +61,7 @@ static HIDDEN: AtomicBool = AtomicBool::new(false);
 /// For all windows, those that are open and those that come. Windows itself draws notifications and the tray icon.
 pub fn hide_in_captures(on: bool) {
     unsafe extern "system" fn change(h: HWND, _: LPARAM) -> windows::core::BOOL {
-        let how = if HIDDEN.load(Relaxed) { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
-        let _ = unsafe { SetWindowDisplayAffinity(h, how) };
+        mark(h);
         true.into()
     }
     pretend!(|d| d.hidden.set(on));
@@ -72,6 +71,12 @@ pub fn hide_in_captures(on: bool) {
     unsafe {
         let _ = EnumThreadWindows(GetCurrentThreadId(), Some(change), LPARAM(0));
     }
+}
+
+/// Tells Windows whether captures may show this window.
+fn mark(h: HWND) {
+    let how = if HIDDEN.load(Relaxed) { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    let _ = unsafe { SetWindowDisplayAffinity(h, how) };
 }
 
 /// Slint calls this for every new window.
@@ -124,6 +129,7 @@ pub fn make_floating(h: HWND, ignore_mouse: bool) {
         let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_FRAMECHANGED;
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, flags);
     }
+    mark(h);
 }
 
 pub fn move_to(h: HWND, x: i32, y: i32) {
@@ -153,6 +159,8 @@ pub fn belong_to(h: HWND, taskbar: Option<HWND>) -> bool {
     let free = !is_lifted(old) && !is_lifted(new);
     if free {
         unsafe { SetWindowLongPtrW(h, GWLP_HWNDPARENT, new.0 as isize) };
+        // No way is known in which it gets lost, but nobody would notice before the picture is shared.
+        mark(h);
     }
     free
 }
@@ -275,15 +283,27 @@ pub fn cover_screen(h: HWND, screen: Rect) {
     }
 }
 
+/// What a window has to follow in the order of windows to lie directly above `under`. Nothing if it does already.
+fn place_over(h: HWND, under: HWND) -> Option<HWND> {
+    let above = unsafe { GetWindow(under, GW_HWNDPREV) }.ok();
+    (above != Some(h)).then(|| above.unwrap_or(HWND_TOP))
+}
+
+/// Puts a floating window directly above the taskbar, and below whatever covers that, such as a frozen screen.
+pub fn raise_over(h: HWND, taskbar: HWND) {
+    if let Some(above) = place_over(h, taskbar) {
+        let _ = unsafe { SetWindowPos(h, Some(above), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+    }
+}
+
 /// Puts a window directly above another one, so that what lies above that also lies above this.
 pub fn lay_over(h: HWND, under: HWND, r: Rect) {
     unsafe {
-        let above = GetWindow(under, GW_HWNDPREV).ok();
-        let stays = if above == Some(h) { SWP_NOZORDER } else { SET_WINDOW_POS_FLAGS(0) };
-        let above = above.filter(|a| *a != h).unwrap_or(HWND_TOP);
+        let above = place_over(h, under);
+        let stays = if above.is_none() { SWP_NOZORDER } else { SET_WINDOW_POS_FLAGS(0) };
         // On another screen Windows changes the size once more.
         for _ in 0..2 {
-            let _ = SetWindowPos(h, Some(above), r.x, r.y, r.w, r.h, SWP_NOACTIVATE | stays);
+            let _ = SetWindowPos(h, above, r.x, r.y, r.w, r.h, SWP_NOACTIVATE | stays);
             if bounds(h) == Some(r) {
                 break;
             }

@@ -36,6 +36,8 @@ pub enum News {
     OwnSound(Result<Option<String>, &'static str>),
     /// The app that the user has shown, or why it is none.
     AppChosen(Result<crate::usage::store::KnownApp, &'static str>),
+    /// Icons of apps by their file names.
+    Icons(Vec<(String, Option<super::icons::Icon>)>),
     /// Where the user wants a table to be saved.
     PlaceChosen(std::path::PathBuf),
     /// The user signs out or Windows shuts down. Given at once, because CountLet ends right after it.

@@ -1,5 +1,6 @@
 import { Ground } from "theme.slint";
 import { IconKind, WidgetState } from "widget.slint";
+import { RingDesign, RingInks, RingLook } from "ring-look.slint";
 
 // The pages of the settings window.
 export enum PageName { general, alerts, shortcuts, ticklet, position, clicks, tracking, report, ai, reminders, focus, sleep, help }
@@ -9,6 +10,8 @@ export struct Minutes { minutes: int, seconds: int }
 export struct AlertRow { name: string, note: string, way: int, way-name: string, sound: string, on: bool, ready: bool }
 // A ground of TickLet, for the dark and the light theme.
 export struct GroundRow { name: string, dark: color, light: color }
+export struct RingRow { design: RingDesign, name: string, note: string }
+export struct RingSet { name: string, inks: [color] }
 // An entry of a list with a cross.
 export struct NamedRow { name: string, note: string }
 // An app or website that the user calls with. A known one stays in the list when it is off.
@@ -20,9 +23,10 @@ export enum DemoKind { none, click, snap, fit, panel, size, usage, limit, rest, 
 // For someone new, or for someone who knows an earlier version.
 export enum TourKind { none, whole, news }
 
-export struct SnapRow { name: string, note: string }
+// The choice: automatic, then the ways from asking to by hand, then off.
+export struct SnapRow { name: string, place: string, choice: int, picked: bool, icon: image, letter: string, colour: int }
 // What the small i beside a setting says. Without `action`, it asks nothing.
-export struct PrivacyNote { title: string, badge: string, warns: bool, gets: [string], never: [string], more: string, action: string }
+export struct PrivacyNote { kind: int, title: string, badge: string, warns: bool, gets: [string], never: [string], more: string, action: string }
 export struct ShortcutRow { name: string, detail: string, keys: [string], warning: string, is-changed: bool }
 export struct AppEntry { name: string, file: string, excepted: bool }
 // 0 works, 1 is turned off, 2 needs attention.
@@ -38,6 +42,8 @@ export struct UsageSlice {
 // A line of the report. One with a higher level belongs to the line above it.
 export struct ReportRow {
     name: string, colour: int, time: string, visits: string, part: float, level: int, opens: bool, open: bool, unnamed: bool,
+    // Without a picture there is the letter, and without both nothing.
+    icon: image, letter: string, site: bool,
 }
 // A connected browser, and whether private windows can be tracked in it.
 export struct PrivateRow { name: string, state: string, steps: string, on: bool }
@@ -49,12 +55,12 @@ export struct DataRow { cells: [string] }
 export struct ReportBlock { from: float, to: float, colour: int, text: string }
 export struct ReportMark { from: float, text: string }
 export struct ReportDay { name: string, part: float, text: string }
-export struct LimitRow { name: string, used: string, part: float, choice: int, pause: bool, free: bool }
+export struct LimitRow { name: string, used: string, part: float, mins: int, pause: bool, free: bool }
 // Places are parts of the time that the chart shows. Choices are quarters of an hour since midnight.
 export struct NightPart { from: float, length: float }
 export struct NightRow {
     name: string, title: string, text: string, estimate: string, known: bool, corrected: bool,
-    from: float, length: float, uses: [NightPart], from-choice: int, to-choice: int,
+    from: float, length: float, uses: [NightPart], from-minute: int, to-minute: int,
 }
 export struct ClickCell { action: int, is-changed: bool }
 export struct ClickRow { name: string, keys: [string], cells: [ClickCell], is-changed: bool }
@@ -105,6 +111,20 @@ export global Live {
     in property <color> ground-body <=> Ground.body;
     in property <[GroundRow]> grounds;
     in property <int> ground;
+    // The ring of the disc: how it is drawn, and its colours. The first set is the default.
+    in property <RingDesign> ring-design-now <=> RingLook.design;
+    in property <RingInks> ring-inks <=> RingLook.inks;
+    in property <[RingRow]> ring-designs;
+    in property <int> ring-design;
+    in property <[RingSet]> ring-sets;
+    in property <int> ring-set;
+    in property <[color]> ring-palette;
+    in property <string> ring-text;
+    // The window for it is open, at the colours.
+    in-out property <bool> ring-open;
+    in-out property <bool> ring-colours;
+    // The user wants movement. Windows has a switch for it.
+    in property <bool> moves;
     // The user mixes own colours.
     in-out property <bool> mixing;
     in property <int> theme;
@@ -218,9 +238,10 @@ export global Live {
     in property <string> firefox-file;
     // Which text was just copied, or 0.
     in property <int> copied;
-    in property <int> keep-count;
-    // Days, months, years or forever.
-    in property <int> keep-unit;
+    in property <bool> keeps-forever;
+    in property <int> keep-years;
+    in property <int> keep-months;
+    in property <int> keep-days;
     // AI access.
     in property <bool> ai-on;
     in property <bool> ai-sites;
@@ -240,7 +261,10 @@ export global Live {
     in property <int> regular-hours;
     in property <int> regular-minutes;
     in property <int> regular-seconds;
+    // The wheel changes the time over TickLet.
+    in property <bool> scrolls;
     in property <int> rest-minutes;
+    in property <int> rest-later;
     in property <bool> rest-covers;
     in property <bool> rest-alone;
     // The countdown before a break that starts by itself.
@@ -254,10 +278,6 @@ export global Live {
     in property <string> regular-text;
     in property <[LimitRow]> limits;
     // For all private windows together: "None", and the ones above.
-    in property <[string]> private-limits;
-    in property <int> private-limit;
-    callback choose-private-limit(int);
-    in property <[string]> limit-choices;
     // "Until 7:45 PM" while nothing disturbs on the whole computer, or nothing.
     in property <string> care-paused;
     in property <bool> stops-tracking;
@@ -291,8 +311,7 @@ export global Live {
     // Sleep.
     in property <bool> sleep-on;
     in property <string> sleep-text;
-    // Every quarter of an hour.
-    in property <[string]> clock-choices;
+    // Minutes of the day.
     in property <int> bed;
     in property <int> wake;
     in property <bool> sleep-notify;
@@ -347,6 +366,7 @@ export global Live {
     // The report.
     in property <bool> report-week;
     in property <bool> report-sites;
+    in property <bool> report-icons;
     in property <string> report-time;
     in property <string> report-visits;
     in property <string> report-longest;
@@ -380,7 +400,13 @@ export global Live {
     in property <bool> snap-taskbar;
     // How free space is found: 0 with positions, 1 only asking, 2 by hand, 3 with a picture.
     in property <int> finding;
+    // The apps in the open list, and how many of all have something of their own.
     in property <[SnapRow]> snap-apps;
+    in property <int> snap-known;
+    // The group that is shown, and how many are in each. The first one has all of them.
+    in property <int> snap-group;
+    in property <[int]> snap-groups;
+    in property <int> snap-picked;
     in property <bool> remember-places;
     in-out property <DemoKind> demo;
     // A moment of the example to stand still at, for pictures.
@@ -406,6 +432,12 @@ export global Live {
     callback choose-snapped-look(int);
     callback choose-ground(int);
     callback set-own-ground(color, color);
+    callback choose-ring-design(int);
+    callback choose-ring-set(int);
+    // The stage, and the percentage or the colour.
+    callback set-ring-end(int, int);
+    callback set-ring-colour(int, color);
+    callback reset-ring();
     pure callback name-of-colour(color) -> string;
     pure callback is-colour(string) -> bool;
     pure callback colour-of(string) -> color;
@@ -452,6 +484,13 @@ export global Live {
     callback set-finding(int);
     callback forget-snap-app(int);
     callback forget-snap-apps();
+    callback forget-picked-snap-apps();
+    callback open-snap-apps(bool);
+    callback show-snap-group(int);
+    callback choose-snap-app(int, int);
+    callback choose-snap-apps(int);
+    callback pick-snap-app(int);
+    callback pick-snap-apps(bool);
     callback set-remember-places(bool);
     callback explain(int);
     // Closes the note. With `true` the user agrees to what it asks.
@@ -499,6 +538,7 @@ export global Live {
     callback save-data();
     callback look-at-report();
     callback choose-report-week(bool);
+    callback show-report-icons(bool);
     callback choose-report-sites(bool);
     callback set-away(int);
     callback list-apps();
@@ -530,7 +570,9 @@ export global Live {
     // Whether it is the one for Firefox.
     callback open-extension-folder(bool);
     callback copy(int);
-    callback set-keep(int, int);
+    // Years, months and days.
+    callback set-keep(int, int, int);
+    callback keep-forever(bool);
     callback look-at-health();
     callback start-report(int);
     callback copy-report(string, string);
@@ -559,17 +601,19 @@ export global Live {
     callback type-regular(int, int, int);
     callback end-regular();
     callback set-rest(int);
+    callback set-rest-later(int);
+    callback set-scrolls(bool);
     callback set-rest-covers(bool);
     callback set-rest-alone(bool);
     callback type-notice(int, int);
     callback end-notice();
     callback type-warn(int, int);
     callback end-warn();
-    callback choose-limit(int, int);
+    callback set-limit-minutes(int, int);
     callback set-limit-pause(int, bool);
     callback restore-limit(int);
     callback remove-limit(int);
-    // Apps or websites, the place in the list, the length, and whether it opens the pause screen.
+    // Apps, websites or private browsing, the place in the list, the minutes, and whether it opens the pause screen.
     callback add-limit(int, int, int, bool);
     callback pause-care(int);
     callback pause-care-for(int, int);

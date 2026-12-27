@@ -12,7 +12,7 @@ use crate::{
 };
 use countlet_core::{
     alerts::Alert,
-    note::Brief,
+    note::{Brief, Button},
     feedback::{asks_about, Crash, Subject},
     health::{Problem, Remedy},
 };
@@ -116,7 +116,7 @@ impl Failures {
         let t = Telling::new(Alert::Failure, [p.title().into(), p.detail().into()], ["Dismiss", does])
             .with_brief(Brief::new(Alert::Failure, p.title(), more));
         self.announcer.tell(t, None, self.me.link(move |f, answer| {
-            if answer == Some(true) {
+            if answer == Some(Button::Main) {
                 f.remedy(p);
             }
         }));
@@ -130,7 +130,7 @@ impl Failures {
         self.announcer.ask(t, CRASH_TIME, self.me.link(move |f: &Failures, answer| {
             diag::forget_crash();
             f.help.crash.take();
-            if answer == Some(true) {
+            if answer == Some(Button::Main) {
                 f.report(Subject::Crash(c.clone()));
             }
         }));

@@ -12,6 +12,16 @@ const MOST_SITES: usize = 10;
 /// Less than this is left out where a rest is only a matter of rounding.
 const LEAST_REST: i64 = 1000;
 
+/// What is before the name of a line.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub enum Sign {
+    #[default]
+    None,
+    /// The icon of the app with this file.
+    App(String),
+    Site,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Line {
     /// Stays the same while the report changes.
@@ -28,12 +38,17 @@ pub struct Line {
     pub open: bool,
     /// Some of this time waits for the user to say where it counts.
     pub unnamed: bool,
+    pub sign: Sign,
 }
 
 impl Line {
     /// One that nothing is in.
     fn single(key: String, name: &str, ms: i64, visits: Option<u32>, colour: i32, level: i32) -> Line {
-        Line { key, name: name.into(), ms, visits, colour, level, opens: false, open: false, unnamed: false }
+        Line { key, name: name.into(), ms, visits, colour, level, opens: false, open: false, unnamed: false, sign: Sign::None }
+    }
+
+    fn with(self, sign: Sign) -> Line {
+        Line { sign, ..self }
     }
 
     fn that_opens(self, opens: bool, open: bool) -> Line {
@@ -74,7 +89,7 @@ pub fn apps(f: &Figures, inks: &[i32], opened: &Opened) -> Vec<Line> {
         let key = app_key(a);
         let ink = inks.get(i).copied().unwrap_or(OTHER);
         let (opens, open) = (a.has_details(), opened.has(&key));
-        lines.push(Line::single(key.clone(), &a.app.name, a.ms, Some(a.visits), ink, 0).that_opens(opens, open));
+        lines.push(Line::single(key.clone(), &a.app.name, a.ms, Some(a.visits), ink, 0).that_opens(opens, open).with(Sign::App(a.app.exe.clone())));
         if opens && open {
             details(lines, a, ink, &key, opened);
         }
@@ -121,7 +136,7 @@ fn website(lines: &mut Vec<Line>, s: &SiteTime, ink: i32, level: i32, above: &st
     let key = format!("{above} {}", s.name);
     let opens = !s.parts.is_empty();
     let open = opens && opened.has(&key);
-    lines.push(Line::single(key.clone(), &s.name, s.ms, Some(s.visits), ink, level).that_opens(opens, open));
+    lines.push(Line::single(key.clone(), &s.name, s.ms, Some(s.visits), ink, level).that_opens(opens, open).with(Sign::Site));
     if open {
         for p in &s.parts {
             let name = &p.name[s.name.len().min(p.name.len())..];

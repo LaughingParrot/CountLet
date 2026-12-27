@@ -1,18 +1,18 @@
 //! How the widget looks, how large it is and where it is.
 
-use super::{seat::{frame_of, Seat, Sitting}, sight::Sight};
+use super::{ring::{design_of, drawn, inks_of}, seat::{frame_of, Seat, Sitting}, sight::Sight};
 use crate::{
     parts::{
         body::Body,
         grip::Grip,
-        message::{Message, Speaker},
+        message::{Message, Said, Speaker},
         saved::Saved,
         views::Views,
     },
     signal::{Me, Signal},
     timing::Timing,
     win::{bars, clock, theme, screens, shell, window},
-    IconKind,
+    IconKind, LevelNote, RingDesign, RingInks,
 };
 use countlet_core::{
     alerts::Alert,
@@ -93,6 +93,9 @@ impl Stage {
         ui.set_disc(self.is_disc());
         ui.set_dark(self.seat.dark_bar().filter(|_| quiet).unwrap_or_else(|| self.is_dark()));
         ui.set_ground(self.ground());
+        let ring = self.ring();
+        ui.set_design(ring.0);
+        ui.set_inks(ring.1);
         ui.set_faint(!noticed && self.sight.is_faint());
         ui.set_still(self.sight.is_full());
         let seen = !self.is_off() && !self.is_hidden() && !self.sight.is_full() && !self.sight.is_faint();
@@ -105,8 +108,13 @@ impl Stage {
 
     /// What TickLet and its messages lie on.
     pub fn ground(&self) -> slint::Color {
-        let [r, g, b] = self.saved.settings().borrow().ground.colour(self.is_dark());
-        slint::Color::from_rgb_u8(r, g, b)
+        drawn(self.saved.settings().borrow().ground.colour(self.is_dark()))
+    }
+
+    /// How its ring is drawn, and in which colours.
+    pub fn ring(&self) -> (RingDesign, RingInks) {
+        let ring = self.saved.settings().borrow().ring;
+        (design_of(ring.design), ring.stages.map_or_else(RingInks::default, inks_of))
     }
 
     pub fn choose_ground(&self, ground: Ground) {
@@ -146,7 +154,7 @@ impl Stage {
     pub fn refuse(&self, text: &str) {
         self.body.ui.invoke_nudge();
         self.views.each(|l| l.set_nudges(l.get_nudges().wrapping_add(1)));
-        self.show_message(text, if self.is_hidden() { self.where_to_speak() } else { self.body.shape() });
+        self.show_message(Said::Text(text), if self.is_hidden() { self.where_to_speak() } else { self.body.shape() });
     }
 
     /// Shows for a moment what was just done.
@@ -355,16 +363,22 @@ impl Stage {
         settings.map_or(self.body.shape(), |s| Rect::new(s.x, s.y + s.h - self.body.px(56.0), s.w, 0))
     }
 
-    fn show_message(&self, text: &str, beside: Rect) {
+    /// How TickLet finds its place in an app now. `at` is where it is going.
+    pub fn say_level(&self, note: LevelNote) {
+        let at = self.seat_rect().unwrap_or_else(|| self.body.shape());
+        self.show_message(Said::Level(note), at);
+    }
+
+    fn show_message(&self, said: Said<'_>, beside: Rect) {
         // Over a film or a game nothing may pop up.
         if !self.sight.is_full() {
-            self.message.show(text, self.is_dark(), beside, self.body.scale());
+            self.message.show(said, self.is_dark(), beside, self.body.scale());
         }
     }
 }
 
 impl Speaker for Stage {
     fn say(&self, text: &str) {
-        self.show_message(text, self.where_to_speak());
+        self.show_message(Said::Text(text), self.where_to_speak());
     }
 }

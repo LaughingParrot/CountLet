@@ -60,6 +60,8 @@ export component Toggle inherits Rectangle {
 export component DropDown inherits Field {
     in property <[string]> choices;
     in property <int> current;
+    // Stands there while nothing is chosen.
+    in property <string> hint;
     in property <bool> enabled: true;
     callback chosen(int);
     width: 140px;
@@ -72,7 +74,7 @@ export component DropDown inherits Field {
     Label {
         x: 11px;
         width: parent.width - 34px;
-        text: current >= 0 && current < choices.length ? choices[current] : "";
+        text: current >= 0 && current < choices.length ? choices[current] : hint;
         font-size: 13px;
         color: enabled ? Theme.text : Theme.disabled;
         overflow: elide;
@@ -204,7 +206,6 @@ export component DurationBoxes inherits HorizontalLayout {
     s := NumberBox { area: root.absolute-position; area-width: root.width; width: box-width; value: seconds; unit: "sec"; enabled: root.enabled; typed(n) => { root.typed(hours, minutes, n); } }
 }
 
-// Hours and minutes, for times where seconds make no sense.
 // Minutes and seconds.
 export component MinuteBoxes inherits HorizontalLayout {
     in property <int> minutes;
@@ -220,6 +221,7 @@ export component MinuteBoxes inherits HorizontalLayout {
     s := NumberBox { area: root.absolute-position; area-width: root.width; width: 66px; value: seconds; unit: "sec"; enabled: root.enabled; typed(n) => { root.typed(minutes, n); } }
 }
 
+// Hours and minutes, for times where seconds make no sense.
 export component TimeBoxes inherits HorizontalLayout {
     in property <int> hours;
     in property <int> minutes;
@@ -232,6 +234,56 @@ export component TimeBoxes inherits HorizontalLayout {
     changed typing => { if (!typing) { done(); } }
     h := NumberBox { area: root.absolute-position; area-width: root.width; width: box-width; value: hours; unit: "hr"; enabled: root.enabled; typed(n) => { root.typed(n, minutes); } }
     m := NumberBox { area: root.absolute-position; area-width: root.width; width: box-width; value: minutes; unit: "min"; enabled: root.enabled; typed(n) => { root.typed(hours, n); } }
+}
+
+// How many hours and minutes. It counts when typing has ended.
+export component SpanBoxes inherits HorizontalLayout {
+    // In minutes.
+    in property <int> total;
+    in property <int> least: 1;
+    in property <int> most: 1440;
+    in property <bool> enabled: true;
+    callback entered(int);
+    // As the boxes stand, also while somebody is typing.
+    out property <int> now: clamp(h * 60 + m, least, most);
+    property <int> h;
+    property <int> m;
+    property <bool> typing: hours.typing || minutes.typing;
+    spacing: 6px;
+    function show() { h = Math.floor(total / 60); m = Math.mod(total, 60); }
+    init => { show(); }
+    changed total => { if (!typing) { show(); } }
+    changed typing => { if (!typing) { if (now != total) { entered(now); } show(); } }
+    hours := NumberBox { area: root.absolute-position; area-width: root.width; width: 62px; value: h; unit: "hr"; enabled: root.enabled; typed(n) => { h = n; } }
+    minutes := NumberBox { area: root.absolute-position; area-width: root.width; width: 66px; value: m; unit: "min"; enabled: root.enabled; typed(n) => { m = n; } }
+}
+
+// Years, months and days. It counts when typing has ended, because "1" on the way to "12" could delete data.
+export component AgeBoxes inherits HorizontalLayout {
+    in property <int> years;
+    in property <int> months;
+    in property <int> days;
+    in property <bool> enabled: true;
+    callback entered(int, int, int);
+    property <int> of-years;
+    property <int> of-months;
+    property <int> of-days;
+    property <bool> typing: a.typing || b.typing || c.typing;
+    property <int> all: years * 10000 + months * 100 + days;
+    spacing: 6px;
+    function show() { of-years = years; of-months = months; of-days = days; }
+    init => { show(); }
+    changed all => { if (!typing) { show(); } }
+    changed typing => {
+        if (!typing) {
+            // No time at all is no wish.
+            if (of-years + of-months + of-days > 0 && of-years * 10000 + of-months * 100 + of-days != all) { entered(of-years, of-months, of-days); }
+            show();
+        }
+    }
+    a := NumberBox { area: root.absolute-position; area-width: root.width; width: 78px; value: of-years; unit: "years"; enabled: root.enabled; typed(n) => { of-years = n; } }
+    b := NumberBox { area: root.absolute-position; area-width: root.width; width: 90px; value: of-months; unit: "months"; enabled: root.enabled; typed(n) => { of-months = n; } }
+    c := NumberBox { area: root.absolute-position; area-width: root.width; width: 76px; value: of-days; unit: "days"; enabled: root.enabled; typed(n) => { of-days = n; } }
 }
 
 // One line of text.
@@ -365,6 +417,36 @@ export component TextButton inherits Field {
     touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
 
+// A time of day as the clock shows it. An hour like 23 is understood as well.
+export component ClockBoxes inherits HorizontalLayout {
+    // Of the day.
+    in property <int> minute;
+    in property <bool> enabled: true;
+    callback entered(int);
+    property <int> h;
+    property <int> m;
+    property <bool> late;
+    property <bool> typing: hours.typing || minutes.typing;
+    spacing: 4px;
+    pure function meant() -> int {
+        return ((h == 0 || h > 12 ? min(h, 23) : Math.mod(h, 12) + (late ? 12 : 0)) * 60) + min(m, 59);
+    }
+    // As the boxes stand, also while somebody is typing.
+    out property <int> now: meant();
+    function show() {
+        h = Math.mod(Math.floor(minute / 60) + 11, 12) + 1;
+        m = Math.mod(minute, 60);
+        late = minute >= 720;
+    }
+    init => { show(); }
+    changed minute => { if (!typing) { show(); } }
+    changed typing => { if (!typing) { if (now != minute) { entered(now); } show(); } }
+    hours := NumberBox { area: root.absolute-position; area-width: 88px; width: 42px; value: h; enabled: root.enabled; typed(n) => { h = n; } }
+    minutes := NumberBox { area: root.absolute-position; area-width: 88px; width: 42px; value: m; enabled: root.enabled; typed(n) => { m = n; } }
+    TextButton { width: 44px; text: late ? "PM" : "AM"; enabled: root.enabled; clicked => { entered(Math.mod(now + 720, 1440)); show(); } }
+}
+
+// A number to type or to step through. Typing counts when it has ended.
 export component Stepper inherits Field {
     in property <int> value;
     in property <int> minimum;
@@ -374,20 +456,59 @@ export component Stepper inherits Field {
     in property <bool> enabled: true;
     callback changed-to(int);
     width: 112px;
-    forward-focus: keys;
+    marked: input.has-focus;
+    forward-focus: input;
     accessible-role: spinbox;
     accessible-value: value;
-    function step(by: int) { changed-to(clamp(value + by * step-size, minimum, maximum)); }
-    keys := FocusScope {
+    property <int> turn: -2;
+    property <Point> at: self.absolute-position;
+    property <int> left: Typing.left;
+    changed at => { if (input.has-focus) { place(); } }
+    changed left => { if (left == turn) { input.clear-focus(); } }
+    changed value => { input.text = value; }
+    init => { input.text = value; }
+    // Without the arrows, so that a press on them ends typing first.
+    function place() { Typing.place(at, self.width - 52px, self.height); }
+    function take() {
+        if (input.text != "" && input.text.to-float() != value) { changed-to(clamp(input.text.to-float(), minimum, maximum)); }
+        input.text = value;
+    }
+    function step(by: int) {
+        take();
+        changed-to(clamp(value + by * step-size, minimum, maximum));
+    }
+    TouchArea { width: parent.width - 52px; enabled: root.enabled; clicked => { input.focus(); } }
+    input := TextInput {
+        x: 11px;
+        width: self.preferred-width + 2px;
+        accessible-role: none;
         enabled: root.enabled;
+        color: enabled ? Theme.text : Theme.disabled;
+        font-size: 13px;
+        vertical-alignment: center;
+        single-line: true;
+        input-type: number;
+        selection-background-color: Theme.green;
+        selection-foreground-color: white;
+        edited => { if (self.text.character-count > 3) { self.text = value; } }
+        accepted => { self.clear-focus(); }
         key-pressed(e) => {
+            if (e.text == Key.Escape) { self.text = value; self.clear-focus(); return accept; }
             if (e.text == Key.UpArrow) { step(1); return accept; }
             if (e.text == Key.DownArrow) { step(-1); return accept; }
             return reject;
         }
+        changed has-focus => {
+            if (self.has-focus) {
+                turn = Typing.enter();
+                place();
+                self.select-all();
+            } else {
+                take();
+            }
+        }
     }
-    if keys.has-focus: Rectangle { border-radius: 5px; border-width: 1.5px; border-color: Theme.text2; }
-    Label { x: 11px; text: value + " " + unit; font-size: 13px; color: enabled ? Theme.text : Theme.disabled; }
+    Label { x: input.x + input.width + 2px; text: unit; font-size: 13px; color: enabled ? Theme.text2 : Theme.disabled; }
     for glyph[i] in ["\u{E70E}", "\u{E70D}"]: Rectangle {
         x: root.width - 50px + i * 24px;
         width: 22px;
@@ -396,51 +517,6 @@ export component Stepper inherits Field {
         background: touch.has-hover ? Theme.picked : transparent;
         Icon { text: glyph; font-size: 8px; color: enabled ? Theme.text2 : Theme.disabled; }
         touch := TouchArea { enabled: root.enabled; clicked => { step(i == 0 ? 1 : -1); } }
-    }
-}
-
-// A number that counts only when typing has ended, because "1" on the way to "12" could delete data.
-export component CountBox inherits Field {
-    in property <int> value;
-    in property <bool> enabled: true;
-    callback entered(int);
-    width: 52px;
-    marked: input.has-focus;
-    forward-focus: input;
-    property <int> turn: -2;
-    property <Point> at: self.absolute-position;
-    property <int> left: Typing.left;
-    changed at => { if (input.has-focus) { Typing.place(at, self.width, self.height); } }
-    changed left => { if (left == turn) { input.clear-focus(); } }
-    changed value => { input.text = value; }
-    init => { input.text = value; }
-    input := TextInput {
-        x: 11px;
-        width: parent.width - 18px;
-        enabled: root.enabled;
-        color: enabled ? Theme.text : Theme.disabled;
-        font-size: 14px;
-        vertical-alignment: center;
-        single-line: true;
-        input-type: number;
-        selection-background-color: Theme.green;
-        selection-foreground-color: white;
-        edited => { if (self.text.character-count > 3) { self.text = "999"; } }
-        accepted => { self.clear-focus(); }
-        key-pressed(e) => {
-            if (e.text == Key.Escape) { self.text = value; self.clear-focus(); return accept; }
-            return reject;
-        }
-        changed has-focus => {
-            if (self.has-focus) {
-                turn = Typing.enter();
-                Typing.place(at, root.width, root.height);
-                self.select-all();
-            } else {
-                if (self.text != "" && self.text.to-float() != value) { entered(self.text.to-float()); }
-                self.text = value;
-            }
-        }
     }
 }
 

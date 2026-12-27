@@ -184,25 +184,25 @@ scenario!(limits_are_added_changed_and_removed, closed |d| {
     d.open_settings();
     let app = |i: usize| AppRow { app: KnownApp { exe: format!("App{i}.exe"), name: format!("App {i}") }, recorded: true };
     // The recording may answer with its own list meanwhile, so each time the list is told first.
-    let add = |kind: i32, i: i32, choice: i32| {
+    let add = |kind: i32, i: i32, mins: i32| {
         tell(d, Report::Apps((0..60).map(app).collect()));
         tell(d, Report::Sites(vec!["shop.example".into()]));
-        d.live(|l| l.invoke_add_limit(kind, i, choice, true));
+        d.live(|l| l.invoke_add_limit(kind, i, mins, true));
     };
-    add(0, 3, 0);
-    add(1, 0, 3);
+    add(0, 3, 17);
+    add(1, 0, 60);
     let limits = d.kept().health.limits;
-    assert_eq!(limits.iter().map(|l| (l.name.as_str(), l.site, l.mins)).collect::<Vec<_>>(), [("app3.exe", false, 15), ("shop.example", true, 60)]);
-    add(0, 3, 5);
+    assert_eq!(limits.iter().map(|l| (l.name.as_str(), l.site, l.mins)).collect::<Vec<_>>(), [("app3.exe", false, 17), ("shop.example", true, 60)]);
+    add(0, 3, 120);
     assert_eq!(d.kept().health.limits.iter().map(|l| l.mins).collect::<Vec<_>>(), [120, 60], "one for each app");
-    for (kind, i, choice) in [(0, -1, 0), (0, 60, 0), (1, 1, 0), (0, 1, 11), (0, 1, -1)] {
-        add(kind, i, choice);
+    for (kind, i) in [(0, -1), (0, 60), (1, 1)] {
+        add(kind, i, 15);
     }
     assert_eq!(d.kept().health.limits.len(), 2);
-    d.live(|l| l.invoke_choose_limit(1, 1));
+    d.live(|l| l.invoke_set_limit_minutes(1, 30));
     d.live(|l| l.invoke_set_limit_pause(1, false));
     for row in [-1, 2, i32::MAX] {
-        d.live(|l| l.invoke_choose_limit(row, 1));
+        d.live(|l| l.invoke_set_limit_minutes(row, 1));
         d.live(|l| l.invoke_set_limit_pause(row, false));
         d.live(|l| l.invoke_remove_limit(row));
         d.live(|l| l.invoke_restore_limit(row));
@@ -210,8 +210,12 @@ scenario!(limits_are_added_changed_and_removed, closed |d| {
     d.live(|l| l.invoke_remove_limit(0));
     let limits = d.kept().health.limits;
     assert_eq!((limits.len(), limits[0].mins, limits[0].pause), (1, 30, false));
+    for (typed, kept) in [(i32::MAX, 1440), (0, 1)] {
+        d.live(|l| l.invoke_set_limit_minutes(0, typed));
+        assert_eq!(d.kept().health.limits[0].mins, kept);
+    }
     for i in 0..60 {
-        add(0, i, 0);
+        add(0, i, 15);
     }
     assert_eq!(d.kept().health.limits.len(), HealthSettings::MOST_LIMITS);
     assert_eq!(d.said(), "You have reached the maximum number of limits");
@@ -254,12 +258,12 @@ scenario!(limits_for_what_is_not_in_the_lists, closed |d| {
     assert_eq!(d.said(), "Choose an app file that ends in .exe");
     d.news(News::AppChosen(Ok(KnownApp { exe: "New.exe".into(), name: "New".into() })));
     assert_eq!(found(), (0, 0));
-    d.live(|l| l.invoke_add_limit(0, l.get_found(), 0, true));
+    d.live(|l| l.invoke_add_limit(0, l.get_found(), 15, true));
     let name = |text: &str| d.live(|l| l.invoke_name_site(text.into()));
     assert!(name("not a site").starts_with("Enter a website"));
     assert_eq!(name("https://www.Google.com/Images/?q=1"), "");
     assert_eq!((found(), d.live(|l| l.get_sites()).row_data(0).unwrap().name), ((1, 0), "google.com/images".into()));
-    d.live(|l| l.invoke_add_limit(1, 0, 0, false));
+    d.live(|l| l.invoke_add_limit(1, 0, 15, false));
     assert_eq!(limits(), [("new.exe".into(), "New".into()), ("google.com/images".to_owned(), "google.com/images".to_owned())]);
     d.draw();
 });
@@ -449,18 +453,18 @@ scenario!(a_sleep_schedule, |d| {
     d.live(|l| l.invoke_set_usage(true));
     d.live(|l| l.invoke_set_sleep(true));
     d.until("the nights are there", || d.live(|l| l.get_nights()).row_count() == 7);
-    d.live(|l| l.invoke_choose_bed(92));
-    d.live(|l| l.invoke_choose_wake(24));
+    d.live(|l| l.invoke_choose_bed(1385));
+    d.live(|l| l.invoke_choose_wake(365));
     let s = d.kept().health.sleep;
-    assert_eq!((s.on, s.bed, s.wake), (true, 23 * 60, 6 * 60));
+    assert_eq!((s.on, s.bed, s.wake), (true, 1385, 365));
     assert_eq!(d.live(|l| l.get_sleep_text()), "7 h 0 min between bedtime and wake time");
-    d.live(|l| l.invoke_choose_wake(92));
-    assert_eq!((d.said().as_str(), d.kept().health.sleep.wake), ("Bedtime and wake time can't be the same", 360));
-    d.live(|l| l.invoke_choose_wake(10));
+    d.live(|l| l.invoke_choose_wake(1385));
+    assert_eq!((d.said().as_str(), d.kept().health.sleep.wake), ("Bedtime and wake time can't be the same", 365));
+    d.live(|l| l.invoke_choose_wake(150));
     assert!(d.live(|l| l.get_sleep_text()).ends_with("Most adults need 7 hours or more"));
     d.live(|l| l.invoke_choose_bed(-7));
     d.live(|l| l.invoke_choose_bed(4000));
-    assert_eq!(d.kept().health.sleep.bed, 95 * 15);
+    assert_eq!(d.kept().health.sleep.bed, 1439);
 });
 
 scenario!(a_night_is_corrected_and_the_correction_deleted, closed |d| {
@@ -471,13 +475,13 @@ scenario!(a_night_is_corrected_and_the_correction_deleted, closed |d| {
     d.live(|l| l.invoke_look_at_nights());
     let row = |i: usize| d.live(|l| l.get_nights()).row_data(i);
     d.until("the nights are there", || row(2).is_some());
-    d.live(|l| l.invoke_correct_night(2, 94, 26));
+    d.live(|l| l.invoke_correct_night(2, 1410, 390));
     d.until("it is corrected", || row(2).unwrap().corrected);
     assert_eq!((row(2).unwrap().text, row(2).unwrap().known), ("7 h 0 min".into(), true));
-    d.live(|l| l.invoke_correct_night(2, 40, 39));
+    d.live(|l| l.invoke_correct_night(2, 600, 585));
     assert_eq!(d.said(), "A night can be up to 16 hours long");
     for i in [-1, 7, i32::MAX] {
-        d.live(|l| l.invoke_correct_night(i, 94, 26));
+        d.live(|l| l.invoke_correct_night(i, 1410, 390));
         d.live(|l| l.invoke_use_estimate(i));
     }
     d.draw();
@@ -489,7 +493,7 @@ scenario!(a_night_is_corrected_and_the_correction_deleted, closed |d| {
     assert_eq!(d.question(), "", "nothing to delete");
     d.live(|l| l.invoke_set_sleep(true));
     d.until("the nights are there", || row(2).is_some());
-    d.live(|l| l.invoke_correct_night(2, 94, 26));
+    d.live(|l| l.invoke_correct_night(2, 1410, 390));
     d.until("it is corrected", || row(2).unwrap().corrected);
     d.live(|l| l.invoke_set_sleep(false));
     d.until("it asks", || !d.question().is_empty());

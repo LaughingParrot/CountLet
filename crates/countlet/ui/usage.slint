@@ -1,6 +1,6 @@
 import { Glyph, Theme } from "theme.slint";
 import { DemoKind, Live } from "live.slint";
-import { CountBox, DropDown, Stepper, TextButton, Toggle } from "controls.slint";
+import { AgeBoxes, DropDown, Stepper, TextButton, Toggle } from "controls.slint";
 import { Heading, Page, PageSwitch, Row } from "page.slint";
 
 export component UsageTracking inherits Page {
@@ -11,7 +11,7 @@ export component UsageTracking inherits Page {
     callback allow-private();
     callback choose-pages();
     callback view-data();
-    out property <length> needed: 879px;
+    out property <length> needed: 816px;
     property <bool> on: Live.usage-on;
     title: "Usage tracking";
     detail: "See how long you use each app. Your data stays on this computer.";
@@ -72,21 +72,13 @@ export component UsageTracking inherits Page {
         detail: !on || !Live.save-private ? "Time only, never what is in them. Requires the extension" : Live.private-text;
         kept: on && Live.save-private ? 116px : 50px;
         enabled: on;
+        last: true;
         if on && Live.save-private: TextButton { x: parent.width - self.width - 48px; y: 15px; text: "Set up"; clicked => { allow-private(); } }
         Toggle { x: parent.width - self.width; on: Live.save-private; enabled: on; switched(on) => { Live.set-save-private(on); } }
     }
+    Heading { y: 525px; text: "YOUR DATA"; }
     Row {
-        y: 513px;
-        name: "Time limit";
-        detail: Live.care-on ? "For all private windows together" : "Needs Health reminders";
-        sub: true;
-        enabled: on && Live.save-private && Live.care-on;
-        last: true;
-        DropDown { x: parent.width - self.width; width: 128px; choices: Live.private-limits; current: Live.private-limit; enabled: on && Live.save-private && Live.care-on; chosen(i) => { Live.choose-private-limit(i); } }
-    }
-    Heading { y: 588px; text: "YOUR DATA"; }
-    Row {
-        y: 605px;
+        y: 542px;
         name: "Excluded apps";
         detail: Live.excepted-text;
         kept: 96px;
@@ -94,7 +86,7 @@ export component UsageTracking inherits Page {
         TextButton { x: parent.width - self.width; y: 15px; text: "Edit rules"; enabled: on; clicked => { choose-apps(); } }
     }
     Row {
-        y: 668px;
+        y: 605px;
         name: "Excluded websites";
         detail: Live.excepted-sites-text;
         kept: 96px;
@@ -102,15 +94,16 @@ export component UsageTracking inherits Page {
         TextButton { x: parent.width - self.width; y: 15px; text: "Edit rules"; enabled: on && Live.save-sites; clicked => { choose-sites(); } }
     }
     Row {
-        y: 731px;
+        y: 668px;
         name: "Keep data for";
-        detail: "Older data is deleted automatically";
+        detail: "Older data is deleted";
+        kept: 390px;
         enabled: on;
-        if Live.keep-unit < 3: CountBox { x: parent.width - 170px; y: 15px; value: Live.keep-count; enabled: on; entered(n) => { Live.set-keep(n, Live.keep-unit); } }
-        DropDown { x: parent.width - self.width; width: 112px; choices: ["Days", "Months", "Years", "Forever"]; current: Live.keep-unit; enabled: on; chosen(i) => { Live.set-keep(Live.keep-count, i); } }
+        if !Live.keeps-forever: AgeBoxes { x: parent.width - 130px - self.width; y: 15px; width: 256px; height: 30px; years: Live.keep-years; months: Live.keep-months; days: Live.keep-days; enabled: on; entered(y, m, d) => { Live.set-keep(y, m, d); } }
+        DropDown { x: parent.width - self.width; width: 124px; choices: ["For this long", "Forever"]; current: Live.keeps-forever ? 1 : 0; enabled: on; chosen(i) => { Live.keep-forever(i == 1); } }
     }
     Row {
-        y: 794px;
+        y: 731px;
         name: "Your data";
         detail: "Not encrypted. Other apps could read it";
         kept: 320px;

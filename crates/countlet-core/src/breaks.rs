@@ -32,16 +32,24 @@ pub struct Breaks {
     next: Option<i64>,
     /// The first one of a round was shown, and nobody answered yet.
     asked: bool,
-    /// The user has just chosen this time, and wants to hear at once if it is over already.
-    chosen: bool,
+    /// The user was told when it comes back, so it keeps that time.
+    promised: bool,
+    /// The user has just changed the times, so the whole time begins now.
+    anew: bool,
 }
 
 impl Breaks {
     pub fn set(&mut self, mins: Option<u16>) {
         let each = mins.map(|m| i64::from(m) * MINUTE);
         if each != self.each {
-            (self.each, self.next, self.asked, self.chosen) = (each, None, false, true);
+            // At the start nothing is known yet, and earlier use counts.
+            *self = Breaks { each, begun: self.begun, left: self.left, anew: self.anew || self.is_begun(), ..Default::default() };
         }
+    }
+
+    /// The whole time begins now, however long the user has been at it.
+    pub fn begin_anew(&mut self) {
+        self.anew = true;
     }
 
     /// How long the user has been at it already, if that is known.
@@ -56,8 +64,10 @@ impl Breaks {
             *self = Breaks { each: self.each, ..Default::default() };
         }
         self.begun.get_or_insert(up);
-        // It was not over yet when it was chosen, so it comes like any other.
-        self.chosen &= self.each.is_some_and(|each| self.used(up) >= each);
+    }
+
+    pub fn is_begun(&self) -> bool {
+        self.begun.is_some()
     }
 
     pub fn away(&mut self, up: i64) {
@@ -70,19 +80,15 @@ impl Breaks {
 
     pub fn when(&mut self, up: i64) -> When {
         let Some(each) = self.each else { return When::Never };
+        if self.anew {
+            self.wait(each, up);
+        }
         let used = self.used(up);
         let left = self.next.unwrap_or(each) - used;
         if left > 0 {
-            self.chosen = false;
             return When::In(left);
         }
-        let patience = if self.chosen {
-            0
-        } else if self.asked {
-            LITTLE_PATIENCE
-        } else {
-            PATIENCE
-        };
+        let patience = if self.asked || self.promised { LITTLE_PATIENCE } else { PATIENCE };
         When::Now { used, patience }
     }
 
@@ -91,7 +97,7 @@ impl Breaks {
         let each = self.each.unwrap_or_default();
         self.asked = !self.asked;
         self.next = Some(self.used(up) + if self.asked { AGAIN.min(each) } else { each });
-        self.chosen = false;
+        self.promised = false;
     }
 
     /// The user has seen it, so it does not come again before the set time.
@@ -106,10 +112,11 @@ impl Breaks {
 
     pub fn later(&mut self, mins: u8, up: i64) {
         self.wait(i64::from(mins) * MINUTE, up);
+        self.promised = true;
     }
 
     fn wait(&mut self, ms: i64, up: i64) {
-        (self.next, self.asked, self.chosen) = (Some(self.used(up) + ms), false, false);
+        (self.next, self.asked, self.promised, self.anew) = (Some(self.used(up) + ms), false, false, false);
     }
 }
 
@@ -159,27 +166,47 @@ mod tests {
         b.shown(101 * MINUTE);
         b.later(10, 101 * MINUTE);
         assert_eq!(b.when(101 * MINUTE), When::In(10 * MINUTE));
+        assert_eq!(now(&mut b, 111 * MINUTE), Some(LITTLE_PATIENCE), "it keeps the time that it promised");
         b.shown(111 * MINUTE);
         assert_eq!(b.when(111 * MINUTE), When::In(AGAIN), "a new round");
     }
 
     #[test]
-    fn earlier_use_counts_and_is_said_at_once() {
+    fn earlier_use_counts_when_countlet_opens() {
         let mut b = Breaks::default();
-        b.seed(Some(70 * MINUTE), 0);
-        b.here(0);
-        assert_eq!(b.when(0), When::Never);
         b.set(Some(50));
-        assert_eq!(b.when(0), When::Now { used: 70 * MINUTE, patience: 0 });
-        b.shown(0);
-        // A shorter time that is over too is said at once again, a longer one waits.
-        b.set(Some(20));
-        assert_eq!(now(&mut b, MINUTE), Some(0));
-        b.set(Some(90));
-        assert_eq!(b.when(MINUTE), When::In(19 * MINUTE));
-        assert_eq!(now(&mut b, 20 * MINUTE), Some(PATIENCE), "that was not just now");
+        b.seed(Some(30 * MINUTE), 0);
+        b.here(0);
+        assert_eq!(b.when(0), When::In(20 * MINUTE));
+        assert_eq!(b.when(20 * MINUTE), When::Now { used: 50 * MINUTE, patience: PATIENCE });
+    }
+
+    #[test]
+    fn a_changed_time_begins_from_that_moment() {
+        let mut b = at_it(50);
+        assert_eq!(b.when(40 * MINUTE), When::In(10 * MINUTE));
+        // Shorter than the use so far, longer, and off and on again: never at once.
+        for mins in [20, 90] {
+            b.set(Some(mins));
+            assert_eq!(b.when(40 * MINUTE), When::In(i64::from(mins) * MINUTE));
+        }
         b.set(None);
         assert_eq!(b.when(99 * MINUTE), When::Never);
+        b.set(Some(50));
+        assert_eq!(b.when(100 * MINUTE), When::In(50 * MINUTE));
+        // Another setting leaves it alone.
+        b.set(Some(50));
+        assert_eq!(b.when(120 * MINUTE), When::In(30 * MINUTE));
+    }
+
+    #[test]
+    fn turned_on_by_the_user_it_does_not_come_at_once() {
+        let mut b = Breaks::default();
+        b.set(Some(50));
+        b.begin_anew();
+        b.seed(Some(70 * MINUTE), 0);
+        b.here(0);
+        assert_eq!(b.when(0), When::In(50 * MINUTE));
     }
 
     #[test]

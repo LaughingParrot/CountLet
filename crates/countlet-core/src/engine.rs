@@ -93,6 +93,9 @@ pub struct Engine {
     single: bool,
 }
 
+/// What the display has room for.
+const LONGEST: Duration = Duration::from_secs(100 * 3600);
+
 type Outcome = Result<Option<Event>, Refused>;
 
 impl Engine {
@@ -250,6 +253,38 @@ impl Engine {
         Ok(None)
     }
 
+    /// Gives the current run more time, or less: a timer has so many seconds more left, and a stopwatch has counted so
+    /// many more. False if nothing is under way, or if that is not possible.
+    pub fn shift(&mut self, by: i64, now: Duration) -> bool {
+        // What is over already must be told first.
+        if self.tick(now).is_some_and(|e| e != Event::AlertOver) {
+            return false;
+        }
+        let used = self.used(now);
+        let moved = |d: Duration| {
+            let step = Duration::from_secs(by.unsigned_abs());
+            if by < 0 { d.checked_sub(step) } else { d.checked_add(step).filter(|d| *d < LONGEST) }
+        };
+        if self.mode == Mode::Timer {
+            let Some(run) = moved(self.run).filter(|run| self.is_under_way() && *run >= used + Duration::from_secs(1)) else { return false };
+            self.run = run;
+            return true;
+        }
+        let Some(new) = moved(used) else { return false };
+        self.phase = match self.phase {
+            Phase::Running { .. } => Phase::Running { since: now, used: new },
+            Phase::Paused { .. } => Phase::Paused { used: new },
+            _ => return false,
+        };
+        // Intervals that were skipped stay silent.
+        self.reached = self.intervals(now);
+        true
+    }
+
+    fn is_under_way(&self) -> bool {
+        matches!(self.phase, Phase::Running { .. } | Phase::Paused { .. })
+    }
+
     pub fn start_or_pause(&mut self, now: Duration) -> Outcome {
         let a = match self.phase {
             Phase::Running { .. } => Action::Pause,
@@ -350,6 +385,36 @@ mod tests {
         assert_eq!(e.view(s(500.0)).state, State::Paused);
         e.apply(Action::Resume, s(500.0)).unwrap();
         assert_eq!(e.view(s(501.0)).secs, 49);
+    }
+
+    #[test]
+    fn a_running_timer_gets_more_time_or_less() {
+        let mut e = timer(600.0, 0.0);
+        assert!(e.shift(60, s(100.0)));
+        assert_eq!((e.view(s(100.0)).secs, e.view(s(100.0)).state), (560, State::Running));
+        e.apply(Action::Pause, s(110.0)).unwrap();
+        assert!(e.shift(-300, s(200.0)));
+        assert_eq!(e.view(s(200.0)).secs, 250, "also while it is paused");
+        assert!(!e.shift(-250, s(200.0)), "it never ends by that");
+        assert_eq!(e.view(s(200.0)).secs, 250);
+        assert!(!e.shift(400_000, s(200.0)));
+        e.apply(Action::Restart, s(300.0)).unwrap();
+        assert_eq!(e.view(s(300.0)).secs, 600, "the next run has its own length");
+        assert!(!e.shift(60, s(900.0)), "it is over, which must be told first");
+        let mut e = Engine::new(Mode::Timer, s(60.0), s(2.0));
+        assert!(!e.shift(60, s(0.0)), "nothing runs");
+    }
+
+    #[test]
+    fn a_stopwatch_is_put_forward_and_back_without_an_alert() {
+        let mut e = Engine::new(Mode::Stopwatch, s(60.0), s(2.0));
+        e.apply(Action::Start, s(0.0)).unwrap();
+        assert!(e.shift(150, s(10.0)));
+        assert_eq!((e.view(s(10.0)).secs, e.tick(s(10.0))), (160, None));
+        assert_eq!(e.tick(s(30.0)), Some(Event::Interval), "at three minutes");
+        assert!(e.shift(-60, s(35.0)));
+        assert!(!e.shift(-600, s(35.0)), "not below zero");
+        assert_eq!(e.view(s(35.0)).secs, 125);
     }
 
     #[test]

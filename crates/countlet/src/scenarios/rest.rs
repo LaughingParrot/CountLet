@@ -7,7 +7,7 @@ use crate::{
 };
 use countlet_core::{
     alerts::{Alert, Way},
-    care::Notice,
+    care::{Notice, Reply},
     engine::State,
     geometry::Rect,
     settings::Settings,
@@ -53,18 +53,65 @@ scenario!(a_break_covers_every_screen_until_it_is_over, closed |d| {
 });
 
 scenario!(a_break_can_be_skipped_or_put_off, closed |d| {
-    open(d, |_| {});
+    open(d, |s| s.health.rest_later_mins = 3);
     for later in [false, true] {
         due(d);
         d.answer_card(true);
         let r = d.rests().pop().unwrap();
+        assert_eq!(r.get_again(), "In 3 minutes");
+        d.win.replied.take();
         if later { r.invoke_later() } else { r.invoke_skip() }
         drop(r);
         d.settle();
         assert!(d.rests().is_empty() && !d.win.calm.get());
+        assert_eq!(d.win.replied.take(), [if later { Reply::BreakLater(3) } else { Reply::BreakSeen }]);
     }
     d.run(10 * MINUTE);
     assert!(d.rests().is_empty());
+});
+
+scenario!(a_break_reminder_can_be_put_off_or_skipped, closed |d| {
+    for alone in [false, true] {
+        open(d, |s| (s.health.rest_later_mins, s.health.rest_alone) = (1, alone));
+        for (button, reply) in [(0, Reply::BreakLater(1)), (3, Reply::BreakSeen)] {
+            d.win.replied.take();
+            due(d);
+            let c = d.card().unwrap();
+            assert_eq!((c.get_first(), c.get_third()), ("In 1 minute".into(), "Skip".into()));
+            c.invoke_answered(button);
+            drop(c);
+            d.run(MINUTE);
+            assert_eq!((d.win.replied.take(), d.rests().len()), (vec![reply], 0));
+        }
+        d.close();
+    }
+});
+
+scenario!(no_break_begins_because_its_times_were_changed, |d| {
+    d.open_settings();
+    d.live(|l| {
+        l.invoke_set_care(true);
+        l.invoke_set_break(true);
+    });
+    for alone in [false, true] {
+        d.live(|l| l.invoke_set_rest_alone(alone));
+        due(d);
+        assert!(d.card().is_some());
+        d.live(|l| {
+            l.invoke_type_break(0, if alone { 20 } else { 30 });
+            l.invoke_end_break();
+        });
+        d.run(MINUTE);
+        assert!(d.card().is_none() && d.rests().is_empty(), "it is out of date");
+    }
+});
+
+scenario!(the_user_says_how_long_a_break_is_put_off, |d| {
+    d.open_settings();
+    for (typed, kept) in [(25, 25), (0, 1), (500, 120)] {
+        d.live(|l| l.invoke_set_rest_later(typed));
+        assert_eq!((d.kept().health.rest_later_mins, d.live(|l| l.get_rest_later())), (kept, kept.into()));
+    }
 });
 
 scenario!(monitors_come_and_go_during_a_break, closed |d| {

@@ -5,7 +5,7 @@ use crate::{
     win::{screens, window},
     CardWindow,
 };
-use countlet_core::geometry::Rect;
+use countlet_core::{geometry::Rect, note::Button};
 use slint::{Timer, TimerMode};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -16,24 +16,26 @@ pub struct Card {
 }
 
 impl Card {
-    /// The texts are its name, a detail and the two buttons. An empty button is left out. `then` gets true for the last one, the main button, and nothing if the card was closed. Without a time it stays until it is closed.
+    /// The texts are its name, a detail and the buttons: the quiet one, the main one and a third. An empty one is left
+    /// out. `then` gets nothing if the card was closed. Without a time it stays until it is closed.
     pub fn show(
         self: &Rc<Self>,
-        texts: [&str; 4],
+        texts: [&str; 5],
         dark: bool,
         left: Option<(f32, bool)>,
         screen: Rect,
         time: Option<Duration>,
-        then: impl Fn(Option<bool>) + 'static,
+        then: impl Fn(Option<Button>) + 'static,
     ) {
         self.close();
         let Ok(c) = window::quietly(CardWindow::new) else { return };
-        let [name, detail, first, second] = texts.map(Into::into);
+        let [name, detail, first, second, third] = texts.map(Into::into);
         c.set_dark(dark);
         c.set_name(name);
         c.set_detail(detail);
         c.set_first(first);
         c.set_second(second);
+        c.set_third(third);
         if let Some((left, warns)) = left {
             c.set_left(left);
             c.set_warns(warns);
@@ -42,11 +44,7 @@ impl Card {
         c.on_answered(move |answer| {
             if let Some(me) = me.upgrade() {
                 me.close();
-                then(match answer {
-                    0 => Some(false),
-                    1 => Some(true),
-                    _ => None,
-                });
+                then(Button::at(answer));
             }
         });
         let scale = screens::scale_at((screen.x + screen.w / 2, screen.y + screen.h / 2));

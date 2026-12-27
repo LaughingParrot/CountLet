@@ -1,6 +1,6 @@
 import { Glyph, Theme } from "theme.slint";
 import { DemoKind, Live, NightRow, PageName } from "live.slint";
-import { DropDown, DurationBoxes, Icon, IconButton, Label, MinuteBoxes, Stepper, TextButton, TimeBoxes, Toggle } from "controls.slint";
+import { ClockBoxes, DropDown, DurationBoxes, Icon, IconButton, Label, MinuteBoxes, SpanBoxes, Stepper, TextButton, TimeBoxes, Toggle } from "controls.slint";
 import { Heading, NeedsTracking, Page, PageSwitch, Row } from "page.slint";
 import { Overlay, Sheet } from "overlay.slint";
 import { Picker } from "picker.slint";
@@ -9,7 +9,7 @@ export component Reminders inherits Page {
     callback edit-rules();
     callback add-limit();
     property <bool> on: Live.care-on && Live.usage-on;
-    property <length> after: 576px + Live.limits.length * 63px;
+    property <length> after: 639px + Live.limits.length * 63px;
     out property <length> needed: after + 205px;
     title: "Reminders";
     detail: "Notice long screen time without being interrupted.";
@@ -30,7 +30,7 @@ export component Reminders inherits Page {
         y: 170px;
         name: "Break reminder";
         demo: DemoKind.rest;
-        detail: "After continuous use without a break. Repeats until you take one";
+        detail: "After use without a break. Repeats until you take one";
         enabled: on;
         TimeBoxes {
             x: parent.width - 48px - self.width;
@@ -57,6 +57,15 @@ export component Reminders inherits Page {
     Row {
         property <bool> any: on && Live.break-on;
         y: 296px;
+        name: "Put off a break by";
+        detail: "What \"In " + Live.rest-later + (Live.rest-later == 1 ? " minute" : " minutes") + "\" does. \"Skip\" waits the whole time again";
+        sub: true;
+        enabled: any;
+        Stepper { x: parent.width - self.width; value: Live.rest-later; minimum: 1; maximum: 120; unit: "min"; enabled: any; changed-to(n) => { Live.set-rest-later(n); } }
+    }
+    Row {
+        property <bool> any: on && Live.break-on;
+        y: 359px;
         name: "Cover the screen in a break";
         detail: "Pauses what plays, on every screen. You can always skip it";
         sub: true;
@@ -65,7 +74,7 @@ export component Reminders inherits Page {
     }
     Row {
         property <bool> any: on && Live.break-on && Live.rest-covers;
-        y: 359px;
+        y: 422px;
         name: "Start breaks automatically";
         detail: "After this countdown, in which you can say no";
         kept: 200px;
@@ -85,7 +94,7 @@ export component Reminders inherits Page {
         Toggle { x: parent.width - self.width; name: "Start breaks automatically"; on: Live.rest-alone; enabled: any; switched(on) => { Live.set-rest-alone(on); } }
     }
     Row {
-        y: 422px;
+        y: 485px;
         name: "Regular reminder";
         detail: "Each time you spend this long in one app";
         enabled: on;
@@ -105,7 +114,7 @@ export component Reminders inherits Page {
         Toggle { x: parent.width - self.width; on: Live.regular-on; enabled: on; switched(on) => { Live.set-regular(on); } }
     }
     Row {
-        y: 485px;
+        y: 548px;
         name: "Apps and websites without alerts";
         detail: Live.regular-text;
         kept: 96px;
@@ -114,9 +123,9 @@ export component Reminders inherits Page {
         enabled: on;
         TextButton { x: parent.width - self.width; y: 15px; text: "Edit rules"; enabled: on; clicked => { edit-rules(); } }
     }
-    Heading { y: 559px; text: "TIME LIMITS"; }
+    Heading { y: 622px; text: "TIME LIMITS"; }
     for l[i] in Live.limits: Row {
-        y: 576px + i * 63px;
+        y: 639px + i * 63px;
         name: l.name;
         kept: 302px;
         enabled: on;
@@ -131,7 +140,7 @@ export component Reminders inherits Page {
             Rectangle { x: 0px; width: l.part * parent.width; border-radius: min(2.5px, self.width / 2); background: l.part >= 1 ? Theme.amber : Theme.app-ink(0); }
         }
         Label { x: 120px; y: 41px - self.height / 2; text: l.used; font-size: 12.5px; color: on ? Theme.text2 : Theme.disabled; }
-        if !l.free: DropDown { x: parent.width - self.width - 160px; width: 128px; choices: Live.limit-choices; current: l.choice; enabled: on; chosen(n) => { Live.choose-limit(i, n); } }
+        if !l.free: SpanBoxes { x: parent.width - self.width - 158px; y: 15px; width: 134px; height: 30px; total: l.mins; enabled: on; entered(n) => { Live.set-limit-minutes(i, n); } }
         if !l.free: DropDown { x: parent.width - self.width - 38px; width: 114px; choices: ["Notify me", "Pause screen"]; current: l.pause ? 1 : 0; enabled: on; chosen(n) => { Live.set-limit-pause(i, n == 1); } }
         if l.free: TextButton { x: parent.width - self.width - 38px; y: 15px; text: "Restore limit"; enabled: on; clicked => { Live.restore-limit(i); } }
         IconButton { x: parent.width - self.width; glyph: "\u{E711}"; enabled: on; accessible-label: "Remove this limit"; clicked => { Live.remove-limit(i); } }
@@ -140,7 +149,7 @@ export component Reminders inherits Page {
         y: after;
         name: "Add a time limit";
         demo: DemoKind.limit;
-        detail: "Choose an app or website";
+        detail: "For an app, a website or private browsing";
         enabled: on;
         TextButton { x: parent.width - self.width; y: 15px; text: "Add limit"; enabled: on; clicked => { add-limit(); } }
     }
@@ -212,9 +221,9 @@ export component Sleep inherits Page {
         name: "Sleep time";
         detail: "From your bedtime to your wake time";
         enabled: on;
-        DropDown { x: parent.width - self.width - 134px; width: 104px; choices: Live.clock-choices; current: Live.bed; enabled: on; chosen(i) => { Live.choose-bed(i); } }
-        Label { x: parent.width - 130px; width: 22px; text: "to"; font-size: 13px; color: on ? Theme.text2 : Theme.disabled; horizontal-alignment: center; }
-        DropDown { x: parent.width - self.width; width: 104px; choices: Live.clock-choices; current: Live.wake; enabled: on; chosen(i) => { Live.choose-wake(i); } }
+        ClockBoxes { x: parent.width - 298px; y: 15px; width: 136px; height: 30px; minute: Live.bed; enabled: on; entered(n) => { Live.choose-bed(n); } }
+        Label { x: parent.width - 160px; width: 22px; text: "to"; font-size: 13px; color: on ? Theme.text2 : Theme.disabled; horizontal-alignment: center; }
+        ClockBoxes { x: parent.width - 136px; y: 15px; width: 136px; height: 30px; minute: Live.wake; enabled: on; entered(n) => { Live.choose-wake(n); } }
     }
     Row {
         y: 233px;
@@ -311,7 +320,7 @@ export component Sleep inherits Page {
 
 export component AddLimit inherits Rectangle {
     callback done();
-    property <int> choice: 3;
+    property <int> mins: 60;
     property <int> how;
     Overlay {
         done => { root.done(); }
@@ -320,12 +329,12 @@ export component AddLimit inherits Rectangle {
             height: min(root.height - 40px, 520px);
             Label { x: 24px; y: 20px; text: "Add a time limit"; font-size: 17px; strong: true; }
             Label { x: 24px; y: 47px; text: "CountLet notifies you, or covers it with a pause screen that you can lift."; font-size: 13px; color: Theme.text2; }
-            picker := Picker { x: 24px; y: 78px; width: parent.width - 48px; height: parent.height - 78px - 112px; about-sites: "A limit also covers everything below its address."; }
+            picker := Picker { x: 24px; y: 78px; width: parent.width - 48px; height: parent.height - 78px - 112px; about-sites: "A limit also covers everything below its address."; private-too: true; }
             Label { x: 24px; y: parent.height - 97px; height: 30px; text: "Limit for each day"; }
-            DropDown { x: parent.width - self.width - 146px; y: parent.height - 97px; width: 128px; choices: Live.limit-choices; current: choice; chosen(i) => { choice = i; } }
+            span := SpanBoxes { x: parent.width - self.width - 146px; y: parent.height - 97px; width: 134px; height: 30px; total: mins; entered(n) => { mins = n; } }
             DropDown { x: parent.width - self.width - 24px; y: parent.height - 97px; width: 114px; choices: ["Notify me", "Pause screen"]; current: how; chosen(i) => { how = i; } }
             TextButton { x: save.x - self.width - 8px; y: parent.height - 48px; text: "Cancel"; clicked => { done(); } }
-            save := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Add limit"; main: true; enabled: picker.picked >= 0; clicked => { Live.add-limit(picker.kind, picker.picked, choice, how == 1); done(); } }
+            save := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Add limit"; main: true; enabled: picker.picked >= 0; clicked => { Live.add-limit(picker.kind, picker.picked, span.now, how == 1); done(); } }
         }
     }
 }
@@ -336,7 +345,7 @@ export component CorrectNight inherits Rectangle {
     property <NightRow> night;
     property <int> from;
     property <int> to;
-    init => { night = Live.nights[which]; from = night.from-choice; to = night.to-choice; }
+    init => { night = Live.nights[which]; from = night.from-minute; to = night.to-minute; }
     Overlay {
         done => { root.done(); }
         Sheet {
@@ -345,12 +354,12 @@ export component CorrectNight inherits Rectangle {
             Label { x: 24px; y: 20px; text: "Correct " + night.title; font-size: 17px; strong: true; }
             Label { x: 24px; y: 47px; text: night.estimate; font-size: 13px; color: Theme.text2; }
             Label { x: 24px; y: 84px; height: 30px; text: "Asleep from"; }
-            DropDown { x: 118px; y: 84px; width: 116px; choices: Live.clock-choices; current: from; chosen(i) => { from = i; } }
-            Label { x: 234px; y: 84px; width: 40px; height: 30px; text: "to"; horizontal-alignment: center; color: Theme.text2; }
-            DropDown { x: 274px; y: 84px; width: 116px; choices: Live.clock-choices; current: to; chosen(i) => { to = i; } }
+            a := ClockBoxes { x: 106px; y: 84px; width: 136px; height: 30px; minute: from; entered(n) => { from = n; } }
+            Label { x: 242px; y: 84px; width: 18px; height: 30px; text: "to"; horizontal-alignment: center; color: Theme.text2; }
+            b := ClockBoxes { x: 260px; y: 84px; width: 136px; height: 30px; minute: to; entered(n) => { to = n; } }
             if night.corrected: TextButton { x: 24px; y: parent.height - 48px; text: "Use estimate"; clicked => { Live.use-estimate(which); done(); } }
             TextButton { x: save.x - self.width - 8px; y: parent.height - 48px; text: "Cancel"; clicked => { done(); } }
-            save := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Save"; main: true; enabled: from != to; clicked => { Live.correct-night(which, from, to); done(); } }
+            save := TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Save"; main: true; enabled: a.now != b.now; clicked => { Live.correct-night(which, a.now, b.now); done(); } }
         }
     }
 }

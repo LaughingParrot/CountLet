@@ -4,7 +4,7 @@ use crate::{parts::note, win::clock, NoteText};
 use countlet_core::{
     alerts::{Alert, Way},
     countdown::Countdown,
-    note::Brief,
+    note::{Brief, Button},
 };
 use std::{
     cell::Cell,
@@ -13,8 +13,8 @@ use std::{
 };
 use windows::Win32::Foundation::HWND;
 
-/// True for the main button, false for the other one, nothing if the user only closed it.
-pub(super) type Answered = Rc<dyn Fn(Option<bool>)>;
+/// Nothing if the user only closed it.
+pub(super) type Answered = Rc<dyn Fn(Option<Button>)>;
 
 /// What there is to say.
 #[derive(Debug, Clone)]
@@ -25,20 +25,25 @@ pub struct Telling {
     /// The same for TickLet and the pill.
     pub brief: Brief,
     /// The buttons. An empty one is left out. Without any there is nothing to answer.
-    pub first: &'static str,
-    pub main: &'static str,
+    pub first: String,
+    pub main: String,
+    pub third: String,
     /// The app or website it is about, if there can be several. A newer message about the same one replaces it.
     pub subject: String,
 }
 
 impl Telling {
-    pub fn new(alert: Alert, [title, text]: [String; 2], [first, main]: [&'static str; 2]) -> Self {
+    pub fn new(alert: Alert, [title, text]: [String; 2], [first, main]: [impl Into<String>; 2]) -> Self {
         let brief = Brief::new(alert, title.as_str(), "");
-        Telling { alert, title, text, brief, first, main, subject: String::new() }
+        Telling { alert, title, text, brief, first: first.into(), main: main.into(), third: String::new(), subject: String::new() }
     }
 
     pub fn with_brief(self, brief: Brief) -> Self {
         Telling { brief, ..self }
+    }
+
+    pub fn with_third(self, third: &str) -> Self {
+        Telling { third: third.into(), ..self }
     }
 
     pub fn about(self, subject: &str) -> Self {
@@ -125,7 +130,7 @@ impl Message {
 
     pub fn note(&self, still: bool) -> NoteText {
         let t = &self.telling;
-        note::text(&t.brief, [t.first, t.main], self.left(still).as_ref())
+        note::text(&t.brief, [&t.first, &t.main, &t.third], self.left(still).as_ref())
     }
 
     pub fn title(&self, left: Option<&note::Left>) -> String {
@@ -143,6 +148,6 @@ mod tests {
         assert_eq!((t.tag().as_str(), t.asks()), ("limit", false));
         let [a, b] = ["a.exe", "b.exe"].map(|n| t.clone().about(n).tag());
         assert!(a != b && a.starts_with("limit-") && !a.contains(".exe") && a.len() < 64);
-        assert!(Telling { main: "OK", ..t }.asks());
+        assert!(Telling { main: "OK".into(), ..t }.asks());
     }
 }

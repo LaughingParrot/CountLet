@@ -14,7 +14,7 @@ use crate::{
 use countlet_core::{
     log::Deed,
     alerts::Alert,
-    note::Brief,
+    note::{Brief, Button},
     engine::State,
     update::{page, Release, Version},
 };
@@ -225,7 +225,7 @@ impl Updates {
         let t = Telling::new(Alert::Update, texts.map(Into::into), ["No, thanks", "Yes"])
             .with_brief(Brief::new(Alert::Update, "Look for updates?", "Once a day, from GitHub"));
         self.announcer.ask(t, QUESTION, self.me.link(|u: &Updates, answer| match answer {
-            Some(yes) => u.set_look(yes),
+            Some(b) => u.set_look(b == Button::Main),
             None => u.saved.set(|s| s.updates.asked = true),
         }));
     }
@@ -319,7 +319,7 @@ impl Updates {
         let t = Telling::new(Alert::Update, texts, ["Later", does])
             .with_brief(Brief::new(Alert::Update, format!("CountLet {v}"), "Ready to install"));
         self.announcer.tell(t, None, self.me.link(move |u, answer| {
-            if answer == Some(true) {
+            if answer == Some(Button::Main) {
                 u.press();
             }
         }));
@@ -353,7 +353,7 @@ impl Updates {
         let t = Telling::new(Alert::Update, texts, ["Close", does])
             .with_brief(brief);
         self.announcer.tell(t, None, self.me.link(move |u, answer| {
-            if answer == Some(true) {
+            if answer == Some(Button::Main) {
                 u.open_page(v);
             }
         }));

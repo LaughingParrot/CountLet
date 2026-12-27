@@ -13,6 +13,7 @@ mod health;
 mod pause;
 mod places;
 mod privacy;
+mod ring;
 mod usage;
 
 pub(crate) use commands::second_shortcuts;
@@ -20,8 +21,9 @@ pub use chats::{ChatRow, ChatSettings};
 pub use commands::{Command, Recorded};
 pub use health::{HealthSettings, Limit, Quiet, SleepSettings};
 pub use pause::Pause;
-pub use places::{app_key, file_of, AwaySettings, Place, SnapSettings, WhenFloating, WhenFull};
+pub use places::{app_key, file_of, kept_for, AwaySettings, Choice, Place, SnapSettings, WhenFloating, WhenFull};
 pub use privacy::{at_start, PrivacySettings};
+pub use ring::{Colour, Design, Ring, Stages};
 pub use usage::{AiSettings, Keep, MAX_AWAY_MINS, MAX_KEEP, Unit, UsageSettings};
 
 /// 99:59:59
@@ -174,11 +176,14 @@ pub struct Settings {
     pub stopwatch_every_secs: u32,
     /// The timer begins again by itself when time is up.
     pub restarts: bool,
+    /// The mouse wheel changes the time while the mouse is on TickLet.
+    pub scrolls: bool,
     pub shape: Shape,
     /// Of the floating TickLet, in percent.
     pub size: u8,
     pub snapped_look: SnappedLook,
     pub ground: Ground,
+    pub ring: Ring,
     pub theme: Theme,
     pub alerts: Alerts,
     /// How long TickLet glows, and its sound lasts, when time is up.
@@ -222,10 +227,12 @@ impl Default for Settings {
             shows: Shows::default(),
             stopwatch_every_secs: 60,
             restarts: false,
+            scrolls: false,
             shape: Shape::Pill,
             size: 100,
             snapped_look: SnappedLook::default(),
             ground: Ground::default(),
+            ring: Ring::default(),
             theme: Theme::System,
             alerts: Alerts::default(),
             alert_secs: 2,
@@ -258,13 +265,13 @@ impl Settings {
     /// What the user has changed since then, for the detailed log.
     pub fn changes_since(&self, old: &Settings) -> Vec<Deed> {
         let (a, b) = (self, old);
-        let timer = |s: &Settings| (s.mode, s.shows, s.duration_secs, s.stopwatch_every_secs, s.restarts, s.alert_secs);
+        let timer = |s: &Settings| (s.mode, s.shows, s.duration_secs, s.stopwatch_every_secs, s.restarts, s.scrolls, s.alert_secs);
         [
             (a.ticklet && !b.ticklet, Deed::Shown),
             (!a.ticklet && b.ticklet, Deed::Hidden),
             ((a.position, a.fixed_edge) != (b.position, b.fixed_edge) || a.seat_in_settings != b.seat_in_settings, Deed::Moved),
             (timer(a) != timer(b), Deed::TimerSet),
-            ((a.shape, a.theme, a.size, a.snapped_look, a.ground) != (b.shape, b.theme, b.size, b.snapped_look, b.ground), Deed::LookSet),
+            ((a.shape, a.theme, a.size, a.snapped_look, a.ground, a.ring) != (b.shape, b.theme, b.size, b.snapped_look, b.ground, b.ring), Deed::LookSet),
             (a.alerts != b.alerts, Deed::AlertsSet),
             (a.shortcuts != b.shortcuts, Deed::ShortcutsSet),
             (a.clicks != b.clicks, Deed::ClicksSet),
@@ -303,6 +310,7 @@ impl Settings {
         s.position = s.position.map(|(x, y)| (x.clamp(-MAX_PLACE, MAX_PLACE), y.clamp(-MAX_PLACE, MAX_PLACE)));
         s.size = s.size.clamp(*Self::SIZES.start(), *Self::SIZES.end());
         s.alerts.repair(s.alert_secs);
+        s.ring.repair();
         s.repair_shortcuts();
         s.snap.repair();
         s.away.repair();

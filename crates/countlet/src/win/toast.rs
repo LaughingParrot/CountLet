@@ -27,7 +27,7 @@ const APP: &str = "RushilDharwal.CountLet";
 const ENTRY: PCWSTR = w!("Software\\Classes\\AppUserModelId\\RushilDharwal.CountLet");
 /// Windows tells this class which button was chosen. Also in installer/countlet.iss.
 const CLICKS: GUID = GUID::from_u128(0x6d2f1a54_93c7_4e0a_b1d8_5c7e2f90a3b6);
-pub const CLOSED: u8 = 3;
+pub const CLOSED: u8 = 4;
 /// From 1601 to 1970, in milliseconds.
 const EPOCH: i64 = 11_644_473_600_000;
 
@@ -37,7 +37,7 @@ thread_local! {
     static SHOWN: RefCell<HashMap<String, ToastNotification>> = RefCell::default();
 }
 
-/// The answer to a note: 0 for the first button, 1 for the main one, 2 for the note itself, 3 if it was closed.
+/// The answer to a note: the number of a `Button`, 2 for the note itself, or `CLOSED`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answer {
     pub tag: String,
@@ -50,7 +50,7 @@ pub struct Note<'a> {
     pub title: &'a str,
     pub text: &'a str,
     /// Empty ones are left out.
-    pub buttons: [&'a str; 2],
+    pub buttons: [&'a str; 3],
     /// It only goes to the notification centre.
     pub silent: bool,
     /// So long it stays there.
@@ -87,10 +87,10 @@ fn escaped(text: &str) -> String {
 
 fn xml(n: &Note) -> String {
     let tag = escaped(n.tag);
-    let button = |(i, name): (usize, &&str)| {
+    let button = |(name, i): (&&str, u8)| {
         (!name.is_empty()).then(|| format!("<action content=\"{}\" arguments=\"{tag}:{i}\"/>", escaped(name)))
     };
-    let buttons: String = n.buttons.iter().enumerate().filter_map(button).collect();
+    let buttons: String = n.buttons.iter().zip([0, 1, 3]).filter_map(button).collect();
     let text = |t: &str| if t.is_empty() { String::new() } else { format!("<text>{}</text>", escaped(t)) };
     format!(
         "<toast launch=\"{tag}:2\"><visual><binding template=\"ToastGeneric\">{}{}</binding></visual>\
@@ -149,7 +149,7 @@ pub fn clear() {
 
 fn read(text: &str) -> Option<Answer> {
     let (tag, chosen) = text.rsplit_once(':')?;
-    let chosen = chosen.parse().ok().filter(|n| *n <= 2)?;
+    let chosen = chosen.parse().ok().filter(|n| *n < CLOSED)?;
     Some(Answer { tag: tag.into(), chosen })
 }
 
@@ -209,17 +209,17 @@ mod tests {
 
     #[test]
     fn names_cannot_change_the_note() {
-        let n = Note { tag: "limit", title: "A & B", text: "\"<x>'\u{7}", buttons: ["", "OK"], silent: false, lasts: Duration::ZERO };
+        let n = Note { tag: "limit", title: "A & B", text: "\"<x>'\u{7}", buttons: ["", "OK", "No"], silent: false, lasts: Duration::ZERO };
         let x = xml(&n);
         assert!(x.contains("<text>A &amp; B</text><text>&quot;&lt;x&gt;&apos;</text>"), "{x}");
-        assert!(x.contains("<actions><action content=\"OK\" arguments=\"limit:1\"/></actions>"), "{x}");
+        assert!(x.contains("<actions><action content=\"OK\" arguments=\"limit:1\"/><action content=\"No\" arguments=\"limit:3\"/></actions>"), "{x}");
         XmlDocument::new().unwrap().LoadXml(&HSTRING::from(x)).unwrap();
     }
 
     #[test]
     fn only_known_answers() {
         assert_eq!(read("limit:1"), Some(Answer { tag: "limit".into(), chosen: 1 }));
-        assert_eq!([read(""), read("limit"), read("limit:3"), read("limit:x")], [None, None, None, None]);
+        assert_eq!([read(""), read("limit"), read("limit:4"), read("limit:x")], [None, None, None, None]);
     }
 
     /// The way that Windows itself takes to tell about a click, but without showing anything.

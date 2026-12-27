@@ -242,7 +242,7 @@ fn tracking_is_off_at_first() {
         let u = Settings::load(&file("usage", Some(json))).0.usage;
         assert_eq!(
             (u.on, u.paused_until, u.away_mins, u.keep, u.hidden_apps.count()),
-            (false, None, 5, Keep::For(1, Unit::Years), 0)
+            (false, None, 5, Keep::Age { years: 1, months: 0, days: 0 }, 0)
         );
     }
 }
@@ -287,10 +287,10 @@ fn what_a_browser_shows_is_saved_only_with_consent() {
 fn limits_for_usage() {
     let of = |json: &str| Settings::load(&file("usage-limits", Some(json))).0.usage;
     let u = of(r#"{"usage":{"away_mins":0,"keep":{"For":[0,"Days"]},"excepted":["Discord.EXE"," "]}}"#);
-    assert_eq!((u.away_mins, u.keep), (1, Keep::For(1, Unit::Days)));
+    assert_eq!((u.away_mins, u.keep), (1, Keep::Age { years: 0, months: 0, days: 1 }));
     assert!(u.is_excepted("discord.exe") && u.hidden_apps.count() == 1);
     let u = of(r#"{"usage":{"away_mins":200,"keep":{"For":[5000,"Years"]}}}"#);
-    assert_eq!((u.away_mins, u.keep), (60, Keep::For(999, Unit::Years)));
+    assert_eq!((u.away_mins, u.keep), (60, Keep::Age { years: 99, months: 0, days: 0 }));
     assert_eq!(of(r#"{"usage":{"keep":"Forever"}}"#).keep, Keep::Forever);
 }
 
@@ -321,6 +321,14 @@ fn keeping_time() {
     let texts = [(1, Years), (2, Years), (1, Days), (11, Months)].map(|(n, u)| Keep::For(n, u).text());
     assert_eq!(texts, ["1 year", "2 years", "1 day", "11 months"]);
     assert_eq!(Keep::Forever.text(), "forever");
+    assert_eq!(Keep::Age { years: 1, months: 2, days: 1 }.text(), "1 year, 2 months, 1 day");
+    // The number of one unit becomes the same time in boxes.
+    for (n, unit, want) in [(400, Days, (1, 1, 5)), (99, Days, (0, 0, 99)), (14, Months, (0, 14, 0)), (120, Months, (9, 10, 15)), (2, Years, (2, 0, 0))] {
+        let (years, months, days) = want;
+        let (old, new) = (Keep::For(n, unit), Keep::Age { years, months, days });
+        assert_eq!((old.repaired(), new.days(), new.repaired()), (new, old.days(), new));
+    }
+    assert_eq!(Keep::Age { years: 0, months: 0, days: 0 }.repaired().text(), "1 day");
     assert_eq!([Keep::For(2, Months).days(), Keep::Forever.days()], [Some(60), None]);
     assert!(Keep::For(11, Months).is_shorter_than(Keep::For(1, Years)));
     assert!(Keep::For(999, Years).is_shorter_than(Keep::Forever));
@@ -562,4 +570,23 @@ fn nothing_is_remembered_when_it_is_off() {
         s.set_level(&format!("{i}.exe"), Level::Ask);
     }
     assert!(s.levels.len() <= 200);
+}
+
+#[test]
+fn each_app_can_have_a_choice_of_its_own() {
+    let mut s = SnapSettings::default();
+    let key = app_key(r"C:\Office\WINWORD.EXE");
+    assert_eq!(s.choice(&key), Choice::Automatic);
+    // From the list of apps, which knows only the file name.
+    s.choose("WinWord.exe", Choice::Way(Level::Picture));
+    assert_eq!((s.choice(&key), s.level(&key)), (Choice::Way(Level::Picture), Some(Level::Picture)));
+    s.choose(&key, Choice::Way(Level::Ask));
+    assert_eq!((s.choice(&key), s.levels.len()), (Choice::Way(Level::Ask), 1), "the newest one counts");
+    s.remember(&key, 40);
+    s.choose(&key, Choice::Off);
+    assert_eq!((s.choice(&key), s.known().into_iter().collect::<Vec<_>>()), (Choice::Off, vec![key.as_str()]));
+    s.except(&key, false);
+    assert_eq!((s.choice(&key), s.spot(&key)), (Choice::Way(Level::Ask), Some(40)), "all of it is still there");
+    s.choose(&key, Choice::Automatic);
+    assert_eq!((s.choice(&key), s.level(&key)), (Choice::Automatic, None));
 }

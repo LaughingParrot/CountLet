@@ -109,7 +109,7 @@ fn missing(a: Alert, s: &Settings) -> Option<&'static str> {
 fn example(a: Alert, s: &Settings) -> Telling {
     const MINUTE: i64 = 60_000;
     let now = crate::win::clock::secs_of_day();
-    let of = |n: Notice| Telling::new(a, n.texts(now), n.buttons()).with_brief(n.brief(now));
+    let of = |n: Notice| Telling::new(a, n.texts(now), n.buttons(s.health.rest_later_mins)).with_third(n.third()).with_brief(n.brief(now));
     let plain = |title: &str, text: &str, buttons| Telling::new(a, [title.into(), text.into()], buttons);
     match a {
         Alert::TimeUp => plain("Time is up: 25 min timer", "", ["", "Start again"]).with_brief(Brief::new(a, "Time is up: 25 min", "")),
@@ -147,7 +147,7 @@ fn example(a: Alert, s: &Settings) -> Telling {
 fn countdown(a: Alert, s: &Settings) -> Option<(Telling, u16)> {
     let used = i64::from(s.health.break_mins) * 60_000;
     match a {
-        Alert::Break => Some((rest::countdown(&Notice::Break { used }), s.health.rest_notice_secs)),
+        Alert::Break => Some((rest::countdown(&Notice::Break { used }, s.health.rest_later_mins), s.health.rest_notice_secs)),
         Alert::Limit => Some((reminders::warning("An app", 3_600_000), s.health.limit_warn_secs)),
         _ => None,
     }

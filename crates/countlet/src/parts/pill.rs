@@ -16,6 +16,7 @@ use crate::{
     NoteText, PillWindow,
 };
 use countlet_core::{
+    note::Button,
     geometry::{self, Rect},
     spots::{Near, Place},
 };
@@ -83,9 +84,9 @@ fn size_of(p: &PillWindow, scale: f32) -> (i32, i32) {
 }
 
 impl Pill {
-    /// False if there is nowhere to show it. `answered` gets true for the main button, false for the other one, and
+    /// False if there is nowhere to show it. `answered` gets the button, and
     /// nothing for a click on a pill without any.
-    pub fn show(self: &Rc<Self>, note: NoteText, at: At, ground: slint::Color, answered: Rc<dyn Fn(Option<bool>)>) -> bool {
+    pub fn show(self: &Rc<Self>, note: NoteText, at: At, ground: slint::Color, answered: Rc<dyn Fn(Option<Button>)>) -> bool {
         let Ok(p) = window::quietly(PillWindow::new) else { return false };
         let asks = !(note.first.is_empty() && note.second.is_empty());
         p.set_note(note);
@@ -129,7 +130,7 @@ impl Pill {
         true
     }
 
-    fn connect(self: &Rc<Self>, p: &PillWindow, asks: bool, answered: Rc<dyn Fn(Option<bool>)>) {
+    fn connect(self: &Rc<Self>, p: &PillWindow, asks: bool, answered: Rc<dyn Fn(Option<Button>)>) {
         let me = Rc::downgrade(self);
         let link = |f: fn(&Rc<Pill>)| {
             let me = me.clone();
@@ -142,7 +143,7 @@ impl Pill {
         p.on_pressed(link(Pill::press));
         p.on_dragged(link(Pill::drag));
         let f = answered.clone();
-        p.on_answered(move |i| f(Some(i == 1)));
+        p.on_answered(move |i| f(Button::at(i)));
         let weak = me.clone();
         p.on_released(move || {
             let Some(me) = weak.upgrade() else { return };

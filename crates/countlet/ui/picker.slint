@@ -7,12 +7,14 @@ import { ScrollMark } from "overlay.slint";
 export component Picker inherits Rectangle {
     // There are only apps.
     in property <bool> only-apps;
+    // Private browsing can be picked as well.
+    in property <bool> private-too;
     // Shown under the list of websites if everything is in order.
     in property <string> about-sites;
-    // Apps, or websites.
+    // Apps, websites, or private browsing.
     out property <int> kind;
     out property <int> picked: -1;
-    property <[AppEntry]> entries: kind == 0 ? Live.apps : Live.sites;
+    property <[AppEntry]> entries: kind == 0 ? Live.apps : kind == 1 ? Live.sites : [];
     property <string> wrong;
     property <int> turn: Live.found-turn;
     changed turn => {
@@ -29,21 +31,21 @@ export component Picker inherits Rectangle {
     if !only-apps: Rectangle {
         x: 0px;
         y: 0px;
-        width: 172px;
+        width: private-too ? 306px : 172px;
         height: 32px;
         border-radius: 6px;
         background: Theme.box;
-        for name[i] in ["Apps", "Websites"]: Rectangle {
-            x: 3px + i * 74px;
+        for name[i] in private-too ? ["Apps", "Websites", "Private browsing"] : ["Apps", "Websites"]: Rectangle {
+            x: i < 2 ? 3px + i * 74px : 171px;
             y: 3px;
-            width: i == 0 ? 74px : 92px;
+            width: i == 0 ? 74px : i == 1 ? 92px : 132px;
             height: 26px;
             border-radius: 4px;
             background: kind == i ? Theme.picked : transparent;
             accessible-role: tab;
             accessible-label: name;
             Label { text: name; font-size: 13px; strong: kind == i; color: kind == i ? Theme.text : Theme.text2; }
-            TouchArea { clicked => { kind = i; picked = -1; wrong = ""; list.content-y = 0px; } }
+            TouchArea { clicked => { kind = i; picked = i == 2 && Live.save-private ? 0 : -1; wrong = ""; list.content-y = 0px; } }
         }
     }
     if only-apps: Label { x: 0px; y: 0px; height: 32px; text: "Apps you have used"; font-size: 13px; color: Theme.text2; }
@@ -71,7 +73,7 @@ export component Picker inherits Rectangle {
             width: parent.width - 60px;
             horizontal-alignment: center;
             wrap: word-wrap;
-            text: kind == 0 ? "Looking for apps…" : Live.save-sites ? "No websites have been recorded yet" : "Websites need website tracking. You can turn it on under Usage tracking.";
+            text: kind == 2 ? (Live.save-private ? "All private windows of your browsers together. CountLet only knows that one is open, never what is in it." : "Private windows are not recorded. You can turn that on under Usage tracking.") : kind == 0 ? "Looking for apps…" : Live.save-sites ? "No websites have been recorded yet" : "Websites need website tracking. You can turn it on under Usage tracking.";
             font-size: 13px;
             color: Theme.text2;
         }
@@ -99,6 +101,6 @@ export component Picker inherits Rectangle {
         wrap: word-wrap;
         font-size: 12.5px;
         color: wrong != "" ? Theme.danger : Theme.text2;
-        text: wrong != "" ? wrong : kind == 0 ? "" : !Live.save-sites ? "Websites need website tracking. You can turn it on under Usage tracking." : Live.browsers == "" ? "No browser is connected. This works as soon as the CountLet extension is." : about-sites;
+        text: wrong != "" ? wrong : kind != 1 ? "" : !Live.save-sites ? "Websites need website tracking. You can turn it on under Usage tracking." : Live.browsers == "" ? "No browser is connected. This works as soon as the CountLet extension is." : about-sites;
     }
 }

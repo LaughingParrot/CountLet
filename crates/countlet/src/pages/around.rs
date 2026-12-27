@@ -6,14 +6,18 @@ use crate::{
     parts::message::Speaker,
     signal::Me,
     tracking::Tracking,
-    widget::{around::AroundPanel, hand::Hand, snap::Snap, stage::Stage},
+    widget::{around::AroundPanel, hand::Hand, snap::{Snap, Verdict}, stage::Stage},
     win::{
         bars, clock,
         program::{self, Program, Seen},
         window,
     },
+    LevelNote,
 };
-use countlet_core::around::{around, press, Deed, Here};
+use countlet_core::{
+    around::{around, press, Deed, Here},
+    finding::{may_ask_for_positions, Level},
+};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 use windows::Win32::Foundation::HWND;
 
@@ -57,6 +61,8 @@ impl AroundPage {
         page.panel.wanted.connect(page.me.link(|p, ()| p.open()));
         page.panel.pressed.connect(page.me.link(AroundPage::press));
         page.panel.fits.connect(page.me.link(AroundPage::fits));
+        page.snap.settled.connect(page.me.link(|p, v: Verdict| p.stage.say_level(p.note(&v))));
+        page.snap.wants_picture.connect(page.me.link(|p, ()| p.ask_for_picture()));
         page
     }
 
@@ -76,7 +82,7 @@ impl AroundPage {
         let exe = p.exe.to_lowercase();
         #[cfg(test)]
         let exe = crate::win::pretend::here().map_or(exe, |_| crate::win::pretend::EDITOR.into());
-        let known = self.tracking.known.apps.borrow().iter().find(|r| r.app.exe.eq_ignore_ascii_case(&exe)).map(|r| r.app.name.clone());
+        let known = self.tracking.known.name_of(&exe);
         Here {
             title: known.unwrap_or_else(|| p.name()),
             site: self.tracking.site_in(window::whole_app(h).0 as isize),
@@ -124,12 +130,29 @@ impl AroundPage {
 
     fn fits(&self, yes: bool) {
         self.panel.close();
-        if yes {
-            return self.snap.fits();
+        if yes { self.snap.fits() } else { self.snap.does_not_fit() }
+    }
+
+    /// What is different in this app now.
+    fn note(&self, v: &Verdict) -> LevelNote {
+        let (text, hint) = match (v.fits, v.to) {
+            (true, _) => ("this way and place are saved", "You can change it in Settings, Position"),
+            (_, Level::Hand) => ("TickLet floats here now", "Drag it to a place that fits, and it stays there"),
+            (_, Level::Picture) => ("a small picture shows where it's free", "Not right yet? Right-click TickLet and say no again"),
+            (_, Level::Ask | Level::Positions) => ("now uses the positions of its buttons", "Not right yet? Right-click TickLet and say no again"),
+        };
+        LevelNote {
+            app: self.tracking.title_of(&v.app).into(),
+            from: v.from as i32,
+            to: v.to as i32,
+            no_positions: !may_ask_for_positions(&v.class),
+            fits: v.fits,
+            text: text.into(),
+            hint: hint.into(),
         }
-        if !self.snap.does_not_fit() {
-            return;
-        }
+    }
+
+    fn ask_for_picture(&self) {
         let texts = [
             "Look at a small picture here?",
             "CountLet found no other place. It would look at the few places where TickLet could sit, and erase the picture at once.",

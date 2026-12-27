@@ -3,10 +3,10 @@
 use super::{
     boxes, typed_secs,
     rules::{both, rules_text, RulesPage},
-    strings, Page, Place,
+    Page, Place,
 };
 use crate::{
-    lists::{at, put_all},
+    lists::put_all,
     parts::{message::Speaker, saved::Saved, views::Views},
     signal::Me,
     tracking::Tracking,
@@ -18,7 +18,6 @@ use countlet_core::{
     browser::{called, PRIVATE_KEY},
     report::length,
     settings::{HealthSettings, Limit},
-    status::short_length,
 };
 use slint::{SharedString, VecModel};
 use std::{
@@ -26,8 +25,8 @@ use std::{
     rc::Rc,
 };
 
-/// Minutes that can be chosen.
-const LIMITS: [u16; 11] = [15, 30, 45, 60, 90, 120, 180, 240, 300, 360, 480];
+/// The part of the list for private browsing. It has one entry.
+const PRIVATE: i32 = 2;
 
 pub struct CarePage {
     me: Me<CarePage>,
@@ -50,13 +49,9 @@ pub struct CarePage {
     blocked: Cell<bool>,
 }
 
-fn minutes_text(mins: u16) -> String {
-    short_length(u32::from(mins) * 60)
-}
-
-/// The closest entry, because the file can hold any number.
-fn closest(all: &[u16], mins: u16) -> i32 {
-    all.iter().enumerate().min_by_key(|(_, m)| m.abs_diff(mins)).map_or(-1, |(i, _)| i as i32)
+fn minutes(typed: i32) -> u16 {
+    let range = Limit::MINS;
+    typed.clamp((*range.start()).into(), (*range.end()).into()) as u16
 }
 
 fn limit_row(l: &Limit, spent: i64, now: i64) -> LimitRow {
@@ -67,18 +62,7 @@ fn limit_row(l: &Limit, spent: i64, now: i64) -> LimitRow {
         _ => format!("{} used today", length(spent)),
     };
     let part = (spent as f64 / (f64::from(l.mins) * 60_000.0)).clamp(0.0, 1.0) as f32;
-    LimitRow { name: l.title.as_str().into(), used: used.into(), part, choice: closest(&LIMITS, l.mins), pause: l.pause, free }
-}
-
-fn is_for_private(l: &Limit) -> bool {
-    l.site && l.name == PRIVATE_KEY
-}
-
-/// What the lists on this page offer.
-pub fn set_choices(l: &Live<'_>) {
-    let all = LIMITS.map(|m| format!("{} a day", minutes_text(m)));
-    l.set_limit_choices(strings(all.clone()));
-    l.set_private_limits(strings(["None".to_owned()].into_iter().chain(all)));
+    LimitRow { name: l.title.as_str().into(), used: used.into(), part, mins: l.mins.into(), pause: l.pause, free }
 }
 
 impl CarePage {
@@ -158,45 +142,30 @@ impl CarePage {
         });
     }
 
-    fn add_limit(&self, kind: i32, i: i32, choice: i32, pause: bool) {
-        let found = self.tracking.known.at(kind, i);
-        let (Some((site, name, title)), Some(mins)) = (found, at(&LIMITS, choice)) else { return };
+    fn add_limit(&self, kind: i32, i: i32, mins: i32, pause: bool) {
+        let found = match kind {
+            PRIVATE => Some((true, PRIVATE_KEY.to_owned(), called(PRIVATE_KEY))),
+            _ => self.tracking.known.at(kind, i),
+        };
+        let Some((site, name, title)) = found else { return };
         if self.saved.settings().borrow().health.limits.len() >= HealthSettings::MOST_LIMITS {
             return self.speaker.say("You have reached the maximum number of limits");
         }
-        self.tracking.change_care(|h| h.set_limit(Limit { site, name, title, mins, pause, free_until: None }));
-        self.look();
-    }
-
-    /// `i` is a place in the list that begins with "None".
-    fn limit_private(&self, i: i32) {
-        let mins = at(&LIMITS, i - 1);
-        self.tracking.change_care(|h| match (h.limits.iter().position(is_for_private), mins) {
-            (Some(row), Some(mins)) => h.limits[row].mins = mins,
-            (Some(row), None) => {
-                h.limits.remove(row);
-            }
-            (None, Some(mins)) => {
-                let (name, title) = (PRIVATE_KEY.to_owned(), called(PRIVATE_KEY));
-                h.set_limit(Limit { site: true, name, title, mins, ..Default::default() });
-            }
-            (None, None) => {}
-        });
+        self.tracking.change_care(|h| h.set_limit(Limit { site, name, title, mins: minutes(mins), pause, free_until: None }));
         self.look();
     }
 
     fn connect_limits(&self, l: &Live<'_>) {
         l.set_limits(self.rows.clone().into());
-        let f = self.me.link(|p, (row, choice): (i32, i32)| {
-            let (Ok(row), Some(mins)) = (usize::try_from(row), at(&LIMITS, choice)) else { return };
+        let f = self.me.link(|p, (row, mins): (i32, i32)| {
+            let Ok(row) = usize::try_from(row) else { return };
             p.tracking.change_care(|h| {
                 if let Some(l) = h.limits.get_mut(row) {
-                    l.mins = mins;
+                    l.mins = minutes(mins);
                 }
             });
         });
-        l.on_choose_private_limit(self.me.link(CarePage::limit_private));
-        l.on_choose_limit(move |row, choice| f((row, choice)));
+        l.on_set_limit_minutes(move |row, mins| f((row, mins)));
         let f = self.me.link(|p, (row, pause): (i32, bool)| {
             p.tracking.change_care(|h| {
                 if let Some(l) = usize::try_from(row).ok().and_then(|i| h.limits.get_mut(i)) {
@@ -222,14 +191,18 @@ impl CarePage {
                 }
             });
         }));
-        let f = self.me.link(|p, (kind, i, choice, pause): (i32, i32, i32, bool)| p.add_limit(kind, i, choice, pause));
-        l.on_add_limit(move |kind, i, choice, pause| f((kind, i, choice, pause)));
+        let f = self.me.link(|p, (kind, i, mins, pause): (i32, i32, i32, bool)| p.add_limit(kind, i, mins, pause));
+        l.on_add_limit(move |kind, i, mins, pause| f((kind, i, mins, pause)));
     }
 
     fn connect_rest(&self, l: &Live<'_>) {
         l.on_set_rest(self.me.link(|p, n: i32| {
             let range = HealthSettings::REST;
             p.tracking.change_care(|h| h.rest_mins = n.clamp((*range.start()).into(), (*range.end()).into()) as u8);
+        }));
+        l.on_set_rest_later(self.me.link(|p, n: i32| {
+            let range = HealthSettings::LATER;
+            p.tracking.change_care(|h| h.rest_later_mins = n.clamp((*range.start()).into(), (*range.end()).into()) as u8);
         }));
         l.on_set_rest_covers(self.me.link(|p, on| p.tracking.change_care(|h| h.rest_covers = on)));
         l.on_set_rest_alone(self.me.link(|p, on| p.tracking.change_care(|h| h.rest_alone = on)));
@@ -256,7 +229,6 @@ fn countdown_secs((m, s): (i32, i32)) -> u16 {
 
 impl Page for CarePage {
     fn connect(&self, l: &Live<'_>) {
-        set_choices(l);
         self.connect_limits(l);
         self.connect_rest(l);
         let f = self.me.link(|p, (which, apps, sites): (i32, SharedString, SharedString)| p.save_rules(which, &apps, &sites));
@@ -305,9 +277,7 @@ impl Page for CarePage {
             (0, _) => rules_text(&h.own_off_sites),
             (apps, sites) => format!("{} rules", apps + sites),
         };
-        let private = h.limits.iter().find(|l| is_for_private(l)).map_or(0, |l| closest(&LIMITS, l.mins) + 1);
         views.each(|l| {
-            l.set_private_limit(private);
             l.set_care_on(h.on);
             l.set_care_state(state.into());
             l.set_break_on(h.break_on);
@@ -321,6 +291,7 @@ impl Page for CarePage {
             l.set_regular_site_rules(h.own_off_sites.text().into());
             l.set_regular_text(except.as_str().into());
             l.set_rest_minutes(h.rest_mins.into());
+            l.set_rest_later(h.rest_later_mins.into());
             l.set_rest_covers(h.rest_covers);
             l.set_rest_alone(h.rest_alone);
             l.set_notice_minutes(notice_min);
@@ -352,7 +323,7 @@ mod tests {
     fn a_limit_in_the_list() {
         let l = Limit { site: false, name: "a.exe".into(), title: "A".into(), mins: 120, ..Default::default() };
         let r = limit_row(&l, 72 * 60_000, 0);
-        assert_eq!((r.used.as_str(), r.choice), ("1 h 12 min used today", 5));
+        assert_eq!((r.used.as_str(), r.mins), ("1 h 12 min used today", 120));
         assert!((r.part - 0.6).abs() < 0.001);
         assert_eq!((limit_row(&l, 0, 0).used.as_str(), limit_row(&l, 9 * HOUR, 0).part), ("Not used today", 1.0));
         let free = limit_row(&Limit { free_until: Some(HOUR), ..l }, 9 * HOUR, 0);

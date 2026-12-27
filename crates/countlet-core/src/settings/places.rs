@@ -15,6 +15,22 @@ pub enum Place {
     Taskbar,
 }
 
+/// What the user has chosen for one app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    /// As for all apps.
+    Automatic,
+    Way(Level),
+    /// TickLet does not snap there.
+    Off,
+}
+
+impl Choice {
+    /// In the order of the list in the settings.
+    pub const ALL: [Choice; 6] =
+        [Choice::Automatic, Choice::Way(Level::Ask), Choice::Way(Level::Positions), Choice::Way(Level::Picture), Choice::Way(Level::Hand), Choice::Off];
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SnapSettings {
@@ -44,6 +60,12 @@ pub fn app_key(path: &str) -> String {
     let (folder, file) = path.rsplit_once('\\').unwrap_or(("", &path));
     let sum = folder.bytes().filter(|b| !b.is_ascii_digit() && *b != b'.').fold(0x811C_9DC5_u32, |sum, b| (sum ^ u32::from(b)).wrapping_mul(0x0100_0193));
     if folder.is_empty() { file.to_owned() } else { format!("{file}#{sum:08x}") }
+}
+
+/// What is kept for a program by its key, or for every one with its file name.
+pub fn kept_for<T: Copy>(all: &BTreeMap<String, T>, app: &str) -> Option<T> {
+    let app = app.to_lowercase();
+    all.get(&app).or_else(|| all.get(file_of(&app))).copied()
 }
 
 /// The file name in a key.
@@ -81,8 +103,7 @@ impl SnapSettings {
 
     /// Earlier versions knew programs only by their file name.
     pub fn spot(&self, app: &str) -> Option<i32> {
-        let app = app.to_lowercase();
-        self.spots.get(&app).or_else(|| self.spots.get(file_of(&app))).copied()
+        kept_for(&self.spots, app)
     }
 
     pub fn forget_spot(&mut self, app: &str) {
@@ -99,27 +120,52 @@ impl SnapSettings {
     }
 
     pub fn level(&self, app: &str) -> Option<Level> {
-        self.levels.get(&app.to_lowercase()).copied()
+        kept_for(&self.levels, app)
     }
 
     pub fn set_level(&mut self, app: &str, level: Level) {
         if !app.is_empty() {
+            self.forget_level(app);
             remember(&mut self.levels, app, level);
+        }
+    }
+
+    fn forget_level(&mut self, app: &str) {
+        let app = app.to_lowercase();
+        self.levels.remove(file_of(&app));
+        self.levels.remove(&app);
+    }
+
+    pub fn choice(&self, app: &str) -> Choice {
+        if self.is_excepted(app) {
+            return Choice::Off;
+        }
+        self.level(app).map_or(Choice::Automatic, Choice::Way)
+    }
+
+    /// Off keeps the rest, so that it is there again afterwards.
+    pub fn choose(&mut self, app: &str, choice: Choice) {
+        self.except(app, choice == Choice::Off);
+        match choice {
+            Choice::Automatic => self.forget_level(app),
+            Choice::Way(l) => self.set_level(app, l),
+            Choice::Off => {}
         }
     }
 
     /// As if this program had never been seen.
     pub fn start_again(&mut self, app: &str) {
         self.forget_spot(app);
-        self.levels.remove(&app.to_lowercase());
+        self.forget_level(app);
         self.except(app, false);
     }
 
     /// Every program about which something is remembered.
     pub fn known(&self) -> BTreeSet<&str> {
-        let named = self.spots.keys().chain(self.levels.keys()).map(String::as_str);
-        let mut all: BTreeSet<&str> = named.filter(|k| *k != SnapSettings::TASKBAR).collect();
-        let alone: Vec<&str> = self.kept_out.iter().map(String::as_str).filter(|e| !all.iter().any(|k| file_of(k) == *e)).collect();
+        let named = self.spots.keys().chain(self.levels.keys()).chain(&self.kept_out).map(String::as_str);
+        let (mut all, files): (BTreeSet<&str>, BTreeSet<&str>) = named.filter(|k| *k != SnapSettings::TASKBAR).partition(|k| k.contains('#'));
+        // One that is known only by its file name is the same app.
+        let alone: Vec<&str> = files.into_iter().filter(|f| !all.iter().any(|k| file_of(k) == *f)).collect();
         all.extend(alone);
         all
     }

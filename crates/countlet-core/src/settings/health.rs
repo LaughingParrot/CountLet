@@ -23,6 +23,8 @@ pub struct Limit {
 }
 
 impl Limit {
+    pub const MINS: std::ops::RangeInclusive<u16> = 1..=24 * 60;
+
     /// Never for longer than a day, even if the clock was wrong when the user chose it.
     pub fn is_free(&self, wall: i64) -> bool {
         const LONGEST_DAY: i64 = 25 * 3_600_000;
@@ -118,6 +120,8 @@ pub struct HealthSettings {
     pub sleep: SleepSettings,
     /// How long a break lasts.
     pub rest_mins: u8,
+    /// Minutes until a break comes back that the user has put off.
+    pub rest_later_mins: u8,
     /// A break covers all screens and pauses what plays.
     pub rest_covers: bool,
     /// A break begins by itself, after a countdown.
@@ -156,6 +160,7 @@ impl Default for HealthSettings {
             not_games: BTreeSet::new(),
             sleep: SleepSettings::default(),
             rest_mins: 5,
+            rest_later_mins: 10,
             rest_covers: true,
             rest_alone: false,
             rest_notice_secs: 10,
@@ -177,6 +182,7 @@ impl HealthSettings {
     pub const BREAK: std::ops::RangeInclusive<u16> = 1..=12 * 60;
     pub const MOST_LIMITS: usize = 50;
     pub const REST: std::ops::RangeInclusive<u8> = 1..=60;
+    pub const LATER: std::ops::RangeInclusive<u8> = 1..=120;
     pub const NOTICE: std::ops::RangeInclusive<u16> = 5..=5 * 60;
 
     /// Whether the usage thread has anything to watch for.
@@ -224,11 +230,12 @@ impl HealthSettings {
         self.break_mins = self.break_mins.clamp(*Self::BREAK.start(), *Self::BREAK.end());
         self.regular_secs = self.regular_secs.clamp(*Self::REGULAR.start(), *Self::REGULAR.end());
         self.rest_mins = self.rest_mins.clamp(*Self::REST.start(), *Self::REST.end());
+        self.rest_later_mins = self.rest_later_mins.clamp(*Self::LATER.start(), *Self::LATER.end());
         self.rest_notice_secs = self.rest_notice_secs.clamp(*Self::NOTICE.start(), *Self::NOTICE.end());
         self.limit_warn_secs = self.limit_warn_secs.clamp(*Self::NOTICE.start(), *Self::NOTICE.end());
         for mut l in std::mem::take(&mut self.limits) {
             l.name = l.name.trim().to_lowercase();
-            l.mins = l.mins.clamp(1, 24 * 60);
+            l.mins = l.mins.clamp(*Limit::MINS.start(), *Limit::MINS.end());
             if !l.name.is_empty() {
                 self.set_limit(l);
             }

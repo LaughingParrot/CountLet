@@ -19,6 +19,32 @@
 - Click actions offer **Quick panel** and **Settings**. What was called Settings opened the quick panel, and still does under its right name
 - TickLet in the title bar of the settings window has the **Minimal** look too if that is chosen
 
+**The ring**
+- Ten designs for the ring, among them a comet, rising water, an orbit, the last minute and a rainbow. Each tile moves and says how much of the processor it needs
+- **Colours of the stages**: the ring can change its colour as the time runs out, with ready sets or your own colours and limits
+- The light of a running ring stays at the ring, and the disc behind it stays calm
+
+**Snapping, app by app**
+- A table shows every app with the way in which TickLet finds its place there. Change it for one app, for some or for all together, on the Position page
+- When you say that TickLet doesn't fit, it shows which step it takes next, and tries further by itself if that would give the same place
+
+**Breaks and time**
+- A break offers **Start**, **In 10 minutes** and **Skip**. You choose the minutes, and Skip starts the whole count again
+- When you change how often breaks come, the count starts again. No break appears because of the change
+- Every list of durations also takes a number that you type, in seconds, minutes, hours, days, months or years where that makes sense
+- If you turn it on, the mouse wheel over TickLet changes the time, also while it runs
+
+**Settings and usage**
+- The usage report shows the icons of apps, which CountLet reads from the programs on your computer. Websites have their first letter, and nothing is downloaded. A switch turns the icons off
+- The small **i** explains each way with a moving picture and an example
+- Private windows are one of the choices of **Add a time limit**
+- The settings window can be much narrower
+
+**Fixed**
+- **Hide in screenshots** also works while TickLet sits in the taskbar, and TickLet no longer comes to the front over the picture of a screenshot tool
+- The quick panel closes wherever you click next, also if you were in the taskbar in between
+- TickLet grows and shrinks without cracks, missing edges or empty moments
+
 ## 1.3.0
 
 **Welcome, tour and examples**

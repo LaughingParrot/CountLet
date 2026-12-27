@@ -1,13 +1,22 @@
 //! The small message beside the widget. It leaves by itself.
 
 use super::popup;
-use crate::{win::{screens, window}, MessageWindow};
+use crate::{win::{screens, shell, window}, LevelNote, MessageWindow};
 use countlet_core::geometry::{self, Rect};
 use slint::{Timer, TimerMode};
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 const STAYS: Duration = Duration::from_millis(2000);
+/// There is more to read in one about an app.
+const STAYS_LONG: Duration = Duration::from_millis(6000);
 const FADES: Duration = Duration::from_millis(300);
+
+/// What a message says.
+pub enum Said<'a> {
+    Text(&'a str),
+    /// How TickLet finds its place in an app now.
+    Level(LevelNote),
+}
 
 /// Whoever can say something to the user in a few words.
 pub trait Speaker {
@@ -22,12 +31,22 @@ pub struct Message {
 
 impl Message {
     /// `beside` is what it belongs to, in physical pixels.
-    pub fn show(self: &Rc<Self>, text: &str, dark: bool, beside: Rect, scale: f32) {
+    pub fn show(self: &Rc<Self>, said: Said<'_>, dark: bool, beside: Rect, scale: f32) {
         let Ok(m) = window::quietly(MessageWindow::new) else { return };
-        m.set_text(text.into());
+        let stays = match said {
+            Said::Text(t) => {
+                m.set_text(t.into());
+                STAYS
+            }
+            Said::Level(note) => {
+                m.set_note(note);
+                STAYS_LONG
+            }
+        };
+        m.set_still(!shell::animations());
         m.set_dark(dark);
         let px = |v: f32| (v * scale).round() as i32;
-        let size = (px(m.get_full_width()), px(32.0));
+        let size = (px(m.get_full_width()), px(m.get_full_height()));
         let area = geometry::nearest(beside, &screens::work_areas()).unwrap_or(beside);
         let spot = geometry::message_spot(beside, size, area, (4.0 * scale) as i32);
         m.set_above(spot.y < beside.y);
@@ -42,7 +61,7 @@ impl Message {
         if let Some(old) = self.window.replace(Some(m)) {
             popup::close(old);
         }
-        self.after(STAYS, Self::fade);
+        self.after(stays, Self::fade);
     }
 
     fn fade(self: &Rc<Self>) {

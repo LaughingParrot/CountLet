@@ -1,0 +1,176 @@
+import { Glyph, Theme } from "theme.slint";
+import { Icon, Label } from "controls.slint";
+
+// A text of the made-up window. For CountLet only a gray bar is left of it, unless it gets the text.
+component Words inherits Rectangle {
+    in property <string> text;
+    in property <float> seen;
+    // This stays readable for CountLet.
+    in property <bool> kept;
+    in property <length> size: 11px;
+    height: 16px;
+    clip: true;
+    Rectangle { x: 0px; y: 5px; height: 6px; width: min(parent.width, words.preferred-width); border-radius: 3px; background: Theme.off; opacity: kept ? 0 : seen * 0.55; }
+    words := Text { x: 0px; width: parent.width; text: root.text; font-size: size; color: kept && seen > 0.5 ? Theme.accent-text : Theme.text; opacity: kept ? 1 : 1 - seen; vertical-alignment: center; overflow: elide; }
+}
+
+component Choice inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    callback clicked();
+    width: label.preferred-width + 24px;
+    height: 26px;
+    border-radius: 13px;
+    background: current ? Theme.green : touch.has-hover ? Theme.picked : transparent;
+    animate background { duration: 150ms; }
+    accessible-role: button;
+    accessible-label: text;
+    accessible-checked: current;
+    accessible-action-default => { clicked(); }
+    label := Label { text: root.text; font-size: 12.5px; strong: true; color: current ? white : Theme.text2; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// The same made-up window twice: as the user sees it, and what of it CountLet gets. It changes by itself until the user
+// chooses one of them.
+export component Peek inherits Rectangle {
+    // As the topics in `privacy.rs`.
+    in property <int> kind;
+    property <bool> inside;
+    property <bool> chosen;
+    property <float> seen: inside ? 1 : 0;
+    animate seen { duration: 350ms; easing: ease-in-out; }
+    property <bool> asks: kind <= 1;
+    property <bool> private: kind == 7;
+    // What CountLet knows in the end.
+    property <string> known: kind == 0 || kind == 1 ? "Here is free space" : kind == 2 ? "A window, this wide" : kind == 3 ? "This strip, for a moment"
+        : kind == 4 ? "Here is free space" : kind == 5 ? "Browser, 12 min" : kind == 6 ? "video.example, 12 min" : kind == 7 ? "Private window, 12 min"
+        : kind == 8 ? "Browser, 12 min" : "A call is on";
+    height: 196px;
+    Timer { interval: 2.6s; running: !chosen; triggered => { inside = !inside; } }
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: row.preferred-width + 4px;
+        height: 30px;
+        border-radius: 15px;
+        background: Theme.box;
+        row := HorizontalLayout {
+            padding: 2px;
+            Choice { text: "What you see"; current: !inside; clicked => { chosen = true; inside = false; } }
+            Choice { text: "What CountLet gets"; current: inside; clicked => { chosen = true; inside = true; } }
+        }
+    }
+
+    Rectangle {
+        y: 38px;
+        height: 158px;
+        border-radius: 8px;
+        clip: true;
+        background: Theme.dark ? #1b2a35 : #d5e2ea;
+
+        window := Rectangle {
+            x: 14px;
+            y: 12px;
+            width: parent.width - 28px;
+            height: 104px;
+            border-radius: 6px;
+            clip: true;
+            background: private ? #2a2440 : Theme.base;
+            property <color> bar: private ? #3b3357 : Theme.dark ? #363a45 : #e3e7ed;
+            Rectangle {
+                y: 0px;
+                height: 26px;
+                background: bar;
+                // Two tabs and the buttons of the window.
+                for name[i] in ["Holiday plans", "My bank"]: Rectangle {
+                    x: 6px + i * 98px;
+                    y: 4px;
+                    width: 94px;
+                    height: 22px;
+                    border-top-left-radius: 5px;
+                    border-top-right-radius: 5px;
+                    background: i == 0 ? window.background : transparent;
+                    border-width: kind == 0 ? seen * 1px : 0px;
+                    border-color: Theme.amber;
+                    Words { x: 9px; width: 80px; text: name; seen: kind == 3 ? 0 : root.seen; }
+                }
+                for sign[i] in ["\u{E921}", "\u{E922}", "\u{E8BB}"]: Rectangle {
+                    x: parent.width - 78px + i * 26px;
+                    width: 26px;
+                    border-width: asks ? seen * 1px : 0px;
+                    border-color: Theme.off;
+                    Icon { text: sign; font-size: 8px; color: private ? #ffffffb0 : Theme.text2; }
+                }
+                // The points that it asks about: something, a button or nothing.
+                for i in asks ? 24 : 0: Rectangle {
+                    x: 10px + i * (parent.width - 20px) / 24;
+                    width: 5px;
+                    height: 5px;
+                    border-radius: 2.5px;
+                    // One after the other.
+                    opacity: clamp(seen * 3 - i / 12, 0, 1);
+                    background: self.x < 200px ? Theme.amber : self.x > parent.width - 82px ? Theme.off : Theme.green;
+                }
+                if kind == 3: Rectangle { border-width: seen * 1.5px; border-color: Theme.amber; }
+            }
+            Rectangle {
+                x: 8px;
+                y: 31px;
+                width: parent.width - 16px;
+                height: 18px;
+                border-radius: 9px;
+                background: private ? #ffffff14 : Theme.box;
+                Words { x: 10px; y: 1px; width: 76px; text: "video.example"; seen: root.seen; kept: kind == 6; }
+                Words { x: 82px; y: 1px; width: 140px; text: "/trip-to-the-sea?id=42"; seen: root.seen; }
+            }
+            Rectangle { x: 10px; y: 57px; width: 64px; height: 38px; border-radius: 4px; background: @linear-gradient(160deg, #57b4e8 0%, #57b4e8 55%, #e8c87a 56%, #e8c87a 100%); opacity: 1 - seen * 0.85; }
+            for line[i] in ["Dear Alex, the tickets are booked.", "We meet at the station at nine."]: Words { x: 84px; y: 58px + i * 18px; width: 220px; text: line; seen: root.seen; }
+            if kind == 9: Rectangle {
+                x: parent.width - 54px;
+                y: 56px;
+                width: 38px;
+                height: 38px;
+                border-radius: 19px;
+                border-width: 1px + seen * 1px;
+                border-color: Theme.green;
+                Icon { text: "\u{E720}"; font-size: 15px; color: Theme.accent-text; }
+            }
+            if kind == 2: Rectangle { border-radius: 6px; border-width: seen * 2px; border-color: Theme.green; }
+        }
+        // The taskbar.
+        Rectangle {
+            y: parent.height - 26px;
+            height: 26px;
+            background: Theme.dark ? #11161c : #f2f5f8;
+            for i in 5: Rectangle {
+                x: parent.width / 2 - 65px + i * 26px;
+                width: 20px;
+                height: 18px;
+                border-radius: 4px;
+                border-width: kind == 4 ? seen * 1px : 0px;
+                border-color: Theme.amber;
+                Rectangle { width: 11px; height: 11px; border-radius: 3px; background: Theme.app-ink(i); opacity: 1 - seen * 0.8; }
+            }
+        }
+        // What is left in the end.
+        Rectangle {
+            x: kind == 4 ? parent.width - self.width - 14px : (parent.width - self.width) / 2;
+            y: parent.height - 34px - 10px * seen;
+            width: chip.preferred-width;
+            height: 28px;
+            border-radius: 14px;
+            background: Theme.green;
+            opacity: seen;
+            visible: seen > 0;
+            chip := HorizontalLayout {
+                padding-left: 11px;
+                padding-right: 13px;
+                spacing: 7px;
+                Icon { width: 13px; text: kind == 8 ? Glyph.ai : kind == 9 ? Glyph.call : kind >= 5 ? Glyph.tracking : Glyph.position; font-size: 12px; color: white; vertical-alignment: center; }
+                Text { text: known; font-size: 12.5px; font-weight: 600; color: white; vertical-alignment: center; }
+            }
+        }
+    }
+}

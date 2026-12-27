@@ -203,6 +203,7 @@ impl Page for TimerPage {
         }));
         l.on_set_alert(self.me.link(|p, n: i32| p.timing.set_alert(n.clamp(1, MAX_ALERT_SECS.into()) as u8)));
         l.on_choose_time_up(self.me.link(|p, i: i32| p.timing.set_restarts(i == 1)));
+        l.on_set_scrolls(self.me.link(|p, on| p.timing.set_scrolls(on)));
         l.on_face_hovered(self.me.link(|p, on| p.hand.hover_face(on)));
     }
 
@@ -213,9 +214,9 @@ impl Page for TimerPage {
         let reminder = Target::of(&self.saved.settings().borrow(), clock::utc());
         let every = reminder.map_or_else(String::new, |t| format!("Every {}", length_text(t.each)));
         let (hr, min, sec) = self.typed.get().unwrap_or(boxes(self.length()));
-        let (alert, restarts) = {
+        let (alert, restarts, scrolls) = {
             let s = self.saved.settings().borrow();
-            (s.alert_secs, s.restarts)
+            (s.alert_secs, s.restarts, s.scrolls)
         };
         views.each(|l| {
             l.set_stopwatch(stopwatch);
@@ -227,6 +228,7 @@ impl Page for TimerPage {
             l.set_minutes(min);
             l.set_seconds(sec);
             l.set_alert_secs(alert.into());
+            l.set_scrolls(scrolls);
             l.set_time_up(restarts.into());
         });
     }

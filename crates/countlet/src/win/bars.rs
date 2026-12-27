@@ -1,7 +1,7 @@
 //! Which windows there are, and which of them have a bar that TickLet can sit in.
 
 use super::{
-    program::{class, owner},
+    program::{behind, class, owner, Seen},
     screens::{scale_at, screen_at},
     theme,
     window::{above_contents, bounds, frame},
@@ -131,22 +131,46 @@ pub fn window_at(point: (i32, i32)) -> Option<HWND> {
     .filter(|h| is_suitable(*h))
 }
 
+/// They lay a picture of the screen over everything while the user chooses a part of it.
+const FREEZERS: [&str; 13] = [
+    "SnippingTool.exe", "ScreenClippingHost.exe", "ScreenSketch.exe", "ShareX.exe", "Lightshot.exe", "Greenshot.exe",
+    "flameshot.exe", "Snipaste.exe", "PicPick.exe", "Snagit32.exe", "SnagitCapture.exe",
+    "PowerToys.PowerOCR.exe", "PowerToys.ScreenRuler.exe",
+];
+
+fn is_freezer(exe: &str) -> bool {
+    FREEZERS.iter().any(|f| f.eq_ignore_ascii_case(exe))
+}
+
+/// Windows itself or a screenshot tool covers the screen for a moment. That is no app that somebody watches or plays.
+fn is_passing(window: HWND) -> bool {
+    match behind(window) {
+        Seen::App(p) => is_freezer(&p.exe),
+        Seen::Shell => true,
+        Seen::Nothing => false,
+    }
+}
+
 /// The full-screen app on this screen, such as a video, a game or a presentation.
 /// A maximised window is not one, even when the taskbar hides by itself.
 pub fn fills(screen: Rect) -> Option<HWND> {
     pretend!(|d| d.fills(screen));
     let middle = (screen.x + screen.w / 2, screen.y + screen.h / 2);
+    let whole = |f: Rect| f.x <= screen.x && f.y <= screen.y && f.x + f.w >= screen.x + screen.w && f.y + f.h >= screen.y + screen.h;
     let top = each_window(|h| {
         let seen = unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() };
         // Overlays of other tools lie above everything, too.
         let overlay = style(h, GWL_EXSTYLE) & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW).0 != 0;
         let ours = owner(h) == Some(std::process::id());
-        seen && !overlay && !ours && !is_cloaked(h) && frame(h).is_some_and(|f| f.contains(middle, 0))
+        let here = || frame(h).filter(|f| f.contains(middle, 0));
+        seen && !overlay && !ours && !is_cloaked(h) && here().is_some_and(|f| is_desktop(h) || !whole(f) || !is_passing(h))
     })?;
-    let f = frame(top)?;
-    let whole = f.x <= screen.x && f.y <= screen.y && f.x + f.w >= screen.x + screen.w && f.y + f.h >= screen.y + screen.h;
     let titled = style(top, GWL_STYLE) & WS_CAPTION.0 == WS_CAPTION.0 && unsafe { IsZoomed(top) }.as_bool();
-    (whole && !titled && !class_is(top, &["Progman", "WorkerW"])).then_some(top)
+    (frame(top).is_some_and(whole) && !titled && !is_desktop(top)).then_some(top)
+}
+
+fn is_desktop(window: HWND) -> bool {
+    class_is(window, &["Progman", "WorkerW"])
 }
 
 /// Distance from the top of the window to the first row that is on the screen. A maximised window reaches past it.
@@ -169,7 +193,7 @@ pub fn open_frames() -> Vec<Rect> {
     let mut all = Vec::new();
     each_window(|h| {
         let tool = style(h, GWL_EXSTYLE) & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT).0 != 0;
-        if !tool && !class_is(h, &["Progman", "WorkerW"]) && is_open_app(h) {
+        if !tool && !is_desktop(h) && is_open_app(h) {
             all.extend(frame(h));
         }
         false
@@ -203,6 +227,11 @@ pub fn is_behind(own: HWND, other: HWND) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn screenshot_tools_are_no_films() {
+        assert!(is_freezer("snippingtool.exe") && !is_freezer("vlc.exe"));
+    }
 
     #[test]
     fn windows_without_a_title_bar_are_left_alone() {

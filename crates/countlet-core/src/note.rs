@@ -2,6 +2,27 @@
 
 use crate::alerts::Alert;
 
+/// What the user chose in a message. The numbers are those that its windows and Windows itself use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Button {
+    /// The quiet one, which in a countdown says no.
+    First,
+    Main,
+    Third,
+}
+
+impl Button {
+    /// Nothing if it was only closed.
+    pub fn at(n: i32) -> Option<Button> {
+        match n {
+            0 => Some(Button::First),
+            1 => Some(Button::Main),
+            3 => Some(Button::Third),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Sign {
     Timer,

@@ -10,11 +10,12 @@ export component CardWindow inherits Window {
     in property <string> first;
     // The main button.
     in property <string> second;
+    in property <string> third;
     // What is left of a countdown, see `NoteText`. Its button comes last then.
     in property <float> left: -1;
     // A pause of an app, not a break.
     in property <bool> warns;
-    // 0 and 1 for the buttons, 2 if it was only closed.
+    // 0, 1 and 3 for the buttons, 2 if it was only closed.
     callback answered(int);
     title: "CountLet note";
     no-frame: true;
@@ -22,7 +23,7 @@ export component CardWindow inherits Window {
     background: Theme.popup;
     default-font-family: Theme.font;
     width: 350px;
-    property <bool> asks: first != "" || second != "";
+    property <bool> asks: first != "" || second != "" || third != "";
     property <length> text-end: detail == "" ? 66px : 71px + about.preferred-height;
     out property <bool> touched: area.has-hover;
     out property <length> full-height: text-end + (asks ? 62px : 18px);
@@ -43,6 +44,7 @@ export component CardWindow inherits Window {
             spacing: 8px;
             alignment: end;
             if first != "" && left < 0: TextButton { text: first; clicked => { answered(0); } }
+            if third != "": TextButton { text: third; clicked => { answered(3); } }
             if second != "": TextButton { text: second; main: left < 0; clicked => { answered(1); } }
             if left >= 0: DrainButton { height: 30px; round: 5px; text: first; left: root.left; warns: root.warns; clicked => { answered(0); } }
         }

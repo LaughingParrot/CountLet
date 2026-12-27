@@ -1,0 +1,187 @@
+import { Ground, Theme } from "theme.slint";
+import { Arc, Circle } from "strokes.slint";
+import { RingDesign } from "ring-look.slint";
+
+// Around the middle of the ring, which is 44 wide.
+component Dot inherits Circle {
+    in property <float> k;
+    in property <float> r;
+    in property <angle> at;
+    x: (22 + r * cos(at)) * k * 1px - self.width / 2;
+    y: (22 + r * sin(at)) * k * 1px - self.height / 2;
+}
+
+component Tick inherits Path {
+    in property <float> k;
+    in property <angle> at;
+    x: 0px;
+    y: 0px;
+    viewbox-width: 44;
+    viewbox-height: 44;
+    // Slint shrinks a path by its line width.
+    width: 44px * k + self.stroke-width;
+    height: 44px * k + self.stroke-width;
+    stroke-width: 2.1px * k;
+    stroke-line-cap: round;
+    MoveTo { x: 22 + 16.4 * cos(at); y: 22 + 16.4 * sin(at); }
+    LineTo { x: 22 + 20.4 * cos(at); y: 22 + 20.4 * sin(at); }
+}
+
+// The light of the filled part of a ring. It lies only outside, so the disc stays as it is.
+export component RingLight inherits Rectangle {
+    in property <float> k;
+    in property <float> r: 20;
+    in property <float> wide: 4;
+    in property <angle> from;
+    in property <angle> sweep-by;
+    in property <color> ink;
+    in property <float> glow;
+    for i in glow > 0 && sweep-by > 0.4deg ? [3, 2, 1] : []: Arc {
+        property <float> out: 1.5 * i * (0.4 + 0.6 * glow);
+        scale: k;
+        r: root.r + out / 2;
+        from: root.from;
+        sweep-by: root.sweep-by;
+        stroke: ink.with-alpha((0.4 - i * 0.08) * glow);
+        stroke-width: (root.wide + out) * 1px * k;
+    }
+}
+
+// Every ring but the usual one. All of them empty or fill in the same direction as that.
+export component RingArt inherits Rectangle {
+    in property <RingDesign> design;
+    in property <float> k;
+    // How much of the ring is filled.
+    in property <float> f;
+    in property <bool> stopwatch;
+    in property <color> ink;
+    in property <color> track;
+    // How bright it shines just now.
+    in property <float> glow;
+    // From 0 to 1 again and again while time runs.
+    in property <float> phase;
+    // The part of the minute that is left.
+    in property <float> second;
+
+    property <angle> all: min(f, 0.9999) * 360deg;
+    property <angle> from: stopwatch ? -90deg : 270deg - all;
+    // The end that moves.
+    property <angle> end: stopwatch ? -90deg + all : 270deg - all;
+    property <color> bright: ink.brighter(35%);
+    property <bool> some: f > 0.001;
+    property <float> r: design == RingDesign.orbit ? 19 : design == RingDesign.seconds ? 20.5 : 20;
+    property <float> wide: design == RingDesign.orbit ? 2.2 : design == RingDesign.seconds ? 3 : 4;
+
+    // Under it all, so that the ring keeps its clean edge. The others have no ring that empties, and only grow brighter.
+    if some && (design == RingDesign.comet || design == RingDesign.orbit || design == RingDesign.seconds || design == RingDesign.aurora || design == RingDesign.ripple): RingLight { k: root.k; r: root.r; wide: root.wide; from: root.from; sweep-by: all; ink: root.ink; glow: root.glow; }
+
+    if design == RingDesign.comet || design == RingDesign.aurora || design == RingDesign.ripple: Circle { across: 40px * k; stroke-width: 4px * k; stroke: track; }
+    if design == RingDesign.ripple && some: Arc { scale: k; r: 20; from: root.from; sweep-by: all; stroke: ink.brighter(glow * 35%); stroke-width: 4px * k; }
+
+    // Bright at the end that moves, and darker the farther behind it.
+    if design == RingDesign.comet && some: Arc {
+        property <color> tail: ink.mix(track, 0.25);
+        scale: k;
+        r: 20;
+        from: root.from;
+        sweep-by: all;
+        stroke: stopwatch ? @conic-gradient(tail 0deg, ink all * 0.7, bright all, bright 360deg) : @conic-gradient(bright 0deg, bright 360deg - all, ink 360deg - all * 0.7, tail 360deg);
+        stroke-width: 4px * k;
+        stroke-line-cap: butt;
+    }
+    if design == RingDesign.comet && some: Dot { k: root.k; r: 20; at: end; across: (9px + 3px * glow) * k; fill: bright.with-alpha(0.35); }
+    if design == RingDesign.comet && some: Dot { k: root.k; r: 20; at: end; across: 5px * k; fill: white; }
+
+    // One for each twenty-fourth part, and the next to go blinks.
+    for i in design == RingDesign.ticks ? 24 : 0: Tick {
+        property <float> place: (stopwatch ? i : 23 - i) / 24;
+        k: root.k;
+        at: (i + 0.5) * 15deg - 90deg;
+        stroke: place + 0.0001 >= f ? track : place + 1 / 24 >= f && f < 0.9999 ? ink.mix(white, 1 - 0.75 * glow) : ink;
+    }
+
+    // It sinks, or rises for a stopwatch, with small waves.
+    if design == RingDesign.water: Circle { across: 41px * k; stroke-width: 2px * k; stroke: ink; }
+    if design == RingDesign.water && some: Path {
+        property <float> level: clamp(22 + (1 - 2 * f) * 18.6, 3.6, 40.3);
+        property <float> half: sqrt(18.7 * 18.7 - (level - 22) * (level - 22));
+        // Near the top and the bottom there is no room for them.
+        property <float> wave: sin(phase * 720deg) * min(2.6, half / 6);
+        x: 0px;
+        y: 0px;
+        width: 44px * k;
+        height: 44px * k;
+        viewbox-width: 44;
+        viewbox-height: 44;
+        fill: ink.mix(track, 0.82);
+        MoveTo { x: 22 - half; y: level; }
+        CubicTo { control-1-x: 22 - half / 3; control-1-y: level - 1.7 * wave; control-2-x: 22 + half / 3; control-2-y: level + 1.7 * wave; x: 22 + half; y: level; }
+        ArcTo { x: 22 - half; y: level; radius-x: 18.7; radius-y: 18.7; sweep: true; large-arc: f > 0.5; }
+        Close { }
+    }
+
+    // A planet on its way, and a moon that shows that time runs.
+    if design == RingDesign.orbit: Circle { across: 38px * k; stroke-width: 1.3px * k; stroke: track; }
+    if design == RingDesign.orbit && some: Arc { scale: k; r: 19; from: root.from; sweep-by: all; stroke: ink; stroke-width: 2.2px * k; }
+    if design == RingDesign.orbit: Dot { k: root.k; r: 19; at: end; across: 7.4px * k; fill: bright; }
+    if design == RingDesign.orbit: Dot { k: root.k; r: 12.4; at: phase * 360deg - 90deg; across: 3px * k; fill: Theme.blue-on(Ground.dark); }
+
+    if design == RingDesign.seconds: Circle { across: 41px * k; stroke-width: 3px * k; stroke: track; }
+    if design == RingDesign.seconds && some: Arc { scale: k; r: 20.5; from: root.from; sweep-by: all; stroke: ink.brighter(glow * 35%); stroke-width: 3px * k; }
+    if design == RingDesign.seconds: Circle { across: 30px * k; stroke-width: 1.8px * k; stroke: track; opacity: 0.7; }
+    if design == RingDesign.seconds && second > 0.001: Arc { scale: k; r: 15; from: stopwatch ? -90deg : 270deg - self.sweep-by; sweep-by: min(second, 0.9999) * 360deg; stroke: Theme.blue-on(Ground.dark); stroke-width: 1.8px * k; }
+
+    // Its colours wander.
+    pure function wander(at: angle) -> color {
+        return #22d3ee.mix(ink, 0.5 + 0.5 * sin(2 * at - phase * 360deg)).mix(#8b7bf5, 0.7 - 0.3 * sin(at + phase * 360deg + 100deg));
+    }
+    if design == RingDesign.aurora && some: Arc {
+        scale: k;
+        r: 20;
+        from: root.from;
+        sweep-by: all;
+        stroke: @conic-gradient(wander(0deg) 0deg, wander(30deg) 30deg, wander(60deg) 60deg, wander(90deg) 90deg, wander(120deg) 120deg, wander(150deg) 150deg, wander(180deg) 180deg, wander(210deg) 210deg, wander(240deg) 240deg, wander(270deg) 270deg, wander(300deg) 300deg, wander(330deg) 330deg, wander(360deg) 360deg);
+        stroke-width: 4px * k;
+    }
+
+    if design == RingDesign.slice: Circle { across: 41.4px * k; stroke-width: 1.6px * k; stroke: ink; }
+    if design == RingDesign.slice && f > 0.999: Circle { across: 36px * k; fill: ink.brighter(glow * 20%); }
+    if design == RingDesign.slice && some && f <= 0.999: Path {
+        x: 0px;
+        y: 0px;
+        width: 44px * k;
+        height: 44px * k;
+        viewbox-width: 44;
+        viewbox-height: 44;
+        fill: ink.brighter(glow * 20%);
+        MoveTo { x: 22; y: 22; }
+        LineTo { x: 22 + 18 * cos(root.from); y: 22 + 18 * sin(root.from); }
+        ArcTo { x: 22 + 18 * cos(root.from + all); y: 22 + 18 * sin(root.from + all); radius-x: 18; radius-y: 18; sweep: true; large-arc: f > 0.5; }
+        Close { }
+    }
+
+    // Two waves that leave the ring one after the other.
+    for shift in design == RingDesign.ripple && phase > 0 ? [0, 0.5] : []: Circle {
+        property <float> p: mod(phase * 2 + shift, 1);
+        across: (44px + p * 14px) * k;
+        stroke-width: 1.5px * k;
+        stroke: bright.with-alpha(0.6 * (1 - p) * (1 - p));
+    }
+
+    // All colours along the whole ring, which turn slowly. What has gone is gray as usual.
+    if design == RingDesign.rainbow: Circle { across: 40px * k; stroke-width: 4px * k; stroke: track; }
+    pure function hue(at: float) -> color { return hsv(mod(at - phase * 360, 360), 0.72, 0.96); }
+    for i in design == RingDesign.rainbow && some ? (glow > 0 ? [2, 1, 0] : [0]) : []: Arc {
+        property <float> out: 2.2 * i * (0.4 + 0.6 * glow);
+        scale: k;
+        r: 20 + out / 2;
+        from: root.from;
+        sweep-by: all;
+        opacity: i == 0 ? 1 : (0.45 - i * 0.12) * glow;
+        stroke: @conic-gradient(hue(0) 0deg, hue(30) 30deg, hue(60) 60deg, hue(90) 90deg, hue(120) 120deg, hue(150) 150deg, hue(180) 180deg, hue(210) 210deg, hue(240) 240deg, hue(270) 270deg, hue(300) 300deg, hue(330) 330deg, hue(360) 360deg);
+        stroke-width: (4 + out) * 1px * k;
+    }
+
+    // The sign in the middle needs a calm ground.
+    if design == RingDesign.water || design == RingDesign.slice: Circle { across: 19px * k; fill: Ground.body; }
+}

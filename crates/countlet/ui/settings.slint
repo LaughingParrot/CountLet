@@ -8,10 +8,12 @@ import { CallList } from "calls.slint";
 import { DemoSheet } from "demo.slint";
 import { Explained } from "explain.slint";
 import { OwnColours } from "colours.slint";
+import { RingSheet } from "ring-sheet.slint";
 import { Tour } from "tour.slint";
 import { AddQuiet, Alerts, EditAlert } from "alerts.slint";
 import { Shortcuts } from "shortcut.slint";
-import { Clicks, Position, SnapList, TickLet } from "ticklet.slint";
+import { SnapApps } from "snap-apps.slint";
+import { Clicks, Position, TickLet } from "ticklet.slint";
 import { UsageReport } from "report.slint";
 import { AiAccess } from "ai.slint";
 import { ChatList } from "chats.slint";
@@ -24,29 +26,49 @@ import { AddTarget, Focus } from "focus.slint";
 import { ScrollMark } from "overlay.slint";
 import { Components, Document, Help, Log, Report } from "help.slint";
 
+// The menu on the left. In a narrow window it has only its symbols, and the mouse shows the name of one.
+global Menu {
+    in-out property <bool> narrow;
+    out property <length> width: narrow ? 52px : 232px;
+    in-out property <string> hint;
+    in-out property <length> hint-y;
+}
+
 component NavItem inherits Rectangle {
     in property <string> glyph;
     in property <string> text;
     in property <bool> current;
     in property <color> ink: current ? Theme.text : Theme.text2;
     callback clicked();
-    x: 10px;
-    width: 212px;
+    x: Menu.narrow ? 6px : 10px;
+    width: Menu.width - 2 * self.x;
     height: 32px;
     border-radius: 6px;
     background: current ? Theme.picked : touch.has-hover ? Theme.picked.with-alpha(0.05) : transparent;
     accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
     Icon { x: 12px; width: 16px; text: glyph; font-size: 15px; color: ink; }
-    Label { x: 40px; text: root.text; font-size: 14.5px; strong: current; color: ink; }
-    touch := TouchArea { clicked => { root.clicked(); } }
+    if !Menu.narrow: Label { x: 40px; text: root.text; font-size: 14.5px; strong: current; color: ink; }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+        changed has-hover => {
+            if (self.has-hover) {
+                Menu.hint = root.text;
+                Menu.hint-y = self.absolute-position.y + self.height / 2;
+            } else if (Menu.hint == root.text) {
+                Menu.hint = "";
+            }
+        }
+    }
 }
 
-component Group inherits Label {
-    x: 20px;
+component Group inherits Rectangle {
+    in property <string> text;
+    x: 0px;
     height: 16px;
-    font-size: 11px;
-    strong: true;
-    color: Theme.text3;
+    if !Menu.narrow: Label { x: 20px; text: root.text; font-size: 11px; strong: true; color: Theme.text3; }
+    if Menu.narrow && root.text != "APP": Rectangle { x: 14px; y: 5px; width: 24px; height: 1px; background: Theme.line; }
 }
 
 component WindowButton inherits Rectangle {
@@ -73,7 +95,7 @@ export component SettingsWindow inherits Window {
     in property <length> opened-width: 860px;
     in property <length> opened-height: 690px;
     // A low screen has less room than that.
-    min-width: min(opened-width, 860px);
+    min-width: min(opened-width, 620px);
     min-height: min(opened-height, 480px);
     preferred-width: opened-width;
     preferred-height: opened-height;
@@ -102,7 +124,8 @@ export component SettingsWindow inherits Window {
     in-out property <bool> placing;
     property <bool> addressing;
     property <bool> viewing;
-    init => { Theme.window-height = root.height; }
+    init => { Theme.window-height = root.height; Menu.narrow = root.width < 820px; }
+    changed width => { Menu.narrow = root.width < 820px; }
     changed height => { Theme.window-height = root.height; }
     changed about => { if (about) { back.focus(); } }
     changed page => {
@@ -128,10 +151,10 @@ export component SettingsWindow inherits Window {
 
     Rectangle {
         x: 0px;
-        width: 232px;
+        width: Menu.width;
         background: Theme.side;
         Image { x: 17px; y: 19px; width: 18px; height: 18px; source: @image-url("../assets/tray-32.png"); image-rendering: smooth; }
-        Label { x: 43px; y: 28px - self.height / 2; text: "CountLet"; font-size: 15px; strong: true; }
+        if !Menu.narrow: Label { x: 43px; y: 28px - self.height / 2; text: "CountLet"; font-size: 15px; strong: true; }
         menu := Flickable {
             // On a low window the entries move together, and scroll if that is not enough.
             property <length> step: root.height < 680px ? 32px : 33.5px;
@@ -159,11 +182,11 @@ export component SettingsWindow inherits Window {
             Group { y: 3px + 4 * menu.gap + 12 * menu.step; text: "SUPPORT"; }
             NavItem { y: 5 * menu.gap + 12 * menu.step - 6px; glyph: Glyph.help; text: "Help and feedback"; current: page == PageName.help; clicked => { page = PageName.help; } }
         }
-        Rectangle { x: 16px; y: parent.height - 64px; width: 200px; height: 1px; background: Theme.line; }
+        Rectangle { x: 16px; y: parent.height - 64px; width: Menu.width - 32px; height: 1px; background: Theme.line; }
         NavItem { y: parent.height - 50px; glyph: Glyph.quit; text: "Quit CountLet"; ink: Theme.danger; clicked => { Live.quit(); } }
     }
 
-    StatusBanner { x: 232px; y: 0px; width: parent.width - 232px; height: 100px; }
+    StatusBanner { x: Menu.width; y: 0px; width: parent.width - self.x; height: 100px; }
     WindowButton { x: root.width - 132px; y: 0px; glyph: "\u{E921}"; accessible-label: "Minimise"; clicked => { root.minimise(); } }
     WindowButton { x: root.width - 88px; y: 0px; glyph: maximised ? "\u{E923}" : "\u{E922}"; accessible-label: maximised ? "Restore" : "Maximise"; clicked => { root.maximise(); } }
     WindowButton { x: root.width - 44px; y: 0px; glyph: "\u{E8BB}"; closing: true; accessible-label: "Close"; clicked => { root.dismiss(); } }
@@ -172,15 +195,15 @@ export component SettingsWindow inherits Window {
     out property <length> page-needs: view.page-height;
     out property <length> page-scrolls: view.content-height;
     view := Flickable {
-        x: 232px;
+        x: Menu.width;
         y: 100px;
-        width: parent.width - 232px;
+        width: parent.width - self.x;
         height: parent.height - 100px;
         interactive: self.content-height > self.height;
         content-width: self.width;
         property <length> page-height: 588px;
         // Rows wider than that are hard to follow with the eyes.
-        property <length> page-width: min(self.width - 64px, 900px);
+        property <length> page-width: min(self.width - (Menu.narrow ? 36px : 64px), 900px);
         property <length> page-x: (self.width - page-width) / 2;
         content-height: page == PageName.shortcuts || page == PageName.clicks ? 588px : max(588px, page-height);
         if page == PageName.general: General {
@@ -272,8 +295,20 @@ export component SettingsWindow inherits Window {
     }
     ScrollMark { x: root.width - 9px; y: view.y + 4px; height: view.height - 8px; content: view.content-height; at: view.content-y; }
 
+    if Menu.narrow && Menu.hint != "": Rectangle {
+        x: Menu.width + 4px;
+        y: clamp(Menu.hint-y - self.height / 2, 4px, root.height - self.height - 4px);
+        width: hint-label.preferred-width + 20px;
+        height: 28px;
+        border-radius: 6px;
+        background: Theme.popup;
+        border-width: 1px;
+        border-color: Theme.field-edge;
+        hint-label := Label { text: Menu.hint; font-size: 13px; }
+    }
+
     if Live.undo-text != "": Rectangle {
-        x: 232px + (parent.width - 232px - self.width) / 2;
+        x: Menu.width + (parent.width - Menu.width - self.width) / 2;
         y: parent.height - 58px;
         width: undo-label.preferred-width + 96px;
         height: 42px;
@@ -295,7 +330,7 @@ export component SettingsWindow inherits Window {
     if Live.alert >= 0: EditAlert { }
     if calling: CallList { done => { calling = false; } }
     if chatting: ChatList { done => { chatting = false; } }
-    if snapping: SnapList { done => { snapping = false; } }
+    if snapping: SnapApps { done => { snapping = false; } }
     if quieting: AddQuiet { done => { quieting = false; } }
     if targeting: AddTarget { done => { targeting = false; } }
     if limiting: AddLimit { done => { limiting = false; } }
@@ -314,6 +349,7 @@ export component SettingsWindow inherits Window {
     if viewing: SavedData { done => { viewing = false; } }
     if Live.explaining: Explained { }
     if Live.mixing: OwnColours { }
+    if Live.ring-open: RingSheet { }
     if Live.demo != DemoKind.none: DemoSheet { }
     if Live.tour != TourKind.none: Tour { }
     if connecting: ConnectBrowser { done => { connecting = false; } }

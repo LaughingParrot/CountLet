@@ -3,19 +3,18 @@
 use crate::{
     parts::body::Body,
     pages::{
-        care,
         failures::CRASH_CARD,
         clicks::keys,
         help::{readable, LICENCES, PRIVACY},
         rings::show_example,
         rules::{both, draw},
-        sleep::{self, draw_nights},
+        sleep::draw_nights,
     },
     usage::{
         figures::{Figures, Reach},
         store::{KnownApp, Rows},
     },
-    AppEntry, CardWindow, AroundWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, InboxWindow, Told, DataRow, IconKind, LimitRow, Live, PageName, PageWord, PanelWindow, NoteText, PillWindow, PrivateRow, QuestionWindow, RestWindow,
+    AppEntry, CardWindow, AroundWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, InboxWindow, Told, DataRow, IconKind, LevelNote, LimitRow, Live, MessageWindow, PageName, PageWord, PanelWindow, NoteText, PillWindow, PrivateRow, QuestionWindow, RestWindow,
     SettingsWindow, ShortcutRow, TailForm, TailWindow, WidgetState, WidgetWindow,
 };
 use countlet_core::{
@@ -145,7 +144,7 @@ fn pictures() {
         s.set_page(PageName::Tracking);
         c.take(&name("before-rules"));
         paper.dispatch_event(WindowEvent::PointerScrolled { position: LogicalPosition::new(500.0, 400.0), delta_x: 0.0, delta_y: -200.0 });
-        c.click(780.0, 524.0);
+        c.click(780.0, 461.0);
         c.take(&name("rules"));
         c.click(297.0, 141.0);
         c.take(&name("rules-sites"));
@@ -307,8 +306,7 @@ fn pictures_of_usage_tracking() {
     l.set_page_names_text("1 page waits for you to choose where it counts".into());
     l.set_excepted_text("2 rules".into());
     l.set_away_mins(5);
-    l.set_keep_count(1);
-    l.set_keep_unit(2);
+    l.set_keep_years(1);
     l.on_pause_end(|_, _| "Until 7:45 PM".into());
     let strings = |all: &[&str]| ModelRc::new(VecModel::from(all.iter().map(|s| (*s).into()).collect::<Vec<slint::SharedString>>()));
     l.set_page_places(strings(&["Miscellaneous", "New tab", "Settings", "History", "Downloads", "Bookmarks", "Extensions", "New category…"]));
@@ -381,8 +379,6 @@ fn pictures_of_health() {
     let s = SettingsWindow::new().unwrap();
     let l = s.global::<Live>();
     show_running(&l);
-    care::set_choices(&l);
-    sleep::set_choices(&l);
     l.set_care_state("On. Uses your usage data on this computer".into());
     l.set_break_on(true);
     l.set_break_minutes(50);
@@ -393,11 +389,11 @@ fn pictures_of_health() {
     l.set_rest_covers(true);
     l.set_notice_seconds(20);
     l.set_gray(true);
-    let limit = |name: &str, used: &str, part, choice, pause, free| LimitRow { name: name.into(), used: used.into(), part, choice, pause, free };
-    let limits = [limit("Google Chrome", "36 min used today", 0.6, 3, true, false), limit("video.example", "Unlimited until midnight", 1.0, 2, true, true)];
+    let limit = |name: &str, used: &str, part, mins, pause, free| LimitRow { name: name.into(), used: used.into(), part, mins, pause, free };
+    let limits = [limit("Google Chrome", "36 min used today", 0.6, 60, true, false), limit("video.example", "Unlimited until midnight", 1.0, 45, true, true)];
     l.set_limits(ModelRc::new(VecModel::from(limits.to_vec())));
     l.set_sleep_text("7 h 30 min between bedtime and wake time".into());
-    l.set_bed(94);
+    l.set_bed(1410);
     l.set_wake(28);
     l.set_sleep_notify(true);
     draw_nights(&l, &Rc::new(VecModel::default()), &example_nights());
@@ -463,11 +459,11 @@ fn ground(dark: bool) -> slint::Color {
 fn notes() -> Vec<(&'static str, NoteText)> {
     use countlet_core::{alerts::Alert, note::Brief};
     use crate::parts::note::{text, Left};
-    let of = |b: Brief, first: &str, second: &str| text(&b, [first, second], None);
+    let of = |b: Brief, first: &str, second: &str| text(&b, [first, second, if first == "In 10 minutes" { "Skip" } else { "" }], None);
     let counts = |b: Brief, buttons, time: &str, part| text(&b, buttons, Some(&Left { text: time.into(), part }));
     vec![
-        ("break-soon", counts(Brief::new(Alert::Break, "Break in", "50 min at the computer"), ["Not now", "Start now"], "0:07", 0.7)),
-        ("pause-soon", counts(Brief::new(Alert::Limit, "Pausing in", "1 h today · Video player"), ["15 more minutes", "Unlimited for today"], "0:04", 0.4)),
+        ("break-soon", counts(Brief::new(Alert::Break, "Break in", "50 min at the computer"), ["In 10 minutes", "Start now", "Skip"], "0:07", 0.7)),
+        ("pause-soon", counts(Brief::new(Alert::Limit, "Pausing in", "1 h today · Video player"), ["15 more minutes", "Unlimited for today", ""], "0:04", 0.4)),
         ("spent", of(Brief::new(Alert::Spent, "Spent 1 h 20 min", ""), "", "")),
         ("time", of(Brief::new(Alert::TimeUp, "Time is up: 25 min", ""), "", "Start again")),
         ("break", of(Brief::new(Alert::Break, "Time for a break?", "50 min at the computer"), "In 10 minutes", "Start break")),
@@ -496,6 +492,29 @@ fn pictures_of_the_reminder_pill() {
                 take_sharp(&paper, &format!("pill-{look}-{name}{how}"), PILL);
             }
         }
+    }
+}
+
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_the_steps() {
+    let paper = sharp_paper();
+    let m = MessageWindow::new().unwrap();
+    m.set_still(true);
+    m.set_shown(true);
+    m.set_dark(true);
+    m.show().unwrap();
+    let all = [
+        (0, 1, false, false, "now uses the positions of its buttons", "Not right yet? Say no again"),
+        (0, 2, true, false, "a small picture shows where it's free", "Not right yet? Say no again"),
+        (1, 3, false, false, "TickLet floats here now", "Drag it to a place that fits, and it stays there"),
+        (1, 1, false, true, "this way and place are saved", "You can change it in Settings, Position"),
+    ];
+    for (i, (from, to, no_positions, fits, text, hint)) in all.into_iter().enumerate() {
+        m.set_note(LevelNote { app: "Word".into(), from, to, no_positions, fits, text: text.into(), hint: hint.into() });
+        let size = (m.get_full_width().ceil() as u32, m.get_full_height() as u32);
+        resize(&paper, size);
+        take_sharp(&paper, &format!("steps-{i}"), size);
     }
 }
 
@@ -640,8 +659,7 @@ fn show_running(l: &Live<'_>) {
     l.set_usage_on(true);
     l.set_away_mins(5);
     l.set_excepted_text("3 rules".into());
-    l.set_keep_count(3);
-    l.set_keep_unit(1);
+    l.set_keep_months(3);
     l.set_snap_title(true);
     l.set_follow(true);
     l.set_snap_taskbar(true);
@@ -880,6 +898,74 @@ fn pictures_of_a_breath() {
     }
 }
 
+/// The mouse comes to snapped TickLet and it grows, one picture for each 30 ms. Drawn as in the real window, where only
+/// what has changed is drawn again.
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_growing() {
+    const ROOM: (u32, u32) = (218, 100);
+    let now = Rc::new(Cell::new(Duration::ZERO));
+    let paper = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
+    slint::platform::set_platform(Box::new(Film(paper.clone(), now.clone()))).unwrap();
+    paper.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: SCALE });
+    let w = WidgetWindow::new().unwrap();
+    w.set_digits(strings(["", "", "", "1", "6", ":", "4", "2"].map(Into::into).to_vec()));
+    w.set_time_width(59.3);
+    w.set_state(WidgetState::Running);
+    w.set_fraction(0.668);
+    w.set_dark(true);
+    w.set_ground(ground(true));
+    w.show().unwrap();
+    resize(&paper, ROOM);
+    let folder = PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/../../target/pictures"));
+    fs::create_dir_all(&folder).unwrap();
+    let mut film = std::io::BufWriter::new(fs::File::create(folder.join("growing.436x200.frames")).unwrap());
+    let mut pixels = vec![PremultipliedRgbaColor::default(); (ROOM.0 * ROOM.1 * 4) as usize];
+    let mut step = |ms: u64| {
+        now.set(now.get() + Duration::from_millis(ms));
+        slint::platform::update_timers_and_animations();
+        paper.draw_if_needed(|r| {
+            r.render(&mut pixels, (ROOM.0 * 2) as usize);
+        });
+        pixels.iter().flat_map(|p| [p.red, p.green, p.blue, p.alpha]).collect::<Vec<_>>()
+    };
+    // Every ring in turn, at five moments.
+    let mut rings = std::io::BufWriter::new(fs::File::create(folder.join("rings.436x200.frames")).unwrap());
+    w.set_disc(true);
+    w.set_breathes(true);
+    for d in countlet_core::settings::Design::ALL {
+        w.set_design(crate::widget::ring::design_of(d));
+        for (i, f) in [1.0, 0.8, 0.5, 0.24, 0.05].into_iter().enumerate() {
+            w.set_fraction(f);
+            w.set_dark(i != 2);
+            w.set_ground(ground(i != 2));
+            (0..23).for_each(|_| drop(step(40)));
+            rings.write_all(&step(40)).unwrap();
+        }
+    }
+    w.set_design(Default::default());
+    w.set_fraction(0.668);
+    w.set_dark(true);
+    w.set_ground(ground(true));
+    for (minimal, disc) in [(false, false), (true, false), (false, true)] {
+        w.set_minimal(minimal);
+        w.set_disc(disc);
+        w.set_quiet(true);
+        w.set_size(0.72);
+        w.set_breathes(true);
+        (0..40).for_each(|_| drop(step(60)));
+        w.set_quiet(false);
+        w.set_disc(false);
+        w.set_size(1.0);
+        w.set_action(IconKind::Pause);
+        w.set_redraw(!w.get_redraw());
+        for _ in 0..16 {
+            film.write_all(&step(30)).unwrap();
+        }
+        w.set_action(IconKind::Dot);
+    }
+}
+
 #[test]
 #[ignore = "makes pictures to look at"]
 fn pictures_of_notes() {
@@ -894,7 +980,7 @@ fn pictures_of_notes() {
         ("spent", ["5 seconds spent here today", "Regular reminder", "", ""]),
         ("failure", [failure.title(), failure.detail(), "Dismiss", "Open Settings"]),
         ("crash", CRASH_CARD),
-        ("break-soon", ["Your break starts in 0:07", &detail, "Not now", "Start now"]),
+        ("break-soon", ["Your break starts in 0:07", &detail, "In 10 minutes", "Start now"]),
         ("pause-soon", ["Video player pauses in 0:04", "You have used it for 1 hour today.", "15 more minutes", "Unlimited for today"]),
     ] {
         card.set_left(match name {
@@ -908,6 +994,7 @@ fn pictures_of_notes() {
         card.set_detail(detail);
         card.set_first(first);
         card.set_second(second);
+        card.set_third(if name.starts_with("break") { "Skip".into() } else { SharedString::new() });
         for (look, dark) in [("dark", true), ("light", false)] {
             card.set_dark(dark);
             take_sharp(&paper, &format!("card-{name}-{look}"), (350, 170));
@@ -950,7 +1037,7 @@ fn typing_starts_at_once() {
     s.set_page(PageName::Tracking);
     draw();
     paper.dispatch_event(WindowEvent::PointerScrolled { position: LogicalPosition::new(500.0, 400.0), delta_x: 0.0, delta_y: -200.0 });
-    c.click(780.0, 524.0);
+    c.click(780.0, 461.0);
     draw();
     typed("ab*");
     assert_eq!(*seen.borrow(), "ab*|");

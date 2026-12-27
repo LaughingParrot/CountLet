@@ -1,4 +1,16 @@
 import { Theme } from "theme.slint";
+import { LevelNote, LevelSteps } from "levels.slint";
+
+component Face inherits Rectangle {
+    in property <bool> shown;
+    in property <bool> above;
+    property <float> k: shown ? 1 : 0;
+    animate k { duration: 280ms; easing: ease-out; }
+    y: 2px + (1 - k) * (above ? 6px : -6px);
+    opacity: k;
+    border-radius: 7px;
+    background: Theme.dark ? #3e434e : #2b303a;
+}
 
 // The small note beside the widget, such as "The timer isn't running".
 export component MessageWindow inherits Window {
@@ -6,24 +18,29 @@ export component MessageWindow inherits Window {
     in property <bool> dark <=> Theme.dark;
     in property <bool> above;
     in property <bool> shown;
+    // With an app it also shows how TickLet finds its place there.
+    in property <LevelNote> note;
+    in property <bool> still;
 
     title: "CountLet message";
     no-frame: true;
     always-on-top: true;
     background: transparent;
     default-font-family: Theme.font;
-    out property <length> full-width: label.preferred-width + 24px;
+    property <bool> steps: note.app != "";
+    property <length> steps-width: max(300px, max(measure.preferred-width, hint.preferred-width) + 32px);
+    out property <length> full-width: steps ? steps-width : label.preferred-width + 24px;
+    out property <length> full-height: steps ? 122px : 32px;
     width: full-width;
-    height: 32px;
+    height: full-height;
 
-    Rectangle {
-        property <float> k: shown ? 1 : 0;
-        animate k { duration: 280ms; easing: ease-out; }
-        y: 2px + (1 - k) * (above ? 6px : -6px);
-        height: 28px;
-        opacity: k;
-        border-radius: 7px;
-        background: Theme.dark ? #3e434e : #2b303a;
-        label := Text { text: root.text; color: white; font-size: 13px; font-weight: 600; }
+    Face {
+        shown: root.shown;
+        above: root.above;
+        height: root.height - 4px;
+        label := Text { visible: !steps; text: root.text; color: white; font-size: 13px; font-weight: 600; }
+        if steps: LevelSteps { x: 16px; y: 36px; width: parent.width - 32px; note: root.note; shown: root.shown; still: root.still; }
+        measure := Text { visible: steps; x: 16px; y: 10px; text: note.app + ": " + note.text; color: white; font-size: 13px; font-weight: 600; }
+        hint := Text { visible: steps; x: 16px; y: 90px; text: note.hint; color: #ffffffb8; font-size: 12px; }
     }
 }

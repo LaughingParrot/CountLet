@@ -21,7 +21,7 @@ use countlet_core::{
     care::{about, in_words, spent_text, Cover, Notice, Reply, Warning},
     countdown::Countdown,
     focus::FocusNotice,
-    note::Brief,
+    note::{Brief, Button},
     settings::at_start,
 };
 use slint::Timer;
@@ -31,8 +31,6 @@ use windows::Win32::Foundation::HWND;
 /// What a question about being away from the target is about.
 const AWAY: &str = "away";
 const SOUND_BACK: Duration = Duration::from_millis(200);
-/// Minutes until a break that the user has put off.
-const LATER: u8 = 10;
 
 /// Before an app or website is paused. The first button says no.
 pub fn warning(title: &str, spent: i64) -> Telling {
@@ -109,12 +107,15 @@ impl Reminders {
 
     fn notice(&self, n: Notice) {
         let now = clock::secs_of_day();
-        let alone = self.stage.saved.settings().borrow().health.starts_alone();
+        let (alone, later) = {
+            let h = &self.stage.saved.settings().borrow().health;
+            (h.starts_alone(), h.rest_later_mins)
+        };
         if alone && matches!(n, Notice::Break { .. }) {
-            return self.rest.begin_soon(countdown(&n));
+            return self.rest.begin_soon(countdown(&n, later));
         }
         let subject = if let Notice::Limit { name, .. } = &n { name.as_str() } else { "" };
-        let t = Telling::new(n.alert(), n.texts(now), n.buttons()).with_brief(n.brief(now)).about(subject);
+        let t = Telling::new(n.alert(), n.texts(now), n.buttons(later)).with_third(n.third()).with_brief(n.brief(now)).about(subject);
         let today = clock::next_day();
         self.announcer.tell(t, None, self.me.link(move |r, answer| {
             // What was asked yesterday says nothing about today.
@@ -134,7 +135,7 @@ impl Reminders {
         let (site, name) = (c.site, c.name.clone());
         self.announcer.count_down(warning(&c.title, c.spent).about(&c.name), count, false, self.me.link(move |r, answer| {
             match answer {
-                Some(true) => r.tracking.set_free(site, &name, true),
+                Some(Button::Main) => r.tracking.set_free(site, &name, true),
                 _ => r.tracking.reply(Reply::More { site, name: name.clone() }),
             }
         }));
@@ -150,19 +151,20 @@ impl Reminders {
         self.announcer.take_back_others(Alert::Limit, &left);
     }
 
-    /// `answer` is whether the main button was chosen, or nothing if the notice was only closed.
-    fn answered(&self, n: &Notice, answer: Option<bool>) {
-        let Some(main) = answer else {
+    /// `answer` is nothing if the notice was only closed.
+    fn answered(&self, n: &Notice, answer: Option<Button>) {
+        let Some(button) = answer.filter(|b| *b != Button::Third) else {
+            // To skip a break is to have seen it.
             if matches!(n, Notice::Break { .. }) {
                 self.tracking.reply(Reply::BreakSeen);
             }
             return;
         };
-        match (n, main) {
+        match (n, button == Button::Main) {
             (Notice::Limit { site, name, .. }, true) => self.tracking.reply(Reply::More { site: *site, name: name.clone() }),
             (Notice::Limit { site, name, .. }, false) => self.tracking.set_free(*site, name, true),
             (Notice::Break { .. }, true) => self.rest.begin(),
-            (Notice::Break { .. }, false) => self.tracking.reply(Reply::BreakLater(LATER)),
+            (Notice::Break { .. }, false) => self.tracking.reply(Reply::BreakLater(self.stage.saved.settings().borrow().health.rest_later_mins)),
             (Notice::Bedtime { .. }, false) => {
                 self.tracking.reply(Reply::NotTonight);
                 self.gray.choose(false);
@@ -183,8 +185,8 @@ impl Reminders {
         let main = if away && self.target_window(window).is_none() { "" } else { main };
         let t = Telling::new(Alert::Focus, n.texts(), [first, main]).with_brief(n.brief()).about(if away { AWAY } else { "" });
         self.announcer.tell(t, None, self.me.link(move |r, answer| match answer {
-            Some(false) => r.tracking.focus(None),
-            Some(true) if away => r.target_window(window).into_iter().for_each(window::focus),
+            Some(Button::First) => r.tracking.focus(None),
+            Some(Button::Main) if away => r.target_window(window).into_iter().for_each(window::focus),
             _ => {}
         }));
     }

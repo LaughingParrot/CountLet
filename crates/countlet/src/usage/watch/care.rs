@@ -256,7 +256,11 @@ impl<T: Fn(Report)> Thread<T> {
         if !self.health.is_active() {
             self.care = Care::default();
             self.stale = true;
+            if s.is_active() && self.minded {
+                self.care.begin_breaks_anew();
+            }
         }
+        self.minded = true;
         self.care.set(s.clone());
         self.health = s;
         if !self.health.is_active() {

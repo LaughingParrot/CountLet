@@ -12,7 +12,7 @@ export struct Told {
 export component InboxWindow inherits Window {
     in property <[Told]> all;
     in property <color> ground <=> Ground.body;
-    // Which message, and 0 and 1 for its buttons, 2 if it was only closed.
+    // Which message, and 0, 1 and 3 for its buttons, 2 if it was only closed.
     callback answered(int, int);
     // The mouse is on them, so that each has its buttons. Until then only the newest one has.
     in property <bool> open;

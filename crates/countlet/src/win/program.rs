@@ -371,6 +371,11 @@ pub fn all() -> HashMap<u32, Listed> {
     found
 }
 
+/// Where a running program with this file name is.
+pub fn path_of(exe: &str) -> Option<PathBuf> {
+    all().iter().filter(|(_, l)| l.exe.eq_ignore_ascii_case(exe)).find_map(|(pid, _)| Program::open(*pid).path)
+}
+
 /// The other running copies of a program.
 pub fn others_of(path: &Path) -> Vec<Program> {
     let me = std::process::id();

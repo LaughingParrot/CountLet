@@ -27,7 +27,7 @@ pub struct Left {
 }
 
 /// The buttons come last. An empty one is left out. In a countdown the first one says no and runs down.
-pub fn text(b: &Brief, [first, second]: [&str; 2], left: Option<&Left>) -> NoteText {
+pub fn text(b: &Brief, [first, second, third]: [&str; 3], left: Option<&Left>) -> NoteText {
     NoteText {
         sign: b.sign.into(),
         mood: match b.mood {
@@ -39,6 +39,7 @@ pub fn text(b: &Brief, [first, second]: [&str; 2], left: Option<&Left>) -> NoteT
         more: b.more.as_str().into(),
         first: first.into(),
         second: second.into(),
+        third: third.into(),
         left: left.map_or(-1.0, |l| l.part),
     }
 }

@@ -24,7 +24,7 @@ use countlet_core::{
     countdown::Countdown,
     engine::{Action, Event},
     log::Deed,
-    note::{Brief, Sign},
+    note::{Brief, Button, Sign},
     queue::{Item, Queue, Stay, Step},
     spots::Place,
     status::short_length,
@@ -121,9 +121,9 @@ impl Announcer {
     }
 
     /// Tells it in the way that belongs to its alert. `over` is the app it is about; without one it is the app in
-    /// front. `then` gets true for the last button, the main one, and nothing if it was closed without a choice. It is
-    /// not called at all if nobody does anything.
-    pub fn tell(&self, t: Telling, over: Option<HWND>, then: impl Fn(Option<bool>) + 'static) {
+    /// front. `then` gets the button, and nothing if it was closed without a choice. It is not
+    /// called at all if nobody does anything.
+    pub fn tell(&self, t: Telling, over: Option<HWND>, then: impl Fn(Option<Button>) + 'static) {
         if self.is_wanted(t.alert) {
             let stay = self.setting(t.alert).stay();
             self.post(Message { over, loud: Cell::new(true), wanted: true, ..Message::new(t, Rc::new(then)) }, stay, None);
@@ -131,7 +131,7 @@ impl Announcer {
     }
 
     /// A question that comes also if its alert is turned off, for this time and without a sound.
-    pub fn ask(&self, t: Telling, time: Duration, then: impl Fn(Option<bool>) + 'static) {
+    pub fn ask(&self, t: Telling, time: Duration, then: impl Fn(Option<Button>) + 'static) {
         let stay = Stay { least: LEAST.min(time), most: time };
         self.post(Message { timed: true, ..Message::new(t, Rc::new(then)) }, stay, None);
     }
@@ -139,7 +139,7 @@ impl Announcer {
     /// Something begins at the end of the countdown, unless the user says no with the first button. The title and the
     /// line are followed by the time. One about the same that runs already goes on without a sound, and so does one that
     /// was `told` in another way.
-    pub fn count_down(&self, t: Telling, c: Countdown, told: bool, then: impl Fn(Option<bool>) + 'static) {
+    pub fn count_down(&self, t: Telling, c: Countdown, told: bool, then: impl Fn(Option<Button>) + 'static) {
         let known = told || self.queue.borrow().all().any(|m| m.counts.is_some() && m.telling.alert == t.alert && m.telling.subject == t.subject);
         let loud = Cell::new(!known && self.is_wanted(t.alert));
         let m = Message { timed: true, loud, counts: Some(c), ..Message::new(t, Rc::new(then)) };
@@ -328,7 +328,7 @@ impl Announcer {
     }
 
     /// The user has answered, here or there. That counts once.
-    fn answer(&self, m: &Rc<Message>, answer: Option<bool>) {
+    fn answer(&self, m: &Rc<Message>, answer: Option<Button>) {
         if m.done.replace(true) {
             return;
         }
@@ -455,11 +455,11 @@ impl Announcer {
         let then = self.answers(m);
         let left = m.left(!shell::animations());
         let part = left.as_ref().map(|l| (l.part, t.alert == Alert::Limit));
-        self.open_card([&m.title(left.as_ref()), &t.text, t.first, t.main], part, None, move |answer| then(answer));
+        self.open_card([&m.title(left.as_ref()), &t.text, &t.first, &t.main, &t.third], part, None, move |answer| then(answer));
     }
 
     /// `time` is for a card that belongs to no alert. The others leave when their time comes.
-    fn open_card(&self, texts: [&str; 4], left: Option<(f32, bool)>, time: Option<Duration>, then: impl Fn(Option<bool>) + 'static) {
+    fn open_card(&self, texts: [&str; 5], left: Option<(f32, bool)>, time: Option<Duration>, then: impl Fn(Option<Button>) + 'static) {
         // Over a film on its screen, otherwise on the main screen, above the taskbar.
         let full = self.stage.sight.full(|f| f.screen);
         let screen = full.or_else(|| screens::work_areas().first().copied()).unwrap_or(self.stage.body.shape());
@@ -467,8 +467,8 @@ impl Announcer {
     }
 
     /// A question about full screen, which is no alert. The others wait until it is gone.
-    pub fn show_question(&self, texts: [&str; 4], time: Duration, then: impl Fn(Option<bool>) + 'static) {
-        self.open_card(texts, None, Some(time), then);
+    pub fn show_question(&self, [name, detail, first, main]: [&str; 4], time: Duration, then: impl Fn(Option<Button>) + 'static) {
+        self.open_card([name, detail, first, main, ""], None, Some(time), then);
     }
 
     pub fn close_question(&self) {
@@ -505,7 +505,7 @@ impl Announcer {
 
     fn give_to_windows(&self, m: &Rc<Message>, [title, text]: [&str; 2], silent: bool, lasts: Duration) -> bool {
         let tag = m.tag();
-        let note = toast::Note { tag: &tag, title, text, buttons: [m.telling.first, m.telling.main], silent, lasts };
+        let note = toast::Note { tag: &tag, title, text, buttons: [&m.telling.first, &m.telling.main, &m.telling.third], silent, lasts };
         let sent = toast::show(&note).is_ok();
         if sent {
             self.sent.borrow_mut().insert(tag, m.clone());
@@ -521,13 +521,14 @@ impl Announcer {
     /// Windows tells what was done with a note.
     pub fn answered(&self, a: toast::Answer) {
         let Some(m) = self.sent.borrow().get(&a.tag).cloned() else { return };
+        if let Some(button) = Button::at(a.chosen.into()) {
+            return self.answer(&m, Some(button));
+        }
         match a.chosen {
             // A button may be told a moment later.
             toast::CLOSED => (m.then)(None),
-            0 => self.answer(&m, Some(false)),
-            1 => self.answer(&m, Some(true)),
             // A click on the note itself opens what it is about.
-            _ if matches!(m.telling.alert, Alert::Failure | Alert::Browser) => self.answer(&m, Some(true)),
+            _ if matches!(m.telling.alert, Alert::Failure | Alert::Browser) => self.answer(&m, Some(Button::Main)),
             _ if m.telling.asks() && !m.done.get() => self.ask_again(&m),
             _ => self.answer(&m, None),
         }
@@ -591,7 +592,7 @@ impl Announcer {
         let t = Telling::new(alert, [title.clone(), String::new()], ["", if repeats { "Stop timer" } else { "Start again" }])
             .with_brief(Brief::new(alert, format!("Time is up: {length}"), ""));
         let again = Rc::new(self.me.link(move |a: &Announcer, again| {
-            if again == Some(true) {
+            if again == Some(Button::Main) {
                 a.stage.timing.act(if repeats { Action::Stop } else { Action::Start });
             }
         }));

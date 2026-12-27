@@ -29,7 +29,8 @@ pub struct RestScreens {
 
 impl RestScreens {
     /// Covers every monitor. False if not even one could be covered, and in every call.
-    pub fn open(&self, ends: Rc<dyn Fn(Early)>) -> bool {
+    /// `again` says when the break comes back that is put off.
+    pub fn open(&self, again: &str, ends: Rc<dyn Fn(Early)>) -> bool {
         if call::is_on() {
             return false;
         }
@@ -41,6 +42,7 @@ impl RestScreens {
             let Ok(w) = window::quietly(RestWindow::new) else { continue };
             let (main, r) = (i == 0, screen.all);
             w.set_main(main);
+            w.set_again(again.into());
             let tell = |early| {
                 let ends = ends.clone();
                 move || ends(early)

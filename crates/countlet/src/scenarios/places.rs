@@ -517,6 +517,22 @@ scenario!(it_sits_in_the_taskbar_and_outlives_explorer, |d| {
     assert!(is_inside(shape(d), Rect::new(0, 0, 1920, 1032)), "{:?}", shape(d));
 });
 
+scenario!(a_screenshot_does_not_lift_it_out_of_the_taskbar, |d| {
+    d.win.taskbar.replace(taskbar(&[(900, 1500)]));
+    let r = shape(d);
+    d.drag((1200 - r.x, 1056 - r.y - r.h / 2));
+    d.run(SECOND);
+    let there = shape(d);
+    d.win.frozen.set(true);
+    front(d, FILM, None);
+    d.run(5 * SECOND);
+    assert_eq!((sits(d), shape(d)), (true, there));
+    d.win.frozen.set(false);
+    front(d, FILM, None);
+    d.run(SECOND);
+    assert!(!sits(d), "a film is something else");
+});
+
 scenario!(in_the_taskbar_it_belongs_to_it_so_that_start_does_not_cover_it, |d| {
     let into_taskbar = || {
         let r = shape(d);
@@ -828,20 +844,37 @@ scenario!(its_text_suits_the_title_bar_below_it, closed |d| {
     assert!(!sits(d) && !dark(), "floating, it has its own body and its own theme");
 });
 
+fn level(d: &Desk) -> Option<Level> {
+    d.kept().snap.levels.get("editor.exe").copied()
+}
+
+/// What the message about the steps says: from, to, and whether it fits.
+fn steps(d: &Desk) -> Option<(i32, i32, bool)> {
+    let n = d.win.message.borrow().upgrade()?.get_note();
+    (!n.app.is_empty()).then_some((n.from, n.to, n.fits))
+}
+
 scenario!(no_goes_one_step_further_until_it_floats, |d| {
     front(d, WINDOW, bar(&[(300, 1000)]));
-    let level = |d: &Desk| d.kept().snap.levels.get("editor.exe").copied();
+    let first = shape(d);
+    d.win.finds.borrow_mut().insert(Level::Positions, vec![(300, 700)]);
+    d.win.finds.borrow_mut().insert(Level::Picture, vec![(300, 500)]);
     let snap = d.app().snap.clone();
-    assert!(!snap.does_not_fit());
+    snap.does_not_fit();
     d.run(SECOND);
-    assert_eq!((sits(d), level(d)), (true, Some(Level::Positions)));
-    assert!(snap.does_not_fit(), "the user is asked before the first picture");
-    snap.allow_pictures(Some(true));
+    let second = shape(d);
+    assert_eq!((sits(d), level(d), steps(d)), (true, Some(Level::Positions), Some((0, 1, false))));
+    assert!(second.x + second.w < first.x, "it can be seen: {second:?}");
+    snap.does_not_fit();
     d.run(SECOND);
-    assert_eq!((sits(d), level(d), d.kept().snap.pictures), (true, Some(Level::Picture), Some(true)));
-    assert!(!snap.does_not_fit());
+    assert_eq!((d.card_name().as_str(), level(d)), ("Look at a small picture here?", Some(Level::Positions)), "the user is asked before the first picture");
+    d.answer_card(true);
+    d.run(SECOND);
+    assert_eq!((sits(d), level(d), steps(d)), (true, Some(Level::Picture), Some((1, 2, false))));
+    assert!(shape(d).x < second.x && d.kept().snap.pictures == Some(true));
+    snap.does_not_fit();
     d.run(5 * SECOND);
-    assert_eq!((sits(d), level(d)), (false, Some(Level::Hand)));
+    assert_eq!((sits(d), level(d), steps(d)), (false, Some(Level::Hand), Some((2, 3, false))));
     // The user puts it there, and there it stays.
     let r = shape(d);
     d.drag((900 - r.x, 116 - (r.y + r.h / 2)));
@@ -853,10 +886,36 @@ scenario!(no_goes_one_step_further_until_it_floats, |d| {
     assert_eq!((sits(d), shape(d).x - there.x), (true, 60), "also when nothing can be found");
 });
 
+scenario!(a_way_that_changes_nothing_is_skipped, |d| {
+    d.app().stage.saved.set(|s| s.snap.pictures = Some(true));
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    let first = shape(d);
+    d.win.finds.borrow_mut().insert(Level::Picture, vec![(300, 700)]);
+    d.app().snap.does_not_fit();
+    d.run(SECOND);
+    assert_eq!((level(d), steps(d)), (Some(Level::Picture), Some((0, 2, false))), "positions say the same as before");
+    assert!(sits(d) && shape(d).x < first.x);
+    // Nothing is found any more, so it floats at once.
+    d.win.finds.borrow_mut().insert(Level::Picture, vec![(300, 1000)]);
+    d.app().snap.does_not_fit();
+    d.run(SECOND);
+    assert_eq!((sits(d), level(d)), (false, Some(Level::Hand)));
+});
+
+scenario!(picking_it_up_ends_the_search_for_a_better_place, |d| {
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    d.app().snap.does_not_fit();
+    d.app().snap.lift();
+    d.app().snap.allow_pictures(None);
+    d.run(5 * SECOND);
+    assert_ne!(level(d), Some(Level::Hand));
+});
+
 scenario!(without_an_answer_it_floats_and_no_picture_is_taken, |d| {
     d.win.class.set("Chrome_WidgetWin_1");
     front(d, WINDOW, bar(&[(300, 1000)]));
-    assert!(d.app().snap.does_not_fit(), "a browser is not asked for positions");
+    d.app().snap.does_not_fit();
+    assert!(!d.card_name().is_empty(), "a browser is not asked for positions");
     d.app().snap.allow_pictures(None);
     d.run(5 * SECOND);
     assert_eq!((sits(d), d.kept().snap.pictures), (false, None));
@@ -908,14 +967,17 @@ scenario!(pictures_are_used_only_after_the_note_was_read, |d| {
     assert_eq!(d.kept().snap.finding, Finding::AskOnly);
 });
 
-scenario!(remembered_apps_are_listed_and_can_be_removed, |d| {
+scenario!(remembered_apps_are_listed_and_can_be_forgotten, |d| {
+    d.win.no_lists.set(true);
     front(d, WINDOW, bar(&[(300, 1000)]));
     d.app().snap.fits();
     d.open_settings();
-    assert_eq!(d.live(|l| l.get_snap_apps().row_count()), 1);
-    assert_eq!(d.live(|l| l.get_snap_apps().row_data(0).unwrap().note).as_str(), "Asks the window, your place");
+    d.live(|l| l.invoke_open_snap_apps(true));
+    let row = |d: &Desk, i| d.live(|l| l.get_snap_apps().row_data(i));
+    let first = row(d, 0).unwrap();
+    assert_eq!((first.choice, first.place.as_str(), row(d, 1).is_none()), (1, "Your place", true));
     d.live(|l| l.invoke_forget_snap_app(0));
-    assert_eq!((d.live(|l| l.get_snap_apps().row_count()), d.kept().snap.known().len()), (0, 0));
+    assert_eq!((d.live(|l| (l.get_snap_apps().row_count(), l.get_snap_known())), d.kept().snap.known().len()), ((0, 0), 0));
     d.app().snap.fits();
     d.live(|l| l.invoke_forget_snap_apps());
     assert!(d.kept().snap.known().is_empty());
@@ -924,11 +986,62 @@ scenario!(remembered_apps_are_listed_and_can_be_removed, |d| {
     assert!(d.kept().snap.spots.is_empty() && !d.kept().snap.remember_places);
 });
 
+scenario!(the_way_can_be_chosen_for_one_app_for_some_and_for_all, |d| {
+    use countlet_core::settings::Choice;
+    d.win.no_lists.set(true);
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    assert!(sits(d));
+    d.app().stage.saved.set(|s| ["editor.exe", "b.exe", "c.exe"].iter().for_each(|a| s.snap.choose(a, Choice::Way(Level::Ask))));
+    d.open_settings();
+    d.live(|l| l.invoke_open_snap_apps(true));
+    let choices = |d: &Desk| d.live(|l| l.get_snap_apps().iter().map(|r| (r.name.to_string(), r.choice)).collect::<Vec<_>>());
+    let groups = |d: &Desk| d.live(|l| l.get_snap_groups().iter().collect::<Vec<_>>());
+    let all = |b, c, e| vec![("b".to_string(), b), ("c".to_string(), c), ("editor".to_string(), e)];
+    assert_eq!((choices(d), groups(d)), (all(1, 1, 1), vec![3, 0, 3, 0, 0, 0, 0]));
+    // One.
+    d.live(|l| l.invoke_choose_snap_app(2, 5));
+    d.run(SECOND);
+    assert_eq!((choices(d), sits(d)), (all(1, 1, 5), false), "it leaves at once");
+    d.live(|l| l.invoke_choose_snap_app(2, 0));
+    assert_eq!(choices(d), all(1, 1, 0), "it stays in the list while that is open");
+    // Some.
+    d.live(|l| l.invoke_pick_snap_app(0));
+    d.live(|l| l.invoke_pick_snap_app(1));
+    d.live(|l| l.invoke_choose_snap_apps(2));
+    assert_eq!((choices(d), d.live(|l| l.get_snap_picked())), (all(2, 2, 0), 2));
+    // A group.
+    d.live(|l| l.invoke_show_snap_group(3));
+    assert_eq!((choices(d).len(), d.live(|l| (l.get_snap_group(), l.get_snap_picked()))), (2, (3, 0)));
+    d.live(|l| l.invoke_pick_snap_apps(true));
+    d.live(|l| l.invoke_choose_snap_apps(4));
+    d.live(|l| l.invoke_show_snap_group(0));
+    assert_eq!(choices(d), all(4, 4, 0));
+    // A picture only with consent.
+    d.live(|l| l.invoke_pick_snap_apps(true));
+    d.live(|l| l.invoke_choose_snap_apps(3));
+    assert!(d.live(|l| l.get_explaining()) && choices(d) == all(4, 4, 0));
+    d.live(|l| l.invoke_explained(false));
+    assert_eq!((choices(d), d.kept().snap.pictures), (all(4, 4, 0), None));
+    d.live(|l| l.invoke_choose_snap_apps(3));
+    d.live(|l| l.invoke_explained(true));
+    assert_eq!((choices(d), d.kept().snap.pictures), (all(3, 3, 3), Some(true)));
+    d.live(|l| l.invoke_forget_picked_snap_apps());
+    assert_eq!((choices(d).len(), d.kept().snap.known().len()), (0, 0));
+    // Nothing of this is there.
+    for i in [-1, 0, 99] {
+        d.live(|l| l.invoke_choose_snap_app(i, 1));
+        d.live(|l| l.invoke_pick_snap_app(i));
+        d.live(|l| l.invoke_forget_snap_app(i));
+        d.live(|l| l.invoke_choose_snap_apps(i));
+    }
+    assert!(d.kept().snap.known().is_empty());
+});
+
 scenario!(the_floating_ticklet_has_the_size_the_user_wants, |d| {
     let usual = shape(d);
     let wheel = |up: bool, ctrl: bool| {
         d.win.keys.set((ctrl, false));
-        d.app().stage.body.ui.invoke_turned(up);
+        d.app().stage.body.ui.invoke_turned(if up { 60.0 } else { -60.0 });
         d.run(SECOND);
         d.win.keys.set((false, false));
     };
@@ -953,4 +1066,29 @@ scenario!(the_floating_ticklet_has_the_size_the_user_wants, |d| {
     d.live(|l| l.invoke_choose_snapped_look(0));
     d.run(SECOND);
     assert!(minimal > shape(d).w);
+});
+
+// Windows tells only once that the panel has lost the keyboard, and that can come while another window of CountLet has it.
+scenario!(the_quick_panel_closes_wherever_the_user_goes, |d| {
+    let is_open = |d: &Desk| d.app().views.panel.borrow().is_some();
+    d.app().dialogs.open_panel();
+    d.run(3 * SECOND);
+    assert!(is_open(d));
+    d.win.show_other(WINDOW, None);
+    d.run(SECOND);
+    assert!(!is_open(d));
+    // Windows did not give it the keyboard, so the user is still in the other app.
+    d.app().dialogs.open_panel();
+    d.run(3 * SECOND);
+    assert!(is_open(d));
+    d.win.show_next(WINDOW, None);
+    d.run(SECOND);
+    assert!(!is_open(d));
+    d.win.keep_front();
+    d.app().dialogs.open_menu();
+    d.run(SECOND);
+    assert!(d.menu().is_some());
+    d.win.show_next(WINDOW, None);
+    d.run(SECOND);
+    assert!(d.menu().is_none());
 });

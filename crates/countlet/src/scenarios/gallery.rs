@@ -178,6 +178,22 @@ fn small_windows() {
     });
 }
 
+/// The settings window as narrow as it can be.
+#[test]
+#[ignore = "makes pictures to look at"]
+fn narrow_pages() {
+    alone(concat!(module_path!(), "::narrow_pages"), |d| {
+        d.prepare(full);
+        d.open();
+        d.open_settings();
+        for page in PAGES {
+            d.app().views.open_page(page);
+            d.settle();
+            take(d, &format!("{page:?}-narrow").to_lowercase(), (620, 690), |_| {});
+        }
+    });
+}
+
 /// TickLet on its way to a reminder.
 #[test]
 #[ignore = "makes pictures to look at"]
@@ -216,7 +232,33 @@ fn over_a_page() {
             d.live(|l| l.set_mixing(true));
             take(d, if dark { "colours-dark" } else { "colours-light" }, (860, 690), |_| {});
             d.live(|l| l.set_mixing(false));
+            d.live(|l| l.set_ring_open(true));
+            for (colours, name) in [(false, "designs"), (true, "stages")] {
+                d.live(|l| l.set_ring_colours(colours));
+                d.live(|l| l.invoke_choose_ring_design(9));
+                d.live(|l| l.invoke_choose_ring_set(2));
+                take(d, &format!("ring-{name}-{}", if dark { "dark" } else { "light" }), (860, 690), |_| {});
+            }
+            d.live(|l| l.set_ring_open(false));
             take(d, if dark { "swatches-dark" } else { "swatches-light" }, (860, 690), |_| {});
+        }
+        d.app().views.open_page(crate::PageName::Position);
+        let choices = [("winword.exe", 2), ("code.exe", 1), ("vlc.exe", 5), ("editor.exe", 4), ("notepad.exe", 0), ("spotify.exe", 3), ("excel.exe", 2)];
+        d.app().stage.saved.set(|s| {
+            for (app, c) in choices {
+                s.snap.choose(app, countlet_core::settings::Choice::ALL[c]);
+                s.snap.remember(app, 300);
+            }
+        });
+        for dark in [true, false] {
+            d.live(|l| l.invoke_choose_theme(if dark { 2 } else { 1 }));
+            let name = if dark { "dark" } else { "light" };
+            d.app().views.settings.borrow().as_ref().unwrap().set_snapping(true);
+            take(d, &format!("snap-apps-{name}"), (860, 690), |_| {});
+            d.live(|l| l.invoke_pick_snap_app(1));
+            d.live(|l| l.invoke_pick_snap_app(3));
+            take(d, &format!("snap-apps-picked-{name}"), (640, 500), |_| {});
+            d.app().views.settings.borrow().as_ref().unwrap().set_snapping(false);
         }
     });
 }

@@ -13,7 +13,7 @@ use crate::{
         around::AroundPage,
         addresses::AddressesPage, alerts::AlertsPage, browser::BrowserPage, care::CarePage, clicks::ClicksPage, clip::Clip, data::DataPage, dialogs::Dialogs,
         failures::Failures, focus::FocusPage, freeze::FreezePage, help::HelpPage,
-        looks::LooksPage, calls::CallsPage, chats::ChatsPage, notes::NotesPage, picking::Picking, places::PlacesPage, questions::Questions, quiet::QuietPage, rings::RingsPage, rules::RulesPage,
+        looks::LooksPage, calls::CallsPage, chats::ChatsPage, icons::Icons, notes::NotesPage, snap_apps::SnapAppsPage, picking::Picking, places::PlacesPage, questions::Questions, quiet::QuietPage, ring::RingPage, rings::RingsPage, rules::RulesPage,
         shortcuts::ShortcutsPage, sleep::SleepPage, timer::TimerPage, tour::TourPage, updates::UpdatesPage, usage::UsagePage, Page,
     },
     parts::{
@@ -75,6 +75,7 @@ pub struct App {
     alerts_page: Rc<AlertsPage>,
     shortcuts_page: Rc<ShortcutsPage>,
     picking: Rc<Picking>,
+    rings: Rc<RingsPage>,
     data: Rc<DataPage>,
     tour: Rc<TourPage>,
     /// It opens by itself.
@@ -129,7 +130,9 @@ impl App {
             speaker.clone(),
         );
         let shortcuts_page = ShortcutsPage::new(saved.clone(), shortcuts.clone(), views.clone(), questions.clone());
-        let rings = RingsPage::new(tracking.clone(), views.clone());
+        let icons = Rc::new(Icons::default());
+        let rings = RingsPage::new(tracking.clone(), views.clone(), icons.clone());
+        let notes = NotesPage::new(views.clone(), snap.clone());
         let rules =
             RulesPage::new(saved.clone(), tracking.clone(), questions.clone(), rings.clone(), views.clone());
         let picking = Picking::new(tracking.clone(), views.clone(), speaker.clone());
@@ -142,6 +145,7 @@ impl App {
         let pages: Vec<Rc<dyn Page>> = vec![
             timer_page.clone(),
             UpdatesPage::new(saved.clone(), updates.clone()),
+            RingPage::new(stage.clone()),
             LooksPage::new(stage.clone(), hand.clone(), views.clone()),
             alerts_page.clone(),
             QuietPage::new(saved.clone(), tracking.clone()),
@@ -151,8 +155,9 @@ impl App {
             focus.clone(),
             shortcuts_page.clone(),
             ClicksPage::new(saved.clone(), views.clone()),
-            PlacesPage::new(saved.clone(), snap.clone(), away.clone(), tracking.clone()),
-            NotesPage::new(views.clone(), snap.clone()),
+            PlacesPage::new(saved.clone(), snap.clone(), away.clone()),
+            SnapAppsPage::new(saved.clone(), snap.clone(), tracking.clone(), notes.clone(), icons),
+            notes,
             UsagePage::new(
                 saved.clone(),
                 tracking.clone(),
@@ -161,7 +166,7 @@ impl App {
                 views.clone(),
                 speaker.clone(),
             ),
-            rings,
+            rings.clone(),
             rules.clone(),
             CarePage::new(
                 saved.clone(),
@@ -227,6 +232,7 @@ impl App {
             alerts_page,
             shortcuts_page,
             picking,
+            rings,
             data,
             tour,
             _around: around,
@@ -379,6 +385,7 @@ impl App {
             News::LeaveBreak => self.rest.skip(),
             News::OwnSound(result) => self.alerts_page.take_own(result),
             News::AppChosen(chosen) => self.picking.take_app(chosen),
+            News::Icons(found) => self.rings.take_icons(found),
             News::PlaceChosen(path) => self.data.write(path),
             News::Usage(r) => self.usage_told(&r),
             News::Noted(a) => self.announcer.answered(a),

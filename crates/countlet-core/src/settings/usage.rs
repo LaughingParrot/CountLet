@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub const MAX_AWAY_MINS: u8 = 60;
-pub const MAX_KEEP: u16 = 999;
+/// The most that fits in a box, of years, months or days.
+pub const MAX_KEEP: u8 = 99;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Unit {
@@ -19,22 +20,25 @@ pub enum Unit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Keep {
     Forever,
+    /// Up to 1.3.0 it was a number of one unit.
     For(u16, Unit),
+    Age { years: u8, months: u8, days: u8 },
 }
 
 impl Keep {
+    const YEAR: u32 = 365;
+    const MONTH: u32 = 30;
+
     /// `None` is forever.
     pub fn days(self) -> Option<u32> {
         match self {
             Keep::Forever => None,
-            Keep::For(n, unit) => Some(
-                u32::from(n)
-                    * match unit {
-                        Unit::Days => 1,
-                        Unit::Months => 30,
-                        Unit::Years => 365,
-                    },
-            ),
+            Keep::For(n, Unit::Days) => Some(n.into()),
+            Keep::For(n, Unit::Months) => Some(u32::from(n) * Self::MONTH),
+            Keep::For(n, Unit::Years) => Some(u32::from(n) * Self::YEAR),
+            Keep::Age { years, months, days } => {
+                Some(u32::from(years) * Self::YEAR + u32::from(months) * Self::MONTH + u32::from(days))
+            }
         }
     }
 
@@ -43,21 +47,29 @@ impl Keep {
         self.days().unwrap_or(u32::MAX) < old.days().unwrap_or(u32::MAX)
     }
 
+    /// Such as "1 year, 2 months".
     pub fn text(self) -> String {
-        let Keep::For(n, unit) = self else { return "forever".into() };
-        let unit = match unit {
-            Unit::Days => "day",
-            Unit::Months => "month",
-            Unit::Years => "year",
-        };
-        format!("{n} {unit}{}", if n == 1 { "" } else { "s" })
+        let Keep::Age { years, months, days } = self.repaired() else { return "forever".into() };
+        let parts = [(years, "year"), (months, "month"), (days, "day")].into_iter().filter(|(n, _)| *n > 0);
+        parts.map(|(n, unit)| format!("{n} {unit}{}", if n == 1 { "" } else { "s" })).collect::<Vec<_>>().join(", ")
     }
 
+    /// Never shorter than before, except that nobody has data from more than a hundred years.
     pub fn repaired(self) -> Keep {
-        match self {
-            Keep::For(n, unit) => Keep::For(n.clamp(1, MAX_KEEP), unit),
-            forever => forever,
-        }
+        let most = MAX_KEEP;
+        let small = |n: u16| u8::try_from(n).ok().filter(|n| *n <= most);
+        let (years, months, days) = match (self, self.days()) {
+            (_, None) => return Keep::Forever,
+            (_, Some(0)) => (0, 0, 1),
+            (Keep::Age { years, months, days }, _) => (years, months, days),
+            (Keep::For(n, Unit::Days), _) if small(n).is_some() => (0, 0, n as u8),
+            (Keep::For(n, Unit::Months), _) if small(n).is_some() => (0, n as u8, 0),
+            (_, Some(all)) => {
+                let (years, rest) = (all / Self::YEAR, all % Self::YEAR);
+                (years.min(most.into()) as u8, (rest / Self::MONTH) as u8, (rest % Self::MONTH) as u8)
+            }
+        };
+        Keep::Age { years: years.min(most), months: months.min(most), days: days.min(most) }
     }
 }
 
@@ -80,6 +92,8 @@ pub struct UsageSettings {
     pub addresses: BTreeSet<String>,
     /// Where the time on pages of the browser itself counts.
     pub pages: PageNames,
+    /// The report shows the icons of apps.
+    pub icons: bool,
     /// Save that a private browser window was in front.
     pub private: bool,
     pub ai: AiSettings,
@@ -108,12 +122,13 @@ impl Default for UsageSettings {
             on: false,
             paused_until: None,
             away_mins: 5,
-            keep: Keep::For(1, Unit::Years),
+            keep: Keep::Age { years: 1, months: 0, days: 0 },
             hidden_apps: Rules::new(Kind::Apps, ""),
             hidden_sites: Rules::new(Kind::Sites, ""),
             sites: false,
             addresses: BTreeSet::new(),
             pages: PageNames::default(),
+            icons: true,
             private: false,
             ai: AiSettings::default(),
             chats: ChatSettings::default(),

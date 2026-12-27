@@ -99,7 +99,7 @@ pub enum Reply {
     More { site: bool, name: String },
     /// Ask again in so many minutes.
     BreakLater(u8),
-    /// The user has seen the break reminder, whatever they do now.
+    /// The user has seen the break reminder or skips the break. The whole time begins again.
     BreakSeen,
     /// A whole break is over.
     BreakTaken,
@@ -183,6 +183,9 @@ impl Care {
             self.steps.clear();
         }
         self.breaks.set((s.on && s.break_on).then_some(s.break_mins));
+        if s.rest_mins != self.settings.rest_mins && self.breaks.is_begun() {
+            self.breaks.begin_anew();
+        }
         if s.sleep != self.settings.sleep {
             self.tonight = Tonight::default();
         }
@@ -195,6 +198,11 @@ impl Care {
         }
         self.covered.retain(|k| s.limits.iter().any(|l| key(l) == *k));
         self.settings = s;
+    }
+
+    /// The user has just turned the reminders on, so none is due at once.
+    pub fn begin_breaks_anew(&mut self) {
+        self.breaks.begin_anew();
     }
 
     /// What was spent today up to now, by lower-case names, and how long the user has been at it without a break.
@@ -327,11 +335,14 @@ impl Care {
                 step.calls.push(CallNotice::BreakDue);
             }
         }
-        let Some(first) = due.first() else {
+        if due.is_empty() {
             self.due_since = None;
             self.held = false;
             return step;
-        };
+        }
+        // One that must wait does not keep back another that may come.
+        let may = due.iter().position(|d| !held(d.notice.alert()));
+        let first = &due[may.unwrap_or(0)];
         let since = *self.due_since.get_or_insert(m.up);
         let is_break = matches!(first.notice, Notice::Break { .. });
         // Break reminders keep their own distance from each other.
@@ -343,13 +354,13 @@ impl Care {
         }
         if let Some(wait) = self.wait(since + first.patience, idle, m.up).filter(|_| first.patience > 0) {
             sooner(&mut step.next, wait);
-        } else if held(first.notice.alert()) {
+        } else if may.is_none() {
             self.held = true;
             sooner(&mut step.next, HELD);
         } else {
             let all = std::mem::take(&mut self.held);
             self.said(&first.notice, m.up);
-            due.iter().skip(1).filter(|_| all).for_each(|d| self.left_out(&d.notice, m.up));
+            due.iter().filter(|d| all && d.notice != first.notice && !held(d.notice.alert())).for_each(|d| self.left_out(&d.notice, m.up));
             self.last_notice = Some((m.up, is_break));
             self.due_since = None;
             step.notice = Some(first.notice.clone());
@@ -537,7 +548,13 @@ impl Care {
                 self.put_off = Some(up);
             }
             Reply::BreakSeen => self.breaks.seen(up),
-            Reply::BreakTaken => self.breaks.taken(up),
+            Reply::BreakTaken => {
+                self.breaks.taken(up);
+                if self.front.is_none() {
+                    // Who stays away after it is not at the computer yet.
+                    self.breaks.away(up);
+                }
+            }
             Reply::NotTonight => self.tonight.off = true,
         }
     }
@@ -575,6 +592,14 @@ pub fn about(ms: i64) -> String {
     in_words((ms / MINUTE).max(1) * 60)
 }
 
+/// The button that begins the whole time until the next break again.
+pub const SKIP: &str = "Skip";
+
+/// "In 10 minutes", on the button that puts a break off.
+pub fn in_minutes(mins: u8) -> String {
+    format!("In {}", in_words(i64::from(mins) * 60))
+}
+
 /// "11:30 PM" for minutes since midnight.
 pub fn minute_text(minute: u16) -> String {
     clock_text(u64::from(minute) * 60)
@@ -589,13 +614,18 @@ impl Notice {
         }
     }
 
-    /// The other one, and the main one. An empty one is left out.
-    pub fn buttons(&self) -> [&'static str; 2] {
+    /// The other one, and the main one. An empty one is left out. A break comes back `later`, in minutes.
+    pub fn buttons(&self, later: u8) -> [String; 2] {
         match self {
-            Notice::Limit { .. } => ["Unlimited for today", "15 more minutes"],
-            Notice::Break { .. } => ["In 10 minutes", "Start break"],
-            Notice::Bedtime { .. } | Notice::BedtimeSoon { .. } => ["Not tonight", "OK"],
+            Notice::Limit { .. } => ["Unlimited for today".into(), "15 more minutes".into()],
+            Notice::Break { .. } => [in_minutes(later), "Start break".into()],
+            Notice::Bedtime { .. } | Notice::BedtimeSoon { .. } => ["Not tonight".into(), "OK".into()],
         }
+    }
+
+    /// A third one, or nothing.
+    pub fn third(&self) -> &'static str {
+        if matches!(self, Notice::Break { .. }) { SKIP } else { "" }
     }
 
     /// For TickLet and the small pill.

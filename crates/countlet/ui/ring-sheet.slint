@@ -1,0 +1,209 @@
+import { Theme } from "theme.slint";
+import { Live, RingRow } from "live.slint";
+import { Label, Stepper, TextButton, TextField } from "controls.slint";
+import { IconKind, WidgetFace, WidgetState } from "widget.slint";
+import { RingDesign, RingInks, RingLook } from "ring-look.slint";
+import { Overlay, Sheet } from "overlay.slint";
+
+// The disc with this much time left.
+component Disc inherits WidgetFace {
+    in property <float> left;
+    disc: true;
+    digits: ["2", "0"];
+    unit: "";
+    state: WidgetState.running;
+    action: IconKind.dot;
+    fraction: left;
+    low: left < 0.05;
+}
+
+component Tab inherits Rectangle {
+    in property <string> text;
+    in property <bool> current;
+    callback clicked();
+    width: label.preferred-width + 28px;
+    height: 28px;
+    border-radius: 5px;
+    background: current ? Theme.picked : transparent;
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-checked: current;
+    accessible-action-default => { clicked(); }
+    label := Label { text: root.text; font-size: 13px; strong: current; color: current || touch.has-hover ? Theme.text : Theme.text2; }
+    touch := TouchArea { clicked => { root.clicked(); } }
+}
+
+component Tile inherits Rectangle {
+    in property <string> name;
+    in property <string> note;
+    in property <bool> chosen;
+    out property <bool> pointed: touch.has-hover || keys.has-focus;
+    callback clicked();
+    border-radius: 8px;
+    background: chosen ? Theme.tint : pointed ? Theme.picked : Theme.box;
+    border-width: chosen ? 2px : keys.has-focus ? 1px : 0px;
+    border-color: chosen ? Theme.green : Theme.text2;
+    forward-focus: keys;
+    accessible-role: radio-button;
+    accessible-label: name;
+    accessible-description: note;
+    accessible-checked: chosen;
+    accessible-action-default => { clicked(); }
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == " " || e.text == Key.Return) { clicked(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    @children
+}
+
+// How the ring is drawn, and its colours while the time runs out. What is chosen is there at once.
+export component RingSheet inherits Rectangle {
+    in-out property <bool> colours <=> Live.ring-colours;
+    // What the example shows. It runs out by itself until the user takes it.
+    property <float> left: 0.68;
+    property <bool> taken;
+    // The stage whose colour code is in the field.
+    property <int> stage;
+    property <RingInks> inks: RingLook.inks;
+    property <[color]> colour-of: [inks.a, inks.b, inks.c, inks.d];
+    property <[float]> end-of: [inks.until-a, inks.until-b, inks.until-c, 0];
+    pure function percent(f: float) -> int { return round(f * 100); }
+    Timer { interval: 60ms; running: Live.moves && !taken && Live.demo-still < 0; triggered => { left = left <= 0.01 ? 1 : left - 0.004; } }
+
+    Overlay {
+        done => { Live.ring-open = false; }
+        Sheet {
+            width: 560px;
+            height: 456px;
+            Label { x: 24px; y: 18px; text: "Ring of the disc"; font-size: 17px; strong: true; }
+            Rectangle {
+                x: 24px;
+                y: 54px;
+                width: 150px;
+                height: 340px;
+                border-radius: 8px;
+                background: Theme.dark ? #1b2530 : #dbe5ec;
+                Disc { y: 40px; size: 2.2; left: root.left; breathes: Live.moves; design: RingLook.design; }
+                Disc { y: 172px; size: 1; left: root.left; breathes: Live.moves; design: RingLook.design; }
+                Label { y: 236px; text: percent(root.left) + "% left"; font-size: 13px; strong: true; }
+                knob := FocusScope {
+                    x: 16px;
+                    y: 258px;
+                    width: parent.width - 32px;
+                    height: 26px;
+                    accessible-role: slider;
+                    accessible-label: "Time that is left in the example";
+                    accessible-value: percent(root.left);
+                    function put(f: float) { taken = true; root.left = clamp(f, 0, 1); }
+                    key-pressed(e) => {
+                        if (e.text == Key.LeftArrow) { put(root.left - 0.02); return accept; }
+                        if (e.text == Key.RightArrow) { put(root.left + 0.02); return accept; }
+                        return reject;
+                    }
+                    Rectangle { height: 4px; border-radius: 2px; background: Theme.off; }
+                    Rectangle { x: root.left * (parent.width - 16px); width: 16px; height: 16px; border-radius: 8px; background: white; border-width: knob.has-focus ? 2px : 0px; border-color: Theme.green; drop-shadow-blur: 4px; drop-shadow-color: #00000070; }
+                    TouchArea {
+                        function take() { knob.put((self.mouse-x - 8px) / (self.width - 16px)); }
+                        pointer-event(e) => { if (e.kind == PointerEventKind.down) { knob.focus(); self.take(); } }
+                        moved => { self.take(); }
+                    }
+                }
+                Label { x: 12px; y: 290px; width: parent.width - 24px; text: "Drag to see the other stages"; font-size: 11.5px; color: Theme.text2; horizontal-alignment: center; wrap: word-wrap; }
+            }
+
+            Rectangle {
+                x: 190px;
+                y: 50px;
+                width: tabs.preferred-width + 4px;
+                height: 32px;
+                border-radius: 7px;
+                background: Theme.box;
+                tabs := HorizontalLayout {
+                    padding: 2px;
+                    spacing: 2px;
+                    Tab { text: "Design"; current: !colours; clicked => { colours = false; } }
+                    Tab { text: "Colors"; current: colours; clicked => { colours = true; } }
+                }
+            }
+
+            if !colours: Rectangle {
+                x: 190px;
+                y: 90px;
+                width: 346px;
+                height: 304px;
+                for d[i] in Live.ring-designs: Tile {
+                    x: mod(i, 4) * 88px;
+                    y: floor(i / 4) * 94px;
+                    width: 82px;
+                    height: 88px;
+                    name: d.name;
+                    note: d.note;
+                    chosen: Live.ring-design == i;
+                    clicked => { Live.choose-ring-design(i); }
+                    // Only the one under the mouse moves, so the others cost nothing.
+                    Disc { y: 9px; left: 0.68; design: d.design; breathes: Live.moves && parent.pointed; }
+                    Label { y: 55px; text: d.name; font-size: 11.5px; strong: parent.chosen; }
+                    Label { y: 69px; text: d.note; font-size: 10.5px; color: Theme.text2; }
+                }
+                Label { y: 284px; x: 0px; width: 346px; height: 30px; text: "Processor use of the drawing while time runs. Out of sight it is zero. Colors cost nothing."; font-size: 11.5px; color: Theme.text2; wrap: word-wrap; }
+            }
+
+            if colours: Rectangle {
+                x: 190px;
+                y: 90px;
+                width: 346px;
+                height: 304px;
+                for c[i] in Live.ring-sets: Tile {
+                    x: mod(i, 3) * 117px;
+                    y: floor(i / 3) * 52px;
+                    width: 112px;
+                    height: 46px;
+                    name: c.name;
+                    note: "";
+                    chosen: Live.ring-set == i;
+                    clicked => { Live.choose-ring-set(i); }
+                    Label { x: 10px; y: 6px; text: c.name; font-size: 12px; strong: parent.chosen; }
+                    for ink[n] in c.inks: Rectangle { x: 10px + n * (parent.width - 20px) / c.inks.length; y: 30px; width: (parent.width - 20px) / c.inks.length; height: 6px; background: ink; }
+                }
+                if !inks.staged: Label { x: 0px; y: 116px; width: 346px; text: "Green, and red for the last moments. Choose a set of colors for four stages, or make your own from it."; font-size: 12.5px; color: Theme.text2; wrap: word-wrap; }
+                if inks.staged: Label { x: 0px; y: 112px; height: 16px; text: "STAGES"; font-size: 11px; strong: true; color: Theme.text3; }
+                for n in inks.staged ? 4 : 0: Rectangle {
+                    y: 132px + n * 34px;
+                    height: 34px;
+                    Rectangle { x: 0px; width: 4px; height: 24px; border-radius: 2px; background: colour-of[n]; }
+                    Label { x: 12px; text: n == 3 ? "To the end" : "Until"; font-size: 12.5px; }
+                    if n < 3: Stepper { x: 48px; y: 3px; width: 92px; height: 28px; value: percent(end-of[n]); minimum: 3 - n; maximum: 99 - n; unit: "%"; changed-to(p) => { Live.set-ring-end(n, p); } }
+                    for c[i] in Live.ring-palette: Rectangle {
+                        x: 152px + i * 24px;
+                        width: 18px;
+                        height: 18px;
+                        border-radius: 9px;
+                        background: c;
+                        border-width: c == colour-of[n] ? 2px : 0px;
+                        border-color: Theme.text;
+                        accessible-role: button;
+                        accessible-label: "Color " + Live.name-of-colour(c);
+                        accessible-action-default => { stage = n; Live.set-ring-colour(n, c); }
+                        TouchArea { clicked => { stage = n; Live.set-ring-colour(n, c); } }
+                    }
+                }
+                if inks.staged: Label { x: 0px; y: 280px; text: "Any other color for stage"; font-size: 12.5px; color: Theme.text2; }
+                if inks.staged: Stepper { x: 152px; y: 274px; width: 78px; value: stage + 1; minimum: 1; maximum: 4; changed-to(n) => { stage = n - 1; code.text = Live.name-of-colour(colour-of[n - 1]); } }
+                code := TextField {
+                    x: 238px;
+                    y: 274px;
+                    width: 108px;
+                    visible: inks.staged;
+                    enabled: inks.staged;
+                    hint: Live.name-of-colour(colour-of[stage]);
+                    edited => { if (Live.is-colour(self.text)) { Live.set-ring-colour(stage, Live.colour-of(self.text)); } }
+                }
+            }
+            TextButton { x: 24px; y: parent.height - 48px; text: "Back to default"; clicked => { Live.reset-ring(); } }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 48px; text: "Done"; main: true; clicked => { Live.ring-open = false; } }
+        }
+    }
+}

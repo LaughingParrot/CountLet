@@ -12,6 +12,7 @@ use countlet_core::{
     clicks::refused_message,
     engine::{Action, Engine, Event, Mode, Refused, State, View},
     health::Problem,
+    settings::MAX_DURATION_SECS,
 };
 use slint::{Timer, TimerMode};
 use std::{
@@ -341,6 +342,35 @@ impl Timing {
             self.engine.borrow_mut().set_duration(secs(n));
         }
         self.refresh();
+        self.saved.changed();
+    }
+
+    /// More time or less, in seconds, while it runs and while it does not. Nothing ends or begins by that.
+    pub fn shift(&self, by: i32) {
+        if self.refuses() || self.counts_to_reminder() {
+            return;
+        }
+        if self.is_under_way() {
+            if self.engine.borrow_mut().shift(by.into(), clock::now()) {
+                self.told.send(Told::Used);
+            }
+            return self.refresh();
+        }
+        if self.state() != State::Ready {
+            return;
+        }
+        if self.mode() == Mode::Stopwatch {
+            return self.told.send(Told::Refused("Start the stopwatch first"));
+        }
+        let new = i64::from(self.saved.settings().borrow().duration_secs) + i64::from(by);
+        if let Some(n) = u32::try_from(new).ok().filter(|n| (1..=MAX_DURATION_SECS).contains(n)) {
+            self.set_length(n);
+        }
+    }
+
+    /// The wheel does that.
+    pub fn set_scrolls(&self, on: bool) {
+        self.saved.settings().borrow_mut().scrolls = on;
         self.saved.changed();
     }
 

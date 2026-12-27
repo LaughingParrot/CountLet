@@ -1,6 +1,7 @@
 import { Glyph, Theme } from "theme.slint";
 import { Icon, Label } from "controls.slint";
-import { Arc, IconKind, WidgetState } from "widget.slint";
+import { Arc } from "strokes.slint";
+import { IconKind, WidgetState } from "widget.slint";
 import { AppWindow, Face, Go, Keys, Message, Mouse, SmallPanel } from "demo-parts.slint";
 
 // Each scene shows one feature on a small desktop of 452 x 216. `t` is its time in seconds.
@@ -202,7 +203,7 @@ export component BreakScene inherits Rectangle {
         y: 56px;
         glyph: Glyph.reminders;
         text: "Break starts in \{ceil(5 - t)} s";
-        no: "Not now";
+        no: "In 10 minutes";
         left: (5 - t) / 4;
     }
     Rectangle {

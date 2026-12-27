@@ -1,0 +1,14 @@
+// In the order of `Design` in the settings.
+export enum RingDesign { standard, comet, ticks, water, orbit, seconds, aurora, slice, ripple, rainbow }
+
+// Four colours one after the other, and what part of the time is left where each of the first three ends.
+export struct RingInks { staged: bool, a: color, b: color, c: color, d: color, until-a: float, until-b: float, until-c: float }
+
+// What the user has chosen for the ring. Every window that shows TickLet is told.
+export global RingLook {
+    in property <RingDesign> design;
+    in property <RingInks> inks;
+    public pure function ink(i: RingInks, left: float) -> color {
+        return left > i.until-a ? i.a : left > i.until-b ? i.b : left > i.until-c ? i.c : i.d;
+    }
+}

@@ -7,6 +7,7 @@ use crate::{
     win::{bars, clock, program::{behind, Seen}, input, screens, window},
 };
 use countlet_core::{
+    note::Button,
     away::{full_screen_spot, is_beside, quiet_place, spot_in, Beside},
     engine::{Mode, State},
     geometry::{nearest, Anchor, Rect},
@@ -269,7 +270,7 @@ impl Away {
             "Notify",
         ];
         self.announcer.show_question(texts, QUESTION_TIME, self.me.link(|a, answer| {
-            if answer == Some(true) {
+            if answer == Some(Button::Main) {
                 a.write(|s| s.full = WhenFull::Notify);
                 a.stage.saved.changed();
                 a.stage.show_or_hide();

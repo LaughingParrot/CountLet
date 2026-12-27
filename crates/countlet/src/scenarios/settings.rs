@@ -442,3 +442,36 @@ scenario!(the_settings_window_keeps_the_size_it_was_given, |d| {
     size(1200, opened().1 as u32);
     assert_eq!(d.kept().window, Some((1200, 800)));
 });
+
+scenario!(the_ring_can_be_drawn_in_many_ways, |d| {
+    use countlet_core::settings::{Design, Ring, Stages};
+    use slint::{Color, Model};
+    d.open_settings();
+    assert_eq!(d.live(|l| l.get_ring_designs()).row_count(), Design::ALL.len());
+    let ring = |d: &Desk| d.kept().ring;
+    for (i, design) in Design::ALL.into_iter().enumerate() {
+        d.live(|l| l.invoke_choose_ring_design(i as i32));
+        assert_eq!((ring(d).design, d.live(|l| l.get_ring_design())), (design, i as i32));
+        d.draw();
+    }
+    d.live(|l| l.invoke_choose_ring_set(2));
+    assert_eq!(ring(d).stages, Some(Stages::OFFERED[1].1));
+    assert!(d.app().stage.body.ui.get_inks().staged && d.live(|l| l.get_ring_inks()).staged, "it is there at once");
+    d.live(|l| l.invoke_set_ring_end(0, 70));
+    d.live(|l| l.invoke_set_ring_colour(3, Color::from_rgb_u8(1, 2, 3)));
+    let own = ring(d).stages.unwrap();
+    assert_eq!((own.until, own.colours[3]), ([70, 25, 10], [1, 2, 3]));
+    assert_eq!(d.live(|l| (l.get_ring_sets().row_count(), l.get_ring_set())), (6, 5), "it is the user's own now");
+    for (stage, percent) in [(-1, 5), (3, 5), (9, 9)] {
+        d.live(|l| l.invoke_set_ring_end(stage, percent));
+        d.live(|l| l.invoke_choose_ring_design(-1));
+    }
+    d.live(|l| l.invoke_set_ring_colour(4, Color::from_rgb_u8(9, 9, 9)));
+    d.live(|l| l.invoke_choose_ring_set(5));
+    d.live(|l| l.invoke_choose_ring_set(99));
+    assert_eq!(ring(d).stages, Some(own), "nothing of that is there");
+    d.live(|l| l.invoke_choose_ring_set(0));
+    assert_eq!(ring(d).stages, None);
+    d.live(|l| l.invoke_reset_ring());
+    assert_eq!(ring(d), Ring::default());
+});

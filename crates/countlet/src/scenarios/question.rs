@@ -146,13 +146,12 @@ scenario!(an_own_name_and_never_again, closed |d| {
 scenario!(the_limit_of_private_windows, closed |d| {
     begin(d, |s| (s.usage.private, s.health.on) = (true, true));
     d.open_settings();
-    d.live(|l| l.invoke_choose_private_limit(3));
+    d.live(|l| l.invoke_add_limit(2, 0, 45, true));
     let limits = d.kept().health.limits;
     assert_eq!((limits.len(), limits[0].title.as_str(), limits[0].mins), (1, "Private browsing", 45));
-    d.live(|l| assert_eq!(l.get_private_limit(), 3));
-    d.live(|l| l.invoke_choose_private_limit(1));
-    assert_eq!(d.kept().health.limits[0].mins, 15);
-    d.live(|l| l.invoke_choose_private_limit(0));
+    d.live(|l| l.invoke_add_limit(2, 0, 20, false));
+    assert_eq!(d.kept().health.limits[0].mins, 20);
+    d.live(|l| l.invoke_remove_limit(0));
     assert!(d.kept().health.limits.is_empty());
 });
 

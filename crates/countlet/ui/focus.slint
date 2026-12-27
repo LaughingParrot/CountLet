@@ -27,7 +27,7 @@ export component Focus inherits Page {
     Row {
         y: 170px;
         name: "Saved target";
-        detail: "One for each thing you do, such as Study or Work";
+        detail: "One for each thing you do, such as Study";
         enabled: free;
         DropDown { x: new.x - self.width - 6px; choices: Live.focus-lists; current: Live.focus-list; enabled: free; chosen(i) => { Live.choose-focus(i); } }
         new := TextButton { x: gone.x - self.width - 6px; y: 15px; text: "New"; enabled: free; clicked => { Live.add-focus(); } }

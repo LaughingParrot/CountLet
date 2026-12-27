@@ -102,6 +102,8 @@ struct Thread<T> {
     ready: bool,
     /// A break covers the screens, so no app is used.
     in_break: bool,
+    /// The settings of the health reminders have come once.
+    minded: bool,
     store: Option<Store>,
     endings: HashMap<u64, Ending>,
     browsers: Browsers,
@@ -159,6 +161,7 @@ impl<T: Fn(Report)> Thread<T> {
             watcher: Watcher::new(UsageSettings::default()),
             ready: false,
             in_break: false,
+            minded: false,
             store: None,
             endings: HashMap::new(),
             browsers: Browsers::default(),

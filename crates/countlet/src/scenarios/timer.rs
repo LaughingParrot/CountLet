@@ -200,6 +200,41 @@ scenario!(any_click_ends_the_alert, closed |d| {
     assert_eq!((d.state(), d.win.heard()), (State::Ready, None), "the longest alert");
 });
 
+scenario!(the_wheel_changes_the_time_if_the_user_wants_that, |d| {
+    let wheel = |by: f32| {
+        d.app().stage.body.ui.invoke_turned(by);
+        d.settle();
+    };
+    wheel(60.0);
+    assert_eq!(d.secs(), 25 * 60, "not without being asked");
+    d.open_settings();
+    d.live(|l| l.invoke_set_scrolls(true));
+    assert!(d.kept().scrolls && d.live(|l| l.get_scrolls()));
+    // While it is ready, that is the length.
+    wheel(120.0);
+    assert_eq!((d.secs(), d.kept().duration_secs), (27 * 60, 27 * 60));
+    // A touchpad sends small parts of a step.
+    (0..5).for_each(|_| wheel(-10.0));
+    assert_eq!(d.secs(), 27 * 60);
+    wheel(-10.0);
+    assert_eq!(d.secs(), 26 * 60);
+    d.win.keys.set((false, true));
+    wheel(-60.0);
+    assert_eq!(d.secs(), 26 * 60 - 5, "a little with Shift");
+    d.win.keys.set((false, false));
+    // While it runs, only this run changes.
+    d.click(PLAIN);
+    d.run(5 * SECOND);
+    wheel(60.0);
+    assert_eq!((d.state(), d.secs(), d.kept().duration_secs), (State::Running, 27 * 60 - 10, 26 * 60 - 5));
+    wheel(-60.0 * 40.0);
+    assert_eq!((d.state(), d.secs()), (State::Running, 27 * 60 - 10), "it does not end by that");
+    d.win.keys.set((true, false));
+    wheel(60.0);
+    d.win.keys.set((false, false));
+    assert_eq!((d.secs(), d.kept().size), (27 * 60 - 10, 105), "Ctrl is for the size");
+});
+
 scenario!(silence_still_shows_that_time_is_up, closed |d| {
     d.prepare(|s| {
         s.duration_secs = 2;

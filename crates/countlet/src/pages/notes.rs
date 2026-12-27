@@ -8,14 +8,14 @@ use countlet_core::{
     privacy::{Badge, Topic},
 };
 use slint::{ModelRc, SharedString, VecModel};
-use std::{cell::Cell, rc::Rc};
+use std::{cell::RefCell, rc::Rc};
 
 pub struct NotesPage {
     me: Me<NotesPage>,
     views: Rc<Views>,
     snap: Rc<Snap>,
-    /// The user has chosen this, and the open note asks whether it is meant.
-    asked: Cell<bool>,
+    /// What the user wants to do, for which the open note asks.
+    asked: RefCell<Option<Box<dyn Fn()>>>,
 }
 
 /// In the order of the list in the settings.
@@ -32,6 +32,7 @@ fn lines(all: &[&str]) -> ModelRc<SharedString> {
 fn row(t: Topic, action: &str) -> PrivacyNote {
     let n = t.note();
     PrivacyNote {
+        kind: t as i32,
         title: n.title.into(),
         badge: n.badge.map_or("", Badge::name).into(),
         warns: n.badge == Some(Badge::Experimental),
@@ -44,11 +45,17 @@ fn row(t: Topic, action: &str) -> PrivacyNote {
 
 impl NotesPage {
     pub fn new(views: Rc<Views>, snap: Rc<Snap>) -> Rc<Self> {
-        Rc::new_cyclic(|me| NotesPage { me: Me::new(me), views, snap, asked: Cell::new(false) })
+        Rc::new_cyclic(|me| NotesPage { me: Me::new(me), views, snap, asked: RefCell::default() })
+    }
+
+    /// Shows how looking at a picture works, and goes on only if the user agrees.
+    pub fn ask_for_pictures(&self, then: impl Fn() + 'static) {
+        self.open(Topic::Picture, "Use pictures");
+        self.asked.replace(Some(Box::new(then)));
     }
 
     fn open(&self, t: Topic, action: &str) {
-        self.asked.set(!action.is_empty());
+        self.asked.take();
         self.views.each(|l| {
             l.set_note(row(t, action));
             l.set_explaining(true);
@@ -57,14 +64,17 @@ impl NotesPage {
 
     fn close(&self, agreed: bool) {
         self.views.each(|l| l.set_explaining(false));
-        if self.asked.take() && agreed {
-            self.snap.set_finding(Finding::WithPicture);
+        if let Some(then) = self.asked.take().filter(|_| agreed) {
+            then();
         }
     }
 
     fn choose(&self, i: i32) {
         match crate::lists::at(&FINDINGS, i) {
-            Some(Finding::WithPicture) if !self.snap.finds_with_picture() => self.open(Topic::Picture, "Use pictures"),
+            Some(Finding::WithPicture) if !self.snap.finds_with_picture() => {
+                let snap = self.snap.clone();
+                self.ask_for_pictures(move || snap.set_finding(Finding::WithPicture));
+            }
             Some(f) => self.snap.set_finding(f),
             None => {}
         }

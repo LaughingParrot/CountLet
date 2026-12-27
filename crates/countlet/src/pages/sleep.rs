@@ -2,7 +2,7 @@
 
 use super::{
     questions::{Question, Questions},
-    strings, Page, HOUR,
+    Page, HOUR,
 };
 use crate::{
     gray::GrayScreen,
@@ -15,15 +15,13 @@ use crate::{
     Live, NightPart, NightRow, ReportMark,
 };
 use countlet_core::{
-    care::minute_text,
     nights::{NightReport, Schedule, Summary},
     report::length,
 };
 use slint::{ModelRc, VecModel};
 use std::{cell::RefCell, rc::Rc};
 
-const QUARTER: i64 = 15 * 60_000;
-const QUARTERS: u16 = 96;
+const DAY_MINUTES: i32 = 24 * 60;
 
 pub struct SleepPage {
     me: Me<SleepPage>,
@@ -37,15 +35,13 @@ pub struct SleepPage {
     rows: Rc<VecModel<NightRow>>,
 }
 
-/// The minute of the day for a place in the list of times.
-fn minute_at(quarter: i32) -> u16 {
-    quarter.clamp(0, i32::from(QUARTERS) - 1) as u16 * 15
+fn minute_of_day(typed: i32) -> u16 {
+    typed.clamp(0, DAY_MINUTES - 1) as u16
 }
 
-/// The closest quarter of an hour on the clock.
-fn quarter_of(ms: i64) -> i32 {
-    let minute = clock::local(ms + QUARTER / 2).map_or(0, |t| i32::from(t.wHour) * 60 + i32::from(t.wMinute));
-    minute / 15
+/// What the clock shows then, in minutes of the day.
+fn minute_at(ms: i64) -> i32 {
+    clock::local(ms).map_or(0, |t| i32::from(t.wHour) * 60 + i32::from(t.wMinute))
 }
 
 fn weekday(day: i64) -> &'static str {
@@ -75,8 +71,8 @@ fn night_row(n: &NightReport) -> NightRow {
         from: sleep.from,
         length: sleep.length,
         uses: ModelRc::new(VecModel::from(n.used.iter().copied().map(part).collect::<Vec<_>>())),
-        from_choice: quarter_of(a),
-        to_choice: quarter_of(b),
+        from_minute: minute_at(a),
+        to_minute: minute_at(b),
     }
 }
 
@@ -109,11 +105,6 @@ pub fn draw_nights(l: &Live<'_>, rows: &Rc<VecModel<NightRow>>, all: &[NightRepo
         l.set_plan_length(part(n.night.wake - n.night.bed));
     }
     l.set_nights(rows.clone().into());
-}
-
-/// What the lists on this page offer.
-pub fn set_choices(l: &Live<'_>) {
-    l.set_clock_choices(strings((0..QUARTERS).map(|q| minute_text(q * 15))));
 }
 
 impl SleepPage {
@@ -193,7 +184,7 @@ impl SleepPage {
         let Some(night) = night else { return };
         let times = match times {
             None => None,
-            Some((from, to)) => match night.at(minute_at(from), minute_at(to)) {
+            Some((from, to)) => match night.at(minute_of_day(from), minute_of_day(to)) {
                 None => return self.speaker.say("A night can be up to 16 hours long"),
                 some => some,
             },
@@ -204,11 +195,10 @@ impl SleepPage {
 
 impl Page for SleepPage {
     fn connect(&self, l: &Live<'_>) {
-        set_choices(l);
         l.on_look_at_nights(self.me.call(SleepPage::look));
         l.on_set_sleep(self.me.link(SleepPage::turn));
-        l.on_choose_bed(self.me.link(|p, q| p.set_plan(Some(minute_at(q)), None)));
-        l.on_choose_wake(self.me.link(|p, q| p.set_plan(None, Some(minute_at(q)))));
+        l.on_choose_bed(self.me.link(|p, m| p.set_plan(Some(minute_of_day(m)), None)));
+        l.on_choose_wake(self.me.link(|p, m| p.set_plan(None, Some(minute_of_day(m)))));
         l.on_set_sleep_notify(self.me.link(|p, on| p.tracking.change_care(|h| h.sleep.notify = on)));
         l.on_set_sleep_before(self.me.link(|p, on| p.tracking.change_care(|h| h.sleep.before = on)));
         let f = self.me.link(|p, (i, from, to): (i32, i32, i32)| p.correct(i, Some((from, to))));
@@ -233,8 +223,8 @@ impl Page for SleepPage {
         views.each(|l| {
             l.set_sleep_on(h.sleep.on);
             l.set_sleep_text(sleep.as_str().into());
-            l.set_bed(i32::from(h.sleep.bed / 15));
-            l.set_wake(i32::from(h.sleep.wake / 15));
+            l.set_bed(h.sleep.bed.into());
+            l.set_wake(h.sleep.wake.into());
             l.set_sleep_notify(h.sleep.notify);
             l.set_sleep_before(h.sleep.before);
             l.set_gray(h.sleep.gray);
@@ -267,12 +257,12 @@ mod tests {
         let r = night_row(&n);
         assert_eq!((r.name.as_str(), r.title.as_str(), r.text.as_str()), ("Sun", "Sunday night", "6 h 30 min"));
         assert_eq!(r.estimate, "Estimated: 12:30 AM to 7:00 AM");
-        assert_eq!((r.from_choice, r.to_choice), (2, 28));
+        assert_eq!((r.from_minute, r.to_minute), (30, 420));
         // 14.5 hours in all, from 20:30.
         assert!((r.from - 4.0 / 14.5).abs() < 0.001 && (r.length - 6.5 / 14.5).abs() < 0.001);
         let marks = night_marks(&n);
         assert_eq!((marks[0].text.as_str(), marks.len()), ("10 PM", 7));
         let none = night_row(&NightReport { sleep: None, ..n });
-        assert_eq!((none.text.as_str(), none.known, none.from_choice), ("Unknown", false, 94));
+        assert_eq!((none.text.as_str(), none.known, none.from_minute), ("Unknown", false, 1410));
     }
 }

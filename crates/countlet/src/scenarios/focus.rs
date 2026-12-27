@@ -256,7 +256,7 @@ scenario!(ticklet_can_be_turned_off_and_the_timer_still_works, |d| {
 });
 
 scenario!(turned_off_ticklet_reads_no_title_bars, |d| {
-    d.app().dialogs.open_panel();
+    d.open_settings();
     d.live(|l| l.invoke_turn_ticklet(false));
     d.win.show_other(Rect::new(0, 0, 1920, 1080), None);
     d.run(MINUTE);

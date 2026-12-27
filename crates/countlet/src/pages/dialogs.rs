@@ -11,12 +11,12 @@ use crate::{
 use countlet_core::{geometry::{self, Rect}, settings::Tracks};
 use slint::{
     winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor},
-    CloseRequestResponse, ComponentHandle, PhysicalPosition, PhysicalSize, Timer,
+    CloseRequestResponse, ComponentHandle, PhysicalPosition, PhysicalSize, Timer, TimerMode,
 };
 use std::{
     cell::Cell,
     rc::Rc,
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 const PANEL: (f32, f32) = (384.0, 420.0);
@@ -24,16 +24,42 @@ const PANEL: (f32, f32) = (384.0, 420.0);
 const RING: f32 = 104.0;
 const SETTINGS: (u16, u16) = (860, 690);
 /// Below that the pages have no room.
-const SMALLEST: (u16, u16) = (860, 480);
+const SMALLEST: (u16, u16) = (620, 480);
 /// A tray click first takes the focus, which closes the panel. The same click must not reopen it.
 const SAME_CLICK: Duration = Duration::from_millis(400);
+/// How often to look which window is in use while the panel or the menu is open. Windows tells only once that they have
+/// lost the keyboard, and at that moment not always where it went.
+const LOOK: Duration = Duration::from_millis(150);
+
+/// Whether the user is still at a small window that closes by itself.
+#[derive(Clone, Copy)]
+struct Stay {
+    /// The window in use when it opened. Windows does not always give it the keyboard, and then the user is still there.
+    before: isize,
+    /// It, or another window of CountLet, has been in use since.
+    used: bool,
+}
+
+impl Stay {
+    fn new(front: isize) -> Self {
+        Stay { before: front, used: false }
+    }
+
+    /// `ours` says that the window in use belongs to CountLet and is not the settings window. Between two windows there is none, which means nothing.
+    fn goes_on(&mut self, front: isize, ours: bool) -> bool {
+        self.used |= ours;
+        ours || front == 0 || !self.used && front == self.before
+    }
+}
 
 pub struct Dialogs {
     me: Me<Dialogs>,
     views: Rc<Views>,
     stage: Rc<Stage>,
     pages: Vec<Rc<dyn Page>>,
-    panel_closed: Cell<Option<Instant>>,
+    panel_closed: Cell<Option<Duration>>,
+    stay: Cell<Option<Stay>>,
+    look: Timer,
     /// The user has given the open settings window another size.
     sized: Cell<bool>,
 }
@@ -53,7 +79,7 @@ where
 
 impl Dialogs {
     pub fn new(views: Rc<Views>, stage: Rc<Stage>, pages: Vec<Rc<dyn Page>>) -> Rc<Self> {
-        let d = Rc::new_cyclic(|me| Dialogs { me: Me::new(me), views, stage, pages, panel_closed: Cell::new(None), sized: Cell::new(false) });
+        let d = Rc::new_cyclic(|me| Dialogs { me: Me::new(me), views, stage, pages, panel_closed: Cell::new(None), stay: Cell::default(), look: Timer::default(), sized: Cell::new(false) });
         d.views.outdated.connect(d.me.link(|d, ()| d.fill()));
         d.views.wanted.connect(d.me.link(|d, page| {
             d.open_settings();
@@ -119,7 +145,7 @@ impl Dialogs {
         if self.views.panel.borrow().is_some() {
             return self.close_panel();
         }
-        if self.panel_closed.take().is_some_and(|t| t.elapsed() < SAME_CLICK) {
+        if self.panel_closed.take().is_some_and(|t| clock::now() < t + SAME_CLICK) {
             return;
         }
         let Ok(p) = window::as_panel(PanelWindow::new) else { return };
@@ -130,14 +156,34 @@ impl Dialogs {
         p.set_ring(ring);
         parts::show(&p, (spot.x, spot.y), |_, h| window::focus(h));
         self.views.panel.replace(Some(p));
+        self.watch();
         self.fill();
     }
 
     fn panel_lost_focus(&self) {
         let settings = self.views.settings.borrow().as_ref().and_then(|s| window::handle(s.window()));
         if !window::ours_in_front() || settings.is_some_and(window::in_front) {
-            self.panel_closed.set(Some(Instant::now()));
+            self.panel_closed.set(Some(clock::now()));
             self.close_panel();
+        }
+    }
+
+    /// Looks where the user is, as long as the panel or the menu is open.
+    fn watch(&self) {
+        self.stay.set(Some(Stay::new(window::front_window().0 as isize)));
+        self.look.start(TimerMode::Repeated, LOOK, self.me.call(Dialogs::look));
+    }
+
+    fn look(&self) {
+        let Some(mut stay) = self.stay.get().filter(|_| self.views.panel.borrow().is_some() || self.views.menu.borrow().is_some()) else {
+            return self.look.stop();
+        };
+        let ours = window::ours_in_front() && !self.stage.settings_in_front();
+        let goes_on = stay.goes_on(window::front_window().0 as isize, ours);
+        self.stay.set(Some(stay));
+        if !goes_on {
+            self.close_menu();
+            self.panel_lost_focus();
         }
     }
 
@@ -194,6 +240,7 @@ impl Dialogs {
         let spot = geometry::menu_spot((size[0], size[1]), mouse, area.unwrap_or(Rect::new(0, 0, 1280, 720)));
         parts::show(&m, spot, |_, h| window::focus(h));
         self.views.menu.replace(Some(m));
+        self.watch();
         self.fill();
     }
 
@@ -318,5 +365,32 @@ impl Dialogs {
             self.stage.show_or_hide();
             self.views.moved.send(());
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const TASKBAR: isize = 1;
+    const PANEL: isize = 2;
+    const OTHER: isize = 3;
+
+    /// Whether it is still open after each of these windows was in use.
+    fn open(before: isize, then: &[isize]) -> Vec<bool> {
+        let mut s = Stay::new(before);
+        then.iter().map(|w| s.goes_on(*w, *w == PANEL)).collect()
+    }
+
+    #[test]
+    fn it_closes_wherever_the_user_goes() {
+        assert_eq!(open(TASKBAR, &[PANEL, OTHER]), [true, false]);
+        assert_eq!(open(TASKBAR, &[PANEL, TASKBAR]), [true, false]);
+        assert_eq!(open(TASKBAR, &[PANEL, PANEL, 0, OTHER]), [true, true, true, false], "none for a moment");
+    }
+
+    #[test]
+    fn it_stays_if_windows_does_not_give_it_the_keyboard() {
+        assert_eq!(open(OTHER, &[OTHER, OTHER, TASKBAR]), [true, true, false]);
     }
 }

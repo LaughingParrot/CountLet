@@ -21,10 +21,11 @@ use crate::{
     },
 };
 use countlet_core::{
+    note::Button,
     finding::{after_no, Finding, Level, Next},
     gaps::{Bar, Spot},
     geometry::{keep_visible, Anchor, Rect},
-    settings::{Place, SnapSettings},
+    settings::{file_of, Choice, Place, SnapSettings},
 };
 use slint::{Timer, TimerMode};
 use std::{
@@ -52,7 +53,37 @@ enum Why {
     Aside,
     /// The settings window fills the screen, and this is the taskbar.
     Rest,
+    /// The user has said no, and this is the next way.
+    Next(Level),
 }
+
+/// What the user has said about its place in an app.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Verdict {
+    /// The key of the app.
+    pub app: String,
+    pub class: String,
+    pub from: Level,
+    /// The same one if it fits.
+    pub to: Level,
+    pub fits: bool,
+}
+
+/// It does not fit where it sat, and CountLet looks for a better place.
+struct Doubt {
+    window: isize,
+    app: String,
+    class: String,
+    from: Level,
+    /// The place that was wrong: from the right end of the bar, and how wide TickLet was.
+    off: i32,
+    wide: i32,
+    disc: bool,
+    since: Duration,
+}
+
+/// A slow app that does not answer in this time is no reason to wait any longer.
+const PATIENCE: Duration = Duration::from_secs(2);
 
 /// Whether the settings window keeps it away from its place.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -82,6 +113,11 @@ pub struct Snap {
     full_bars: FullBars,
     /// The user has said that it does not fit, so where it is now is no reason to stay there.
     misplaced: Cell<bool>,
+    doubt: RefCell<Option<Doubt>>,
+    /// How TickLet finds its place in an app now.
+    pub settled: Signal<Verdict>,
+    /// The user has to be asked first whether CountLet may look at a picture.
+    pub wants_picture: Signal,
     /// There is no room for it in the title bar that was asked to get it out of the way.
     no_way_up: Signal<isize>,
     held: Cell<Held>,
@@ -107,6 +143,9 @@ impl Snap {
             aim: Aim::default(),
             full_bars: FullBars::default(),
             misplaced: Cell::new(false),
+            doubt: RefCell::default(),
+            settled: Signal::default(),
+            wants_picture: Signal::default(),
             no_way_up: Signal::default(),
             held: Cell::new(Held::No),
             no_rest: Signal::default(),
@@ -263,7 +302,7 @@ impl Snap {
         let what = match why {
             Why::Check => For::Check(self.stage.body.shape()),
             Why::Drag => For::Hand,
-            Why::Switch(_) | Why::Aside | Why::Rest => For::Place,
+            Why::Switch(_) | Why::Aside | Why::Rest | Why::Next(_) => For::Place,
         };
         let size = room::in_title_bar(&self.stage);
         let rules = self.read(|s| Rules { finding: s.finding, levels: s.levels.clone(), size });
@@ -326,7 +365,7 @@ impl Snap {
         if let (Some(bar), Some(own)) = (self.stage.seat.taskbar(), self.stage.body.handle()) {
             self.stage.join_taskbar();
             if bars::is_behind(own, bar) {
-                window::raise(own);
+                window::raise_over(own, bar);
             }
         }
     }
@@ -372,6 +411,14 @@ impl Snap {
         if self.stage.grip.is_moving() || self.stage.seat.hopping.get() || self.stage.sight.is_full() {
             return;
         }
+        if let Some((_, Why::Next(level))) = self.asked.get() {
+            let late = self.doubt.borrow().as_ref().is_none_or(|d| clock::now() > d.since + PATIENCE);
+            if late {
+                self.asked.set(None);
+                self.after(level);
+            }
+            return;
+        }
         let seat = self.stage.seat.with(|s| s.window);
         match (seat, self.place_now()) {
             (_, Place::Free) if self.held.get() != Held::Taskbar => {}
@@ -413,6 +460,9 @@ impl Snap {
         }
         if why == Why::Rest {
             return self.rest_or_not(found, held);
+        }
+        if let Why::Next(level) = why {
+            return self.better_or_next(found, level, held);
         }
         if why == Why::Drag {
             let bar = if let Look::Bar(b) = found.bar { Some((found.app, b, found.by)) } else { None };
@@ -674,6 +724,7 @@ impl Snap {
     pub fn lift(&self) {
         self.settle.stop();
         self.asked.set(None);
+        self.doubt.take();
         self.aim.start();
         self.watch.take();
         self.travel.stop();
@@ -761,48 +812,125 @@ impl Snap {
 
     /// It fits where it sits: the same way and the same place the next time.
     pub fn fits(&self) {
-        if let Some((app, by, off)) = self.stage.seat.with(|s| (s.app.clone(), s.by, s.off)) {
+        if let Some((window, app, by, off)) = self.stage.seat.with(|s| (s.window, s.app.clone(), s.by, s.off)) {
             self.write(|s| {
                 s.set_level(&app, by);
                 s.remember(&app, off);
             });
             self.stage.saved.changed();
+            self.settled.send(Verdict { app, class: program::class(hwnd(window)), from: by, to: by, fits: true });
         }
     }
 
-    /// It does not. Gives whether the user has to be asked first if CountLet may look at a picture.
-    pub fn does_not_fit(&self) -> bool {
-        let Some((window, by)) = self.stage.seat.with(|s| (s.window, s.by)) else { return false };
-        let class = program::class(hwnd(window));
-        let next = self.read(|s| after_no(by, &class, s.finding, s.pictures));
+    /// It does not. The next way is tried, and the one after that if it leads to the same place.
+    pub fn does_not_fit(&self) {
+        let wide = self.stage.body.shape().w;
+        let doubt = self.stage.seat.with(|s| Doubt {
+            window: s.window,
+            app: s.app.clone(),
+            class: program::class(hwnd(s.window)),
+            from: s.by,
+            off: s.off,
+            wide,
+            disc: s.disc,
+            since: clock::now(),
+        });
+        let Some(from) = doubt.as_ref().map(|d| d.from) else { return };
+        self.doubt.replace(doubt);
+        self.after(from);
+    }
+
+    /// This way was wrong.
+    fn after(&self, level: Level) {
+        let next = self.doubt.borrow().as_ref().map(|d| self.read(|s| after_no(level, &d.class, s.finding, s.pictures)));
         match next {
-            Next::Use(level) => self.use_level(level),
-            Next::AskForPicture => return true,
+            Some(Next::Use(level)) => self.use_level(level),
+            Some(Next::AskForPicture) => self.wants_picture.send(()),
+            None => {}
         }
-        false
     }
 
     /// The answer to that question. Without one, it only floats.
-    pub fn allow_pictures(&self, answer: Option<bool>) {
-        self.write(|s| s.pictures = answer.or(s.pictures));
-        self.use_level(if answer == Some(true) { Level::Picture } else { Level::Hand });
+    pub fn allow_pictures(&self, answer: Option<Button>) {
+        self.write(|s| s.pictures = answer.map(|b| b == Button::Main).or(s.pictures));
+        self.use_level(if answer == Some(Button::Main) { Level::Picture } else { Level::Hand });
     }
 
-    /// Looks again in the app it sits in, and forgets the place it had there.
+    /// Looks again in the app it sat in, and forgets the place it had there.
     fn use_level(&self, level: Level) {
-        let Some((window, app)) = self.stage.seat.with(|s| (s.window, s.app.clone())) else { return };
+        let Some((window, app)) = self.doubt.borrow_mut().as_mut().map(|d| {
+            d.since = clock::now();
+            (d.window, d.app.clone())
+        }) else {
+            return self.stage.saved.changed();
+        };
         self.write(|s| {
             s.set_level(&app, level);
             s.forget_spot(&app);
         });
-        if level == Level::Hand {
+        if !self.stage.seat.is_in(window) {
+            // The user is elsewhere by now. It counts the next time.
+            self.doubt.take();
+        } else if level == Level::Hand {
             self.let_go(window);
-            self.stage.say("TickLet floats here now. Drag it to a place that fits");
+            self.settle_on(level);
         } else {
-            self.misplaced.set(true);
-            self.ask_bar(window, Why::Switch(0));
+            self.ask_bar(window, Why::Next(level));
         }
         self.stage.saved.changed();
+    }
+
+    /// What the next way has found. The same place again is as wrong as before.
+    fn better_or_next(&self, found: Found, level: Level, held: bool) {
+        let old = self.doubt.borrow().as_ref().map(|d| (d.window, d.off, d.wide, d.disc));
+        let Some((window, off, wide, disc)) = old else { return };
+        if held || self.stage.sight.is_full() || !self.stage.seat.is_in(window) {
+            self.doubt.take();
+            return;
+        }
+        let Look::Bar(bar) = found.bar else { return self.after(level) };
+        self.misplaced.set(true);
+        match self.seat_in(window, found.app, bar, found.by) {
+            Some(s) if s.disc != disc || (s.off - off).abs() * 4 > wide => {
+                self.sit(s);
+                self.settle_on(level);
+            }
+            _ => self.after(level),
+        }
+    }
+
+    fn settle_on(&self, level: Level) {
+        if let Some(d) = self.doubt.take() {
+            self.settled.send(Verdict { app: d.app, class: d.class, from: d.from, to: level, fits: false });
+        }
+    }
+
+    /// The user has chosen this for some apps in the settings.
+    pub fn choose(&self, apps: &[String], choice: Choice) {
+        let here = self.stage.seat.with(|s| (s.app.clone(), s.off));
+        self.write(|s| {
+            for a in apps {
+                s.choose(a, choice);
+                // Where it is now is a good place to start from.
+                if let Some((app, off)) = here.as_ref().filter(|(app, _)| choice == Choice::Way(Level::Hand) && is_same_app(app, a)) {
+                    s.remember(app, *off);
+                }
+            }
+        });
+        self.exceptions_changed();
+        if self.place_now() == Place::TitleBar {
+            self.look_again();
+        }
+        self.stage.saved.changed();
+    }
+
+    /// So the question is answered for all apps.
+    pub fn pictures_allowed(&self) -> bool {
+        self.read(|s| s.finding == Finding::WithPicture || s.pictures == Some(true))
+    }
+
+    pub fn agree_to_pictures(&self) {
+        self.write(|s| s.pictures = Some(true));
     }
 
     pub fn finds_with_picture(&self) -> bool {
@@ -816,9 +944,9 @@ impl Snap {
     }
 
     /// As if TickLet had never been in this app, or in any.
-    pub fn forget(&self, app: Option<&str>) {
-        self.write(|s| match app {
-            Some(a) => s.start_again(a),
+    pub fn forget(&self, apps: Option<&[String]>) {
+        self.write(|s| match apps {
+            Some(all) => all.iter().for_each(|a| s.start_again(a)),
             None => {
                 s.spots.clear();
                 s.levels.clear();
@@ -870,6 +998,11 @@ impl Snap {
         }
         self.stage.saved.changed();
     }
+}
+
+/// Whether both keys mean the same app. One of them can be only the file name.
+fn is_same_app(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b) || (!a.contains('#') || !b.contains('#')) && file_of(a).eq_ignore_ascii_case(file_of(b))
 }
 
 /// Which of these is on the wanted screen. The first one if none is.

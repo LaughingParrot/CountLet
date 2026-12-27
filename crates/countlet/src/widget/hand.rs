@@ -26,8 +26,12 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// One turn of the wheel, in percent.
+/// What one notch of the wheel changes: the size in percent, or the time in seconds, and with Shift less of it.
 const STEP: i32 = 5;
+const MINUTE: i32 = 60;
+const MOMENT: i32 = 5;
+/// So far a notch goes. A touchpad sends many small parts of one.
+const NOTCH: f32 = 60.0;
 const DRAG_START: f32 = 4.0;
 const FRAME: Duration = Duration::from_millis(8);
 const KEYS: Duration = Duration::from_millis(50);
@@ -42,6 +46,8 @@ pub struct Hand {
     key_check: Timer,
     /// The mouse is over the working widget in the settings window or the panel.
     face_hovered: Cell<bool>,
+    /// The part of a notch that the wheel has gone.
+    turned: Cell<f32>,
     /// A click that opens the quick panel.
     pub wants_panel: Signal,
 }
@@ -62,6 +68,7 @@ impl Hand {
             drag_check: Timer::default(),
             key_check: Timer::default(),
             face_hovered: Cell::new(false),
+            turned: Cell::default(),
             wants_panel: Signal::default(),
         });
         hand.connect();
@@ -134,6 +141,7 @@ impl Hand {
 
     fn hover(&self, on: bool) {
         if self.stage.hovered.replace(on) != on {
+            self.turned.set(0.0);
             self.fit();
             self.watch_keys();
         }
@@ -224,11 +232,29 @@ impl Hand {
         self.stage.saved.changed();
     }
 
-    /// The wheel turns over TickLet. With Ctrl that changes its size, as in a browser.
-    fn turn_wheel(&self, up: bool) {
-        if held_click() == Click::from_keys(true, false) && !self.stage.seat.is_taken() {
-            let now = i32::from(self.stage.saved.settings().borrow().size);
-            self.resize(now + if up { STEP } else { -STEP });
+    /// The wheel turns over TickLet.
+    fn turn_wheel(&self, by: f32) {
+        let was = self.turned.get();
+        // The other way begins anew.
+        let all = if was * by < 0.0 { by } else { was + by };
+        let notches = (all / NOTCH).trunc();
+        self.turned.set(all - notches * NOTCH);
+        if notches != 0.0 {
+            self.turn(notches as i32);
+        }
+    }
+
+    /// With Ctrl that changes its size, as in a browser. Without, it is the time, if the user wants that.
+    fn turn(&self, notches: i32) {
+        let (ctrl, shift) = input::keys();
+        let (size, scrolls) = {
+            let s = self.stage.saved.settings().borrow();
+            (i32::from(s.size), s.scrolls)
+        };
+        match (ctrl, shift) {
+            (true, false) if !self.stage.seat.is_taken() => self.resize(size + notches * STEP),
+            (false, _) if scrolls => self.stage.timing.shift(notches * if shift { MOMENT } else { MINUTE }),
+            _ => {}
         }
     }
 

@@ -35,6 +35,7 @@ pub mod gray;
 pub mod group;
 pub mod hotkeys;
 pub mod hub;
+pub mod icons;
 pub mod leave;
 pub mod link;
 pub mod hush;

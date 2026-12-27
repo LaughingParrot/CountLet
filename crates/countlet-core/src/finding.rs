@@ -47,10 +47,11 @@ fn answers_wrongly(class: &str) -> bool {
     ["OpusApp", "XLMAIN", "PPTFrameClass", "ApplicationFrameWindow"].contains(&class)
 }
 
-/// What to try for a window, in this order. `own` was chosen for this app.
+/// What to try for a window, in this order. `own` was chosen for this app. A browser takes no part in positions, so it
+/// is treated as if nothing was chosen.
 pub fn ways(finding: Finding, own: Option<Level>, class: &str) -> Vec<Level> {
-    if let Some(l) = own {
-        return if l == Level::Positions && is_browser(class) { Vec::new() } else { vec![l] };
+    if let Some(l) = own.filter(|l| *l != Level::Positions || !is_browser(class)) {
+        return vec![l];
     }
     let picture = match finding {
         Finding::ByHand => return vec![Level::Hand],
@@ -104,6 +105,7 @@ mod tests {
     #[test]
     fn a_browser_is_never_asked_for_positions() {
         for class in [BROWSER, "MozillaWindowClass"] {
+            assert_eq!(ways(Finding::default(), Some(Positions), class), [Ask], "chosen for many apps at once");
             assert!(!may_ask_for_positions(class));
             for f in [Finding::WithPositions, Finding::AskOnly, Finding::ByHand, Finding::WithPicture] {
                 assert!(!ways(f, None, class).contains(&Positions) && !ways(f, Some(Positions), class).contains(&Positions));

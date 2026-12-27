@@ -12,6 +12,7 @@ pub mod inbox;
 mod room;
 mod seat;
 mod sight;
+pub mod ring;
 pub mod snap;
 pub mod stage;
 pub mod tail;

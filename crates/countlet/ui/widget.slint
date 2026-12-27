@@ -1,4 +1,7 @@
 import { Ground, Theme } from "theme.slint";
+import { Arc, Circle, Stroke } from "strokes.slint";
+import { RingArt, RingLight } from "ring-art.slint";
+import { RingDesign, RingInks, RingLook } from "ring-look.slint";
 
 export enum WidgetState { ready, running, paused, time-up }
 export enum IconKind { dot, play, pause, restart, stop, gear, shape, grey-stop, grey-dot }
@@ -26,23 +29,6 @@ component Slot inherits Rectangle {
         font-size: 23px * scale;
         font-weight: 700;
     }
-}
-
-// Slint shrinks a path by its line width, so the line width is added back here.
-component Stroke inherits Path {
-    in property <length> size;
-    viewbox-width: 24;
-    viewbox-height: 24;
-    width: size + self.stroke-width;
-    height: size + self.stroke-width;
-    stroke-line-cap: round;
-}
-
-// Drawn as a path because small rounded rectangles do not come out round.
-export component Circle inherits Stroke {
-    in property <length> across;
-    size: across * 24 / 20;
-    commands: "M 2 12 A 10 10 0 1 1 22 12 A 10 10 0 1 1 2 12 Z";
 }
 
 component Spoke inherits Stroke {
@@ -138,29 +124,6 @@ export component ActionIcon inherits Rectangle {
     }
 }
 
-export component Arc inherits Path {
-    in property <angle> from;
-    in property <angle> sweep-by;
-    in property <float> r;
-    in property <float> scale: 1;
-    viewbox-width: 44;
-    viewbox-height: 44;
-    x: -self.stroke-width / 2;
-    y: -self.stroke-width / 2;
-    width: 44px * scale + self.stroke-width;
-    height: 44px * scale + self.stroke-width;
-    stroke-line-cap: round;
-    MoveTo { x: 22 + r * cos(from); y: 22 + r * sin(from); }
-    ArcTo {
-        x: 22 + r * cos(from + sweep-by);
-        y: 22 + r * sin(from + sweep-by);
-        radius-x: r;
-        radius-y: r;
-        sweep: true;
-        large-arc: sweep-by > 180deg;
-    }
-}
-
 // The pill or disc itself, used on the desktop and in the settings window.
 export component WidgetFace inherits Rectangle {
     in property <[string]> digits;
@@ -185,6 +148,9 @@ export component WidgetFace inherits Rectangle {
     in property <bool> still;
     // While it runs, a soft light comes and goes. It is off where nobody would see it, or if the user wants no movement.
     in property <bool> breathes;
+    // The settings window shows others than the chosen one.
+    in property <RingDesign> design: RingLook.design;
+    in property <RingInks> inks: RingLook.inks;
 
     callback pressed();
     callback dragged();
@@ -193,13 +159,17 @@ export component WidgetFace inherits Rectangle {
     callback asked();
     callback clicked();
     callback hovered(bool);
-    // The wheel was turned up over it, or down.
-    callback turned(bool);
+    // The wheel was turned over it, up if this is above 0. A notch is 60px.
+    callback turned(length);
 
     property <float> k: size;
+    // How far it is on its way to the look in a bar, and from the disc to the pill. Everything that moves then follows
+    // these two and the size, all in the same time, so that nothing runs into something else.
     property <float> q: quiet ? 1 : 0;
-    animate k { duration: 200ms; easing: ease-in-out; }
-    animate q { duration: 160ms; easing: ease-in-out; }
+    property <float> pill: disc ? 0 : 1;
+    animate k, q, pill { duration: 200ms; easing: ease-in-out; }
+    // Changes with each step of these movements.
+    out property <float> motion: k + q + pill;
 
     // Where the mouse is on it, where it was pressed, and whether it is there at all.
     out property <length> mouse-x: touch.mouse-x;
@@ -213,8 +183,9 @@ export component WidgetFace inherits Rectangle {
 
     // Without the size factor.
     out property <length> unit-w: unit == "" ? 0px : 27px;
-    property <length> plain-w: disc ? 44px : (!quiet ? 63px : minimal ? 47px : 30px) + time-width + unit-w;
-    animate plain-w { duration: 320ms; easing: ease-in-out; }
+    property <length> text-w: time-width + unit-w;
+    animate text-w { duration: 320ms; easing: ease-in-out; }
+    property <length> plain-w: 44px + pill * (19px - q * (minimal ? 16px : 33px) + text-w);
     property <length> shape-w: plain-w * k;
     property <length> shape-h: 44px * k;
     out property <bool> label: disc && final-text != "";
@@ -224,10 +195,13 @@ export component WidgetFace inherits Rectangle {
     property <float> ring: alerting ? 1 : fraction;
     // In a bar it lies on the bar, otherwise on its own ground.
     property <bool> dark: quiet ? Theme.dark : Ground.dark;
+    // What a stage gives, or the usual green that ends in red. A stopwatch comes nearer to its end while the ring fills.
+    property <color> run-colour: inks.staged ? RingLook.ink(inks, stopwatch ? 1 - ring : ring) : low ? Theme.red-on(dark) : Theme.green;
+    animate run-colour { duration: 320ms; }
     property <color> state-colour: time-up ? Theme.red-on(dark)
         : state == WidgetState.paused ? Theme.amber
-        : state == WidgetState.running ? (low ? Theme.red-on(dark) : Theme.green) : Theme.ready;
-    property <color> ring-colour: state == WidgetState.paused ? Theme.amber : low ? Theme.red-on(dark) : Theme.green;
+        : state == WidgetState.running ? run-colour : Theme.ready;
+    property <color> ring-colour: state == WidgetState.paused ? Theme.amber : run-colour;
 
     property <bool> breathing: breathes && state == WidgetState.running && !alerting;
     // From 0 to 1 in one breath of 3.6 seconds.
@@ -242,12 +216,11 @@ export component WidgetFace inherits Rectangle {
         triggered => { breath = mod(breath + 1 / 60, 1); }
     }
 
-    // It grows a little with the light: the ring all around, and the digits by a seventh.
-    property <length> swell: disc ? 2.5px * k * glow : 0px;
+    // The digits grow a little with the light, by a seventh. The disc never does: only its ring shines.
     property <float> digit-k: k * (1 + 0.14 * glow);
     // The digits shine as brightly as the ring. On a light ground a bright green could not be read, so there it is a
     // strong one. They have their full colour for more than half of each breath.
-    property <color> lit: low ? ring-colour : dark ? ring-colour.brighter(35%) : #009a5b;
+    property <color> lit: inks.staged ? (dark ? ring-colour.brighter(20%) : ring-colour.darker(35%)) : low ? ring-colour : dark ? ring-colour.brighter(35%) : #009a5b;
     property <float> green-part: min(1, glow * 1.8);
     // On its green fill a green number could not be read, so there the fill grows stronger.
     property <bool> filled: quiet && !disc && !minimal;
@@ -294,36 +267,16 @@ export component WidgetFace inherits Rectangle {
         background: (time-up ? Theme.red-on(dark) : Theme.green).with-alpha(0.4 * (1 - p));
     }
 
-    // The light around it while it runs, softer than when time is up. Without a body there is only the number.
-    for i in breathing && glow > 0 && (disc ? ring > 0.999 : !quiet) ? [6, 5, 4, 3, 2, 1] : []: Rectangle {
+    // The light around the pill while it runs, softer than when time is up. Without a body there is only the number.
+    for i in breathing && glow > 0 && !disc && !quiet ? [6, 5, 4, 3, 2, 1] : []: Rectangle {
         // The light also reaches further as it grows.
-        property <length> out: i * (0.9px + 0.8px * glow) * k + swell;
+        property <length> out: i * (0.9px + 0.8px * glow) * k;
         x: -out;
         y: -out;
         width: shape-w + 2 * out;
         height: shape-h + 2 * out;
         border-radius: self.height / 2;
         background: ring-colour.with-alpha((7 - i) * 0.035 * glow);
-    }
-
-    // On the disc only the filled part of the ring has it. Farther out it is a little shorter, so its ends are soft.
-    for i in breathing && glow > 0 && disc && ring > 0.001 && ring <= 0.999 ? [6, 5, 4, 3, 2, 1] : []: Rectangle {
-        property <length> out: i * (0.9px + 0.8px * glow) * k;
-        property <angle> all: ring * 360deg;
-        property <angle> less: min(i * 3deg, all / 3);
-        x: -swell;
-        y: -swell;
-        width: shape-w + 2 * swell;
-        height: shape-h + 2 * swell;
-        Arc {
-            scale: k * (1 + 2 * swell / shape-h);
-            r: 20;
-            from: (stopwatch ? -90deg : 270deg - all) + less;
-            sweep-by: all - 2 * less;
-            stroke: ring-colour.with-alpha((7 - i) * 0.035 * glow);
-            stroke-width: 4px * k + 2 * out;
-            stroke-line-cap: butt;
-        }
     }
 
     // The quiet look.
@@ -360,7 +313,7 @@ export component WidgetFace inherits Rectangle {
 
     body := Rectangle {
         // The ring lies on the edge of the disc, and nothing may show outside it.
-        property <length> out: bump * 2px + swell - (disc ? 1px * k : 0px);
+        property <length> out: bump * 2px - (disc ? 1px * k : 0px);
         x: -out;
         y: -out;
         width: shape-w + 2 * out;
@@ -369,19 +322,83 @@ export component WidgetFace inherits Rectangle {
         background: Ground.body.with-alpha(1 - q);
     }
 
+    // The ring lies above the disc. A design may reach a little beyond the edge.
+    Rectangle {
+        x: shape-w - self.width;
+        width: shape-h;
+        height: shape-h;
+        opacity: max(0, 1 - 2 * pill);
+        visible: self.opacity > 0;
+        property <float> part: ring;
+        animate part { duration: 320ms; easing: ease-in-out; }
+        // Nothing to see. Slint draws the places twice where changed parts overlap, and light laid down twice is too
+        // strong. So every change of the ring is one change of all of it.
+        Rectangle {
+            x: -16px * k;
+            y: -16px * k;
+            width: 76px * k;
+            height: 76px * k;
+            background: ring-colour.with-alpha(0 * (part + glow + breath));
+        }
+        if !time-up && design != RingDesign.standard: RingArt {
+            design: root.design;
+            k: root.k;
+            f: part;
+            stopwatch: root.stopwatch;
+            ink: ring-colour;
+            track: Theme.track-on(dark);
+            glow: root.glow;
+            phase: breath;
+            // The last two digits.
+            second: unit != "" || digits.length < 4 ? 1 : (digits[digits.length - 2] + digits[digits.length - 1]).to-float() / 60;
+        }
+        // The moving end goes clockwise from 12: a timer empties behind it, a stopwatch fills.
+        if !time-up && design == RingDesign.standard: RingLight {
+            property <float> f: min(part, 0.9999);
+            k: root.k;
+            from: stopwatch ? -90deg : 270deg - f * 360deg;
+            sweep-by: f * 360deg;
+            ink: ring-colour;
+            glow: root.glow;
+        }
+        if !time-up && design == RingDesign.standard: Circle {
+            across: 40px * k;
+            stroke-width: 4px * k;
+            // The empty part never shines, so it stays easy to tell from the rest.
+            stroke: ring > 0.999 ? ring-colour.brighter(glow * 35%) : Theme.track-on(dark);
+        }
+        if !time-up && design == RingDesign.standard && ring > 0.001 && ring <= 0.999: Arc {
+            property <float> f: part;
+            scale: k;
+            r: 20;
+            from: stopwatch ? -90deg : 270deg - f * 360deg;
+            sweep-by: f * 360deg;
+            stroke: ring-colour.brighter(glow * 35%);
+            stroke-width: 4px * k;
+        }
+        // The ring breaks into sound waves: (•)
+        for a in time-up ? [0deg, 180deg] : []: Arc {
+            scale: k;
+            r: 20.2;
+            from: a - 44deg;
+            sweep-by: 88deg;
+            stroke: Theme.red-on(dark);
+            stroke-width: 3.4px * k;
+            opacity: 0.55 + 0.45 * abs(sin((beat - 0.15) * 180deg));
+        }
+    }
+
     content := Rectangle {
-        x: -swell;
-        y: -swell;
-        width: shape-w + 2 * swell;
-        height: shape-h + 2 * swell;
+        width: shape-w;
+        height: shape-h;
         clip: true;
 
         time := Rectangle {
             x: (17px - q * 2px) * k - time-width * (digit-k - k) / 2;
             width: (time-width + unit-w) * k + time-width * (digit-k - k);
-            opacity: disc ? 0 : 1;
+            // On the way from the disc the ring leaves first, so nothing lies on the digits.
+            opacity: max(0, 2 * pill - 1);
             visible: self.opacity > 0;
-            animate opacity { duration: 200ms; }
             HorizontalLayout {
                 x: 0px;
                 // The larger digits stay in the middle.
@@ -404,50 +421,15 @@ export component WidgetFace inherits Rectangle {
             }
         }
 
-        Rectangle {
-            property <float> ring-k: k * (1 + 2 * swell / shape-h);
-            x: parent.width - self.width;
-            width: shape-h + 2 * swell;
-            opacity: disc ? 1 : 0;
-            visible: self.opacity > 0;
-            animate opacity { duration: 200ms; }
-            if !time-up: Circle {
-                across: 40px * ring-k;
-                stroke-width: 4px * ring-k;
-                // The empty part never shines, so it stays easy to tell from the rest.
-                stroke: ring > 0.999 ? ring-colour.brighter(glow * 35%) : Theme.track-on(dark);
-            }
-            if !time-up && ring > 0.001 && ring <= 0.999: Arc {
-                property <float> f: ring;
-                animate f { duration: 320ms; easing: ease-in-out; }
-                scale: ring-k;
-                r: 20;
-                // The moving end goes clockwise from 12: a timer empties behind it, a stopwatch fills.
-                from: stopwatch ? -90deg : 270deg - f * 360deg;
-                sweep-by: f * 360deg;
-                stroke: ring-colour.brighter(glow * 35%);
-                stroke-width: 4px * ring-k;
-            }
-            // The ring breaks into sound waves: (•)
-            for a in time-up ? [0deg, 180deg] : []: Arc {
-                scale: k;
-                r: 20.2;
-                from: a - 44deg;
-                sweep-by: 88deg;
-                stroke: Theme.red-on(dark);
-                stroke-width: 3.4px * k;
-                opacity: 0.55 + 0.45 * abs(sin((beat - 0.15) * 180deg));
-            }
-        }
-
         if q < 1 || (minimal && !disc): ActionIcon {
             dark: root.dark;
-            property <length> inset: disc ? 22px : quiet ? 12px : 21px;
-            animate inset { duration: 320ms; easing: ease-in-out; }
+            property <length> inset: 22px - pill * (1px + q * 9px);
             scale: k;
-            x: parent.width - swell - inset * k - self.width / 2;
-            y: 10px * k + swell;
-            opacity: minimal && !disc ? 1 : 1 - q;
+            x: parent.width - inset * k - self.width / 2;
+            y: 10px * k;
+            // It leaves before the digits need its room.
+            // Beside a disc that opens it waits for the room between it and the digits.
+            opacity: minimal && !disc ? 1 : max(0, 1 - 2 * q) * (pill > 0 && pill < 1 ? abs(2 * pill - 1) : 1);
             ringed: disc;
             kind: acting ? done : action;
             p: act-p;
@@ -478,7 +460,7 @@ export component WidgetFace inherits Rectangle {
         moved => { dragged(); }
         clicked => { root.clicked(); }
         scroll-event(e) => {
-            if (e.delta-y != 0) { turned(e.delta-y > 0); }
+            if (e.delta-y != 0) { turned(e.delta-y); }
             return accept;
         }
         pointer-event(e) => {
@@ -518,18 +500,21 @@ export component WidgetWindow inherits Window {
     // Of the bar it lies in.
     in property <bool> dark <=> Theme.dark;
     in property <color> ground <=> Ground.body;
+    in property <RingDesign> design <=> RingLook.design;
+    in property <RingInks> inks <=> RingLook.inks;
 
     callback pressed();
     callback dragged();
     callback released();
     callback asked();
     callback hovered(bool);
-    callback turned(bool);
+    callback turned(length);
     // Flipping this redraws everything, needed after Windows uncovers a new part of the window.
     in property <bool> redraw;
 
     // Room around the shape for the glow and the final time.
-    property <float> grown: max(1, largest);
+    // Windows drops the picture of a window whose size changes, so that happens as rarely as possible.
+    property <float> grown: largest <= 1 ? 1 : largest <= 1.5 ? 1.5 : 2;
     out property <length> side: 24px * grown;
     // The middle of the shape.
     out property <length> middle: 42px * grown;
@@ -552,8 +537,9 @@ export component WidgetWindow inherits Window {
     height: 100px * grown;
     default-font-family: Theme.font;
 
-    // Too faint to see. Its only purpose is `redraw`.
-    Rectangle { background: redraw ? #00000001 : #01000001; }
+    // Too faint to see. Its only purpose is that the whole window is drawn again: for `redraw`, and for each step of a
+    // movement. Only the changed parts would reach the screen one after the other, which looks like cracks.
+    Rectangle { background: (redraw ? #000000 : #010000).with-alpha(0.004 + 0.0001 * face.motion); }
 
     face := WidgetFace {
         x: left ? side : root.width - side - self.width;
@@ -581,6 +567,6 @@ export component WidgetWindow inherits Window {
         released => { root.released(); }
         asked => { root.asked(); }
         hovered(on) => { root.hovered(on); }
-        turned(up) => { root.turned(up); }
+        turned(by) => { root.turned(by); }
     }
 }

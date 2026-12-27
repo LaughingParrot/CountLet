@@ -7,7 +7,6 @@ use super::{
 };
 use crate::{
     ai,
-    lists::at,
     parts::{message::Speaker, saved::Saved, views::Views},
     signal::Me,
     tracking::Tracking,
@@ -17,12 +16,11 @@ use crate::{
 };
 use countlet_core::{
     browser, mcp,
-    settings::{Keep, Unit, MAX_AWAY_MINS, MAX_KEEP},
+    settings::{Keep, UsageSettings, MAX_AWAY_MINS, MAX_KEEP},
     status::{recorded_text, tracking_text},
 };
 use std::{cell::RefCell, rc::Rc};
 
-const UNITS: [Unit; 3] = [Unit::Days, Unit::Months, Unit::Years];
 /// The buttons that copy something.
 const COPY_FOLDER: i32 = 1;
 const COPY_FIREFOX: i32 = 4;
@@ -129,8 +127,12 @@ impl UsagePage {
     // ---- What is kept ----
 
     fn connect_data(&self, l: &Live<'_>) {
-        let f = self.me.link(UsagePage::set_keep);
-        l.on_set_keep(move |n, unit| f((n, unit)));
+        let f = self.me.link(|p, typed: [i32; 3]| {
+            let [years, months, days] = typed.map(|n| n.clamp(0, MAX_KEEP.into()) as u8);
+            p.set_keep(Keep::Age { years, months, days });
+        });
+        l.on_set_keep(move |years, months, days| f([years, months, days]));
+        l.on_keep_forever(self.me.link(|p, on| p.set_keep(if on { Keep::Forever } else { UsageSettings::default().keep })));
         l.on_open_usage_folder(self.me.call(UsagePage::open_folder));
         l.on_delete_usage(self.me.call(|p| {
             let q = Question::new("Delete all usage data?", "This can't be undone.", "Delete");
@@ -138,9 +140,8 @@ impl UsagePage {
         }));
     }
 
-    fn set_keep(&self, (n, unit): (i32, i32)) {
-        let n = n.clamp(1, MAX_KEEP.into()) as u16;
-        let keep = at(&UNITS, unit).map_or(Keep::Forever, |unit| Keep::For(n, unit));
+    fn set_keep(&self, keep: Keep) {
+        let keep = keep.repaired();
         if !keep.is_shorter_than(self.saved.settings().borrow().usage.keep) {
             return self.tracking.change(|u| u.keep = keep);
         }
@@ -271,9 +272,9 @@ impl Page for UsagePage {
         let now = clock::utc();
         let off = tracking_text(s.tracks(now), now, clock::secs_of_day());
         let browsers = known.browsers.borrow().iter().map(|b| browser::title(&b.exe)).collect::<Vec<_>>().join(", ");
-        let (count, unit) = match u.keep {
-            Keep::For(n, unit) => (n.into(), UNITS.iter().position(|x| *x == unit).unwrap_or(0) as i32),
-            Keep::Forever => (1, UNITS.len() as i32),
+        let (years, months, days) = match u.keep.repaired() {
+            Keep::Age { years, months, days } => (years, months, days),
+            _ => (0, 0, 0),
         };
         views.each(|l| {
             l.set_usage_on(off.is_empty());
@@ -289,8 +290,10 @@ impl Page for UsagePage {
             l.set_ai_private(u.ai.private);
             l.set_ai_health(u.ai.health);
             l.set_ai_read(self.ai_read.borrow().as_str().into());
-            l.set_keep_count(count);
-            l.set_keep_unit(unit);
+            l.set_keeps_forever(u.keep == Keep::Forever);
+            l.set_keep_years(years.into());
+            l.set_keep_months(months.into());
+            l.set_keep_days(days.into());
         });
     }
 

@@ -2,6 +2,7 @@ import { Theme } from "theme.slint";
 import { Live, PrivacyNote } from "live.slint";
 import { Icon, Label, TextButton } from "controls.slint";
 import { Overlay, Sheet } from "overlay.slint";
+import { Peek } from "peek.slint";
 
 component Lines inherits VerticalLayout {
     in property <string> heading;
@@ -43,6 +44,8 @@ export component Explained inherits Rectangle {
                     }
                     Rectangle { horizontal-stretch: 1; }
                 }
+                // A low window has no room for it.
+                if Theme.window-height >= 650px: Peek { kind: note.kind; }
                 Lines { heading: "WHAT COUNTLET GETS"; lines: note.gets; glyph: note.warns ? "\u{E7BA}" : "\u{E73E}"; ink: note.warns ? Theme.amber : Theme.accent-text; }
                 Lines { heading: "WHAT IT NEVER DOES"; lines: note.never; glyph: "\u{E711}"; ink: Theme.text2; }
                 Rectangle {

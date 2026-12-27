@@ -5,7 +5,7 @@ use crate::{
     diag,
     parts::{message::Speaker, saved::Saved, views::Views},
     signal::Me,
-    widget::{hand::Hand, stage::Stage},
+    widget::{hand::Hand, ring::drawn, stage::Stage},
     win::{dialog, startup, window},
     GroundRow, Live,
 };
@@ -44,10 +44,6 @@ impl LooksPage {
             self.stage.say("Windows didn't allow this change");
         }
     }
-}
-
-fn drawn([r, g, b]: [u8; 3]) -> Color {
-    Color::from_rgb_u8(r, g, b)
 }
 
 fn parts(c: Color) -> [u8; 3] {

@@ -48,6 +48,20 @@ to title bars and the taskbar on. Websites were off. Other programs were open an
 - The program is 22 MB, and the installer 9 MB.
 - The rest of the table at the top was not measured again for 1.3.0.
 
+## The designs of the ring
+
+Only the drawing, for 36 seconds of a running timer each at 150 % scale, as a part of the whole processor (16 threads). Measured on
+28 December 2026 with `looks::what_each_ring_costs`. While nothing moves, for example with animations off in Windows, all of them
+are below 0.001 %. The colours of the stages cost nothing.
+
+| Design | Processor | Design | Processor |
+| --- | --- | --- | --- |
+| Default | 0.21 % | Seconds | 0.23 % |
+| Comet | 0.23 % | Aurora | 0.23 % |
+| Ticks | 0.26 % | Slice | 0.15 % |
+| Water | 0.16 % | Ripple | 0.26 % |
+| Orbit | 0.20 % | Rainbow | 0.24 % |
+
 ## What was not measured
 
 Battery use, slower PCs, and Windows 10. The usage tracking figures are for the app alone, without the browser extension.

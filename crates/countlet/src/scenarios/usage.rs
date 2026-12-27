@@ -12,7 +12,7 @@ use crate::{
 };
 use countlet_core::{
     browser::Shown,
-    settings::{Keep, Unit},
+    settings::Keep,
     usage::{Detail, Ended, Period},
 };
 use slint::Model;
@@ -268,6 +268,34 @@ fn lines(d: &Desk) -> Vec<String> {
     let line = |r: crate::ReportRow| format!("{}{} {}", "- ".repeat(r.level as usize), r.name, r.time);
     d.live(|l| l.get_report_rows()).iter().map(line).collect()
 }
+
+scenario!(the_report_shows_icons_if_the_user_wants_them, closed |d| {
+    seed(d, &[("chrome", 0, 20, Some("v.org")), ("gone", 30, 5, None)]);
+    d.prepare(|s| s.usage.sites = true);
+    d.open();
+    d.open_settings();
+    let signs = |d: &Desk| -> Vec<(String, bool, bool)> {
+        d.live(|l| l.get_report_rows()).iter().map(|r| (r.letter.into(), r.icon.size().width > 0, r.site)).collect()
+    };
+    let wanted = |d: &Desk| d.win.icons_wanted.borrow().len();
+    d.live(|l| l.invoke_look_at_report());
+    d.until("the report is there", || rows(d).len() == 2);
+    assert_eq!(wanted(d), 0, "nobody looks at the report");
+    d.app().views.open_page(crate::PageName::Report);
+    d.live(|l| l.invoke_look_at_report());
+    d.until("the icons are there", || signs(d)[0].1);
+    assert_eq!(signs(d), [("C".into(), true, false), ("G".into(), true, false)]);
+    d.live(|l| l.invoke_look_at_report());
+    d.run(SECOND);
+    assert_eq!(wanted(d), 2, "each is looked for once");
+    d.live(|l| l.invoke_choose_report_sites(true));
+    assert_eq!(signs(d), [("V".into(), false, true)], "nothing tells what a website looks like");
+    d.live(|l| l.invoke_choose_report_sites(false));
+    d.live(|l| l.invoke_show_report_icons(false));
+    assert!(!d.kept().usage.icons && signs(d).iter().all(|s| s.0.is_empty() && !s.1));
+    d.live(|l| l.invoke_show_report_icons(true));
+    assert!(signs(d).iter().all(|s| s.1));
+});
 
 scenario!(a_browser_opens_to_what_it_showed, closed |d| {
     seed(d, &[
@@ -629,24 +657,24 @@ scenario!(keeping_less_is_asked_about_and_keeping_more_is_not, closed |d| {
     seed(d, &[("old", -40 * 1440, 60, None), ("new", 5, 60, None)]);
     d.open();
     look(d);
-    d.live(|l| l.invoke_set_keep(1, 1));
+    d.live(|l| l.invoke_set_keep(0, 1, 0));
     assert_eq!(d.question(), "Delete older data now?");
     d.answer(0);
     let before = d.kept().usage.keep;
-    d.live(|l| l.invoke_set_keep(i32::MAX, 0));
+    d.live(|l| l.invoke_set_keep(0, 0, i32::MAX));
     d.answer(1);
     assert_ne!(d.kept().usage.keep, before);
-    d.live(|l| l.invoke_set_keep(1, 0));
+    d.live(|l| l.invoke_set_keep(0, 0, 1));
     d.answer(1);
     d.until("the old one is gone", || d.app().tracking.known.apps.borrow().iter().all(|r| r.app.exe != "old.exe") || {
         d.live(|l| l.invoke_list_apps());
         false
     });
-    d.live(|l| l.invoke_set_keep(2, 9));
+    d.live(|l| l.invoke_keep_forever(true));
     assert_eq!((d.kept().usage.keep, d.question()), (Keep::Forever, String::new()));
-    d.live(|l| l.invoke_set_keep(-5, 0));
+    d.live(|l| l.invoke_set_keep(-5, 0, 0));
     d.answer(1);
-    assert_eq!(d.kept().usage.keep, Keep::For(1, Unit::Days));
+    assert_eq!(d.kept().usage.keep, Keep::Age { years: 0, months: 0, days: 1 });
 });
 
 scenario!(everything_is_deleted_or_it_says_that_it_could_not, closed |d| {

@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Live } from "live.slint";
-import { Icon, Label, Link, TextButton } from "controls.slint";
+import { Icon, Label, Link, TextButton, Toggle } from "controls.slint";
 import { Page } from "page.slint";
 
 component Segments inherits HorizontalLayout {
@@ -24,8 +24,13 @@ component Segments inherits HorizontalLayout {
 component Tile inherits Rectangle {
     in property <string> value;
     in property <string> text;
+    in property <int> place;
+    in property <length> page;
+    // On a narrow page all three get smaller.
+    property <length> room: min(192px, (page + 12px) / 3);
+    x: place * room;
     y: 88px;
-    width: 180px;
+    width: room - 12px;
     height: 58px;
     border-radius: 8px;
     background: Theme.box;
@@ -64,9 +69,9 @@ export component UsageReport inherits Page {
         background: Theme.box;
         span := Segments { x: 2px; y: 2px; choices: ["Today", "Last 7 days"]; current: Live.report-week ? 1 : 0; chosen(i) => { Live.choose-report-week(i == 1); } }
     }
-    Tile { x: 0px; value: Live.report-time; text: "Time in front"; }
-    Tile { x: 192px; value: Live.report-visits; text: "Visits"; }
-    Tile { x: 384px; value: Live.report-longest; text: "Longest session"; }
+    Tile { place: 0; page: root.width; value: Live.report-time; text: "Time in front"; }
+    Tile { place: 1; page: root.width; value: Live.report-visits; text: "Visits"; }
+    Tile { place: 2; page: root.width; value: Live.report-longest; text: "Longest session"; }
 
     Label { x: 0px; y: 158px; text: Live.report-week ? "Each day" : "Timeline"; font-size: 13.5px; strong: true; }
     Label { x: parent.width - self.width; y: 159px; text: pointed-text; font-size: 12.5px; color: Theme.text2; }
@@ -121,6 +126,8 @@ export component UsageReport inherits Page {
     }
     Segments { x: -4px; y: 269px; width: self.preferred-width; choices: ["Apps", "Websites"]; current: Live.report-sites ? 1 : 0; chosen(i) => { Live.choose-report-sites(i == 1); } }
     TextButton { x: parent.width - self.width; y: 268px; text: "View data"; clicked => { view-data(); } }
+    Label { x: parent.width - 128px - 46px - self.width; y: 283px - self.height / 2; text: "Icons"; font-size: 13px; color: Theme.text2; }
+    Toggle { x: parent.width - 128px - self.width; y: 283px - self.height / 2; name: "Show icons"; on: Live.report-icons; switched(on) => { Live.show-report-icons(on); } }
     for r[i] in Live.report-rows: Rectangle {
         y: 310px + i * 42px;
         height: 42px;
@@ -134,7 +141,17 @@ export component UsageReport inherits Page {
             height: 20px;
             Icon { text: r.open ? "\u{E70D}" : "\u{E76C}"; font-size: 8px; color: line.has-hover ? Theme.text : Theme.text2; }
         }
-        title := Label { x: in + (r.opens ? 18px : 0px); y: 2px; width: parent.width - self.x - numbers.width - 16px; text: r.name; font-size: r.level > 0 ? 13px : 13.5px; strong: r.level == 0; overflow: elide; }
+        if r.letter != "": Rectangle {
+            x: in + (r.opens ? 18px : 0px);
+            y: 1px;
+            width: 20px;
+            height: 20px;
+            border-radius: r.site ? 10px : 5px;
+            background: r.icon.width > 0 ? transparent : r.site ? Theme.picked : Theme.app-ink(r.colour);
+            if r.icon.width > 0: Image { width: 100%; height: 100%; source: r.icon; image-rendering: smooth; }
+            if r.icon.width == 0: Label { text: r.letter; font-size: 11px; strong: true; color: r.site ? Theme.text2 : white; }
+        }
+        title := Label { x: in + (r.opens ? 18px : 0px) + (r.letter != "" ? 27px : 0px); y: 2px; width: parent.width - self.x - numbers.width - 16px; text: r.name; font-size: r.level > 0 ? 13px : 13.5px; strong: r.level == 0; overflow: elide; }
         numbers := HorizontalLayout {
             x: parent.width - self.width;
             y: 3px;

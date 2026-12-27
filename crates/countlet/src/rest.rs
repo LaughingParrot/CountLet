@@ -18,9 +18,9 @@ use countlet_core::{
     alerts::Alert,
     countdown::Countdown,
     call::CallNotice,
-    care::{Notice, Reply},
+    care::{in_minutes, Notice, Reply, SKIP},
     format::plain,
-    note::Brief,
+    note::{Brief, Button},
 };
 use slint::{Timer, TimerMode};
 use std::{
@@ -33,19 +33,20 @@ use std::{
 const LOOK: Duration = Duration::from_millis(500);
 /// In Windows only the last seconds are counted down.
 const LAST: Duration = Duration::from_secs(10);
-/// Of a break that begins by itself. The first one says no.
-const BUTTONS: [&str; 2] = ["Not now", "Start now"];
-/// Minutes until the break comes back: after "Not now", after "Postpone", and while there is no good moment for it.
-const NOT_NOW: u8 = 10;
-const POSTPONED: u8 = 5;
+/// Minutes until the break comes back while there is no good moment for it.
 const BUSY: u8 = 2;
 
 /// What stands beside the time that is left until a break begins by itself.
-pub fn countdown(n: &Notice) -> Telling {
+pub fn countdown(n: &Notice, later: u8) -> Telling {
     let now = clock::secs_of_day();
     let [_, why] = n.texts(now);
     let brief = Brief::new(Alert::Break, "Break in", n.brief(now).more);
-    Telling::new(Alert::Break, ["Your break starts in".into(), why], BUTTONS).with_brief(brief)
+    asking(["Your break starts in".into(), why], later).with_brief(brief)
+}
+
+/// About a break that begins by itself. The first button puts it off.
+fn asking(texts: [String; 2], later: u8) -> Telling {
+    Telling::new(Alert::Break, texts, [in_minutes(later), "Start now".into()]).with_third(SKIP)
 }
 
 /// A break that is about to begin by itself.
@@ -72,6 +73,8 @@ pub struct Rest {
     tick: Timer,
     soon: RefCell<Option<Soon>>,
     next: Timer,
+    /// How often a break comes and how long it lasts, as the user has set it.
+    times: Cell<Option<(u16, u8)>>,
 }
 
 impl Rest {
@@ -87,6 +90,7 @@ impl Rest {
             tick: Timer::default(),
             soon: RefCell::default(),
             next: Timer::default(),
+            times: Cell::default(),
         })
     }
 
@@ -118,7 +122,7 @@ impl Rest {
         }
         self.tracking.reply(Reply::BreakSeen);
         let ends = self.me.link(Rest::end_early);
-        if !covers || !self.screens.open(Rc::new(ends)) {
+        if !covers || !self.screens.open(&in_minutes(self.later()), Rc::new(ends)) {
             if !self.stage.timing.start_break(long) {
                 self.stage.say("Your current timer keeps running");
             }
@@ -150,6 +154,11 @@ impl Rest {
         self.look_soon();
     }
 
+    /// Minutes until a break comes back that the user has put off.
+    fn later(&self) -> u8 {
+        self.stage.saved.settings().borrow().health.rest_later_mins
+    }
+
     fn notice(&self) -> Duration {
         Duration::from_secs(self.stage.saved.settings().borrow().health.rest_notice_secs.into())
     }
@@ -163,18 +172,19 @@ impl Rest {
             s.told = true;
             s.telling.text.clone()
         };
-        let t = Telling::new(Alert::Break, [format!("Your break starts at {at}"), why], BUTTONS);
+        let t = asking([format!("Your break starts at {at}"), why], self.later());
         self.announcer.tell(t, None, self.me.link(Rest::answered_soon));
     }
 
-    fn answered_soon(&self, answer: Option<bool>) {
+    fn answered_soon(&self, answer: Option<Button>) {
         if self.soon.borrow().is_none() {
             return;
         }
         self.stop_soon();
         match answer {
-            Some(true) => self.begin(),
-            _ => self.tracking.reply(Reply::BreakLater(NOT_NOW)),
+            Some(Button::Main) => self.begin(),
+            Some(Button::Third) => self.tracking.reply(Reply::BreakSeen),
+            Some(Button::First) | None => self.tracking.reply(Reply::BreakLater(self.later())),
         }
     }
 
@@ -233,12 +243,17 @@ impl Rest {
 
     /// The settings are different, which counts also for a countdown and a break that go on.
     pub fn follow_settings(&self) {
-        let (wanted, stops, long) = {
+        let (wanted, stops, long, times) = {
             let s = self.stage.saved.settings().borrow();
             let h = &s.health;
             let wanted = s.usage.on && h.on && h.break_on && h.starts_alone();
-            (wanted, s.is_frozen(clock::utc()), Duration::from_secs(u64::from(h.rest_mins) * 60))
+            (wanted, s.is_frozen(clock::utc()), Duration::from_secs(u64::from(h.rest_mins) * 60), (h.break_mins, h.rest_mins))
         };
+        if self.times.replace(Some(times)).is_some_and(|was| was != times) {
+            // The time until the next break begins again, so what was said about this one is out of date.
+            self.stop_soon();
+            self.announcer.take_back(Alert::Break);
+        }
         if self.soon.borrow().is_some() {
             if !wanted || stops || self.announcer.is_held(Alert::Break) {
                 return self.put_off_soon();
@@ -300,9 +315,11 @@ impl Rest {
 
     fn end_early(&self, how: Early) {
         self.finish(false);
-        if how == Early::Later {
-            self.tracking.reply(Reply::BreakLater(POSTPONED));
-        }
+        self.tracking.reply(match how {
+            // The whole time begins again now, and not when the break began.
+            Early::Skip => Reply::BreakSeen,
+            Early::Later => Reply::BreakLater(self.later()),
+        });
     }
 
     fn finish(&self, wait: bool) {
@@ -320,7 +337,7 @@ impl Rest {
     /// The monitors are different now.
     pub fn fit(&self) {
         if self.is_on() {
-            self.screens.open(Rc::new(self.me.link(Rest::end_early)));
+            self.screens.open(&in_minutes(self.later()), Rc::new(self.me.link(Rest::end_early)));
             self.look();
         }
     }

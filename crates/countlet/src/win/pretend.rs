@@ -7,7 +7,7 @@ use countlet_core::{
     finding::{self, Level},
     gaps::Bar,
     geometry::Rect,
-    settings::SnapSettings,
+    settings::{kept_for, SnapSettings},
 };
 use std::{
     cell::{Cell, RefCell},
@@ -58,6 +58,8 @@ pub struct Desktop {
     pub light_titles: Cell<bool>,
     /// Start or Search is open, so Windows holds the taskbar above everything.
     pub taskbar_lifted: Cell<bool>,
+    /// What is in front is only a picture of the screen, for a screenshot.
+    pub frozen: Cell<bool>,
     pub other: RefCell<Option<Other>>,
     /// Windows of other apps that are not in front.
     pub behind: RefCell<Vec<(HWND, Other)>>,
@@ -87,6 +89,10 @@ pub struct Desktop {
     pub around: RefCell<slint::Weak<AroundWindow>>,
     /// The website in the app in front.
     pub site: RefCell<Option<String>>,
+    /// What the user has answered to the reminders.
+    pub replied: RefCell<Vec<countlet_core::care::Reply>>,
+    /// No list of apps comes. It would also have those that are open on this computer.
+    pub no_lists: Cell<bool>,
     /// The app in front is a game.
     pub in_game: Cell<bool>,
     /// Another app uses the microphone.
@@ -126,6 +132,8 @@ pub struct Desktop {
     pub class: Cell<&'static str>,
     /// The first way that finds anything there.
     pub answers: Cell<Level>,
+    /// What a way finds instead of the free space of the bar.
+    pub finds: RefCell<std::collections::BTreeMap<Level, Vec<(i32, i32)>>>,
     /// Every way that was tried.
     pub ways: RefCell<Vec<Level>>,
     /// The windows of CountLet are missing in screenshots.
@@ -134,6 +142,8 @@ pub struct Desktop {
     pub by_hand: Cell<bool>,
     /// This copy was put here by the installer.
     pub installed: Cell<bool>,
+    /// The apps whose icons were looked for.
+    pub icons_wanted: RefCell<Vec<String>>,
     /// What GitHub answers. Nothing without a network.
     pub release: RefCell<Option<countlet_core::update::Release>>,
     pub lookups: Cell<u32>,
@@ -182,6 +192,7 @@ impl Desktop {
             in_taskbar: Cell::default(),
             light_titles: Cell::default(),
             taskbar_lifted: Cell::default(),
+            frozen: Cell::default(),
             tray_window: Cell::new(true),
             tray_icon: Cell::new(true),
             tray_added: Cell::default(),
@@ -203,6 +214,8 @@ impl Desktop {
             question: RefCell::default(),
             around: RefCell::default(),
             site: RefCell::default(),
+            replied: RefCell::default(),
+            no_lists: Cell::default(),
             in_game: Cell::default(),
             in_call: Cell::default(),
             rests: RefCell::default(),
@@ -222,10 +235,12 @@ impl Desktop {
             note_tags: RefCell::default(),
             class: Cell::new("Editor"),
             answers: Cell::new(Level::Ask),
+            finds: RefCell::default(),
             ways: RefCell::default(),
             by_hand: Cell::default(),
             hidden: Cell::default(),
             installed: Cell::default(),
+            icons_wanted: RefCell::default(),
             release: RefCell::default(),
             lookups: Cell::default(),
             loads: Cell::default(),
@@ -349,14 +364,17 @@ impl Desktop {
             return (SnapSettings::TASKBAR.into(), bar, Level::Positions);
         }
         let Some(other) = self.other.borrow().clone() else { return (String::new(), Look::Unknown, Level::Ask) };
-        let ways = finding::ways(rules.finding, rules.levels.get(EDITOR).copied(), self.class.get());
+        let ways = finding::ways(rules.finding, kept_for(&rules.levels, EDITOR), self.class.get());
         self.ways.borrow_mut().extend(&ways);
         let whole = || Bar { width: other.frame.w, top: 0, height: 32, free: vec![(0, other.frame.w - 140)], dark: None };
         for way in ways {
             let found = match way {
                 Level::Hand => Some(whole()),
                 w if w < self.answers.get() => None,
-                _ => other.bar.clone(),
+                w => other.bar.clone().map(|b| match self.finds.borrow().get(&w) {
+                    Some(free) => Bar { free: free.clone(), ..b },
+                    None => b,
+                }),
             };
             if let Some(b) = found {
                 return (EDITOR.into(), Look::Bar(b), way);
@@ -382,7 +400,7 @@ impl Desktop {
 
     /// The other app covers a whole screen.
     pub fn fills(&self, screen: Rect) -> Option<HWND> {
-        self.front().filter(|h| self.frame(*h) == Some(screen))
+        self.front().filter(|h| self.frame(*h) == Some(screen) && !self.frozen.get())
     }
 
     pub fn play(&self, file: &str, length: Duration) {

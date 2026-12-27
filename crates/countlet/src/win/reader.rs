@@ -19,7 +19,7 @@ use countlet_core::{
     gaps::{self, Asked, Bar},
     geometry::Rect,
     health::Problem,
-    settings::SnapSettings,
+    settings::{kept_for, SnapSettings},
 };
 use std::{
     collections::BTreeMap,
@@ -246,7 +246,7 @@ impl Worker {
         }
         let (Seen::App(p), Some(strip)) = (behind(window), Strip::of(window)) else { return nothing };
         let app = p.key();
-        let ways = ways(q.rules.finding, q.rules.levels.get(&app).copied(), &class(window));
+        let ways = ways(q.rules.finding, kept_for(&q.rules.levels, &app), &class(window));
         let found = self.first_that_works(window, &strip, &ways, q);
         (app, found)
     }

@@ -9,6 +9,7 @@ use crate::{
     NoteText, TailForm, TailWindow,
 };
 use countlet_core::{
+    note::Button,
     alerts::Fitting,
     geometry::{beside_spot, nearest, Rect},
     spots::{form, Around, Form, Side},
@@ -121,9 +122,9 @@ impl Tail {
         (r.x, if up { r.y + shut - high } else { r.y })
     }
 
-    /// False if TickLet is out of sight. `answered` gets true for the main button, false for the other one, and
+    /// False if TickLet is out of sight. `answered` gets the button, and
     /// nothing for a click on a message without any.
-    pub fn say(&self, note: NoteText, answered: Rc<dyn Fn(Option<bool>)>) -> bool {
+    pub fn say(&self, note: NoteText, answered: Rc<dyn Fn(Option<Button>)>) -> bool {
         if self.stage.is_hidden() {
             return false;
         }
@@ -135,7 +136,7 @@ impl Tail {
         let form = self.choose(&t);
         let spot = self.spot(&t, form);
         let f = answered.clone();
-        t.on_answered(move |i| f(Some(i == 1)));
+        t.on_answered(move |i| f(Button::at(i)));
         t.on_clicked(self.me.call(move |me| if asks { me.open(true) } else { answered(None) }));
         t.on_asked(self.me.call(|me| me.asked.send(())));
         t.on_hovered(self.me.link(Tail::open));

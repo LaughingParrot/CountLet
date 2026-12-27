@@ -12,7 +12,7 @@ use countlet_core::{
     focus::FocusList,
     health::Problem,
     log::{Deed, What},
-    settings::{HealthSettings, Pause, Settings, UsageSettings},
+    settings::{file_of, HealthSettings, Pause, Settings, UsageSettings},
     usage::Ended,
 };
 use slint::{Timer, TimerMode};
@@ -54,6 +54,11 @@ impl Known {
             Report::Trouble(why) => self.trouble.set(why.unwrap_or_default()),
             _ => {}
         }
+    }
+
+    /// The name of the app with this file name.
+    pub fn name_of(&self, exe: &str) -> Option<String> {
+        self.apps.borrow().iter().find(|r| r.app.exe.eq_ignore_ascii_case(exe)).map(|r| r.app.name.clone())
     }
 
     /// What stands at this place in the list of apps (0) or websites (1): whether it is a website, its name in lower
@@ -120,6 +125,16 @@ impl Tracking {
 
     pub fn is_on(&self) -> bool {
         self.saved.settings().borrow().usage.on
+    }
+
+    /// The name of the app with this key, or of its file if it was never used with tracking on.
+    pub fn title_of(&self, key: &str) -> String {
+        let file = file_of(key);
+        self.known.name_of(file).unwrap_or_else(|| file.trim_end_matches(".exe").to_owned())
+    }
+
+    pub fn shows_icons(&self) -> bool {
+        self.saved.settings().borrow().usage.icons
     }
 
     /// The user's time is being watched just now.
@@ -230,6 +245,9 @@ impl Tracking {
     // ---- What was recorded ----
 
     pub fn ask(&self, a: Ask) {
+        pretend!(also |d| if d.no_lists.get() && matches!(a, Ask::Apps) {
+            return;
+        });
         self.usage.borrow().ask(a);
     }
 
@@ -239,6 +257,7 @@ impl Tracking {
     }
 
     pub fn reply(&self, a: Reply) {
+        pretend!(also |d| d.replied.borrow_mut().push(a.clone()));
         self.usage.borrow().reply(a);
     }
 

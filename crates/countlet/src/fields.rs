@@ -163,14 +163,14 @@ fn the_days_to_keep_count_when_the_field_is_left() {
     let h = Hands::new(|| SettingsWindow::new().unwrap(), (860, 1000));
     let l = h.ui.global::<Live>();
     l.set_usage_on(true);
-    l.set_keep_count(30);
+    l.set_keep_days(30);
     let told = h.told.clone();
-    l.on_set_keep(move |n, _| told.borrow_mut().push(format!("keep {n}")));
+    l.on_set_keep(move |y, m, d| told.borrow_mut().push(format!("keep {y} {m} {d}")));
     h.ui.set_page(PageName::Tracking);
     h.settle();
-    h.press(690.0, 861.0);
+    h.press(657.0, 798.0);
     h.keys("12");
     assert!(h.told().is_empty());
     h.press(400.0, 150.0);
-    assert_eq!(h.told(), ["keep 12"]);
+    assert_eq!(h.told(), ["keep 0 0 12"]);
 }

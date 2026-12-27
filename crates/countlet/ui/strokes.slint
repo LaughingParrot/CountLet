@@ -1,0 +1,39 @@
+// Slint shrinks a path by its line width, so the line width is added back here.
+export component Stroke inherits Path {
+    in property <length> size;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    width: size + self.stroke-width;
+    height: size + self.stroke-width;
+    stroke-line-cap: round;
+}
+
+// Drawn as a path because small rounded rectangles do not come out round.
+export component Circle inherits Stroke {
+    in property <length> across;
+    size: across * 24 / 20;
+    commands: "M 2 12 A 10 10 0 1 1 22 12 A 10 10 0 1 1 2 12 Z";
+}
+
+export component Arc inherits Path {
+    in property <angle> from;
+    in property <angle> sweep-by;
+    in property <float> r;
+    in property <float> scale: 1;
+    viewbox-width: 44;
+    viewbox-height: 44;
+    x: -self.stroke-width / 2;
+    y: -self.stroke-width / 2;
+    width: 44px * scale + self.stroke-width;
+    height: 44px * scale + self.stroke-width;
+    stroke-line-cap: round;
+    MoveTo { x: 22 + r * cos(from); y: 22 + r * sin(from); }
+    ArcTo {
+        x: 22 + r * cos(from + sweep-by);
+        y: 22 + r * sin(from + sweep-by);
+        radius-x: r;
+        radius-y: r;
+        sweep: true;
+        large-arc: sweep-by > 180deg;
+    }
+}

@@ -154,8 +154,12 @@ fn only_the_filled_part_shines() {
     assert!(l.at(&bright, left, 22.0)[1] > l.at(&calm, left, 22.0)[1] + 20, "the filled part");
     // The light around it.
     let green = |p: Pixel| p[1] > p[0].saturating_add(8);
-    assert!(green(l.at(&bright, 44.0 + 6.0, 22.0)), "{:?}", l.at(&bright, 44.0 + 6.0, 22.0));
-    assert!(!green(l.at(&bright, -6.0, 22.0)), "{:?}", l.at(&bright, -6.0, 22.0));
+    assert!(green(l.at(&bright, 44.0 + 1.5, 22.0)), "{:?}", l.at(&bright, 44.0 + 1.5, 22.0));
+    assert!(!green(l.at(&bright, -1.5, 22.0)), "{:?}", l.at(&bright, -1.5, 22.0));
+    // The disc itself stays as it is, close to the ring too.
+    for x in [6.0, 10.0, 14.0, 30.0, 34.0, 38.0] {
+        assert_eq!(l.at(&bright, x, 22.0), l.at(&calm, x, 22.0), "{x}");
+    }
 }
 
 #[test]
@@ -209,6 +213,7 @@ fn minimal_has_no_fill() {
     assert!(is_near(dot(&l), (0xaa, 0xb2, 0xc2)));
     l.ui.set_state(WidgetState::Running);
     l.ui.set_low(true);
+    l.pass(LONG);
     assert!(is_near(dot(&l), (0xff, 0x5c, 0x7c)));
     // The disc is the same with it.
     l.ui.set_disc(true);
@@ -254,4 +259,185 @@ fn a_message_knows_the_mouse_on_its_buttons() {
     assert_eq!(count.get(), (0, 0, 1));
     click(60.0, 20.0);
     assert_eq!(count.get(), (1, 1, 1));
+}
+
+const DESIGNS: [crate::RingDesign; 10] = {
+    use crate::RingDesign::*;
+    [Standard, Comet, Ticks, Water, Orbit, Seconds, Aurora, Slice, Ripple, Rainbow]
+};
+
+/// Whatever is left of the time, each design draws something else, and nothing outside of its room.
+#[test]
+fn every_ring_shows_how_much_is_left() {
+    let mut l = Look::new();
+    l.ui.set_disc(true);
+    l.at_scale(1.0);
+    for (i, d) in DESIGNS.into_iter().enumerate() {
+        l.ui.set_design(d);
+        let all: Vec<_> = [0.0, 0.001, 0.02, 0.3, 0.5, 0.75, 0.9995, 1.0].map(|f| (l.ui.set_fraction(f), l.pass(LONG), l.picture()).2).into();
+        for (a, b) in [(0, 2), (2, 3), (3, 4), (4, 5), (5, 6)] {
+            assert!(all[a] != all[b], "{d:?}");
+        }
+        for p in &all {
+            assert!(is_empty(l.at(p, 22.0, -18.0)) && is_empty(l.at(p, 60.0, 22.0)), "{d:?}");
+        }
+        l.ui.set_stopwatch(true);
+        l.ui.set_fraction(0.3);
+        l.pass(LONG);
+        // Water rises for both.
+        assert!((all[3] == l.picture()) == (d == crate::RingDesign::Water), "{d:?}: a stopwatch fills in the other direction");
+        l.ui.set_stopwatch(false);
+        assert_eq!(countlet_core::settings::Design::ALL.map(crate::widget::ring::design_of)[i], d);
+    }
+}
+
+#[test]
+fn each_stage_has_its_colour() {
+    use crate::widget::ring::inks_of;
+    let mut l = Look::new();
+    l.ui.set_disc(true);
+    l.at_scale(1.0);
+    let s = countlet_core::settings::Stages::OFFERED[1].1;
+    l.ui.set_inks(inks_of(s));
+    for (f, n) in [(1.0, 0), (0.51, 0), (0.5, 1), (0.26, 1), (0.2, 2), (0.09, 3)] {
+        for stopwatch in [false, true] {
+            l.ui.set_stopwatch(stopwatch);
+            l.ui.set_fraction(if stopwatch { 1.0 - f } else { f });
+            l.pass(LONG);
+            let [r, g, b] = s.colours[n];
+            // The dot in the middle.
+            assert!(is_near(l.at(&l.picture(), 22.0, 22.0), (r, g, b)), "{f} {stopwatch}");
+        }
+    }
+}
+
+/// TickLet runs, gets the mouse in a bar and grows, in small steps. Gives a picture of each.
+fn film(design: crate::RingDesign, minimal: bool, disc: bool, repaint: RepaintBufferType) -> Vec<Vec<PremultipliedRgbaColor>> {
+    let paper = MinimalSoftwareWindow::new(repaint);
+    let time = Rc::new(Cell::new(LONG));
+    slint::platform::set_platform(Box::new(Still(paper.clone(), time.clone()))).unwrap();
+    let ui = WidgetWindow::new().unwrap();
+    ui.set_digits(ModelRc::new(VecModel::from(["", "", "", "1", "2", ":", "3", "4"].map(SharedString::from).to_vec())));
+    ui.set_design(design);
+    ui.set_minimal(minimal);
+    ui.set_disc(disc);
+    ui.set_state(WidgetState::Running);
+    ui.set_dark(true);
+    ui.set_fraction(0.6);
+    ui.set_quiet(true);
+    ui.set_size(0.7);
+    ui.set_breathes(true);
+    ui.show().unwrap();
+    const SCALE: f32 = 1.5;
+    let (w, h) = ((ROOM.0 * SCALE) as u32, (ROOM.1 * SCALE) as u32);
+    paper.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: SCALE });
+    paper.set_size(PhysicalSize::new(w, h));
+    let mut pixels = vec![PremultipliedRgbaColor::default(); (w * h) as usize];
+    let mut all = Vec::new();
+    for i in 0..200 {
+        match i {
+            30 => {
+                ui.set_quiet(false);
+                ui.set_size(1.0);
+            }
+            60 => ui.set_fraction(0.8),
+            90 => ui.set_fraction(0.5),
+            120 => {
+                ui.set_quiet(true);
+                ui.set_size(0.7);
+            }
+            150 => {
+                ui.set_quiet(false);
+                ui.set_disc(false);
+                ui.set_size(1.0);
+                ui.set_action(IconKind::Pause);
+            }
+            _ => {}
+        }
+        time.set(time.get() + Duration::from_millis(30));
+        slint::platform::update_timers_and_animations();
+        paper.draw_if_needed(|r| {
+            r.render(&mut pixels, w as usize);
+        });
+        all.push(pixels.clone());
+    }
+    all
+}
+
+/// Only what has changed is drawn again. That must look as if all of it was, or edges of old pictures stay behind.
+#[test]
+fn drawing_only_what_has_changed_leaves_nothing_behind() {
+    use crate::RingDesign::{Comet, Orbit, Rainbow, Ripple, Standard, Water};
+    let cases = [(Standard, false, false), (Standard, true, false), (Standard, false, true), (Comet, false, true), (Orbit, false, true), (Ripple, false, true), (Water, false, true), (Rainbow, false, true)];
+    std::thread::scope(|s| {
+        let all = cases.map(|(d, minimal, disc)| (d, minimal, [RepaintBufferType::NewBuffer, RepaintBufferType::ReusedBuffer].map(|r| s.spawn(move || film(d, minimal, disc, r)))));
+        let mut wrong = Vec::new();
+        for (d, minimal, films) in all {
+            let [whole, parts] = films.map(|f| f.join().unwrap());
+            let far = |x: &PremultipliedRgbaColor, y: &PremultipliedRgbaColor| [(x.red, y.red), (x.green, y.green), (x.blue, y.blue), (x.alpha, y.alpha)].iter().any(|(x, y)| x.abs_diff(*y) > 6);
+            for (i, (a, b)) in whole.iter().zip(&parts).enumerate() {
+                let at: Vec<usize> = a.iter().zip(b).enumerate().filter(|(_, (x, y))| far(x, y)).map(|(p, _)| p).collect();
+                if let Some(first) = at.first() {
+                    if let Some(to) = std::env::var_os("FILM") {
+                        let both: Vec<u8> = a.iter().chain(b).flat_map(|p| [p.red, p.green, p.blue]).collect();
+                        std::fs::write(std::path::Path::new(&to).join(format!("{d:?}-{i}.raw")), both).unwrap();
+                    }
+                    let wide = (ROOM.0 * 1.5) as usize;
+                    let (x, y) = (at.iter().map(|p| p % wide), at.iter().map(|p| p / wide));
+                    wrong.push(format!("{d:?}, minimal {minimal}, picture {i}: {} pixels at {}-{} {}-{}", at.len(), x.clone().min().unwrap(), x.max().unwrap(), first / wide, y.max().unwrap()));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} pictures: {:#?}", wrong.len(), wrong);
+    });
+}
+
+/// `cargo test -p countlet what_each_ring_costs -- --ignored --nocapture`: the numbers in `pages/ring.rs`.
+#[test]
+#[ignore = "takes a while, and wants an idle computer"]
+fn what_each_ring_costs() {
+    use windows::Win32::{Foundation::FILETIME, System::Threading::{GetCurrentThread, GetThreadTimes}};
+    let used = || {
+        let [mut a, mut b, mut kernel, mut user] = [FILETIME::default(); 4];
+        unsafe { GetThreadTimes(GetCurrentThread(), &mut a, &mut b, &mut kernel, &mut user) }.unwrap();
+        let ms = |t: FILETIME| (f64::from(t.dwHighDateTime) * 4_294_967_296.0 + f64::from(t.dwLowDateTime)) / 10_000.0;
+        ms(kernel) + ms(user)
+    };
+    let paper = MinimalSoftwareWindow::new(RepaintBufferType::ReusedBuffer);
+    let time = Rc::new(Cell::new(LONG));
+    slint::platform::set_platform(Box::new(Still(paper.clone(), time.clone()))).unwrap();
+    let ui = WidgetWindow::new().unwrap();
+    let digits: Vec<SharedString> = ["", "", "", "1", "2", ":", "3", "4"].map(Into::into).to_vec();
+    ui.set_digits(ModelRc::new(VecModel::from(digits)));
+    ui.set_disc(true);
+    ui.set_state(WidgetState::Running);
+    ui.set_dark(true);
+    ui.set_fraction(0.6);
+    ui.show().unwrap();
+    const SCALE: f32 = 1.5;
+    let (w, h) = ((ROOM.0 * SCALE) as u32, (ROOM.1 * SCALE) as u32);
+    paper.dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: SCALE });
+    paper.set_size(PhysicalSize::new(w, h));
+    let mut pixels = vec![PremultipliedRgbaColor::default(); (w * h) as usize];
+    // Time goes on in steps of 20 ms, for so many seconds.
+    let mut run = |secs: u32| {
+        for _ in 0..secs * 50 {
+            time.set(time.get() + Duration::from_millis(20));
+            slint::platform::update_timers_and_animations();
+            paper.draw_if_needed(|r| {
+                r.render(&mut pixels, w as usize);
+            });
+        }
+    };
+    let cores = std::thread::available_parallelism().unwrap().get() as f64;
+    for breathes in [false, true] {
+        ui.set_breathes(breathes);
+        for d in DESIGNS {
+            ui.set_design(d);
+            run(3);
+            let before = used();
+            run(36);
+            println!("{d:?} {} {:.3}% of all {cores} cores", if breathes { "moves" } else { "still" }, (used() - before) / 36.0 / 10.0 / cores);
+        }
+    }
 }

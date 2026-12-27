@@ -1,7 +1,8 @@
 //! The rings of today and the usage report.
 
 use super::{
-    lines::{self, Line, Opened, OTHER},
+    icons::Icons,
+    lines::{self, Line, Opened, Sign, OTHER},
     Page, Place,
 };
 use crate::{
@@ -13,11 +14,11 @@ use crate::{
         figures::{AppTime, Figures, Reach, SiteTime},
         Report,
     },
-    win::clock::{self, text_at},
+    win::{clock::{self, text_at}, icons::Icon},
     Live, PageName, ReportBlock, ReportDay, ReportMark, ReportRow, SiteLine, UsageSlice,
 };
 use countlet_core::report::{length, percent, slice_at, slices, visits, Colours, TOP};
-use slint::{Model, ModelRc, Timer, TimerMode, VecModel};
+use slint::{Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -52,6 +53,7 @@ pub struct RingsPage {
     unmark: Timer,
     /// Since when an answer is awaited.
     asked: Cell<Option<Instant>>,
+    icons: Rc<Icons>,
     slices: Rc<VecModel<UsageSlice>>,
     rows: Rc<VecModel<ReportRow>>,
     blocks: Rc<VecModel<ReportBlock>>,
@@ -121,9 +123,18 @@ fn slice_rows(f: &Figures, inks: &[i32]) -> Vec<UsageSlice> {
     rows
 }
 
-fn report_rows(all: &[Line]) -> Vec<ReportRow> {
+/// Without `icons` there are only names.
+fn report_rows(all: &[Line], icons: Option<&Icons>) -> Vec<ReportRow> {
     let longest = all.iter().filter(|l| l.level == 0).map(|l| l.ms).max().unwrap_or(0).max(1);
+    let sign = |l: &Line| match (&l.sign, icons) {
+        (Sign::App(exe), Some(icons)) => (icons.of(exe).unwrap_or_default(), first_letter(&l.name)),
+        (Sign::Site, Some(_)) => (Default::default(), first_letter(&l.name)),
+        _ => Default::default(),
+    };
     let row = |l: &Line| ReportRow {
+        icon: sign(l).0,
+        letter: sign(l).1,
+        site: l.sign == Sign::Site,
         name: l.name.as_str().into(),
         colour: l.colour,
         time: length(l.ms).into(),
@@ -135,6 +146,10 @@ fn report_rows(all: &[Line]) -> Vec<ReportRow> {
         unnamed: l.unnamed,
     };
     all.iter().map(row).collect()
+}
+
+pub fn first_letter(name: &str) -> SharedString {
+    name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default().into()
 }
 
 fn blocks(f: &Figures, inks: &[i32]) -> Vec<ReportBlock> {
@@ -167,7 +182,7 @@ fn days(f: &Figures) -> Vec<ReportDay> {
 }
 
 impl RingsPage {
-    pub fn new(tracking: Rc<Tracking>, views: Rc<Views>) -> Rc<Self> {
+    pub fn new(tracking: Rc<Tracking>, views: Rc<Views>, icons: Rc<Icons>) -> Rc<Self> {
         Rc::new_cyclic(|me| RingsPage {
             me: Me::new(me),
             tracking,
@@ -183,6 +198,7 @@ impl RingsPage {
             marked: RefCell::default(),
             turn: Cell::new(0),
             unmark: Timer::default(),
+            icons,
             asked: Cell::new(None),
             slices: Rc::default(),
             rows: Rc::default(),
@@ -247,6 +263,11 @@ impl RingsPage {
         self.views.fill();
     }
 
+    pub fn take_icons(&self, found: Vec<(String, Option<Icon>)>) {
+        self.icons.take(found);
+        self.views.fill();
+    }
+
     fn hold(&self, on: bool) {
         if self.held.replace(on) && !on {
             self.views.fill();
@@ -283,6 +304,7 @@ impl Page for RingsPage {
         l.on_look_at_report(self.me.call(|p| p.refresh(p.reach())));
         l.on_look_at_rings(self.me.call(|p| p.refresh(Reach::Today)));
         l.on_turn_report_line(self.me.link(RingsPage::turn_line));
+        l.on_show_report_icons(self.me.link(|p, on| p.tracking.change(|u| u.icons = on)));
         l.on_choose_report_week(self.me.link(RingsPage::choose_week));
         l.on_choose_report_sites(self.me.link(|p, sites| {
             p.sites.set(sites);
@@ -332,7 +354,12 @@ impl Page for RingsPage {
         let opened = self.opened.borrow();
         let all = if self.sites.get() { lines::sites(f, &opened) } else { lines::apps(f, &inks, &opened) };
         let marked = self.marked.borrow().as_ref().and_then(|key| all.iter().position(|l| l.key == *key));
-        put_all(&self.rows, report_rows(&all));
+        let with_icons = self.tracking.shows_icons();
+        if with_icons && views.settings.borrow().as_ref().is_some_and(|s| s.get_page() == PageName::Report) {
+            let is_shown = |a: &&AppTime| all.iter().any(|l| matches!(&l.sign, Sign::App(exe) if *exe == a.app.exe));
+            self.icons.want(f.apps.iter().filter(is_shown).map(|a| &a.app));
+        }
+        put_all(&self.rows, report_rows(&all, with_icons.then_some(&self.icons)));
         self.keys.replace(all.into_iter().map(|l| l.key).collect());
         put_all(&self.blocks, blocks(f, &inks));
         put_all(&self.marks, marks(f));
@@ -350,6 +377,7 @@ impl Page for RingsPage {
             l.set_report_visits(f.visits.to_string().into());
             l.set_report_longest(length(f.longest).into());
             l.set_report_empty(empty.into());
+            l.set_report_icons(with_icons);
             l.set_report_no_sites("No websites recorded.".into());
             l.set_report_marked(marked.map_or(-1, |i| i as i32));
             l.set_marked_turn(self.turn.get());
@@ -377,8 +405,11 @@ impl Page for RingsPage {
         }
     }
 
-    fn leave(&self, _: Place) {
+    fn leave(&self, at: Place) {
         self.held.set(false);
+        if at == Place::Settings {
+            self.icons.forget();
+        }
     }
 }
 
@@ -398,7 +429,7 @@ pub fn show_example(l: &Live<'_>, f: &Figures, sites: bool) {
         browser.and_then(|i| lines::reveal(f, i, &mut opened));
         lines::apps(f, &inks, &opened)
     };
-    l.set_report_rows(ModelRc::new(VecModel::from(report_rows(&all))));
+    l.set_report_rows(ModelRc::new(VecModel::from(report_rows(&all, Some(&Icons::default())))));
     l.set_report_marked(-1);
     l.set_report_blocks(ModelRc::new(VecModel::from(blocks(f, &inks))));
     l.set_report_marks(ModelRc::new(VecModel::from(marks(f))));
