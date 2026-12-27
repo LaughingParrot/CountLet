@@ -295,7 +295,7 @@ export component WidgetFace inherits Rectangle {
     }
 
     // The light around it while it runs, softer than when time is up. Without a body there is only the number.
-    for i in breathing && glow > 0 && (disc || !quiet) ? [6, 5, 4, 3, 2, 1] : []: Rectangle {
+    for i in breathing && glow > 0 && (disc ? ring > 0.999 : !quiet) ? [6, 5, 4, 3, 2, 1] : []: Rectangle {
         // The light also reaches further as it grows.
         property <length> out: i * (0.9px + 0.8px * glow) * k + swell;
         x: -out;
@@ -304,6 +304,26 @@ export component WidgetFace inherits Rectangle {
         height: shape-h + 2 * out;
         border-radius: self.height / 2;
         background: ring-colour.with-alpha((7 - i) * 0.035 * glow);
+    }
+
+    // On the disc only the filled part of the ring has it. Farther out it is a little shorter, so its ends are soft.
+    for i in breathing && glow > 0 && disc && ring > 0.001 && ring <= 0.999 ? [6, 5, 4, 3, 2, 1] : []: Rectangle {
+        property <length> out: i * (0.9px + 0.8px * glow) * k;
+        property <angle> all: ring * 360deg;
+        property <angle> less: min(i * 3deg, all / 3);
+        x: -swell;
+        y: -swell;
+        width: shape-w + 2 * swell;
+        height: shape-h + 2 * swell;
+        Arc {
+            scale: k * (1 + 2 * swell / shape-h);
+            r: 20;
+            from: (stopwatch ? -90deg : 270deg - all) + less;
+            sweep-by: all - 2 * less;
+            stroke: ring-colour.with-alpha((7 - i) * 0.035 * glow);
+            stroke-width: 4px * k + 2 * out;
+            stroke-line-cap: butt;
+        }
     }
 
     // The quiet look.
@@ -394,7 +414,8 @@ export component WidgetFace inherits Rectangle {
             if !time-up: Circle {
                 across: 40px * ring-k;
                 stroke-width: 4px * ring-k;
-                stroke: ring > 0.999 ? ring-colour : ring-colour.mix(Theme.track-on(dark), glow);
+                // The empty part never shines, so it stays easy to tell from the rest.
+                stroke: ring > 0.999 ? ring-colour.brighter(glow * 35%) : Theme.track-on(dark);
             }
             if !time-up && ring > 0.001 && ring <= 0.999: Arc {
                 property <float> f: ring;

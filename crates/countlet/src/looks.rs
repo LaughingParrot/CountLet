@@ -137,6 +137,28 @@ fn the_ring_reaches_the_edge_of_the_disc() {
 }
 
 #[test]
+fn only_the_filled_part_shines() {
+    let mut l = Look::new();
+    // The right half of the ring is empty.
+    l.ui.set_disc(true);
+    l.at_scale(2.0);
+    let (right, left) = (0.9, 43.1);
+    let calm = l.picture();
+    l.ui.set_breathes(true);
+    for _ in 0..3 {
+        l.pass(Duration::from_millis(600));
+    }
+    let bright = l.picture();
+    let [r, g, b, _] = l.at(&calm, right, 22.0);
+    assert!(is_near(l.at(&bright, right, 22.0), (r, g, b)), "the empty part: {:?}", l.at(&bright, right, 22.0));
+    assert!(l.at(&bright, left, 22.0)[1] > l.at(&calm, left, 22.0)[1] + 20, "the filled part");
+    // The light around it.
+    let green = |p: Pixel| p[1] > p[0].saturating_add(8);
+    assert!(green(l.at(&bright, 44.0 + 6.0, 22.0)), "{:?}", l.at(&bright, 44.0 + 6.0, 22.0));
+    assert!(!green(l.at(&bright, -6.0, 22.0)), "{:?}", l.at(&bright, -6.0, 22.0));
+}
+
+#[test]
 fn time_up_has_one_broken_ring() {
     let mut l = Look::new();
     l.ui.set_disc(true);
