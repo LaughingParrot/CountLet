@@ -251,6 +251,14 @@ pub fn ours_in_front() -> bool {
     id == std::process::id()
 }
 
+/// Whether the topmost window at this point belongs to CountLet.
+pub fn ours_at((x, y): (i32, i32)) -> bool {
+    pretend!(|d| !d.mouse_elsewhere.get());
+    let mut id = 0;
+    unsafe { GetWindowThreadProcessId(WindowFromPoint(POINT { x, y }), Some(&mut id)) };
+    id == std::process::id()
+}
+
 /// Hides a window without closing it: it keeps its place and its contents, and clicks pass through.
 pub fn conceal(h: HWND, on: bool) {
     pretend!(|d| d.concealed.set(on && h == d.own()));

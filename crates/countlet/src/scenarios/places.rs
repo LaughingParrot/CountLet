@@ -1128,4 +1128,28 @@ scenario!(the_quick_panel_closes_wherever_the_user_goes, |d| {
     d.win.show_next(WINDOW, None);
     d.run(SECOND);
     assert!(d.menu().is_none());
+    // It has no keyboard, and the user clicks in the app that was in front all the time.
+    let press = |elsewhere| {
+        d.win.mouse_elsewhere.set(elsewhere);
+        d.win.button.set(true);
+        d.run(SECOND / 10);
+        d.win.button.set(false);
+        d.run(SECOND);
+    };
+    d.win.button.set(true);
+    d.win.mouse_elsewhere.set(true);
+    d.app().dialogs.open_menu();
+    d.run(SECOND);
+    d.win.button.set(false);
+    d.run(SECOND);
+    assert!(d.menu().is_some(), "that was the click that opened it");
+    press(false);
+    assert!(d.menu().is_some(), "on the menu itself");
+    press(true);
+    assert!(d.menu().is_none());
+    d.app().dialogs.open_panel();
+    d.run(SECOND);
+    assert!(is_open(d));
+    press(true);
+    assert!(!is_open(d));
 });
