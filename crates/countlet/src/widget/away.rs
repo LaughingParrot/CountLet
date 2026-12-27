@@ -119,7 +119,8 @@ impl Away {
             return;
         }
         let stage = &self.stage;
-        let floats = self.may_move() && !stage.is_hidden();
+        // Beside CountLet's own window nobody works around it, so it stays clear.
+        let floats = self.may_move() && !stage.is_hidden() && !stage.settings_in_front();
         let now = clock::now();
         let r = stage.body.shape();
         let mouse = input::cursor();

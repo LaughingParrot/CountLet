@@ -147,6 +147,7 @@ export component StatusBanner inherits Rectangle {
         animate x, y { duration: moving ? 0ms : 200ms; easing: ease-in-out; }
         size: seated && !moving ? 27 / 44 : 1;
         quiet: seated && !moving && !noticed;
+        minimal: Live.snapped-look == 1;
         digits: Live.digits;
         time-width: Live.time-width;
         unit: Live.unit;

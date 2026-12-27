@@ -48,6 +48,8 @@ pub struct Desktop {
     /// Ctrl and Shift.
     pub keys: Cell<(bool, bool)>,
     pub settings_minimised: Cell<bool>,
+    pub settings_maximised: Cell<bool>,
+    pub settings_frame: Cell<Rect>,
     /// Whether the widget was cloaked last.
     pub concealed: Cell<bool>,
     /// Whether the widget belongs to the taskbar.
@@ -174,6 +176,8 @@ impl Desktop {
             button: Cell::default(),
             keys: Cell::default(),
             settings_minimised: Cell::default(),
+            settings_maximised: Cell::default(),
+            settings_frame: Cell::new(Rect::new(530, 171, 860, 690)),
             concealed: Cell::default(),
             in_taskbar: Cell::default(),
             light_titles: Cell::default(),
@@ -329,7 +333,9 @@ impl Desktop {
 
     pub fn frame(&self, h: HWND) -> Option<Rect> {
         match h == self.own {
-            true => Some(Rect::new(530, 171, 860, 690)),
+            // Windows lets a maximised window reach over the edges.
+            true if self.settings_maximised.get() => Some(Rect::new(-8, -8, 1936, 1048)),
+            true => Some(self.settings_frame.get()),
             false if h == self.bar => self.taskbar.borrow().as_ref().map(|_| TASKBAR),
             false => self.app(h).map(|o| o.frame),
         }

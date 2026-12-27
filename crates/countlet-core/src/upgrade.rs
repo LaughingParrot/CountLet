@@ -6,10 +6,10 @@ use crate::{
 };
 
 /// The version of the settings file that this CountLet writes.
-pub const NOW: u32 = 5;
+pub const NOW: u32 = 6;
 
 /// One step for each version, in order. A file of a later CountLet stays as it is.
-const STEPS: [fn(&mut Settings); NOW as usize] = [to_1, to_2, to_3, to_4, to_5];
+const STEPS: [fn(&mut Settings); NOW as usize] = [to_1, to_2, to_3, to_4, to_5, to_6];
 
 pub fn bring_up_to_date(s: &mut Settings) {
     for step in STEPS.iter().skip(s.version as usize) {
@@ -56,6 +56,11 @@ fn to_4(s: &mut Settings) {
 /// Up to 1.2.0 there was no tour. Whoever knows CountLet already sees only what is new.
 fn to_5(s: &mut Settings) {
     s.tour = Tour::News;
+}
+
+/// Up to 1.3.0 the click for the quick panel was called Settings. It still opens what it opened.
+fn to_6(s: &mut Settings) {
+    s.clicks.rename();
 }
 
 #[cfg(test)]
@@ -109,6 +114,20 @@ mod tests {
         let s = old(&format!(r#"{{"clicks":{{"per_mode":true,"timer":{changed}}}}}"#));
         assert_eq!(s.clicks.timer.cell(Click::Plain, Column::Running), ClickAction::Stop);
         assert_eq!(s.clicks.timer.cell(Click::Shift, Column::Running), ClickAction::Pause, "the rest is the user's too");
+    }
+
+    #[test]
+    fn a_click_still_opens_what_it_opened() {
+        let table = r#"[["Settings","Resume","Start"],["Restart","Restart","NoAction"],["Stop","Stop","NoAction"],["Settings","NoAction","Settings"]]"#;
+        let read = |version| {
+            let mut s: Settings =
+                serde_json::from_str(&format!(r#"{{"version":{version},"clicks":{{"all":{table}}}}}"#)).unwrap();
+            bring_up_to_date(&mut s);
+            [(Click::Plain, Column::Running), (Click::CtrlShift, Column::Paused), (Click::CtrlShift, Column::Ready)]
+                .map(|(c, col)| s.clicks.all.cell(c, col))
+        };
+        assert_eq!(read(5), [ClickAction::QuickPanel, ClickAction::NoAction, ClickAction::QuickPanel]);
+        assert_eq!(read(6), [ClickAction::Settings, ClickAction::NoAction, ClickAction::Settings], "now it is a choice");
     }
 
     #[test]

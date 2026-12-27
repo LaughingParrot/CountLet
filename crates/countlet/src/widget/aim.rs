@@ -81,6 +81,6 @@ fn bar_under(stage: &Stage, s: &SnapSettings) -> Option<(HWND, bool)> {
 fn landing(stage: &Stage, h: HWND, taskbar: bool, (app, bar, by): Seen) -> Option<Sitting> {
     let f = if taskbar { window::bounds(h) } else { window::frame(h) }?;
     let wanted = right_middle(stage.body.shape()).0 - f.x;
-    let (spot, size) = room::find(stage, &bar, taskbar, None, Some(wanted))?;
-    Some(Sitting { window: h.0 as isize, taskbar, app, off: bar.width - spot.right, bar, disc: spot.disc, size, by })
+    let (spot, size) = room::find(stage, &bar, room::wish(stage, taskbar, false), None, Some(wanted))?;
+    Some(Sitting { window: h.0 as isize, taskbar, app, off: bar.width - spot.right, bar, disc: spot.disc, size, by, loose: false })
 }

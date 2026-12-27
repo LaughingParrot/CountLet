@@ -329,11 +329,21 @@ scenario!(clicks_can_be_changed_taken_back_and_reset, |d| {
     d.live(|l| l.invoke_undo());
     assert_eq!(d.kept().clicks, ClickSetup::default());
     // Places that no table has.
-    for (r, c, a) in [(-1, 0, 0), (4, 0, 0), (0, 3, 0), (0, 0, 6), (0, 2, 4), (i32::MIN, i32::MAX, -1)] {
+    for (r, c, a) in [(-1, 0, 0), (4, 0, 0), (0, 3, 0), (0, 0, 7), (0, 2, 5), (i32::MIN, i32::MAX, -1)] {
         d.live(|l| l.invoke_choose_click(r, c, a));
     }
     d.live(|l| l.invoke_reset_row(4));
     assert_eq!(d.kept().clicks, ClickSetup::default());
+});
+
+scenario!(a_click_opens_the_quick_panel_or_the_settings, |d| {
+    let open = || (d.app().views.panel.borrow().is_some(), d.app().views.settings.borrow().is_some());
+    d.click((true, true));
+    assert_eq!(open(), (true, false), "as it always did");
+    let choose = |a| d.app().saved.settings().borrow_mut().clicks.all.set(Click::CtrlShift, Column::Ready, a);
+    choose(ClickAction::Settings);
+    d.click((true, true));
+    assert_eq!(open(), (false, true));
 });
 
 scenario!(clicks_for_each_mode_and_back_to_one_setup, |d| {

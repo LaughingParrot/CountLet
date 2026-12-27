@@ -24,6 +24,8 @@ pub struct Sitting {
     pub size: f32,
     /// How this place was found.
     pub by: Level,
+    /// It lies in the taskbar without snapping, so it looks as it does while it floats.
+    pub loose: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -98,6 +100,11 @@ impl Seat {
         self.sitting.borrow().is_some()
     }
 
+    /// It has the look for a bar.
+    pub fn is_snapped(&self) -> bool {
+        self.with(|s| !s.loose).unwrap_or(false)
+    }
+
     pub fn is_in(&self, window: isize) -> bool {
         self.with(|s| s.window) == Some(window)
     }
@@ -152,7 +159,7 @@ mod tests {
         let bar = Bar { width: 500, top: 0, height: 32, dark: Some(true), free: vec![(0, 300)] };
         let s = Seat::default();
         assert_eq!((s.size(), s.is_taken(), s.must_be_disc(), s.dark_bar()), (None, false, false, None));
-        s.put(Sitting { window: 7, taskbar: false, app: "a".into(), bar, off: 10, disc: true, size: 0.6, by: Level::Ask });
+        s.put(Sitting { window: 7, taskbar: false, app: "a".into(), bar, off: 10, disc: true, size: 0.6, by: Level::Ask, loose: false });
         assert!(s.is_in(7) && s.must_be_disc() && s.taskbar().is_none());
         s.lose_window();
         assert!(s.is_taken() && s.is_in(0) && !s.is_in(7));

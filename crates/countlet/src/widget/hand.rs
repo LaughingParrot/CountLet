@@ -180,7 +180,7 @@ impl Hand {
         let timing = &self.stage.timing;
         let action = self.stage.saved.settings().borrow().clicks.table(self.mode()).get(click, timing.state());
         // On the way to a reminder there is nothing to start or stop.
-        let fits = matches!(action, ClickAction::SwitchShape | ClickAction::Settings);
+        let fits = matches!(action, ClickAction::SwitchShape | ClickAction::QuickPanel | ClickAction::Settings);
         if fits || timing.target().is_none() { action } else { ClickAction::NoAction }
     }
 
@@ -202,7 +202,8 @@ impl Hand {
             ClickAction::Restart => timing.act(Action::Restart),
             ClickAction::Stop => timing.act(Action::Stop),
             ClickAction::SwitchShape => self.switch_shape(),
-            ClickAction::Settings => self.wants_panel.send(()),
+            ClickAction::QuickPanel => self.wants_panel.send(()),
+            ClickAction::Settings => self.views.open_settings(),
             ClickAction::NoAction => {
                 if let Some(t) = timing.target() {
                     return self.stage.refuse(t.shows.refusal());
@@ -315,6 +316,7 @@ impl Hand {
         stage.place();
         self.away.moved_by_hand();
         stage.saved.save();
+        self.views.moved.send(());
     }
 }
 

@@ -10,7 +10,7 @@ use countlet_core::{
     engine::{Action, State},
     finding::{Finding, Level},
     gaps::Bar,
-    geometry::{Anchor, Rect},
+    geometry::{overlap, Anchor, Rect},
     settings::{Place, Shape, Theme, WhenFloating, WhenFull},
 };
 use slint::Model;
@@ -278,10 +278,172 @@ scenario!(the_settings_window_changes_nothing_about_the_widget, |d| {
     settings_come_and_go(d);
     d.app().hand.switch_shape();
     settings_come_and_go(d);
-    // Even where the settings window will be.
+});
+
+/// Where the settings window is when it opens, and the part of the screen above the taskbar.
+const SETTINGS: Rect = Rect { x: 530, y: 171, w: 860, h: 690 };
+const WORK: Rect = Rect { x: 0, y: 0, w: 1920, h: 1032 };
+const TASKBAR: Rect = Rect { x: 0, y: 1032, w: 1920, h: 48 };
+
+fn drag_to(d: &Desk, x: i32, y: i32) {
     let r = shape(d);
-    d.drag((900 - r.x, 400 - r.y));
-    settings_come_and_go(d);
+    d.drag((x - r.x, y - r.y));
+    d.run(SECOND);
+}
+
+fn maximise(d: &Desk, on: bool) {
+    d.win.settings_maximised.set(on);
+    d.app().views.moved.send(());
+    d.run(SECOND);
+}
+
+fn is_beside(d: &Desk, settings: Rect) -> bool {
+    let r = shape(d);
+    !overlap(r, settings) && is_inside(r, WORK) && !d.win.concealed.get()
+}
+
+scenario!(ticklet_and_the_settings_window_never_cover_each_other, |d| {
+    drag_to(d, 900, 400);
+    let home = shape(d);
+    let saved = d.kept().position;
+    d.open_settings();
+    d.run(SECOND);
+    assert!(is_beside(d, SETTINGS), "{:?}", shape(d));
+    assert_eq!(d.kept().position, saved, "its own place is remembered");
+    // The window follows it.
+    let there = Rect { x: 40, ..SETTINGS };
+    d.win.settings_frame.set(Rect { x: shape(d).x - 100, ..SETTINGS });
+    d.app().views.moved.send(());
+    d.run(SECOND);
+    assert!(is_beside(d, d.win.settings_frame.get()), "{:?}", shape(d));
+    // Its own place is free again.
+    d.win.settings_frame.set(Rect { w: 600, ..there });
+    d.app().views.moved.send(());
+    d.run(SECOND);
+    assert_eq!(shape(d), home);
+    d.win.settings_frame.set(SETTINGS);
+    d.run(SECOND);
+    assert!(is_beside(d, SETTINGS));
+    d.win.settings_minimised.set(true);
+    d.run(SECOND);
+    assert_eq!(shape(d), home, "minimised");
+    d.win.settings_minimised.set(false);
+    d.run(SECOND);
+    assert!(is_beside(d, SETTINGS));
+    // Dropped onto it, it goes beside it once more.
+    drag_to(d, 700, 500);
+    assert!(is_beside(d, SETTINGS));
+    d.close_settings();
+    d.run(SECOND);
+    assert_eq!((shape(d).x, shape(d).y), (700, 500), "where the user has put it");
+});
+
+scenario!(a_message_of_the_settings_window_does_not_make_it_faint, |d| {
+    d.open_settings();
+    let r = shape(d);
+    d.win.mouse.set((r.x - 20, r.y + 10));
+    d.win.idle.set(Duration::ZERO);
+    d.run(3 * SECOND);
+    assert!(!d.app().stage.body.ui.get_faint());
+});
+
+scenario!(with_maximised_settings_it_goes_to_the_taskbar_and_back, |d| {
+    d.win.taskbar.replace(taskbar(&[(900, 1500)]));
+    let home = shape(d);
+    let place = d.kept().snap.place;
+    for allowed in [true, false] {
+        d.app().snap.set_taskbar(allowed);
+        d.open_settings();
+        maximise(d, true);
+        let r = shape(d);
+        assert!(sits(d) && is_inside(r, TASKBAR), "{allowed}: {r:?}");
+        let ui = &d.app().stage.body.ui;
+        assert_eq!(ui.get_quiet(), allowed, "without snapping it looks as it always does");
+        assert!(allowed || (r.w, r.h) == (home.w, home.h));
+        d.run(10 * SECOND);
+        assert_eq!(shape(d), r, "it stays there");
+        // The switch is on a page of this window.
+        d.app().snap.set_taskbar(!allowed);
+        d.run(SECOND);
+        assert!(is_inside(shape(d), TASKBAR) && ui.get_quiet() != allowed);
+        maximise(d, false);
+        assert_eq!((shape(d), sits(d)), (home, false));
+        maximise(d, true);
+        d.close_settings();
+        d.run(SECOND);
+        assert_eq!((shape(d), sits(d)), (home, false));
+        d.win.settings_maximised.set(false);
+        assert_eq!(d.kept().snap.place, place);
+    }
+});
+
+scenario!(from_maximised_settings_it_comes_straight_to_their_side, |d| {
+    d.win.taskbar.replace(taskbar(&[(900, 1500)]));
+    drag_to(d, 900, 400);
+    d.open_settings();
+    maximise(d, true);
+    assert!(sits(d));
+    maximise(d, false);
+    assert!(!sits(d) && is_beside(d, SETTINGS));
+});
+
+scenario!(without_room_in_the_taskbar_nothing_breaks, |d| {
+    for free in [Some(vec![]), None] {
+        d.win.taskbar.replace(free.map(|free| Bar { width: 1920, top: 0, height: 48, free, dark: None }));
+        let home = shape(d);
+        d.open_settings();
+        maximise(d, true);
+        d.run(10 * SECOND);
+        assert_eq!(shape(d), home);
+        // On another screen there is.
+        let old = d.win.screens.borrow().clone();
+        let (all, work) = (Rect::new(1920, 0, 1920, 1080), Rect::new(1920, 0, 1920, 1080));
+        d.win.screens.borrow_mut().push(Screen::new(all, work, false));
+        d.run(3 * SECOND);
+        assert!(is_inside(shape(d), all), "{:?}", shape(d));
+        d.close_settings();
+        d.run(SECOND);
+        assert_eq!(shape(d), home);
+        d.win.screens.replace(old);
+        d.win.settings_maximised.set(false);
+    }
+});
+
+scenario!(another_app_in_front_of_the_settings_brings_it_back, |d| {
+    d.win.taskbar.replace(taskbar(&[(900, 1500)]));
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    let seat = shape(d);
+    assert!(sits(d) && seat.y < 171, "it begins above the settings window: {seat:?}");
+    for follow in [true, false] {
+        d.app().snap.set_follow(follow);
+        let app = d.win.others();
+        d.win.keep_front();
+        d.open_settings();
+        maximise(d, true);
+        assert!(is_inside(shape(d), TASKBAR));
+        d.win.return_to(app);
+        d.news(News::Front(app.0 as isize));
+        d.run(2 * SECOND);
+        assert_eq!(shape(d), seat, "{follow}");
+        d.win.settings_maximised.set(false);
+        d.close_settings();
+        d.run(SECOND);
+    }
+});
+
+scenario!(out_of_a_title_bar_that_the_settings_cover_and_back, |d| {
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    let seat = shape(d);
+    d.win.settings_frame.set(Rect { y: 40, ..SETTINGS });
+    let app = d.win.others();
+    d.win.keep_front();
+    d.open_settings();
+    d.run(SECOND);
+    assert!(!sits(d) && is_beside(d, d.win.settings_frame.get()));
+    d.win.return_to(app);
+    d.close_settings();
+    d.run(2 * SECOND);
+    assert_eq!((shape(d), sits(d)), (seat, true));
 });
 
 scenario!(the_settings_window_leaves_it_in_its_title_bar, |d| {

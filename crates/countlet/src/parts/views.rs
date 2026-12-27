@@ -15,6 +15,8 @@ pub struct Views {
     pub outdated: Signal,
     /// The settings window is wanted, at this page if there is one.
     pub wanted: Signal<Option<PageName>>,
+    /// The settings window or TickLet is at another place, or not to be seen any more.
+    pub moved: Signal,
 }
 
 impl Views {

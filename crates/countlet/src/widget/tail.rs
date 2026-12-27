@@ -168,7 +168,7 @@ impl Tail {
         let body = &self.stage.body;
         t.set_ground(self.stage.ground());
         t.set_size(self.stage.size());
-        t.set_snapped(self.stage.seat.is_taken());
+        t.set_snapped(self.stage.seat.is_snapped());
         t.set_body(body.shape().w as f32 / body.scale());
     }
 

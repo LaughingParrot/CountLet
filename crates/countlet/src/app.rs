@@ -27,7 +27,7 @@ use crate::{
     tracking::Tracking,
     updates::Updates,
     usage::Report,
-    widget::{away::Away, hand::Hand, snap::Snap, stage::Stage, travel::Travel},
+    widget::{away::Away, beside::Beside, hand::Hand, snap::Snap, stage::Stage, travel::Travel},
     win::{
         call,
         hub::{self, News},
@@ -51,6 +51,7 @@ pub struct App {
     stage: Rc<Stage>,
     snap: Rc<Snap>,
     away: Rc<Away>,
+    settings_side: Rc<Beside>,
     hand: Rc<Hand>,
     shortcuts: Rc<Shortcuts>,
     tray: Rc<TrayIcon>,
@@ -96,7 +97,8 @@ impl App {
         let announcer = Announcer::new(stage.clone(), sounds.clone());
         let travel = Travel::new(stage.clone());
         let snap = Snap::new(stage.clone(), travel.clone());
-        let away = Away::new(stage.clone(), travel, snap.clone(), announcer.clone());
+        let away = Away::new(stage.clone(), travel.clone(), snap.clone(), announcer.clone());
+        let settings_side = Beside::new(stage.clone(), travel, snap.clone(), views.clone());
         let hand = Hand::new(stage.clone(), snap.clone(), away.clone(), views.clone());
 
         // Usage tracking, and what comes from it.
@@ -202,6 +204,7 @@ impl App {
             stage,
             snap,
             away,
+            settings_side,
             hand,
             shortcuts,
             tray,
@@ -392,6 +395,7 @@ impl App {
             News::Front(_) => {
                 self.away.front_changed();
                 self.snap.front_changed();
+                self.settings_side.look();
             }
             News::Moved(id) => self.snap.window_moved(id),
             News::Gone(id) => self.snap.window_gone(id),

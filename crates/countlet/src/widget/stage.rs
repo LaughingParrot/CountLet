@@ -85,7 +85,7 @@ impl Stage {
             return;
         }
         let (ui, noticed) = (&self.body.ui, self.is_noticed());
-        let quiet = self.seat.is_taken() && !noticed;
+        let quiet = self.seat.is_snapped() && !noticed;
         ui.set_size(self.size());
         ui.set_largest(self.floating_size());
         ui.set_minimal(self.saved.settings().borrow().snapped_look == SnappedLook::Minimal);
@@ -235,7 +235,7 @@ impl Stage {
     // ---- Size and place ----
 
     /// As the user wants it while it floats.
-    fn floating_size(&self) -> f32 {
+    pub fn floating_size(&self) -> f32 {
         f32::from(self.saved.settings().borrow().size) / 100.0
     }
 
@@ -253,7 +253,7 @@ impl Stage {
 
     /// Size of the shape once any narrowing has finished.
     pub fn shape_size(&self) -> (i32, i32) {
-        let quiet = self.seat.is_taken() && !self.is_noticed();
+        let quiet = self.seat.is_snapped() && !self.is_noticed();
         self.body.size_at(self.size(), self.is_disc(), quiet)
     }
 
@@ -275,6 +275,13 @@ impl Stage {
         Rect::new(right - w, middle - h / 2, w, h)
     }
 
+    /// The same place with the size that it has while it floats.
+    pub fn as_floating(&self, r: Rect) -> Rect {
+        let (right, middle) = right_middle(r);
+        let (w, h) = self.body.size_at(self.floating_size(), self.wants_disc(), false);
+        Rect::new(right - w, middle - h / 2, w, h)
+    }
+
     /// The saved place, or the top right of the main screen, at the size known so far.
     pub fn start_place(&self) -> Rect {
         let areas = screens::work_areas();
@@ -291,7 +298,7 @@ impl Stage {
     /// Where it would sit in this bar.
     pub fn rect_of(&self, s: &Sitting) -> Option<Rect> {
         let f = frame_of(s.window, s.taskbar)?;
-        let (w, h) = self.body.size_at(s.size, s.disc || self.wants_disc(), true);
+        let (w, h) = self.body.size_at(s.size, s.disc || self.wants_disc(), !s.loose);
         Some(Rect::new(f.x + f.w - s.off - w, f.y + s.bar.top + s.bar.height / 2 - h / 2, w, h))
     }
 
@@ -338,6 +345,10 @@ impl Stage {
 }
 
 impl Stage {
+    pub fn settings_in_front(&self) -> bool {
+        self.views.settings_in_view().is_some_and(window::in_front)
+    }
+
     /// Where the user looks: near the bottom of the settings window while they use that, or else at the widget.
     pub fn where_to_speak(&self) -> Rect {
         let settings = self.views.settings_in_view().filter(|_| window::ours_in_front()).and_then(window::bounds);

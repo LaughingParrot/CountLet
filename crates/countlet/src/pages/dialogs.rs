@@ -226,6 +226,7 @@ impl Dialogs {
         });
         self.views.settings.replace(Some(s));
         self.fill();
+        self.views.moved.send(());
     }
 
     fn connect(&self, s: &SettingsWindow) {
@@ -252,7 +253,9 @@ impl Dialogs {
         let changed = Rc::new(self.me.call(|d| {
             d.settings_sized();
             d.stage.show_or_hide();
+            d.views.moved.send(());
         }));
+        let moved = Rc::new(self.me.call(|d| d.views.moved.send(())));
         let seen = ends_typing(s);
         s.window().on_winit_window_event(move |w, e| {
             seen(w, e);
@@ -260,6 +263,10 @@ impl Dialogs {
             if matches!(e, WindowEvent::Focused(_) | WindowEvent::Resized(_) | WindowEvent::Occluded(_)) {
                 let changed = changed.clone();
                 Timer::single_shot(Duration::ZERO, move || changed());
+            }
+            if matches!(e, WindowEvent::Moved(_)) {
+                let moved = moved.clone();
+                Timer::single_shot(Duration::ZERO, move || moved());
             }
             EventResult::Propagate
         });
@@ -309,6 +316,7 @@ impl Dialogs {
             parts::close(s);
             self.leave(Place::Settings);
             self.stage.show_or_hide();
+            self.views.moved.send(());
         }
     }
 }

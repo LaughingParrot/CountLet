@@ -52,6 +52,28 @@ impl Rect {
     }
 }
 
+/// Whether two things cover each other, even by one pixel.
+pub fn overlap(a: Rect, b: Rect) -> bool {
+    a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+}
+
+/// The nearest place for the widget where it is `gap` away from `other`, on any side of it. Nothing if no area has room.
+pub fn place_beside(widget: Rect, other: Rect, areas: &[Rect], gap: i32) -> Option<Rect> {
+    let sides = areas.iter().flat_map(|a| {
+        let (right, bottom) = (a.x + a.w, a.y + a.h);
+        let (from_x, to_x) = ((other.x + other.w + gap).max(a.x), (other.x - gap).min(right));
+        let (from_y, to_y) = ((other.y + other.h + gap).max(a.y), (other.y - gap).min(bottom));
+        [
+            Rect::new(from_x, a.y, right - from_x, a.h),
+            Rect::new(a.x, a.y, to_x - a.x, a.h),
+            Rect::new(a.x, from_y, a.w, bottom - from_y),
+            Rect::new(a.x, a.y, a.w, to_y - a.y),
+        ]
+    });
+    let far = |r: &Rect| i64::from(r.x - widget.x).pow(2) + i64::from(r.y - widget.y).pow(2);
+    sides.filter(|s| s.w >= widget.w && s.h >= widget.h).map(|s| widget.inside(s)).min_by_key(far)
+}
+
 /// Whether a point is on the widget: a pill, or a disc when it is as wide as high. The corners around it do not count.
 pub fn is_on(shape: Rect, (x, y): (i32, i32)) -> bool {
     // In halves of a pixel, so that the middle of an even size is exact.
@@ -140,6 +162,21 @@ mod tests {
 
     fn w(x: i32, y: i32) -> Rect {
         Rect::new(x, y, 120, 44)
+    }
+
+    #[test]
+    fn beside_another_window() {
+        let window = Rect::new(530, 171, 860, 690);
+        let at = |x, y| place_beside(w(x, y), window, &[A], 12).unwrap();
+        assert_eq!(at(1200, 400), Rect::new(1402, 400, 120, 44));
+        assert_eq!(at(560, 400), Rect::new(398, 400, 120, 44));
+        assert_eq!(at(900, 180), Rect::new(900, 115, 120, 44));
+        assert_eq!(at(900, 850), Rect::new(900, 873, 120, 44));
+        // Too near counts too, and what is far away stays.
+        assert_eq!((at(1395, 400).x, at(1700, 20)), (1402, w(1700, 20)));
+        assert_eq!(place_beside(w(9, 9), A, &[A], 12), None);
+        assert_eq!(place_beside(w(1000, 500), A, &[A, B], 12), Some(Rect::new(1932, 500, 120, 44)));
+        assert!(overlap(w(0, 0), w(119, 43)) && !overlap(w(0, 0), w(120, 0)) && !overlap(w(0, 0), w(0, 44)));
     }
 
     #[test]

@@ -15,6 +15,9 @@
 - The button with a countdown in a banner has the same corners as the others
 - The icon beside the clock opens CountLet's own menu even if the computer is busy when CountLet starts, and it comes back by itself if Windows loses it.
 - Fixed a rare crash that could happen when a part of Windows was unloaded while CountLet still used it.
+- TickLet and the settings window never cover each other: TickLet moves beside it and stays clear to see. When the settings are maximised it goes to the taskbar at once, snapped if that is allowed and as it is otherwise. Afterwards it returns to its place
+- Click actions offer **Quick panel** and **Settings**. What was called Settings opened the quick panel, and still does under its right name
+- TickLet in the title bar of the settings window has the **Minimal** look too if that is chosen
 
 ## 1.3.0
 

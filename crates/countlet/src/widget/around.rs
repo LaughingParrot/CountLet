@@ -146,7 +146,7 @@ impl AroundPanel {
     /// Gives it the size that TickLet needs, and the place around it. The messages come beside it.
     fn fit(&self, w: &AroundWindow) -> Rect {
         let (shape, scale) = (self.stage.body.shape(), self.stage.body.scale());
-        w.set_snapped(self.stage.seat.is_taken());
+        w.set_snapped(self.stage.seat.is_snapped());
         w.set_face_width(shape.w as f32 / scale);
         w.set_face_height(shape.h as f32 / scale);
         let px = |v: f32| (v * scale).ceil() as i32;
@@ -155,14 +155,14 @@ impl AroundPanel {
         let area = nearest(shape, &screens::work_areas()).or(screens).unwrap_or(shape);
         let (spot, upwards) = around_spot(shape, (px(w.get_full_width()), px(w.get_full_height())), area, px(w.get_margin()));
         w.set_upwards(upwards);
-        self.laid.set(Some((shape, self.stage.seat.is_taken())));
+        self.laid.set(Some((shape, self.stage.seat.is_snapped())));
         self.inbox.show_beside(Some((spot, upwards)));
         spot
     }
 
     /// Follows the size and place of TickLet.
     fn lay_out(&self) {
-        if self.laid.get() == Some((self.stage.body.shape(), self.stage.seat.is_taken())) {
+        if self.laid.get() == Some((self.stage.body.shape(), self.stage.seat.is_snapped())) {
             return;
         }
         if let Some(w) = self.window.borrow().as_ref() {

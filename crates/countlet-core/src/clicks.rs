@@ -27,6 +27,7 @@ pub enum ClickAction {
     Restart,
     Stop,
     SwitchShape,
+    QuickPanel,
     Settings,
     NoAction,
 }
@@ -40,6 +41,7 @@ impl ClickAction {
             ClickAction::Restart => "Restart",
             ClickAction::Stop => "Stop",
             ClickAction::SwitchShape => "Switch shape",
+            ClickAction::QuickPanel => "Quick panel",
             ClickAction::Settings => "Settings",
             ClickAction::NoAction => "No action",
         }
@@ -93,9 +95,9 @@ impl Column {
     pub fn actions(self) -> &'static [ClickAction] {
         use ClickAction::*;
         match self {
-            Column::Running => &[Pause, Restart, Stop, SwitchShape, Settings, NoAction],
-            Column::Paused => &[Resume, Restart, Stop, SwitchShape, Settings, NoAction],
-            Column::Ready => &[Start, SwitchShape, Settings, NoAction],
+            Column::Running => &[Pause, Restart, Stop, SwitchShape, QuickPanel, Settings, NoAction],
+            Column::Paused => &[Resume, Restart, Stop, SwitchShape, QuickPanel, Settings, NoAction],
+            Column::Ready => &[Start, SwitchShape, QuickPanel, Settings, NoAction],
         }
     }
 
@@ -131,7 +133,7 @@ impl ClickTable {
             [Pause, Resume, Start],
             [Restart, Restart, NoAction],
             [Stop, Stop, NoAction],
-            [Settings, Settings, Settings],
+            [QuickPanel, QuickPanel, QuickPanel],
         ])
     };
 
@@ -158,6 +160,12 @@ impl ClickTable {
             }
         }
         t
+    }
+
+    /// Up to 1.3.0 what opened the quick panel was called Settings.
+    fn renamed(self) -> ClickTable {
+        let new = |a| if a == ClickAction::Settings { ClickAction::QuickPanel } else { a };
+        ClickTable(self.0.map(|row| row.map(new)))
     }
 
     pub fn cell(&self, c: Click, col: Column) -> ClickAction {
@@ -215,6 +223,12 @@ impl ClickSetup {
         }
     }
 
+    pub fn rename(&mut self) {
+        for t in [&mut self.all, &mut self.timer, &mut self.stopwatch] {
+            *t = t.renamed();
+        }
+    }
+
     /// The setup that an edit for this mode changes.
     pub fn table_mut(&mut self, m: Mode) -> &mut ClickTable {
         match (self.per_mode, m) {
@@ -252,7 +266,7 @@ pub fn hover_icon(a: ClickAction, c: Click, s: State) -> HoverIcon {
         ClickAction::Pause => HoverIcon::Pause,
         ClickAction::Stop => HoverIcon::Stop,
         ClickAction::SwitchShape => HoverIcon::Shape,
-        ClickAction::Settings => HoverIcon::Gear,
+        ClickAction::QuickPanel | ClickAction::Settings => HoverIcon::Gear,
         ClickAction::NoAction if c == Click::Ctrl && s == State::Ready => HoverIcon::GreyStop,
         ClickAction::NoAction => HoverIcon::GreyDot,
     }
@@ -291,7 +305,7 @@ mod tests {
             (Click::Plain, [A::Pause, A::Resume, A::Start]),
             (Click::Shift, [A::Restart, A::Restart, A::NoAction]),
             (Click::Ctrl, [A::Stop, A::Stop, A::NoAction]),
-            (Click::CtrlShift, [A::Settings, A::Settings, A::Settings]),
+            (Click::CtrlShift, [A::QuickPanel, A::QuickPanel, A::QuickPanel]),
         ] {
             let got = [S::Running, S::Paused, S::Ready].map(|s| t.get(click, s));
             assert_eq!(got, want, "{click:?}");
@@ -396,7 +410,7 @@ mod tests {
         for col in Column::ALL {
             let names: std::collections::BTreeSet<_> = col.actions().iter().map(|a| a.name()).collect();
             assert_eq!(names.len(), col.actions().len(), "each has its own name");
-            assert!([A::SwitchShape, A::Settings, A::NoAction].iter().all(|a| col.actions().contains(a)));
+            assert!([A::SwitchShape, A::QuickPanel, A::Settings, A::NoAction].iter().all(|a| col.actions().contains(a)));
             for c in Click::ALL {
                 assert!(col.actions().contains(&ClickTable::DEFAULT.cell(c, col)), "{c:?} {col:?}");
             }
@@ -408,7 +422,7 @@ mod tests {
     fn old_tables_keep_what_was_chosen_and_lose_what_makes_no_sense() {
         assert_eq!(ClickTable::FIRST.upgraded(), ClickTable::DEFAULT);
         assert_eq!(ClickTable::DEFAULT.upgraded(), ClickTable::DEFAULT);
-        let every = [A::Start, A::Resume, A::Pause, A::Restart, A::Stop, A::SwitchShape, A::Settings, A::NoAction];
+        let every = [A::Start, A::Resume, A::Pause, A::Restart, A::Stop, A::SwitchShape, A::QuickPanel, A::Settings, A::NoAction];
         for a in every {
             let mut t = ClickTable::FIRST;
             for col in Column::ALL {

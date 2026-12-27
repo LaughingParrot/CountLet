@@ -20,11 +20,19 @@ fn choose(free: &[(i32, i32)], need: Need, now: Option<Spot>, wanted: Option<i32
     Some(if stays && !could_grow { now } else { best })
 }
 
+/// The height that the widget would like to have there.
+pub fn wish(stage: &Stage, taskbar: bool, loose: bool) -> f32 {
+    match (loose, taskbar) {
+        (true, _) => FLOATING * stage.floating_size(),
+        (_, true) => IN_TASKBAR,
+        _ => IN_TITLE_BAR,
+    }
+}
+
 /// The spot, and how large the widget is there compared with the floating one. Its `disc` says that a pill
 /// has no room; the user's own disc is no such case, so another choice acts at once.
-pub fn find(stage: &Stage, bar: &Bar, taskbar: bool, now: Option<Spot>, wanted: Option<i32>) -> Option<(Spot, f32)> {
+pub fn find(stage: &Stage, bar: &Bar, wish: f32, now: Option<Spot>, wanted: Option<i32>) -> Option<(Spot, f32)> {
     let body = &stage.body;
-    let wish = if taskbar { IN_TASKBAR } else { IN_TITLE_BAR };
     let size = height_in(bar.height as f32 / body.scale(), wish) / FLOATING;
     let need = Need {
         pill: body.px(body.pill_width() * size),

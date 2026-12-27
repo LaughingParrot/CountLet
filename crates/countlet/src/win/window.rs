@@ -305,6 +305,7 @@ pub fn whole_app(h: HWND) -> HWND {
 }
 
 pub fn is_maximised(h: HWND) -> bool {
+    pretend!(|d| h == d.own() && d.settings_maximised.get());
     unsafe { IsZoomed(h) }.as_bool()
 }
 
