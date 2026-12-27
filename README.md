@@ -35,7 +35,7 @@ Its floating timer and stopwatch is called **TickLet**: a small pill or disc tha
 | **[Quiet alerts](#every-alert-in-one-place)** | You choose how each one looks and sounds. All of them wait while you are in a call |
 | **[Private by design](PRIVACY.md)** | No account, no advertising, no analytics. It stays offline unless you let it look for updates, and tracking is off until you turn it on |
 
-It is one program of about 22 MB without a browser engine inside, and it installs without administrator rights.
+It is one program of about 24 MB without a browser engine inside, and it installs without administrator rights.
 
 ## See it in action
 

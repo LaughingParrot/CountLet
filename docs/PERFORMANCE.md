@@ -21,6 +21,22 @@ Your figures will differ a little.
 - The processor figures are higher than those of 1.0.0 on this page before. Version 1.0.1, measured again on the same
   evening, used the same as 1.1.0: 0.21 % with a running timer.
 
+## Version 1.4.0
+
+Measured on 28 December 2026 on the same PC, twice for 8 to 12 seconds each. The figures are the means.
+
+| CountLet is doing this | Processor, whole PC | Memory only it uses | Memory in use |
+| --- | --- | --- | --- |
+| Waiting, settings closed | about 0.01 % | 3 MB | 24 MB |
+| Waiting, tracking and all snapping on | under 0.01 % | 4 MB | 26 MB |
+| Waiting, settings open | 0.01 % | 8 MB | 33 MB |
+| Running a timer, settings open | 0.15 % | 8 MB | 34 MB |
+| Running a timer, settings closed again | 0.15 % | 4 MB | 30 MB |
+| Dragging TickLet about in the settings | 0.7 % | 8 MB | 34 MB |
+
+- The program is 24.3 MB and the installer 9.3 MB. Version 1.3.0 had 22.3 MB and 9.0 MB.
+- Little happened on the PC during the test with tracking and snapping. It costs more while you change between apps.
+
 ## Finding free space, version 1.3.0
 
 Measured once on the same PC, with the windows that were open. This runs beside the timer, so TickLet never waits for it.
@@ -52,7 +68,7 @@ to title bars and the taskbar on. Websites were off. Other programs were open an
 
 Only the drawing, for 36 seconds of a running timer each at 150 % scale, as a part of the whole processor (16 threads). Measured on
 28 December 2026 with `looks::what_each_ring_costs`. While nothing moves, for example with animations off in Windows, all of them
-are below 0.001 %. The colours of the stages cost nothing.
+are below 0.001 %. The colors of the stages cost nothing.
 
 | Design | Processor | Design | Processor |
 | --- | --- | --- | --- |
