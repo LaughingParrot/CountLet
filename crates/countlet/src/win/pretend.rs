@@ -45,6 +45,8 @@ pub struct Desktop {
     pub mouse: Cell<(i32, i32)>,
     pub caret: Cell<Option<(i32, i32)>>,
     pub button: Cell<bool>,
+    /// The mouse is on a window of another app.
+    pub mouse_elsewhere: Cell<bool>,
     /// Ctrl and Shift.
     pub keys: Cell<(bool, bool)>,
     pub settings_minimised: Cell<bool>,
@@ -190,6 +192,7 @@ impl Desktop {
             mouse: Cell::new((960, 900)),
             caret: Cell::default(),
             button: Cell::default(),
+            mouse_elsewhere: Cell::default(),
             keys: Cell::default(),
             settings_minimised: Cell::default(),
             settings_maximised: Cell::default(),

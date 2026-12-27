@@ -266,7 +266,7 @@ mod tests {
     use super::*;
 
     fn folder(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("countlet-diag-{}-{name}", std::process::id()));
+        let dir = crate::scratch::folder(&format!("diag-{name}"));
         let _ = fs::remove_dir_all(&dir);
         dir
     }

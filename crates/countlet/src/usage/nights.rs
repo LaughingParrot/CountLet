@@ -53,7 +53,7 @@ mod tests {
     #[test]
     fn nights_from_the_database() {
         const H: i64 = 3_600_000;
-        let dir = std::env::temp_dir().join(format!("countlet-nights-{}", std::process::id()));
+        let dir = crate::scratch::folder("nights");
         let _ = std::fs::remove_dir_all(&dir);
         let mut store = Store::open(&dir.join("usage.db")).unwrap();
         let plan = Schedule { bed: 1410, wake: 420 };

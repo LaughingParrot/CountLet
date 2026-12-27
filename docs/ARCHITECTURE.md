@@ -14,6 +14,7 @@ CountLet is one program file. `crates/countlet-core` holds the rules and no Wind
 | `src/tracking.rs`, `reminders.rs`, `glance.rs` | Usage tracking as the interface sees it, what reminders show, and the text of the tray icon | All above |
 | `src/rest.rs`, `gray.rs`, `browsers.rs`, `updates.rs`, `vitals.rs` | The break that covers the screens, the screens without colors, whether the browsers are connected, new versions, and the hourly check of all components | All above |
 | `src/pages` | One page of the windows each | All above |
+| `src/face.rs` | The windows of the installer and the uninstaller. CountLet shows them in a process of its own that ends with them, and Inno Setup does the work | `win`, the rules |
 | `src/app.rs` | Makes the parts, connects them, and passes on news from Windows | Everything |
 
 Each row uses only the rows above it. A test in `app.rs` checks this. A part that has something to tell to a row below sends a `Signal`, without knowing who listens.
@@ -83,7 +84,7 @@ Each component reports whether it works. A failure is written to the diagnostic 
 | `tests/real.rs` | The finished program: start, end, crash, and what browsers and AI apps start |
 | `tests/extension.rs` | The scripts of the browser extension, in Edge without a window |
 
-`cargo test --workspace` runs all of them. The tests that draw pictures are left out unless you ask for them.
+Tests that need files share `crates/scratch.rs`, which keeps them in one folder and clears it. `cargo test --workspace` runs all of them. The tests that draw pictures are left out unless you ask for them.
 
 ## Design notes
 

@@ -371,8 +371,9 @@ mod tests {
     }
 
     fn quiet(name: &str, loud: bool) -> Quiet<Fake> {
-        let file = std::env::temp_dir().join(format!("countlet-quiet-{name}-{}", std::process::id()));
-        let _ = fs::remove_file(&file);
+        let dir = crate::scratch::folder(&format!("quiet-{name}"));
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("muted.txt");
         Quiet::new(Fake { loud, there: true, ..Default::default() }, file)
     }
 

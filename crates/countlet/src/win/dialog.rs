@@ -1,4 +1,5 @@
 //! Window behaviour of the settings window: dragging it by its header, sizing it by its edges, and recording a shortcut.
+//! The windows of the installer are only dragged.
 
 use super::hub::{tell, News};
 use countlet_core::hotkey::Hotkey;
@@ -16,13 +17,17 @@ use windows::Win32::{
 };
 
 /// Sizes of the parts of the header, before display scaling.
-const SIDEBAR: i32 = 232;
 const NAME: i32 = 56;
 const BANNER: i32 = 100;
+/// The buttons of the timer, from the right, and the buttons of the window above them.
 const BUTTONS: i32 = 160;
+const WINDOW_BUTTONS: (i32, i32) = (132, 34);
 /// How far from an edge the mouse takes hold of it, and from a corner of both edges.
 const EDGE: i32 = 5;
 const CORNER: i32 = 12;
+/// The upper edge of a small window, and the cross at its right end.
+const TOP: i32 = 60;
+const CROSS: i32 = 56;
 
 /// A key and the time in milliseconds when it was last seen down.
 type Held = Option<(u16, u32)>;
@@ -30,13 +35,22 @@ type Held = Option<(u16, u32)>;
 /// for example to the lock screen.
 const RELEASE_LOST: u32 = 1200;
 
+/// What moves about in the header, before display scaling. Places are left, top, width and height.
+#[derive(Clone, Copy)]
+struct Header {
+    /// The width of the menu on the left.
+    menu: i32,
+    /// The working TickLet.
+    face: [i32; 4],
+    star: [i32; 4],
+}
+
 thread_local! {
     static HOOK: Cell<Option<HHOOK>> = const { Cell::new(None) };
     static RECORDING: Cell<bool> = const { Cell::new(false) };
     /// The recorded key until it is released, so holding it does not also run the new shortcut.
     static HELD: Cell<Held> = const { Cell::new(None) };
-    /// The working TickLet in the header: left, top, width and height, before display scaling.
-    static FACE: Cell<[f32; 4]> = const { Cell::new([0.0; 4]) };
+    static HEADER: Cell<Header> = const { Cell::new(Header { menu: 232, face: [0; 4], star: [0; 4] }) };
 }
 
 /// Receives key presses only between `record(true)` and `record(false)`.
@@ -123,21 +137,31 @@ pub fn attach(h: HWND) {
     let _ = unsafe { SetWindowSubclass(h, Some(on_message), 2, 0) };
 }
 
-/// This part of the header takes the mouse for itself.
+/// For a small window without a frame: its upper edge moves it, except for the cross on the right.
+pub fn move_by_top(h: HWND) {
+    let _ = unsafe { SetWindowSubclass(h, Some(on_top), 3, 0) };
+}
+
+/// The working TickLet takes the mouse for itself.
 pub fn keep_free(face: [f32; 4]) {
-    FACE.set(face);
+    HEADER.set(Header { face: face.map(|v| v.round() as i32), ..HEADER.get() });
+}
+
+/// So does the star beside the name, in a menu of this width.
+pub fn menu_placed(width: f32, star: [f32; 4]) {
+    HEADER.set(Header { menu: width.round() as i32, star: star.map(|v| v.round() as i32), ..HEADER.get() });
 }
 
 /// The empty parts of the header: beside the name, and the banner without its buttons.
-fn in_header((x, y): (i32, i32), width: i32, face: [f32; 4]) -> bool {
-    let [left, top, w, h] = face.map(|v| v.round() as i32);
-    if (left..left + w).contains(&x) && (top..top + h).contains(&y) {
-        return false;
-    }
-    if x < SIDEBAR {
-        (0..NAME).contains(&y) && x >= 0
+fn in_header((x, y): (i32, i32), width: i32, header: Header) -> bool {
+    let on = |[left, top, w, h]: [i32; 4]| (left..left + w).contains(&x) && (top..top + h).contains(&y);
+    if x < 0 || y < 0 || on(header.face) || on(header.star) {
+        false
+    } else if x < header.menu {
+        y < NAME
     } else {
-        (0..BANNER).contains(&y) && x < width - BUTTONS
+        let buttons = if y < WINDOW_BUTTONS.1 { WINDOW_BUTTONS.0 } else { BUTTONS };
+        y < BANNER && x < width - buttons
     }
 }
 
@@ -159,17 +183,26 @@ fn edge_at((x, y): (i32, i32), (w, h): (i32, i32)) -> Option<u32> {
     })
 }
 
-/// What Windows does with the mouse at this place, if it is not for the contents.
-fn handle_at(h: HWND, l: LPARAM) -> Option<u32> {
+/// Where the mouse is in the window, and how large that is, before display scaling.
+fn inside(h: HWND, l: LPARAM) -> ((i32, i32), (i32, i32)) {
     let (mut p, mut r) = (POINT { x: l.0 as i16 as i32, y: (l.0 >> 16) as i16 as i32 }, RECT::default());
     let scaled = |n: i32| n * 96 / (unsafe { GetDpiForWindow(h) } as i32).max(1);
     unsafe {
         let _ = ScreenToClient(h, &mut p);
         let _ = GetClientRect(h, &mut r);
     }
-    let (at, size) = ((scaled(p.x), scaled(p.y)), (scaled(r.right), scaled(r.bottom)));
+    ((scaled(p.x), scaled(p.y)), (scaled(r.right), scaled(r.bottom)))
+}
+
+fn on_top_edge((x, y): (i32, i32), width: i32) -> bool {
+    (0..TOP).contains(&y) && (0..width - CROSS).contains(&x)
+}
+
+/// What Windows does with the mouse at this place, if it is not for the contents.
+fn handle_at(h: HWND, l: LPARAM) -> Option<u32> {
+    let (at, size) = inside(h, l);
     let edge = if unsafe { IsZoomed(h) }.as_bool() { None } else { edge_at(at, size) };
-    edge.or_else(|| in_header(at, size.0, FACE.get()).then_some(HTCAPTION))
+    edge.or_else(|| in_header(at, size.0, HEADER.get()).then_some(HTCAPTION))
 }
 
 fn pressed(key: u16) -> Hotkey {
@@ -196,9 +229,26 @@ unsafe extern "system" fn on_message(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _:
     unsafe { DefSubclassProc(h, msg, w, l) }
 }
 
+unsafe extern "system" fn on_top(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
+    if msg == WM_NCHITTEST {
+        let (at, size) = inside(h, l);
+        if on_top_edge(at, size.0) {
+            return LRESULT(HTCAPTION as isize);
+        }
+    }
+    unsafe { DefSubclassProc(h, msg, w, l) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_small_window_moves_by_its_upper_edge_but_not_by_its_cross() {
+        for (at, want) in [((0, 0), true), ((300, 59), true), ((503, 20), true), ((504, 20), false), ((300, 60), false), ((-1, 5), false)] {
+            assert_eq!(on_top_edge(at, 560), want, "{at:?}");
+        }
+    }
 
     #[test]
     fn a_recorded_key_is_kept_until_released_and_a_lost_release_does_no_harm() {
@@ -247,7 +297,7 @@ mod tests {
 
     #[test]
     fn header_drags_but_its_controls_do_not() {
-        let face = [264.0, 35.0, 130.0, 44.0];
+        let wide = Header { menu: 232, face: [264, 35, 130, 44], star: [114, 17, 110, 22] };
         for (at, want) in [
             ((270, 57), false),  // TickLet
             ((393, 78), false),
@@ -257,10 +307,17 @@ mod tests {
             ((90, 92), false),  // General
             ((400, 60), true),  // the status text
             ((750, 60), false), // pause
+            ((715, 12), true),   // the strip above it
+            ((735, 12), false),  // minimize
+            ((150, 28), false),  // the star
             ((840, 17), false), // close
             ((400, 120), false),
         ] {
-            assert_eq!(in_header(at, 860, face), want, "{at:?}");
+            assert_eq!(in_header(at, 860, wide), want, "{at:?}");
+        }
+        let narrow = Header { menu: 52, face: [84, 35, 130, 44], star: [14, 42, 24, 22] };
+        for (at, want) in [((26, 52), false), ((26, 28), true), ((30, 90), false), ((60, 90), true), ((100, 57), false)] {
+            assert_eq!(in_header(at, 640, narrow), want, "narrow {at:?}");
         }
     }
 }

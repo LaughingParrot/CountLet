@@ -95,7 +95,7 @@ fn a_reminder_that_has_not_moved_is_told_once() {
 /// Such as when CountLet opens with Windows: only the desktop is there, so there is nothing to write.
 #[test]
 fn earlier_use_counts_even_if_no_app_is_in_front_at_first() {
-    let dir = std::env::temp_dir().join(format!("countlet-early-{}", std::process::id()));
+    let dir = crate::scratch::folder("early");
     let _ = std::fs::remove_dir_all(&dir);
     let path = dir.join("usage.db");
     let limit = Limit { site: false, name: "a.exe".into(), title: "A".into(), mins: 15, ..Default::default() };

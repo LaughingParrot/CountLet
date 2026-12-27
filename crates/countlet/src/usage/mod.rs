@@ -358,7 +358,7 @@ mod tests {
     use std::{fs, time::Instant};
 
     fn usage(name: &str) -> (Usage<impl Fn(Report) + Send + Clone + 'static>, Receiver<Report>, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("countlet-usage-{}-{name}", std::process::id()));
+        let dir = crate::scratch::folder(&format!("usage-{name}"));
         let _ = fs::remove_dir_all(&dir);
         let (send, reports) = channel();
         let path = dir.join("usage.db");

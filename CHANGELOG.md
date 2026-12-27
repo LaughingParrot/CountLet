@@ -1,32 +1,23 @@
 # Changelog
 
-## Next version
+## 1.4.0
 
+**TickLet**
 - While TickLet runs, it pulses softly like a light bulb: the digits or the ring turn green, grow a little and shine. It keeps still when Windows shows no animations. Only the filled part of the ring and of the Battery pill shines, so the empty part stays easy to see
-- Choose the **Background** of TickLet and its messages: six pairs of colours, each with one for the dark and one for the light theme, or like the theme, which it is at first. For a colour of your own, a window shows both themes side by side, and you choose for each of them
+- Choose the **Background** of TickLet and its messages: six pairs of colors, each with one for the dark and one for the light theme, or like the theme, which it is at first. For a color of your own, a window shows both themes side by side, and you choose for each of them
 - TickLet can count down to the **next reminder** or the **next break** instead of a timer. Choose it under Mode, on the TickLet page or in the quick panel. A timer that you start for a break goes before it
-- Messages are easier to read: stronger colours and a filled sign
+- Messages are easier to read: stronger colors and a filled sign
 - TickLet stays visible in the taskbar while Start or Search is open. Windows lifts the taskbar above every other window then, and TickLet now goes with it
 - The **Minimal** look is only the time and the dot in title bars too, without a background. No look has one there any more
-- The **Position** and **AI access** pages scroll to their end
-- The panel around TickLet is rounded and follows its shape
 - Messages that wait below TickLet are small cards, each with its own buttons and a cross to close it
 - The regular reminder always has its sign and its words. Before, in a crowded title bar only a time like "1h 20m" stood in the place of the timer. Now the message comes below TickLet there
-- The button with a countdown in a banner has the same corners as the others
-- The icon beside the clock opens CountLet's own menu even if the computer is busy when CountLet starts, and it comes back by itself if Windows loses it.
-- Fixed: after a change of its size, TickLet could be cut to a thin strip until it was moved
-- Fixed a rare crash that could happen when a part of Windows was unloaded while CountLet still used it.
 - TickLet and the settings window never cover each other: TickLet moves beside it and stays clear to see. When the settings are maximised it goes to the taskbar at once, snapped if that is allowed and as it is otherwise. Afterwards it returns to its place
 - Click actions offer **Quick panel** and **Settings**. What was called Settings opened the quick panel, and still does under its right name
 - TickLet in the title bar of the settings window has the **Minimal** look too if that is chosen
 
-**License**
-- The packed browser extension contains the license and the notice as well
-- CountLet is now under the GNU Affero General Public License 3.0. Whoever lets others use a changed version over a network must offer them its source code too. Versions up to 1.3.0 keep the license they came with
-
 **The ring**
-- Ten designs for the ring, among them a comet, rising water, an orbit, the last minute and a rainbow. Each tile moves and says how much of the processor it needs
-- **Colours of the stages**: the ring can change its colour as the time runs out, with ready sets or your own colours and limits
+- Ten designs for the ring, among them a comet, rising water, an orbit, a second ring for the seconds, and a rainbow. Each tile moves and says how much of the processor it needs
+- **Colors of the stages**: the ring can change its color as the time runs out, with ready sets or your own colors and limits
 - The light of a running ring stays at the ring, and the disc behind it stays calm
 
 **Snapping, app by app**
@@ -61,6 +52,19 @@
 - The quick panel closes wherever you click next, also if you were in the taskbar in between
 - CountLet starts in the N editions of Windows too, which have no media library
 - TickLet grows and shrinks without cracks, missing edges or empty moments
+- The **Position** and **AI access** pages scroll to their end
+- The panel around TickLet is rounded and follows its shape
+- The button with a countdown in a banner has the same corners as the others
+- The icon beside the clock opens CountLet's own menu even if the computer is busy when CountLet starts, and it comes back by itself if Windows loses it.
+- After a change of its size, TickLet could be cut to a thin strip until it was moved
+- A rare crash is gone. It could happen when a part of Windows was unloaded while CountLet still used it.
+- The menu of the icon and the quick panel close on a click elsewhere even if Windows gave them no keyboard
+- When you choose that TickLet shall float, it goes back to where it floated last, not to the spot that was wrong
+- A click anywhere on a design of the ring chooses it
+
+**License**
+- The packed browser extension contains the license and the notice as well
+- CountLet is now under the GNU Affero General Public License 3.0. Whoever lets others use a changed version over a network must offer them its source code too. Versions up to 1.3.0 keep the license they came with
 
 ## 1.3.0
 

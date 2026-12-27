@@ -1,12 +1,12 @@
 //! Typing a number in a real window, key by key.
 
-use crate::{Live, PageName, PanelWindow, SettingsWindow, Typing};
+use crate::{Live, PageName, PanelWindow, RingDesign, RingRow, SettingsWindow, Typing};
 use slint::{
     platform::{
         software_renderer::{MinimalSoftwareWindow, RepaintBufferType},
         Platform, PointerEventButton, WindowAdapter, WindowEvent,
     },
-    ComponentHandle, LogicalPosition, PhysicalSize, PlatformError,
+    ComponentHandle, LogicalPosition, ModelRc, PhysicalSize, PlatformError, VecModel,
 };
 use std::{cell::RefCell, rc::Rc};
 
@@ -173,4 +173,25 @@ fn the_days_to_keep_count_when_the_field_is_left() {
     assert!(h.told().is_empty());
     h.press(400.0, 150.0);
     assert_eq!(h.told(), ["keep 0 0 12"]);
+}
+
+/// The example on a tile must not take the click.
+#[test]
+fn a_click_in_the_middle_of_a_tile_chooses_the_design() {
+    let h = Hands::new(|| SettingsWindow::new().unwrap(), (860, 1000));
+    let l = h.ui.global::<Live>();
+    let designs = [RingDesign::Standard, RingDesign::Water, RingDesign::Orbit, RingDesign::Rainbow, RingDesign::Comet];
+    let rows = designs.map(|design| RingRow { design, name: format!("{design:?}").into(), note: "0.2%".into() });
+    l.set_ring_designs(ModelRc::new(VecModel::from(rows.to_vec())));
+    l.set_ring_open(true);
+    let told = h.told.clone();
+    l.on_choose_ring_design(move |i| told.borrow_mut().push(format!("design {i}")));
+    h.settle();
+    for (i, design) in designs.into_iter().enumerate() {
+        let (column, row) = ((i % 4) as f32, (i / 4) as f32);
+        for y in [390.0, 435.0] {
+            h.press(381.0 + column * 88.0, y + row * 94.0);
+            assert_eq!(h.told(), [format!("design {i}")], "{design:?} at {y}");
+        }
+    }
 }

@@ -123,7 +123,7 @@ mod tests {
 
     #[test]
     fn games_are_known_by_the_marks_of_their_shops() {
-        let root = std::env::temp_dir().join(format!("countlet-games-{}", std::process::id()));
+        let root = crate::scratch::folder("games");
         let _ = fs::remove_dir_all(&root);
         let file = |path: &str| {
             let p = root.join(path);

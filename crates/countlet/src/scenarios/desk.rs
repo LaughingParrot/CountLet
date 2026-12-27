@@ -66,7 +66,7 @@ pub fn alone(path: &str, scenario: impl FnOnce(&Desk)) {
         desk.draw();
         return desk.close();
     }
-    let folder = std::env::temp_dir().join(format!("countlet {} {}", std::process::id(), name.replace("::", " ")));
+    let folder = crate::scratch::folder(&name.replace("::", " "));
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).unwrap();
     let said = fs::File::create(folder.join("said.txt")).unwrap();

@@ -7,6 +7,9 @@ use std::{
     process::{Command, Stdio},
 };
 
+#[path = "../../scratch.rs"]
+mod scratch;
+
 const FILES: [(&str, &str); 16] = [
     ("kit.js", include_str!("../../../extension/kit.js")),
     ("pages.js", include_str!("../../../extension/pages.js")),
@@ -40,7 +43,7 @@ fn the_extension_in_a_browser() {
         eprintln!("left out, because Edge is not here");
         return;
     };
-    let folder = std::env::temp_dir().join(format!("countlet extension {}", std::process::id()));
+    let folder = scratch::folder("extension");
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).unwrap();
     // Inside a script, "</" would end it.

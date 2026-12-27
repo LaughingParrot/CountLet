@@ -165,7 +165,7 @@ mod tests {
 
     #[test]
     fn both_kinds_of_faults_are_written() {
-        let dir = std::env::temp_dir().join(format!("countlet-crash-{}", std::process::id()));
+        let dir = crate::scratch::folder("crash");
         let note = dir.join("crash.txt");
         for (kind, want) in [("COUNTLET_TEST_NONE", "fault C0000005 at countlet-"), ("COUNTLET_TEST_PANIC", "crash.rs:")] {
             let mut c = Command::new(std::env::current_exe().unwrap());

@@ -55,8 +55,9 @@ component Tile inherits Rectangle {
             return reject;
         }
     }
-    touch := TouchArea { clicked => { root.clicked(); } }
     @children
+    // In front of the example, which would take the click.
+    touch := TouchArea { clicked => { root.clicked(); } }
 }
 
 // How the ring is drawn, and its colours while the time runs out. What is chosen is there at once.

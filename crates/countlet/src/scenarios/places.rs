@@ -3,6 +3,7 @@
 use super::desk::{scenario, Desk, MINUTE, SECOND};
 use crate::{
     parts::message::Speaker,
+    usage::{store::KnownApp, AppRow, Report},
     win::{hub::News, screens::Screen},
 };
 use countlet_core::{
@@ -919,6 +920,7 @@ scenario!(no_goes_one_step_further_until_it_floats, |d| {
 
 scenario!(a_way_that_changes_nothing_is_skipped, |d| {
     d.app().stage.saved.set(|s| s.snap.pictures = Some(true));
+    let floating = shape(d);
     front(d, WINDOW, bar(&[(300, 1000)]));
     let first = shape(d);
     d.win.finds.borrow_mut().insert(Level::Picture, vec![(300, 700)]);
@@ -931,6 +933,7 @@ scenario!(a_way_that_changes_nothing_is_skipped, |d| {
     d.app().snap.does_not_fit();
     d.run(SECOND);
     assert_eq!((sits(d), level(d)), (false, Some(Level::Hand)));
+    assert_eq!((shape(d).x, shape(d).y), (floating.x, floating.y), "not on the spot that was wrong");
 });
 
 scenario!(picking_it_up_ends_the_search_for_a_better_place, |d| {
@@ -1028,6 +1031,11 @@ scenario!(the_way_can_be_chosen_for_one_app_for_some_and_for_all, |d| {
     let choices = |d: &Desk| d.live(|l| l.get_snap_apps().iter().map(|r| (r.name.to_string(), r.choice)).collect::<Vec<_>>());
     let groups = |d: &Desk| d.live(|l| l.get_snap_groups().iter().collect::<Vec<_>>());
     let all = |b, c, e| vec![("b".to_string(), b), ("c".to_string(), c), ("editor".to_string(), e)];
+    // Apps that were used are there too, but not CountLet itself, where TickLet never sits.
+    let used = |exe: &str| AppRow { app: KnownApp { exe: exe.into(), name: exe.replace(".exe", "") }, recorded: true };
+    d.news(News::Usage(Report::Apps(vec![used("CountLet.exe"), used("desktop"), used("d.exe")])));
+    assert_eq!(choices(d).iter().map(|c| c.0.as_str()).collect::<Vec<_>>(), ["b", "c", "d", "editor"]);
+    d.news(News::Usage(Report::Apps(vec![])));
     assert_eq!((choices(d), groups(d)), (all(1, 1, 1), vec![3, 0, 3, 0, 0, 0, 0]));
     // One.
     d.live(|l| l.invoke_choose_snap_app(2, 5));
@@ -1122,4 +1130,28 @@ scenario!(the_quick_panel_closes_wherever_the_user_goes, |d| {
     d.win.show_next(WINDOW, None);
     d.run(SECOND);
     assert!(d.menu().is_none());
+    // It has no keyboard, and the user clicks in the app that was in front all the time.
+    let press = |elsewhere| {
+        d.win.mouse_elsewhere.set(elsewhere);
+        d.win.button.set(true);
+        d.run(SECOND / 10);
+        d.win.button.set(false);
+        d.run(SECOND);
+    };
+    d.win.button.set(true);
+    d.win.mouse_elsewhere.set(true);
+    d.app().dialogs.open_menu();
+    d.run(SECOND);
+    d.win.button.set(false);
+    d.run(SECOND);
+    assert!(d.menu().is_some(), "that was the click that opened it");
+    press(false);
+    assert!(d.menu().is_some(), "on the menu itself");
+    press(true);
+    assert!(d.menu().is_none());
+    d.app().dialogs.open_panel();
+    d.run(SECOND);
+    assert!(is_open(d));
+    press(true);
+    assert!(!is_open(d));
 });

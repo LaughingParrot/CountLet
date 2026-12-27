@@ -146,7 +146,7 @@ mod tests {
     #[test]
     fn browsers_find_countlet_only_while_it_is_wanted() {
         let root = format!("Software\\CountLet-link-test-{}", std::process::id());
-        let dir = std::env::temp_dir().join(format!("countlet-link-{}", std::process::id()));
+        let dir = crate::scratch::folder("link");
         let make = HSTRING::from(format!("{root}\\Google\\Chrome"));
         unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, &make, w!("x"), REG_SZ.0, Some([0u16; 1].as_ptr().cast()), 2) }.ok().unwrap();
         let key = format!("{root}\\Google\\Chrome\\NativeMessagingHosts\\{HOST}");
@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn the_extension_is_complete() {
-        let dir = std::env::temp_dir().join(format!("countlet-extension-{}", std::process::id()));
+        let dir = crate::scratch::folder("extension");
         refresh_extension(&dir).unwrap();
         assert!(!dir.exists(), "nobody has asked for one yet");
         for firefox in [false, true] {

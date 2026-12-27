@@ -23,6 +23,9 @@ use windows::{
     },
 };
 
+#[path = "../../scratch.rs"]
+mod scratch;
+
 const HUB: PCWSTR = w!("CountLetHub");
 const PATIENCE: Duration = Duration::from_secs(20);
 
@@ -64,7 +67,7 @@ impl Place {
             eprintln!("left out, because CountLet is open");
             return None;
         }
-        let folder = std::env::temp_dir().join(format!("countlet real {} {name}", std::process::id()));
+        let folder = scratch::folder(&format!("real {name}"));
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(folder.join("Roaming\\CountLet")).unwrap();
         fs::create_dir_all(folder.join("Local\\CountLet")).unwrap();

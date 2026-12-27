@@ -386,6 +386,7 @@ fn pictures_of_health() {
     l.set_regular_minutes(20);
     l.set_regular_text("2 rules".into());
     l.set_rest_minutes(5);
+    l.set_rest_later(10);
     l.set_rest_covers(true);
     l.set_notice_seconds(20);
     l.set_gray(true);
@@ -692,6 +693,7 @@ fn pictures_of_a_break() {
     let w = RestWindow::new().unwrap();
     w.set_left("4:32".into());
     w.set_part(0.1);
+    w.set_again("In 10 minutes".into());
     w.set_main(true);
     w.show().unwrap();
     resize(&paper, SCREEN);

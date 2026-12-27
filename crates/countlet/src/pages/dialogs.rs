@@ -30,7 +30,7 @@ const SMALLEST: (u16, u16) = (620, 480);
 const SAME_CLICK: Duration = Duration::from_millis(400);
 /// How often to look which window is in use while the panel or the menu is open. Windows tells only once that they have
 /// lost the keyboard, and at that moment not always where it went.
-const LOOK: Duration = Duration::from_millis(150);
+const LOOK: Duration = Duration::from_millis(40);
 
 /// Whether the user is still at a small window that closes by itself.
 #[derive(Clone, Copy)]
@@ -39,11 +39,19 @@ struct Stay {
     before: isize,
     /// It, or another window of CountLet, has been in use since.
     used: bool,
+    /// A mouse button was down the last time, perhaps still from the click that opened it.
+    held: bool,
 }
 
 impl Stay {
-    fn new(front: isize) -> Self {
-        Stay { before: front, used: false }
+    fn new(front: isize, held: bool) -> Self {
+        Stay { before: front, used: false, held }
+    }
+
+    /// Without the keyboard, only a new press tells that the user is elsewhere. `outside` says that the mouse is on no window of CountLet.
+    fn is_left_by(&mut self, held: bool, outside: impl FnOnce() -> bool) -> bool {
+        let was = std::mem::replace(&mut self.held, held);
+        held && !was && !self.used && outside()
     }
 
     /// `ours` says that the window in use belongs to CountLet and is not the settings window. Between two windows there is none, which means nothing.
@@ -176,7 +184,7 @@ impl Dialogs {
 
     /// Looks where the user is, as long as the panel or the menu is open.
     fn watch(&self) {
-        self.stay.set(Some(Stay::new(window::front_window().0 as isize)));
+        self.stay.set(Some(Stay::new(window::front_window().0 as isize, input::any_button_touched())));
         self.look.start(TimerMode::Repeated, LOOK, self.me.call(Dialogs::look));
     }
 
@@ -185,7 +193,8 @@ impl Dialogs {
             return self.look.stop();
         };
         let ours = window::ours_in_front() && !self.stage.settings_in_front();
-        let goes_on = stay.goes_on(window::front_window().0 as isize, ours);
+        let left = stay.is_left_by(input::any_button_touched(), || !window::ours_at(input::cursor()));
+        let goes_on = stay.goes_on(window::front_window().0 as isize, ours) && !left;
         self.stay.set(Some(stay));
         if !goes_on {
             self.close_menu();
@@ -386,7 +395,7 @@ mod tests {
 
     /// Whether it is still open after each of these windows was in use.
     fn open(before: isize, then: &[isize]) -> Vec<bool> {
-        let mut s = Stay::new(before);
+        let mut s = Stay::new(before, false);
         then.iter().map(|w| s.goes_on(*w, *w == PANEL)).collect()
     }
 

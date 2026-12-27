@@ -163,6 +163,10 @@ export component SettingsWindow inherits Window {
             y: Menu.narrow ? 42px : 17px;
             width: Menu.narrow ? 24px : Menu.width - self.x - 8px;
             height: 22px;
+            property <bool> narrow: Menu.narrow;
+            function tell() { Live.menu-placed(Menu.width, self.x, self.y, self.width, self.height); }
+            init => { tell(); }
+            changed narrow => { tell(); }
             border-radius: 11px;
             background: star.has-hover ? Theme.picked : transparent;
             accessible-role: button;

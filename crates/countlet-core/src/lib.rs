@@ -35,6 +35,9 @@ pub mod private;
 pub mod queue;
 pub mod report;
 pub mod rules;
+#[cfg(test)]
+#[path = "../../scratch.rs"]
+mod scratch;
 pub mod settings;
 pub mod spots;
 pub mod status;
@@ -72,7 +75,7 @@ mod tests {
 
     #[test]
     fn a_file_is_replaced_as_a_whole_and_a_failure_leaves_nothing_behind() {
-        let dir = std::env::temp_dir().join(format!("countlet-replace-{}", std::process::id()));
+        let dir = crate::scratch::folder("replace");
         let file = dir.join("a.json");
         replace_file(&file, b"one").unwrap();
         replace_file(&file, b"two").unwrap();
