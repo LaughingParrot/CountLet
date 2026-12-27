@@ -2,7 +2,7 @@ use super::*;
 use countlet_core::{browser::Shown, rules::{Kind, Rules}, settings::UsageSettings, usage::Ended};
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("countlet-store-{}-{name}", std::process::id()));
+    let dir = crate::scratch::folder(&format!("store-{name}"));
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir.join("usage.db")

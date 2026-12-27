@@ -24,6 +24,9 @@ mod looks;
 mod pictures;
 mod reminders;
 mod rest;
+#[cfg(test)]
+#[path = "../../scratch.rs"]
+mod scratch;
 mod signal;
 mod timing;
 mod tracking;

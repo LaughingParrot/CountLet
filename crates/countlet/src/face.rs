@@ -282,7 +282,9 @@ mod tests {
 
     #[test]
     fn progress_is_read_whatever_is_in_the_file() {
-        let file = std::env::temp_dir().join(format!("countlet-face-{}", std::process::id()));
+        let dir = crate::scratch::folder("face");
+        fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("progress.txt");
         assert_eq!(part_in(&file), None);
         for (text, part) in [("0", Some(0.0)), ("50\r\n", Some(0.5)), ("100", Some(1.0)), ("300", Some(1.0)), ("", None), ("half", None), ("-1", None)] {
             fs::write(&file, text).unwrap();

@@ -157,7 +157,7 @@ mod tests {
         let r = release(b"abc");
         assert!(is_it(&r, b"abc"));
         assert!(!is_it(&r, b"abd") && !is_it(&r, b"abcd") && !is_it(&r, b""));
-        let folder = std::env::temp_dir().join(format!("countlet-update-{}", std::process::id()));
+        let folder = crate::scratch::folder("update");
         let file = folder.join("CountLet-Setup.exe");
         assert!(!install(&r, &file, false), "there is no file");
         replace_file(&file, b"abd").unwrap();

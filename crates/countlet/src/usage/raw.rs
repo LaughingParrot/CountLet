@@ -227,7 +227,7 @@ mod tests {
 
     /// Three apps, one of them with a website and a private window, a break and a night.
     fn filled(name: &str) -> (Store, PathBuf) {
-        let dir = std::env::temp_dir().join(format!("countlet-raw-{}-{name}", std::process::id()));
+        let dir = crate::scratch::folder(&format!("raw-{name}"));
         let _ = fs::remove_dir_all(&dir);
         let mut s = Store::open(&dir.join("usage.db")).unwrap();
         let run = |id: u64, exe: &str| RunInfo { id, exe: exe.into(), name: "=N, \"x\"".into(), opened: 5, closed: None };

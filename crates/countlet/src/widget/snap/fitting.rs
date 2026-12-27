@@ -105,7 +105,9 @@ impl Snap {
             // The user is elsewhere by now. It counts the next time.
             self.doubt.take();
         } else if level == Level::Hand {
-            self.let_go(window);
+            // Not on the same spot of the screen, which was the wrong one.
+            self.float_again();
+            self.no_room.set(window);
             self.settle_on(level);
         } else {
             self.ask_bar(window, Why::Next(level));

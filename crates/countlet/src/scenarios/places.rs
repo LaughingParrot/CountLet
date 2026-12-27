@@ -920,6 +920,7 @@ scenario!(no_goes_one_step_further_until_it_floats, |d| {
 
 scenario!(a_way_that_changes_nothing_is_skipped, |d| {
     d.app().stage.saved.set(|s| s.snap.pictures = Some(true));
+    let floating = shape(d);
     front(d, WINDOW, bar(&[(300, 1000)]));
     let first = shape(d);
     d.win.finds.borrow_mut().insert(Level::Picture, vec![(300, 700)]);
@@ -932,6 +933,7 @@ scenario!(a_way_that_changes_nothing_is_skipped, |d| {
     d.app().snap.does_not_fit();
     d.run(SECOND);
     assert_eq!((sits(d), level(d)), (false, Some(Level::Hand)));
+    assert_eq!((shape(d).x, shape(d).y), (floating.x, floating.y), "not on the spot that was wrong");
 });
 
 scenario!(picking_it_up_ends_the_search_for_a_better_place, |d| {

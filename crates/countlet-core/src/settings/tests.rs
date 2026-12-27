@@ -3,7 +3,7 @@ use crate::{browser::Shown, clicks::{Click, ClickAction, Column}, finding::Level
 use std::path::PathBuf;
 
 fn file(name: &str, text: Option<&str>) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("countlet-test-{}-{name}", std::process::id()));
+    let dir = crate::scratch::folder(&format!("test-{name}"));
     fs::create_dir_all(&dir).unwrap();
     if let Some(t) = text {
         fs::write(dir.join("settings.json"), t).unwrap();

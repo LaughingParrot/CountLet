@@ -132,7 +132,7 @@ mod tests {
     use std::fs;
 
     fn folder(name: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("countlet-sound-{}-{name}", std::process::id()));
+        let dir = crate::scratch::folder(&format!("sound-{name}"));
         fs::create_dir_all(&dir).unwrap();
         dir
     }

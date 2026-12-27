@@ -10,6 +10,9 @@ use countlet_core::{
 };
 use std::{collections::BTreeSet, fs, path::PathBuf, time::Duration};
 
+#[path = "../../scratch.rs"]
+mod scratch;
+
 const ACTIONS: [Action; 5] = [Action::Start, Action::Resume, Action::Pause, Action::Restart, Action::Stop];
 const STATES: [State; 4] = [State::Ready, State::Running, State::Paused, State::TimeUp];
 
@@ -353,7 +356,7 @@ fn always_fully_on_one_screen() {
 }
 
 fn folder(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("countlet-rules-{}-{name}", std::process::id()));
+    let dir = scratch::folder(&format!("rules-{name}"));
     fs::create_dir_all(&dir).unwrap();
     dir.join("settings.json")
 }
