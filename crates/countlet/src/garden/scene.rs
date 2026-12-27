@@ -262,7 +262,7 @@ pub fn grasp(on: &mut Canvas, leaves: &Leaves, g: &Garden, place: &Place) {
     let shadow = ([0.0; 3], [0.0; 3]);
     // Over the upper left end, from the climber down to the stem behind it.
     let (a, b) = (rim(size, 2.0 * small, 0.035), rim(size, 1.5 * small, 0.25));
-    let bend = v(size.y * 0.16, -size.y * 0.02);
+    let bend = v(size.y * 0.07, -size.y * 0.02);
     let point = |t: f32| a.towards(b, t) + bend * (t * PI).sin();
     let shown = (12.0 * part) as usize;
     for (shift, thick, ink, alpha) in [(v(0.8, 1.2), 1.2, shadow, 0.25), (V::default(), 0.95, woody(BARK, on), 1.0)] {
@@ -275,7 +275,6 @@ pub fn grasp(on: &mut Canvas, leaves: &Leaves, g: &Garden, place: &Place) {
     let low = rim(size, 0.5, 0.83);
     if part > 0.5 {
         tendril(on, low, -2.35 + lean, 15.0 * small * part, 1.0, part);
-        tendril(on, point(0.4), 0.35 + lean, 11.0 * small * part, -1.0, part);
     }
     let one = |on: &mut Canvas, at: V, way: f32, long: f32, kind: Kind, pick: usize| {
         let how = Stamp { wide: 0.84, light: 1.05, kin: way.abs() * 20.0 + long, ..stamp(at, way + lean, long * small * part, 1.0) };
@@ -284,7 +283,7 @@ pub fn grasp(on: &mut Canvas, leaves: &Leaves, g: &Garden, place: &Place) {
     };
     one(on, point(0.62), 2.45, 8.5, Kind::Ivy, 3);
     one(on, point(0.04), 2.75, 13.0, Kind::Heart, 0);
-    one(on, point(0.10), 0.62, 9.5, Kind::Heart, 3);
+    one(on, point(0.02), -0.25, 8.5, Kind::Heart, 3);
     one(on, right, 0.55, 12.5, Kind::Heart, 2);
     one(on, right + v(-1.5 * small, 0.5), 2.2, 8.0, Kind::Ivy, 4);
     one(on, low + v(0.0, 1.0), 0.9, 8.5, Kind::Heart, 4);
