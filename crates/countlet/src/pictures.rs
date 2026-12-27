@@ -576,12 +576,11 @@ fn pictures_of_what_ticklet_says() {
     const TAIL: (u32, u32) = (560, 130);
     let paper = sharp_paper();
     let t = TailWindow::new().unwrap();
-    t.set_time("1h 20m".into());
     t.set_still(true);
     t.set_shown(true);
     t.show().unwrap();
     resize(&paper, TAIL);
-    let forms = [("right", TailForm::Right), ("left", TailForm::Left), ("inside", TailForm::Inside), ("flap", TailForm::Flap)];
+    let forms = [("right", TailForm::Right), ("left", TailForm::Left), ("flap", TailForm::Flap)];
     for (look, dark) in [("dark", true), ("light", false)] {
         t.set_ground(ground(dark));
         // Everything takes minutes. This is for a quick look.

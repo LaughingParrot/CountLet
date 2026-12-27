@@ -435,7 +435,7 @@ impl Announcer {
 
     /// TickLet says it. False if it is out of sight.
     fn say(&self, m: &Rc<Message>) -> bool {
-        self.tail.say(m.note(!shell::animations()), &m.telling.brief.time, self.answers(m))
+        self.tail.say(m.note(!shell::animations()), self.answers(m))
     }
 
     fn show_pill(&self, m: &Rc<Message>) {

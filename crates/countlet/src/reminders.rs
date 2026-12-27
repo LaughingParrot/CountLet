@@ -102,8 +102,7 @@ impl Reminders {
     /// So long the user has spent in the app of this window today.
     fn spent(&self, secs: i64, app: HWND) {
         let title = format!("{} spent here today", in_words(secs));
-        let time = spent_text(secs);
-        let brief = Brief { time: time.clone(), ..Brief::new(Alert::Spent, format!("Spent {time}"), "") };
+        let brief = Brief::new(Alert::Spent, format!("Spent {}", spent_text(secs)), "");
         let t = Telling::new(Alert::Spent, [title, "Regular reminder".into()], ["", ""]).with_brief(brief);
         self.announcer.tell(t.about(&program::exe_of(app)), Some(app), |_| {});
     }

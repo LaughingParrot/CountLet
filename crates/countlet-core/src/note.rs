@@ -30,8 +30,6 @@ pub struct Brief {
     pub line: String,
     /// A second, quieter line. It may be empty.
     pub more: String,
-    /// Only a time, which can stand in the place of TickLet's own for a moment. It may be empty.
-    pub time: String,
 }
 
 impl Brief {
@@ -48,7 +46,7 @@ impl Brief {
             Alert::Browser => (Sign::Globe, Mood::Warn),
             Alert::Update => (Sign::Down, Mood::Good),
         };
-        Brief { sign, mood, line: line.into(), more: more.into(), time: String::new() }
+        Brief { sign, mood, line: line.into(), more: more.into() }
     }
 
     pub fn good(self) -> Self {

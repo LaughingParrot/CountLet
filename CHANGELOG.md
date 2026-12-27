@@ -11,7 +11,7 @@
 - The **Position** and **AI access** pages scroll to their end
 - The panel around TickLet is rounded and follows its shape
 - Messages that wait below TickLet are small cards, each with its own buttons and a cross to close it
-- Messages have a fainter outline, and in a title bar or the taskbar none at all
+- The regular reminder always has its sign and its words. Before, in a crowded title bar only a time like "1h 20m" stood in the place of the timer. Now the message comes below TickLet there
 - The button with a countdown in a banner has the same corners as the others
 
 ## 1.3.0

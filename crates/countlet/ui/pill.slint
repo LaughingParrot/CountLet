@@ -64,14 +64,12 @@ export component PillWindow inherits Window {
     }
 }
 
-// How TickLet says something: it grows to a side, a time takes the place of its own, or another line comes out of it.
-export enum TailForm { right, left, inside, flap }
+// How TickLet says something: it grows to a side, or another line comes out of it.
+export enum TailForm { right, left, flap }
 
-// Lies below TickLet, in the place of the time above it, so TickLet itself changes in nothing.
+// Lies below TickLet, so TickLet itself changes in nothing.
 export component TailWindow inherits Window {
     in property <NoteText> note;
-    // Only for `inside`.
-    in property <string> time;
     in property <TailForm> form;
     in property <color> ground <=> Ground.body;
     in property <bool> shown;
@@ -89,15 +87,12 @@ export component TailWindow inherits Window {
     callback answered(int);
 
     property <bool> flap: form == TailForm.flap;
-    property <bool> inside: form == TailForm.inside;
     out property <bool> held: touch.has-hover;
-    out property <bool> spread: !inside && face.spread;
+    out property <bool> spread: face.spread;
     out property <length> buttons-height: face.buttons-height;
-    out property <length> letters: max(18px * size, 14px);
     // What the message needs in this form.
-    out property <length> needed: inside ? measure.preferred-width + max(14px * size, 10px) : face.full-width;
+    out property <length> needed: face.full-width;
     property <length> start: flap ? 0px : body;
-    property <length> grown: inside ? 0px : needed;
 
     // 1 while the text glows.
     in-out property <float> glow: 0;
@@ -118,39 +113,28 @@ export component TailWindow inherits Window {
     always-on-top: true;
     background: transparent;
     default-font-family: Theme.font;
-    width: start + grown;
-    out property <length> high: inside ? 44px * size : face.full-height;
+    width: start + needed;
+    out property <length> high: face.full-height;
     height: high;
-
-    measure := Text { visible: false; text: root.time; font-size: letters; font-weight: 600; }
 
     touch := TouchArea {
         clicked => { root.clicked(); }
         changed has-hover => { hovered(self.has-hover); }
         pointer-event(e) => { if (e.button == PointerEventButton.right && e.kind == PointerEventKind.up) { asked(); } }
         Rectangle {
-            property <length> wide: start + (shown || flap ? grown : 0px);
+            property <length> wide: start + (shown || flap ? needed : 0px);
             animate wide { duration: still ? 0ms : 280ms; easing: ease-in-out; }
             x: form == TailForm.left ? parent.width - wide : 0px;
             width: wide;
-            opacity: shown || !(flap || inside) ? 1 : 0;
+            opacity: shown || !flap ? 1 : 0;
             animate opacity { duration: still ? 0ms : 200ms; easing: ease-in-out; }
             border-radius: flap ? min(16px, self.height / 2) : 22px * size;
             // It lights up in the colour of the message, and then stays easy to read.
             background: Ground.body.mix(face.tint, 1 - glow * 0.35);
             border-width: 1.5px;
-            border-color: inside ? Theme.green : face.tint;
+            border-color: face.tint;
             clip: true;
-            if inside: Text {
-                text: root.time;
-                font-size: letters;
-                font-weight: 600;
-                color: Theme.ink.mix(Theme.green, 1 - glow);
-                opacity: shown ? 1 : 0;
-                animate opacity { duration: 200ms; }
-            }
             face := NoteFace {
-                visible: !inside;
                 x: form == TailForm.right ? body : 0px;
                 y: 0px;
                 note: root.note;

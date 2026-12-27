@@ -33,8 +33,7 @@ fn all_on(s: &mut Settings) {
 }
 
 fn tail(d: &Desk) -> Option<String> {
-    let text = |t: crate::TailWindow| if t.get_form() == TailForm::Inside { t.get_time() } else { t.get_note().line };
-    d.win.tail.borrow().upgrade().map(|t| text(t).to_string())
+    d.win.tail.borrow().upgrade().map(|t| t.get_note().line.to_string())
 }
 
 fn pill(d: &Desk) -> Option<String> {
@@ -167,6 +166,22 @@ scenario!(ticklet_always_finds_a_way_to_say_it, closed |d| {
     d.drag((-900, 200));
     d.run(SECOND);
     assert_eq!(form(d), Some(TailForm::Right));
+});
+
+scenario!(a_crowded_title_bar_sends_the_whole_message_below_it, closed |d| {
+    d.prepare(|s| {
+        all_on(s);
+        s.alerts.of_mut(Alert::Spent).way = Way::TickLet;
+    });
+    d.open();
+    let bar = countlet_core::gaps::Bar { width: 1200, top: 0, height: 32, free: vec![(300, 420)], dark: None };
+    d.win.show_other(Rect::new(300, 200, 1200, 600), Some(bar));
+    d.news(News::Front(d.win.others().0 as isize));
+    d.run(3 * SECOND);
+    assert!(d.app().stage.seat.is_taken());
+    spent(d, 4800);
+    let t = d.win.tail.borrow().upgrade().unwrap();
+    assert_eq!((t.get_form(), t.get_note().line.as_str()), (TailForm::Flap, "Spent 1 h 20 min"), "never only a time");
 });
 
 scenario!(a_changed_look_counts_at_once, closed |d| {

@@ -119,7 +119,7 @@ fn example(a: Alert, s: &Settings) -> Telling {
             let secs = s.health.regular_secs.into();
             let title = format!("{} spent here today", countlet_core::care::in_words(secs));
             let time = spent_text(secs);
-            let brief = Brief { time: time.clone(), ..Brief::new(a, format!("Spent {time}"), "") };
+            let brief = Brief::new(a, format!("Spent {time}"), "");
             plain(&title, "Regular reminder", ["", ""]).with_brief(brief)
         }
         Alert::Limit => {

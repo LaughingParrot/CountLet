@@ -10,10 +10,8 @@ use crate::{
 };
 use countlet_core::{
     alerts::Fitting,
-    engine::{Mode, State},
     geometry::{beside_spot, nearest, Rect},
     spots::{form, Around, Form, Side},
-    status::squeezed,
 };
 use slint::{ComponentHandle, Timer, TimerMode};
 use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -22,8 +20,6 @@ const LEAVES: Duration = Duration::from_millis(300);
 const LOOK: Duration = Duration::from_millis(30);
 /// While TickLet is being dragged.
 const FOLLOW: Duration = Duration::from_millis(8);
-/// The end of a timer is more important than anything else.
-const LAST_SECS: u64 = 25;
 /// Between TickLet and the line below it.
 const GAP: f32 = 4.0;
 
@@ -34,8 +30,6 @@ struct Saying {
     window: TailWindow,
     form: Form,
     was: Was,
-    /// Only a time, which may take the place of TickLet's own. Empty if it may not.
-    time: String,
     leaving: bool,
 }
 
@@ -54,7 +48,6 @@ impl From<Form> for TailForm {
         match f {
             Form::Grown(Side::Right) => TailForm::Right,
             Form::Grown(Side::Left) => TailForm::Left,
-            Form::Inside => TailForm::Inside,
             Form::Flap => TailForm::Flap,
         }
     }
@@ -74,16 +67,6 @@ impl Tail {
 
     fn state(&self) -> Was {
         (self.stage.body.shape(), self.stage.is_disc(), self.stage.is_hidden())
-    }
-
-    /// Nobody uses TickLet just now, and it has nothing to say of its own. Only then may a text stand in the place of
-    /// its time.
-    fn is_calm(&self) -> bool {
-        let s = &self.stage;
-        let v = s.timing.view();
-        let ends = s.timing.mode() == Mode::Timer && v.state == State::Running && v.secs <= LAST_SECS;
-        let used = s.hovered.get() || s.grip.is_pressed() || s.seat.hopping.get() || s.seat.slide.get().is_some_and(|m| !m.is_over());
-        !(s.sight.is_full() || used || ends || v.alerting || v.state == State::TimeUp)
     }
 
     /// The screen that TickLet is on, as far as it may be used.
@@ -109,27 +92,10 @@ impl Tail {
     }
 
     /// Chooses the form, which `t` has afterwards.
-    fn choose(&self, t: &TailWindow, time: &str) -> Form {
-        let (shape, scale) = (self.stage.body.shape(), self.stage.body.scale());
-        let needed = |form: Form| {
-            t.set_form(form.into());
-            (t.get_needed() * scale).ceil() as i32
-        };
-        let wide = needed(Form::Grown(Side::Right));
-        // A disc has no place for a text.
-        let times: Vec<_> = if time.is_empty() || self.stage.is_disc() || !self.is_calm() {
-            Vec::new()
-        } else {
-            std::iter::once(time.to_owned()).chain(squeezed(time)).collect()
-        };
-        let inside = times.iter().map(|text| {
-            t.set_time(text.into());
-            needed(Form::Inside)
-        });
-        let (form, i) = form(shape, self.around(), wide, &inside.collect::<Vec<_>>());
-        if form == Form::Inside {
-            t.set_time(times[i].as_str().into());
-        }
+    fn choose(&self, t: &TailWindow) -> Form {
+        t.set_form(TailForm::Right);
+        let wide = (t.get_needed() * self.stage.body.scale()).ceil() as i32;
+        let form = form(self.stage.body.shape(), self.around(), wide);
         t.set_form(form.into());
         form
     }
@@ -155,9 +121,9 @@ impl Tail {
         (r.x, if up { r.y + shut - high } else { r.y })
     }
 
-    /// `time` is only a time, if the message is no more than that. False if TickLet is out of sight. `answered` gets
-    /// true for the main button, false for the other one, and nothing for a click on a message without any.
-    pub fn say(&self, note: NoteText, time: &str, answered: Rc<dyn Fn(Option<bool>)>) -> bool {
+    /// False if TickLet is out of sight. `answered` gets true for the main button, false for the other one, and
+    /// nothing for a click on a message without any.
+    pub fn say(&self, note: NoteText, answered: Rc<dyn Fn(Option<bool>)>) -> bool {
         if self.stage.is_hidden() {
             return false;
         }
@@ -166,14 +132,14 @@ impl Tail {
         t.set_note(note);
         t.set_still(!shell::animations());
         self.dress(&t);
-        let form = self.choose(&t, time);
+        let form = self.choose(&t);
         let spot = self.spot(&t, form);
         let f = answered.clone();
         t.on_answered(move |i| f(Some(i == 1)));
         t.on_clicked(self.me.call(move |me| if asks { me.open(true) } else { answered(None) }));
         t.on_asked(self.me.call(|me| me.asked.send(())));
         t.on_hovered(self.me.link(Tail::open));
-        let above = self.stage.body.handle().filter(|_| form != Form::Inside);
+        let above = self.stage.body.handle();
         let taskbar = self.stage.seat.taskbar();
         let shown = parts::show(&t, spot, move |t, h| {
             window::make_floating(h, false);
@@ -190,7 +156,7 @@ impl Tail {
         pretend!(also |d| d.tail.replace(t.as_weak()));
         self.end.stop();
         self.look.start(TimerMode::Repeated, LOOK, self.me.call(Tail::check));
-        let new = Saying { window: t, form, was: self.state(), time: time.into(), leaving: false };
+        let new = Saying { window: t, form, was: self.state(), leaving: false };
         if let Some(old) = self.now.replace(Some(new)) {
             parts::close(old.window);
         }
@@ -249,23 +215,13 @@ impl Tail {
         }
         let mut now = self.now.borrow_mut();
         let Some(s) = now.as_mut() else { return };
-        let inside = s.form == Form::Inside && !self.is_calm();
-        if s.was == state && !inside {
+        if s.was == state {
             return;
-        }
-        if inside {
-            // It does not come back there.
-            s.time.clear();
         }
         s.was = state;
         self.dress(&s.window);
-        let form = self.choose(&s.window, &s.time);
-        if std::mem::replace(&mut s.form, form) == Form::Inside && form != Form::Inside {
-            if let (Some(h), Some(above)) = (window::handle(s.window.window()), self.stage.body.handle()) {
-                window::put_below(h, above);
-            }
-        }
-        self.place(&s.window, form);
+        s.form = self.choose(&s.window);
+        self.place(&s.window, s.form);
     }
 
     pub fn close(&self) {
