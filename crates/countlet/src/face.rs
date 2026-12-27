@@ -8,10 +8,11 @@ use crate::{
 };
 use countlet_core::{
     feedback::{self, Subject},
+    geometry::Rect,
     settings::Theme,
     update::Version,
 };
-use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{winit_030::WinitWindowAccessor, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::{
     cell::{Cell, RefCell},
     fs,
@@ -129,19 +130,30 @@ where
 }
 
 /// In the middle of the main screen. The upper edge moves it.
-fn present<W: ComponentHandle>(w: &W) -> Result<(), slint::PlatformError> {
+fn present<W: ComponentHandle + 'static>(w: &W) -> Result<(), slint::PlatformError> {
     w.show()?;
-    let size = w.window().size();
     if let Some(area) = screens::work_areas().first() {
-        w.window().set_position(slint::PhysicalPosition::new(
-            area.x + (area.w - size.width as i32) / 2,
-            area.y + (area.h - size.height as i32) / 2,
-        ));
+        // Slint makes the window only when its loop runs. Until then the size is the one before display scaling.
+        let grown = screens::main_scale() / w.window().scale_factor();
+        let size = w.window().size();
+        let (x, y) = middle(*area, (size.width as f32 * grown, size.height as f32 * grown));
+        w.window().set_position(slint::PhysicalPosition::new(x, y));
     }
-    if let Some(h) = window::handle(w.window()) {
-        dialog::move_by_top(h);
-    }
+    let w = w.as_weak();
+    let _ = slint::spawn_local(async move {
+        let Some(w) = w.upgrade() else { return };
+        if w.window().winit_window().await.is_ok() {
+            if let Some(h) = window::handle(w.window()) {
+                dialog::move_by_top(h);
+            }
+        }
+    });
     Ok(())
+}
+
+/// Where a window of this size starts. A window larger than the area starts at its corner, so its upper edge stays in reach.
+fn middle(area: Rect, (w, h): (f32, f32)) -> (i32, i32) {
+    (area.x + ((area.w - w.round() as i32) / 2).max(0), area.y + ((area.h - h.round() as i32) / 2).max(0))
 }
 
 fn leave() {
@@ -275,6 +287,13 @@ mod tests {
 
     fn args(text: &[&str]) -> Vec<String> {
         text.iter().map(|t| t.to_string()).collect()
+    }
+
+    #[test]
+    fn a_window_starts_in_the_middle_and_never_above_the_screen() {
+        let area = Rect { x: 0, y: 0, w: 1920, h: 1020 };
+        assert_eq!(middle(area, (700.0, 675.0)), (610, 172));
+        assert_eq!(middle(Rect { x: -1280, y: 40, w: 1280, h: 600 }, (700.0, 675.0)), (-990, 40));
     }
 
     #[test]

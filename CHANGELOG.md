@@ -55,9 +55,9 @@
 - The **Position** and **AI access** pages scroll to their end
 - The panel around TickLet is rounded and follows its shape
 - The button with a countdown in a banner has the same corners as the others
-- The icon beside the clock opens CountLet's own menu even if the computer is busy when CountLet starts, and it comes back by itself if Windows loses it.
-- After a change of its size, TickLet could be cut to a thin strip until it was moved
-- A rare crash is gone. It could happen when a part of Windows was unloaded while CountLet still used it.
+- The icon beside the clock opens CountLet's own menu even if the computer is busy when CountLet starts, and it comes back by itself if Windows loses it
+- TickLet is no longer cut to a thin strip after a change of its size
+- A rare crash is gone. It could happen when a part of Windows was unloaded while CountLet still used it
 - The menu of the icon and the quick panel close on a click elsewhere even if Windows gave them no keyboard
 - When you choose that TickLet shall float, it goes back to where it floated last, not to the spot that was wrong
 - A click anywhere on a design of the ring chooses it
