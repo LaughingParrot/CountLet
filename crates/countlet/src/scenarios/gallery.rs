@@ -200,3 +200,23 @@ fn to_a_reminder() {
         take(d, "to-break-panel", (384, 524), |_| {});
     });
 }
+
+/// What opens over a page.
+#[test]
+#[ignore = "makes pictures to look at"]
+fn over_a_page() {
+    alone(concat!(module_path!(), "::over_a_page"), |d| {
+        d.prepare(full);
+        d.open();
+        d.open_settings();
+        d.app().views.open_page(crate::PageName::Ticklet);
+        d.live(|l| l.invoke_choose_ground(2));
+        for dark in [true, false] {
+            d.live(|l| l.invoke_choose_theme(if dark { 2 } else { 1 }));
+            d.live(|l| l.set_mixing(true));
+            take(d, if dark { "colours-dark" } else { "colours-light" }, (860, 690), |_| {});
+            d.live(|l| l.set_mixing(false));
+            take(d, if dark { "swatches-dark" } else { "swatches-light" }, (860, 690), |_| {});
+        }
+    });
+}

@@ -7,8 +7,8 @@ export enum PageName { general, alerts, shortcuts, ticklet, position, clicks, tr
 export struct Minutes { minutes: int, seconds: int }
 
 export struct AlertRow { name: string, note: string, way: int, way-name: string, sound: string, on: bool, ready: bool }
-// A colour for the ground of TickLet.
-export struct GroundRow { name: string, colour: color }
+// A ground of TickLet, for the dark and the light theme.
+export struct GroundRow { name: string, dark: color, light: color }
 // An entry of a list with a cross.
 export struct NamedRow { name: string, note: string }
 // An app or website that the user calls with. A known one stays in the list when it is off.
@@ -105,6 +105,8 @@ export global Live {
     in property <color> ground-body <=> Ground.body;
     in property <[GroundRow]> grounds;
     in property <int> ground;
+    // The user mixes own colours.
+    in-out property <bool> mixing;
     in property <int> theme;
     in property <int> alert-secs;
     // What the timer does when time is up: 0 stops, 1 starts again.
@@ -403,6 +405,10 @@ export global Live {
     callback set-ticklet-size(int);
     callback choose-snapped-look(int);
     callback choose-ground(int);
+    callback set-own-ground(color, color);
+    pure callback name-of-colour(color) -> string;
+    pure callback is-colour(string) -> bool;
+    pure callback colour-of(string) -> color;
     callback choose-theme(int);
     callback turn-ticklet(bool);
     callback place-seat(int);

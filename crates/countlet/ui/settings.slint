@@ -7,6 +7,7 @@ import { General } from "general.slint";
 import { CallList } from "calls.slint";
 import { DemoSheet } from "demo.slint";
 import { Explained } from "explain.slint";
+import { OwnColours } from "colours.slint";
 import { Tour } from "tour.slint";
 import { AddQuiet, Alerts, EditAlert } from "alerts.slint";
 import { Shortcuts } from "shortcut.slint";
@@ -312,6 +313,7 @@ export component SettingsWindow inherits Window {
     if addressing: Addresses { done => { addressing = false; } }
     if viewing: SavedData { done => { viewing = false; } }
     if Live.explaining: Explained { }
+    if Live.mixing: OwnColours { }
     if Live.demo != DemoKind.none: DemoSheet { }
     if Live.tour != TourKind.none: Tour { }
     if connecting: ConnectBrowser { done => { connecting = false; } }

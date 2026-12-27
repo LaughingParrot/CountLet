@@ -90,27 +90,35 @@ scenario!(the_ground_of_ticklet_is_chosen_by_the_user, closed |d| {
         let c = d.app().stage.body.ui.get_ground();
         [c.red(), c.green(), c.blue()]
     };
-    assert_eq!((ground(d), d.live(|l| l.get_ground())), (Ground::NEAR_BLACK, 0), "in a light theme as well");
-    d.live(|l| l.invoke_choose_ground(2));
-    assert_eq!((ground(d), d.live(|l| l.get_ground())), (Ground::OFFERED[2].1, 2));
-    // Like the theme, and it goes with it.
-    let theme = Ground::OFFERED.len() as i32;
-    d.live(|l| l.invoke_choose_ground(theme));
-    assert_eq!((ground(d), d.live(|l| l.get_ground())), (Ground::NEAR_WHITE, theme));
-    d.live(|l| l.invoke_choose_theme(2));
-    assert_eq!(ground(d), Ground::NEAR_BLACK);
-    // The user's own, from the window that Windows has for it. Nothing changes until it answers.
-    d.live(|l| l.invoke_choose_ground(theme + 1));
-    assert_eq!((d.win.chooses.get(), d.kept().ground), (1, Ground::Theme));
-    d.news(News::ColourChosen([200, 220, 90]));
-    assert_eq!((ground(d), d.live(|l| l.get_ground())), ([200, 220, 90], theme + 1));
+    assert_eq!((ground(d), d.live(|l| l.get_ground())), (Ground::NEAR_WHITE, 0));
+    // Each of them goes with the theme.
+    for (i, (_, dark, light)) in Ground::OFFERED.into_iter().enumerate() {
+        d.live(|l| l.invoke_choose_ground(i as i32));
+        assert_eq!((ground(d), d.live(|l| l.get_ground())), (light, i as i32));
+        d.live(|l| l.invoke_choose_theme(2));
+        assert_eq!(ground(d), dark);
+        d.live(|l| l.invoke_choose_theme(1));
+    }
+    // The user's own. Nothing changes until it is mixed.
+    let own = Ground::OFFERED.len() as i32;
+    let before = d.kept().ground;
+    d.live(|l| l.invoke_choose_ground(own));
+    assert!(d.live(|l| l.get_mixing()));
+    d.draw();
+    assert_eq!(d.kept().ground, before);
+    let [dark, light] = [[40, 20, 90], [200, 220, 90]].map(|[r, g, b]: [u8; 3]| slint::Color::from_rgb_u8(r, g, b));
+    d.live(|l| l.invoke_set_own_ground(dark, light));
+    assert_eq!((ground(d), d.live(|l| l.get_ground())), ([200, 220, 90], own));
     d.live(|l| {
-        let own = l.get_grounds().iter().last().unwrap().colour;
-        assert_eq!((own.red(), l.get_ground_body()), (200, own), "the pictures in the settings show it too");
+        let row = l.get_grounds().iter().last().unwrap();
+        assert_eq!((row.dark, row.light, l.get_ground_body()), (dark, light, light), "the pictures in the settings show it too");
     });
     d.close();
     d.open();
     assert_eq!(ground(d), [200, 220, 90]);
+    d.open_settings();
+    d.live(|l| l.invoke_choose_theme(2));
+    assert_eq!(ground(d), [40, 20, 90]);
 });
 
 scenario!(windows_ends_and_everything_is_saved_at_once, |d| {

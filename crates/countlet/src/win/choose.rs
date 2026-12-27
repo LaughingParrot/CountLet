@@ -66,33 +66,6 @@ pub fn app(owner: HWND) -> bool {
     std::thread::Builder::new().spawn(work).is_ok()
 }
 
-/// Lets the user mix a colour, beginning with this one. `News::ColourChosen` brings it.
-pub fn colour(owner: HWND, now: [u8; 3]) -> bool {
-    pretend!(|d| {
-        d.chooses.set(d.chooses.get() + 1);
-        true
-    });
-    let owner = owner.0 as usize;
-    let work = move || {
-        use windows::Win32::{Foundation::COLORREF, UI::Controls::Dialogs::*};
-        // The colours of the user's own row in that window. It wants room for them.
-        let mut own = [COLORREF(0x00ff_ffff); 16];
-        let mut c = CHOOSECOLORW {
-            lStructSize: size_of::<CHOOSECOLORW>() as u32,
-            hwndOwner: HWND(owner as *mut _),
-            rgbResult: COLORREF(u32::from_le_bytes([now[0], now[1], now[2], 0])),
-            lpCustColors: own.as_mut_ptr(),
-            Flags: CC_RGBINIT | CC_FULLOPEN | CC_ANYCOLOR,
-            ..Default::default()
-        };
-        if unsafe { ChooseColorW(&mut c) }.as_bool() {
-            let [r, g, b, _] = c.rgbResult.0.to_le_bytes();
-            tell(News::ColourChosen([r, g, b]));
-        }
-    };
-    std::thread::Builder::new().spawn(work).is_ok()
-}
-
 fn app_of(path: PathBuf) -> Result<KnownApp, &'static str> {
     let exe = file_name_of(&path).filter(|n| n.to_lowercase().ends_with(".exe")).ok_or(NO_APP)?;
     Ok(KnownApp { name: name_of_file(&exe, &path), exe })

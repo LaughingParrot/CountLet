@@ -5,14 +5,13 @@ import { Heading, Page, PageSwitch, Row } from "page.slint";
 import { WidgetFace } from "widget.slint";
 import { Overlay, ScrollMark, Sheet } from "overlay.slint";
 
-// A colour to choose.
+// A pair of colours to choose, dark on one side and light on the other.
 component Swatch inherits Rectangle {
     in property <string> name;
-    in property <color> colour;
+    in property <color> dark;
+    in property <color> light;
     in property <bool> chosen;
-    // Dark on one side and light on the other, like the theme.
-    in property <bool> halved;
-    // The user's own colour, which opens the window for choosing one.
+    // The user's own, which opens the window for mixing them.
     in property <bool> own;
     callback clicked();
     width: 24px;
@@ -33,10 +32,10 @@ component Swatch inherits Rectangle {
         width: 16px;
         height: 16px;
         border-radius: 8px;
-        background: halved ? @linear-gradient(90deg, #0d0e11 0%, #0d0e11 50%, #f1f2f6 50%, #f1f2f6 100%) : colour;
+        background: @linear-gradient(90deg, dark 0%, dark 50%, light 50%, light 100%);
         border-width: 1px;
         border-color: touch.has-hover ? Theme.text2 : Theme.edge;
-        if own: Icon { text: "\u{E70F}"; font-size: 8px; color: colour.red * 0.299 + colour.green * 0.587 + colour.blue * 0.114 < 140 ? white : black; }
+        if own: Icon { text: "\u{E70F}"; font-size: 8px; color: white; }
     }
     keys := FocusScope {
         key-pressed(e) => {
@@ -112,7 +111,7 @@ export component TickLet inherits Page {
     Row {
         y: 473px;
         name: "Background";
-        detail: Live.ground >= 0 && Live.ground < Live.grounds.length ? Live.grounds[Live.ground].name : "";
+        detail: (Live.ground >= 0 && Live.ground < Live.grounds.length ? Live.grounds[Live.ground].name : "") + ". Changes with the theme";
         kept: 260px;
         HorizontalLayout {
             x: parent.width - self.width;
@@ -122,9 +121,9 @@ export component TickLet inherits Page {
             spacing: 8px;
             for g[i] in Live.grounds: Swatch {
                 name: g.name;
-                colour: g.colour;
+                dark: g.dark;
+                light: g.light;
                 chosen: Live.ground == i;
-                halved: i == Live.grounds.length - 2;
                 own: i == Live.grounds.length - 1;
                 clicked => { Live.choose-ground(i); }
             }

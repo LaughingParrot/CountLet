@@ -505,11 +505,22 @@ fn the_size_and_the_snapped_look() {
 #[test]
 fn the_ground_of_ticklet() {
     let of = |json: &str| Settings::parse(json.as_bytes()).unwrap().ground;
-    assert_eq!(of("{}"), Ground::Colour(Ground::NEAR_BLACK), "in a light theme as well");
+    assert_eq!(of("{}"), Ground::Theme);
     let own = Settings { ground: Ground::Colour([1, 200, 3]), ..Default::default() };
     assert_eq!(of(&serde_json::to_string(&own).unwrap()), own.ground);
     assert_eq!([true, false].map(|dark| Ground::Theme.colour(dark)), [Ground::NEAR_BLACK, Ground::NEAR_WHITE]);
     assert_eq!([true, false].map(|dark| own.ground.colour(dark)), [[1, 200, 3]; 2]);
+    let two = Settings { ground: Ground::Pair { dark: [1, 2, 3], light: [200, 201, 202] }, ..Default::default() };
+    assert_eq!(of(&serde_json::to_string(&two).unwrap()), two.ground);
+    assert_eq!([true, false].map(|dark| two.ground.colour(dark)), [[1, 2, 3], [200, 201, 202]]);
+    // What earlier versions offered has a colour for each theme now, and the user's own stays as it was.
+    let new = |c| Ground::Colour(c).for_both_themes();
+    for (i, (_, dark, light)) in Ground::OFFERED.iter().enumerate() {
+        assert_eq!((new(*dark).pair(), new(*dark).offered()), ((*dark, *light), Some(i)));
+        let bright = |c: &[u8; 3]| u32::from(c[0]) * 299 + u32::from(c[1]) * 587 + u32::from(c[2]) * 114;
+        assert!(bright(dark) < 60_000 && bright(light) > 210_000, "the time is easy to read on both");
+    }
+    assert_eq!((new(Ground::NEAR_WHITE).offered(), new([1, 200, 3]).pair()), (Some(0), ([1, 200, 3], [1, 200, 3])));
     assert!(own.changes_since(&Settings::default()).contains(&Deed::LookSet));
 }
 

@@ -49,39 +49,53 @@ pub enum SnappedLook {
 }
 
 /// What TickLet and its messages lie on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub enum Ground {
     /// Near black or near white, like the theme.
+    #[default]
     Theme,
-    /// Red, green and blue.
+    /// Red, green and blue. Up to 1.3.0 a colour was the same in both themes.
     Colour([u8; 3]),
+    Pair { dark: [u8; 3], light: [u8; 3] },
 }
 
 impl Ground {
     pub const NEAR_BLACK: [u8; 3] = [0x0d, 0x0e, 0x11];
     pub const NEAR_WHITE: [u8; 3] = [0xf1, 0xf2, 0xf6];
-    /// The colours that CountLet offers.
-    pub const OFFERED: [(&'static str, [u8; 3]); 6] = [
-        ("Near black", Self::NEAR_BLACK),
-        ("Graphite", [0x2b, 0x2f, 0x38]),
-        ("Navy", [0x12, 0x21, 0x3f]),
-        ("Forest", [0x0f, 0x2b, 0x22]),
-        ("Plum", [0x2c, 0x18, 0x38]),
-        ("Near white", Self::NEAR_WHITE),
+    /// The colours that CountLet offers, for the dark and the light theme.
+    pub const OFFERED: [(&'static str, [u8; 3], [u8; 3]); 6] = [
+        ("Black and white", Self::NEAR_BLACK, Self::NEAR_WHITE),
+        ("Graphite", [0x2b, 0x2f, 0x38], [0xd6, 0xda, 0xe2]),
+        ("Navy", [0x12, 0x21, 0x3f], [0xd3, 0xe1, 0xf8]),
+        ("Forest", [0x0f, 0x2b, 0x22], [0xd2, 0xee, 0xe0]),
+        ("Plum", [0x2c, 0x18, 0x38], [0xea, 0xda, 0xf5]),
+        ("Rose", [0x3a, 0x16, 0x22], [0xfa, 0xdc, 0xe4]),
     ];
 
-    pub fn colour(self, dark: bool) -> [u8; 3] {
+    /// For the dark and the light theme.
+    pub fn pair(self) -> ([u8; 3], [u8; 3]) {
         match self {
-            Ground::Colour(c) => c,
-            Ground::Theme if dark => Self::NEAR_BLACK,
-            Ground::Theme => Self::NEAR_WHITE,
+            Ground::Theme => (Self::NEAR_BLACK, Self::NEAR_WHITE),
+            Ground::Colour(c) => (c, c),
+            Ground::Pair { dark, light } => (dark, light),
         }
     }
-}
 
-impl Default for Ground {
-    fn default() -> Self {
-        Ground::Colour(Self::NEAR_BLACK)
+    pub fn colour(self, dark: bool) -> [u8; 3] {
+        let (in_dark, in_light) = self.pair();
+        if dark { in_dark } else { in_light }
+    }
+
+    /// Which of the offered ones it is.
+    pub fn offered(self) -> Option<usize> {
+        Self::OFFERED.iter().position(|(_, dark, light)| self.pair() == (*dark, *light))
+    }
+
+    /// An offered colour of earlier versions now has one for each theme. The user's own stays the same in both.
+    pub fn for_both_themes(self) -> Ground {
+        let Ground::Colour(c) = self else { return self };
+        let known = Self::OFFERED.iter().find(|(_, dark, _)| *dark == c || c == Self::NEAR_WHITE);
+        known.map_or(Ground::Pair { dark: c, light: c }, |(_, dark, light)| Ground::Pair { dark: *dark, light: *light })
     }
 }
 

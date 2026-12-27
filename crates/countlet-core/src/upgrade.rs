@@ -58,9 +58,11 @@ fn to_5(s: &mut Settings) {
     s.tour = Tour::News;
 }
 
-/// Up to 1.3.0 the click for the quick panel was called Settings. It still opens what it opened.
+/// Up to 1.3.0 the click for the quick panel was called Settings. It still opens what it opened. And a background had one
+/// colour for both themes.
 fn to_6(s: &mut Settings) {
     s.clicks.rename();
+    s.ground = s.ground.for_both_themes();
 }
 
 #[cfg(test)]
