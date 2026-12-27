@@ -1,4 +1,5 @@
 //! Window behaviour of the settings window: dragging it by its header, sizing it by its edges, and recording a shortcut.
+//! The windows of the installer are only dragged.
 
 use super::hub::{tell, News};
 use countlet_core::hotkey::Hotkey;
@@ -24,6 +25,9 @@ const WINDOW_BUTTONS: (i32, i32) = (132, 34);
 /// How far from an edge the mouse takes hold of it, and from a corner of both edges.
 const EDGE: i32 = 5;
 const CORNER: i32 = 12;
+/// The upper edge of a small window, and the cross at its right end.
+const TOP: i32 = 60;
+const CROSS: i32 = 56;
 
 /// A key and the time in milliseconds when it was last seen down.
 type Held = Option<(u16, u32)>;
@@ -133,6 +137,11 @@ pub fn attach(h: HWND) {
     let _ = unsafe { SetWindowSubclass(h, Some(on_message), 2, 0) };
 }
 
+/// For a small window without a frame: its upper edge moves it, except for the cross on the right.
+pub fn move_by_top(h: HWND) {
+    let _ = unsafe { SetWindowSubclass(h, Some(on_top), 3, 0) };
+}
+
 /// The working TickLet takes the mouse for itself.
 pub fn keep_free(face: [f32; 4]) {
     HEADER.set(Header { face: face.map(|v| v.round() as i32), ..HEADER.get() });
@@ -174,15 +183,24 @@ fn edge_at((x, y): (i32, i32), (w, h): (i32, i32)) -> Option<u32> {
     })
 }
 
-/// What Windows does with the mouse at this place, if it is not for the contents.
-fn handle_at(h: HWND, l: LPARAM) -> Option<u32> {
+/// Where the mouse is in the window, and how large that is, before display scaling.
+fn inside(h: HWND, l: LPARAM) -> ((i32, i32), (i32, i32)) {
     let (mut p, mut r) = (POINT { x: l.0 as i16 as i32, y: (l.0 >> 16) as i16 as i32 }, RECT::default());
     let scaled = |n: i32| n * 96 / (unsafe { GetDpiForWindow(h) } as i32).max(1);
     unsafe {
         let _ = ScreenToClient(h, &mut p);
         let _ = GetClientRect(h, &mut r);
     }
-    let (at, size) = ((scaled(p.x), scaled(p.y)), (scaled(r.right), scaled(r.bottom)));
+    ((scaled(p.x), scaled(p.y)), (scaled(r.right), scaled(r.bottom)))
+}
+
+fn on_top_edge((x, y): (i32, i32), width: i32) -> bool {
+    (0..TOP).contains(&y) && (0..width - CROSS).contains(&x)
+}
+
+/// What Windows does with the mouse at this place, if it is not for the contents.
+fn handle_at(h: HWND, l: LPARAM) -> Option<u32> {
+    let (at, size) = inside(h, l);
     let edge = if unsafe { IsZoomed(h) }.as_bool() { None } else { edge_at(at, size) };
     edge.or_else(|| in_header(at, size.0, HEADER.get()).then_some(HTCAPTION))
 }
@@ -211,9 +229,26 @@ unsafe extern "system" fn on_message(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _:
     unsafe { DefSubclassProc(h, msg, w, l) }
 }
 
+unsafe extern "system" fn on_top(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usize, _: usize) -> LRESULT {
+    if msg == WM_NCHITTEST {
+        let (at, size) = inside(h, l);
+        if on_top_edge(at, size.0) {
+            return LRESULT(HTCAPTION as isize);
+        }
+    }
+    unsafe { DefSubclassProc(h, msg, w, l) }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_small_window_moves_by_its_upper_edge_but_not_by_its_cross() {
+        for (at, want) in [((0, 0), true), ((300, 59), true), ((503, 20), true), ((504, 20), false), ((300, 60), false), ((-1, 5), false)] {
+            assert_eq!(on_top_edge(at, 560), want, "{at:?}");
+        }
+    }
 
     #[test]
     fn a_recorded_key_is_kept_until_released_and_a_lost_release_does_no_harm() {

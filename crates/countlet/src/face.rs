@@ -3,7 +3,7 @@
 
 use crate::{
     diag,
-    win::{shell, theme},
+    win::{dialog, screens, shell, theme, window},
     GoodbyeWindow, Setup, SetupStep, SetupWindow,
 };
 use countlet_core::{
@@ -11,7 +11,7 @@ use countlet_core::{
     settings::Theme,
     update::Version,
 };
-use slint::{winit_030::WinitWindowAccessor, ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, Timer, TimerMode, VecModel};
 use std::{
     cell::{Cell, RefCell},
     fs,
@@ -107,7 +107,7 @@ fn page(reason: usize) -> Option<String> {
     feedback::address(feedback::SITE?, &Subject::Leaving(why.into()), &typed, "")
 }
 
-/// Both windows are dragged, closed and shown in the same way.
+/// Both windows look and close in the same way.
 fn prepare<W: ComponentHandle + 'static>(w: &W)
 where
     for<'a> Setup<'a>: slint::Global<'a, W>,
@@ -119,12 +119,6 @@ where
     w.global::<crate::Theme>().set_dark(theme::is_dark(Theme::System));
     g.on_leave(leave);
     let weak = w.as_weak();
-    g.on_move(move || {
-        if let Some(w) = weak.upgrade() {
-            w.window().with_winit_window(|w| drop(w.drag_window()));
-        }
-    });
-    let weak = w.as_weak();
     w.window().on_close_requested(move || {
         if weak.upgrade().is_some_and(|w| w.global::<Setup>().get_step() == SetupStep::Working) {
             return slint::CloseRequestResponse::KeepWindowShown;
@@ -132,6 +126,22 @@ where
         leave();
         slint::CloseRequestResponse::HideWindow
     });
+}
+
+/// In the middle of the main screen. The upper edge moves it.
+fn present<W: ComponentHandle>(w: &W) -> Result<(), slint::PlatformError> {
+    w.show()?;
+    let size = w.window().size();
+    if let Some(area) = screens::work_areas().first() {
+        w.window().set_position(slint::PhysicalPosition::new(
+            area.x + (area.w - size.width as i32) / 2,
+            area.y + (area.h - size.height as i32) / 2,
+        ));
+    }
+    if let Some(h) = window::handle(w.window()) {
+        dialog::move_by_top(h);
+    }
+    Ok(())
 }
 
 fn leave() {
@@ -201,7 +211,7 @@ fn setup(installer: PathBuf, folder: PathBuf, old: Option<Version>, at_once: boo
             }
         });
     });
-    w.show()?;
+    present(&w)?;
     if at_once {
         w.invoke_install();
     }
@@ -243,7 +253,7 @@ fn goodbye(uninstaller: PathBuf) -> Result<i32, slint::PlatformError> {
             }
         });
     });
-    w.show()?;
+    present(&w)?;
     slint::run_event_loop()?;
     Ok(FINISHED)
 }
