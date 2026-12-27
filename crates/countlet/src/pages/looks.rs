@@ -94,6 +94,7 @@ impl Page for LooksPage {
         l.on_turn_ticklet(self.me.link(|p, on| p.saved.set(|s| s.ticklet = on)));
         l.on_place_seat(self.me.link(|p, at: i32| p.saved.set(|s| s.seat_in_settings = u8::try_from(at).ok().filter(|n| *n <= 100))));
         l.on_face_placed(|x, y, w, h| dialog::keep_free([x, y, w, h]));
+        l.on_menu_placed(|width, x, y, w, h| dialog::menu_placed(width, [x, y, w, h]));
         l.on_open_page(self.me.link(|p, page| p.views.open_page(page)));
         l.on_set_startup(self.me.link(LooksPage::set_startup));
         l.on_set_hide_in_captures(self.me.link(|p, on| {

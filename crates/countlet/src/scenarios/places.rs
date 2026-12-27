@@ -3,6 +3,7 @@
 use super::desk::{scenario, Desk, MINUTE, SECOND};
 use crate::{
     parts::message::Speaker,
+    usage::{store::KnownApp, AppRow, Report},
     win::{hub::News, screens::Screen},
 };
 use countlet_core::{
@@ -1028,6 +1029,11 @@ scenario!(the_way_can_be_chosen_for_one_app_for_some_and_for_all, |d| {
     let choices = |d: &Desk| d.live(|l| l.get_snap_apps().iter().map(|r| (r.name.to_string(), r.choice)).collect::<Vec<_>>());
     let groups = |d: &Desk| d.live(|l| l.get_snap_groups().iter().collect::<Vec<_>>());
     let all = |b, c, e| vec![("b".to_string(), b), ("c".to_string(), c), ("editor".to_string(), e)];
+    // Apps that were used are there too, but not CountLet itself, where TickLet never sits.
+    let used = |exe: &str| AppRow { app: KnownApp { exe: exe.into(), name: exe.replace(".exe", "") }, recorded: true };
+    d.news(News::Usage(Report::Apps(vec![used("CountLet.exe"), used("desktop"), used("d.exe")])));
+    assert_eq!(choices(d).iter().map(|c| c.0.as_str()).collect::<Vec<_>>(), ["b", "c", "d", "editor"]);
+    d.news(News::Usage(Report::Apps(vec![])));
     assert_eq!((choices(d), groups(d)), (all(1, 1, 1), vec![3, 0, 3, 0, 0, 0, 0]));
     // One.
     d.live(|l| l.invoke_choose_snap_app(2, 5));

@@ -446,6 +446,8 @@ export global Live {
     callback place-seat(int);
     // Where the working TickLet is in its window, so that dragging it does not move the window.
     callback face-placed(length, length, length, length);
+    // The width of the menu, and the place of its star.
+    callback menu-placed(length, length, length, length, length);
     callback freeze(int);
     callback freeze-for(int, int);
     callback turn-alert(int, bool);

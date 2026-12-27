@@ -38,6 +38,8 @@ use windows::{
 
 /// Names CountLet gives to things that are not programs of their own.
 pub const DESKTOP: &str = "desktop";
+/// CountLet itself. TickLet never sits in a window of its own.
+pub const OURS: &str = "countlet.exe";
 const UNKNOWN: &str = "unknown";
 const LONGEST_NAME: usize = 80;
 /// From 1601 to 1970, in milliseconds.

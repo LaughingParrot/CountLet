@@ -8,7 +8,7 @@ use crate::{
     tracking::Tracking,
     usage::{store::KnownApp, Ask},
     widget::snap::Snap,
-    win::program::DESKTOP,
+    win::program::{DESKTOP, OURS},
     Live, SnapRow,
 };
 use countlet_core::{
@@ -92,7 +92,7 @@ impl SnapAppsPage {
         let s = self.saved.settings().borrow();
         let mut keys: BTreeSet<String> = s.snap.known().into_iter().map(str::to_owned).collect();
         keys.extend(self.touched.borrow().iter().cloned());
-        let used: Vec<String> = self.tracking.known.apps.borrow().iter().map(|r| r.app.exe.to_lowercase()).filter(|e| e != DESKTOP).collect();
+        let used: Vec<String> = self.tracking.known.apps.borrow().iter().map(|r| r.app.exe.to_lowercase()).filter(|e| ![DESKTOP, OURS].contains(&e.as_str())).collect();
         for exe in used {
             if !keys.iter().any(|k| file_of(k) == exe) {
                 keys.insert(exe);
