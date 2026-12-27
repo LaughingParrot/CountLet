@@ -242,6 +242,7 @@ impl App {
             a.stage.show_or_hide();
             a.announcer.restyle();
             a.sounds.follow_settings();
+            a.timing.follow_settings();
             a.rest.follow_settings();
             a.reminders.follow_settings();
             a.gray.sync();
@@ -431,6 +432,9 @@ impl App {
     fn usage_told(&self, r: &Report) {
         if self.reminders.take(r) || self.extension.take(r) || self.page_question.take(r) {
             return;
+        }
+        if let Report::Ahead(a) = r {
+            return self.timing.expect(*a);
         }
         if matches!(r, Report::Glance { .. }) {
             return self.tip.take(r);

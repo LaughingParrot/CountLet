@@ -14,9 +14,10 @@ use crate::{
     Live, WidgetState,
 };
 use countlet_core::{
+    ahead::{Shows, Target},
     engine::{Action, Mode, View},
     settings::{duration_from_parts, MAX_ALERT_SECS},
-    status::{status, tracking_text, Around},
+    status::{length_text, status, tracking_text, Around},
 };
 use std::{cell::Cell, rc::Rc};
 
@@ -91,7 +92,10 @@ impl TimerPage {
                 tracking: tracking_text(s.tracks(now), now, clock),
             }
         };
-        let s = status(v, self.timing.mode(), self.timing.run_secs(), clock, &around);
+        let s = match self.timing.target() {
+            Some(t) => t.status(v, clock, &around),
+            None => status(v, self.timing.mode(), self.timing.run_secs(), clock, &around),
+        };
         self.views.each(|l| {
             l.set_title(s.title.as_str().into());
             l.set_detail(s.detail.as_str().into());
@@ -102,11 +106,30 @@ impl TimerPage {
         });
     }
 
-    fn choose_mode(&self, m: Mode) {
-        if m == self.timing.mode() {
+    /// The place in the list: timer, stopwatch, and the two reminders to count down to.
+    fn mode(&self) -> i32 {
+        match self.saved.settings().borrow().shows {
+            Shows::Own => i32::from(self.timing.mode() == Mode::Stopwatch),
+            Shows::Regular => 2,
+            Shows::Break => 3,
+        }
+    }
+
+    fn choose_mode(&self, i: i32) {
+        if i == self.mode() {
             return;
         }
-        self.once_nothing_runs("Switching the mode ends it.", "Stop and switch", move |p| p.timing.set_mode(m));
+        let shows = match i {
+            2 => Shows::Regular,
+            3 => Shows::Break,
+            _ => Shows::Own,
+        };
+        self.once_nothing_runs("Switching the mode ends it.", "Stop and switch", move |p| {
+            if shows == Shows::Own && p.timing.mode() != mode_at(i) {
+                p.timing.set_mode(mode_at(i));
+            }
+            p.timing.show(shows);
+        });
     }
 
     /// Does it at once, or after the user has agreed that the current run ends.
@@ -170,7 +193,7 @@ impl Page for TimerPage {
         l.on_toggle_run(self.me.call(|p| p.timing.start_or_pause()));
         l.on_restart(self.me.call(|p| p.timing.act(Action::Restart)));
         l.on_stop(self.me.call(|p| p.timing.act(Action::Stop)));
-        l.on_choose_mode(self.me.link(|p, i| p.choose_mode(mode_at(i))));
+        l.on_choose_mode(self.me.link(|p, i| p.choose_mode(i)));
         let f = self.me.link(TimerPage::type_length);
         l.on_type_duration(move |h, m, s| f((h, m, s)));
         l.on_end_duration(self.me.call(TimerPage::end_typing));
@@ -184,9 +207,11 @@ impl Page for TimerPage {
     }
 
     fn fill(&self, views: &Views) {
-        self.show(&self.timing.view());
+        self.show(&self.timing.shown());
         self.stage.show_face();
-        let stopwatch = self.timing.mode() == Mode::Stopwatch;
+        let (stopwatch, mode, waits) = (self.timing.is_stopwatch(), self.mode(), self.timing.target().is_some());
+        let reminder = Target::of(&self.saved.settings().borrow(), clock::utc());
+        let every = reminder.map_or_else(String::new, |t| format!("Every {}", length_text(t.each)));
         let (hr, min, sec) = self.typed.get().unwrap_or(boxes(self.length()));
         let (alert, restarts) = {
             let s = self.saved.settings().borrow();
@@ -194,6 +219,10 @@ impl Page for TimerPage {
         };
         views.each(|l| {
             l.set_stopwatch(stopwatch);
+            l.set_mode(mode);
+            l.set_to_reminder(waits);
+            l.set_reminder_every(every.as_str().into());
+            l.set_reminder_off(reminder.is_some_and(|t| t.lacks.is_some()));
             l.set_hours(hr);
             l.set_minutes(min);
             l.set_seconds(sec);

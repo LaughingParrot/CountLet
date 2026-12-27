@@ -175,7 +175,7 @@ export component StatusBanner inherits Rectangle {
         text: "Resume";
         clicked => { Live.freeze(0); }
     }
-    for b[i] in frozen ? [] : [
+    for b[i] in frozen || Live.to-reminder ? [] : [
         { glyph: Live.state == WidgetState.running ? Glyph.pause : Glyph.play, name: Live.state == WidgetState.running ? "Pause" : "Start", on: true },
         { glyph: Glyph.restart, name: "Restart", on: Live.busy },
         { glyph: Glyph.stop, name: "Stop", on: Live.busy || Live.state == WidgetState.time-up },

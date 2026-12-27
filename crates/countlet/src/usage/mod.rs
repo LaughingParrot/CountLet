@@ -10,6 +10,7 @@ mod watcher;
 
 use countlet_core::{
     call::CallNotice,
+    ahead::Ahead,
     care::{Cover, Notice, Reply, Warning},
     extension::{Day, Request, Times},
     focus::{FocusList, FocusNotice, Going},
@@ -86,6 +87,8 @@ pub enum Report {
     Spent(Vec<i64>),
     /// Today's time in all apps, and in so many milliseconds each the next break and the end of the focus.
     Glance { today: Option<i64>, rest: Option<i64>, focus: Option<i64> },
+    /// How long it is until the reminders that repeat. It is told when that changes, not as the time goes by.
+    Ahead(Ahead),
     /// The last nights, the oldest first.
     Nights(Vec<NightReport>),
     /// Whether the user corrected any night.

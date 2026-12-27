@@ -95,6 +95,25 @@ fn the_pill_is_not_late() {
 }
 
 #[test]
+fn both_reminders_can_be_seen_coming() {
+    let mut b = Bench::new(on(|s| (s.regular_on, s.regular_secs, s.break_on, s.break_mins) = (true, 600, true, 50)));
+    assert_eq!(b.care.ahead(0), Ahead::default(), "nobody is there");
+    b.front(app("a.exe"), 0);
+    assert_eq!(b.care.ahead(4 * MIN), Ahead { regular: Some(6 * MIN), rest: Some(46 * MIN) });
+    // Another app has its own time, the break does not.
+    b.front(app("b.exe"), 4 * MIN);
+    assert_eq!(b.care.ahead(5 * MIN), Ahead { regular: Some(9 * MIN), rest: Some(45 * MIN) });
+    b.front(app("a.exe"), 5 * MIN);
+    assert_eq!(b.care.ahead(5 * MIN).regular, Some(6 * MIN));
+    // One that the user excluded has none.
+    b.front(Front { counted: false, ..app("secret.exe") }, 6 * MIN);
+    assert_eq!(b.care.ahead(6 * MIN), Ahead { regular: None, rest: Some(44 * MIN) });
+    assert_eq!(b.care.ahead(51 * MIN).rest, Some(0), "it waits for a good moment");
+    b.care.stop(52 * MIN);
+    assert_eq!(b.care.ahead(52 * MIN), Ahead::default());
+}
+
+#[test]
 fn apps_without_the_pill() {
     let mut s = on(|s| (s.regular_on, s.regular_secs) = (true, 60));
     s.regular_except.add("a.exe");

@@ -4,6 +4,7 @@
 
 - While TickLet runs, it pulses softly like a light bulb: the digits or the ring turn green, grow a little and shine. It keeps still when Windows shows no animations
 - Choose the **Background** of TickLet and its messages: six colours, like the theme, or a colour of your own. It is near black at first, also in the light theme
+- TickLet can count down to the **next reminder** or the **next break** instead of a timer. Choose it under Mode, on the TickLet page or in the quick panel. A timer that you start for a break goes before it
 - Messages are easier to read: stronger colours, a coloured edge and a filled sign
 - TickLet stays visible in the taskbar while Start or Search is open. Windows lifts the taskbar above every other window then, and TickLet now goes with it
 - The **Minimal** look is only the time and the dot in title bars too, without a background. No look has one there any more

@@ -24,7 +24,7 @@ component Slot inherits Rectangle {
         color: ink;
         font-family: Theme.font;
         font-size: 23px * scale;
-        font-weight: 600;
+        font-weight: 700;
     }
 }
 
@@ -242,11 +242,13 @@ export component WidgetFace inherits Rectangle {
         triggered => { breath = mod(breath + 1 / 60, 1); }
     }
 
-    // It grows a little with the light: the ring all around, and the digits by a tenth.
+    // It grows a little with the light: the ring all around, and the digits by a seventh.
     property <length> swell: disc ? 2.5px * k * glow : 0px;
-    property <float> digit-k: k * (1 + 0.1 * glow);
-    // The green of the digits is deeper on a light ground, where the usual one is hard to read.
-    property <color> lit: dark || low ? ring-colour : #07855a;
+    property <float> digit-k: k * (1 + 0.14 * glow);
+    // The digits shine as brightly as the ring. On a light ground a bright green could not be read, so there it is a
+    // strong one. They have their full colour for more than half of each breath.
+    property <color> lit: low ? ring-colour : dark ? ring-colour.brighter(35%) : #009a5b;
+    property <float> green-part: min(1, glow * 1.8);
     // On its green fill a green number could not be read, so there the fill grows stronger.
     property <bool> filled: quiet && !disc && !minimal;
 
@@ -365,7 +367,7 @@ export component WidgetFace inherits Rectangle {
                 // The larger digits stay in the middle.
                 y: -22px * (digit-k - k);
                 width: self.preferred-width;
-                for d in digits: Slot { ch: d; scale: digit-k; still: root.still; ink: time-up ? Theme.red-on(dark) : filled ? Theme.ink-on(dark) : lit.mix(Theme.ink-on(dark), glow); }
+                for d in digits: Slot { ch: d; scale: digit-k; still: root.still; ink: time-up ? Theme.red-on(dark) : filled ? Theme.ink-on(dark) : lit.mix(Theme.ink-on(dark), green-part); }
                 Rectangle {
                     property <length> room: unit-w;
                     animate room { duration: 320ms; easing: ease-in-out; }

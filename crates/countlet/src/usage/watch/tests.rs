@@ -64,6 +64,34 @@ fn a_break_belongs_to_no_app() {
     assert!(!t.in_break);
 }
 
+/// TickLet goes on counting by itself, so it hears only of what it could not know.
+#[test]
+fn a_reminder_that_has_not_moved_is_told_once() {
+    use countlet_core::{ahead::Ahead, care::Front, settings::HealthSettings};
+    let told = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let (_order, orders) = std::sync::mpsc::channel();
+    let t = told.clone();
+    let tell = move |r| {
+        if let Report::Ahead(a) = r {
+            t.borrow_mut().push(a);
+        }
+    };
+    let mut t = Thread::new(HWND::default(), "none".into(), tell, orders, Default::default());
+    let health = HealthSettings { on: true, regular_on: true, break_on: true, ..Default::default() };
+    t.mind(health.clone());
+    let app = |name: &str| Front { exe: name.into(), counted: true, site: None };
+    t.care.front(app("a.exe"), now().at.up);
+    (0..3).for_each(|_| t.tell_ahead());
+    assert_eq!(told.borrow().len(), 1);
+    let whole = |ms: Option<i64>, all: i64| ms.is_some_and(|ms| (all - 1000..=all).contains(&ms));
+    assert!(whole(told.borrow()[0].regular, 30 * 60_000) && whole(told.borrow()[0].rest, 50 * 60_000), "{told:?}");
+    // Nobody is there any more, and then no reminder is wanted.
+    t.care.stop(now().at.up);
+    t.tell_ahead();
+    t.mind(HealthSettings::default());
+    assert_eq!(told.borrow()[1..], [Ahead::default()]);
+}
+
 /// Such as when CountLet opens with Windows: only the desktop is there, so there is nothing to write.
 #[test]
 fn earlier_use_counts_even_if_no_app_is_in_front_at_first() {

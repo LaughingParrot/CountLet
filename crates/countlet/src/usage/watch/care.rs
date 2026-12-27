@@ -5,6 +5,7 @@ use crate::{usage::{store::Rows, watcher::Now, Report}, win::{call, clock, hush:
 use countlet_core::{
     alerts::Alert,
     browser::is_within,
+    ahead::Ahead,
     care::{cover_of, Care, Cover, Moment, Warning, REST},
     focus::{Focus, FocusList, FocusNotice},
     report,
@@ -16,6 +17,9 @@ use windows::Win32::Foundation::HWND;
 /// As long as the pill can be seen.
 const PILL_MS: i64 = 5000;
 
+/// Two times that differ by less are the same moment.
+const SAME_MS: i64 = 200;
+
 impl<T: Fn(Report)> Thread<T> {
     /// Tells the reminders and the focus what is in front, and the user what is due.
     pub(super) fn attend(&mut self) {
@@ -23,8 +27,25 @@ impl<T: Fn(Report)> Thread<T> {
             return;
         }
         let care = if self.health.is_active() { self.attend_to_care() } else { None };
+        self.tell_ahead();
         let next = care.into_iter().chain(self.attend_to_focus()).min();
         self.set_timer(CARE, next.map(|ms| ms.clamp(10, 3_600_000) as u32));
+    }
+
+    /// Only when a reminder has moved, such as with another app in front.
+    pub(super) fn tell_ahead(&mut self) {
+        let up = now().at.up;
+        let ahead = if self.health.is_active() { self.care.ahead(up) } else { Ahead::default() };
+        // One that is due already stays the same while it waits.
+        let due = [ahead.regular, ahead.rest].map(|left| left.map(|ms| if ms == 0 { 0 } else { up + ms }));
+        let moved = |(a, b): (&Option<i64>, &Option<i64>)| match (a, b) {
+            (Some(a), Some(b)) => (a - b).abs() > SAME_MS,
+            (a, b) => a != b,
+        };
+        if due.iter().zip(&self.ahead).any(moved) {
+            self.ahead = due;
+            (self.tell)(Report::Ahead(ahead));
+        }
     }
 
     /// Gives after how many milliseconds to look again.
@@ -240,6 +261,7 @@ impl<T: Fn(Report)> Thread<T> {
         self.health = s;
         if !self.health.is_active() {
             self.set_timer(CARE, None);
+            self.tell_ahead();
             self.cover(Vec::new());
             self.give_sound_back();
         }

@@ -134,6 +134,8 @@ struct Thread<T> {
     pill: Option<(String, i64)>,
     /// What was told to be covered: website or app, its name, and the window.
     covers: Vec<(bool, String, isize)>,
+    /// When each repeating reminder comes, as it was told last.
+    ahead: [Option<i64>; 2],
     /// What was told to be paused soon.
     warning: Option<Warning>,
     /// Works once there was something to make quiet.
@@ -179,6 +181,7 @@ impl<T: Fn(Report)> Thread<T> {
             stops: 0,
             pill: None,
             covers: Vec::new(),
+            ahead: [None; 2],
             warning: None,
             hush: None,
             quiet: Vec::new(),

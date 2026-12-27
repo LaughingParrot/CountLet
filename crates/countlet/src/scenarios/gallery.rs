@@ -177,3 +177,26 @@ fn small_windows() {
         d.picture("app-menu", size);
     });
 }
+
+/// TickLet on its way to a reminder.
+#[test]
+#[ignore = "makes pictures to look at"]
+fn to_a_reminder() {
+    use crate::{usage::Report, win::hub::News};
+    alone(concat!(module_path!(), "::to_a_reminder"), |d| {
+        d.prepare(full);
+        d.open();
+        d.open_settings();
+        d.app().views.open_page(crate::PageName::Ticklet);
+        d.live(|l| l.invoke_choose_mode(3));
+        d.news(News::Usage(Report::Ahead(countlet_core::ahead::Ahead { regular: None, rest: Some(32 * 60_000) })));
+        take(d, "to-break", (860, 690), |_| {});
+        d.app().stage.saved.set(|s| s.health.regular_on = false);
+        d.live(|l| l.invoke_choose_mode(2));
+        take(d, "to-reminder-off", (860, 690), |_| {});
+        d.live(|l| l.invoke_choose_mode(3));
+        d.close_settings();
+        d.app().dialogs.open_panel();
+        take(d, "to-break-panel", (384, 524), |_| {});
+    });
+}

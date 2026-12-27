@@ -1,7 +1,7 @@
 //! The timer and the stopwatch, from the click on the widget to the sound of the alert.
 
 use super::desk::{scenario, Desk, HOUR, MINUTE, SECOND};
-use crate::{win::hub::News, IconKind};
+use crate::{win::hub::News, IconKind, WidgetState};
 use countlet_core::{
     alerts::{Alert, Way},
     engine::{Mode, State},
@@ -84,6 +84,53 @@ scenario!(a_break_that_the_timer_counts_is_not_repeated, closed |d| {
     assert!(d.app().timing.start_break(5 * MINUTE));
     d.run(5 * MINUTE + 5 * SECOND);
     assert_eq!((d.state(), d.secs()), (State::Ready, 25 * 60));
+});
+
+scenario!(ticklet_counts_down_to_a_reminder, closed |d| {
+    use crate::usage::Report;
+    use countlet_core::ahead::Ahead;
+    d.prepare(|s| (s.usage.on, s.health.on, s.health.break_on) = (true, true, true));
+    d.open();
+    let expect = |regular: Option<i64>, rest: Option<i64>| d.news(News::Usage(Report::Ahead(Ahead { regular, rest })));
+    let shown = || d.live(|l| (l.get_digits().iter().map(String::from).collect::<String>(), l.get_state(), l.get_title().to_string()));
+    let is = |time: &str, state, title: &str| (time.to_owned(), state, title.to_owned());
+    d.open_settings();
+    expect(None, Some(20 * 60_000));
+    assert_eq!(shown().0, "25:00", "the timer, as before");
+    d.live(|l| l.invoke_choose_mode(3));
+    assert_eq!(shown(), is("20:00", WidgetState::Running, "Next break"));
+    assert_eq!(d.live(|l| (l.get_mode(), l.get_to_reminder(), l.get_reminder_off())), (3, true, false));
+    d.run(5 * MINUTE);
+    assert_eq!(shown().0, "15:00");
+    // There is nothing to start. The timer behind it stays as it is.
+    d.click(PLAIN);
+    assert_eq!((d.said().as_str(), d.state()), ("This counts down to your break", State::Ready));
+    // Nobody is there, so the time stands still, and then it begins anew.
+    expect(None, None);
+    d.run(MINUTE);
+    assert_eq!(shown(), is("15:00", WidgetState::Paused, "Next break"));
+    expect(None, Some(50 * 60_000));
+    assert_eq!(shown(), is("50:00", WidgetState::Running, "Next break"));
+    // The timer of a break goes before it, and leaves by itself.
+    assert!(d.app().timing.start_break(5 * MINUTE));
+    assert_eq!((shown().0.as_str(), d.state()), ("5:00", State::Running));
+    d.app().timing.end();
+    assert_eq!(shown().1, WidgetState::Running);
+    assert_eq!(d.state(), State::Ready);
+    // The other reminder is off.
+    d.live(|l| l.invoke_choose_mode(2));
+    assert_eq!(shown(), is("30:00", WidgetState::Ready, "Next reminder"));
+    assert_eq!(d.live(|l| (l.get_detail().to_string(), l.get_reminder_off())), ("Regular reminders are off".into(), true));
+    // It is still there the next time, and the timer comes back as it was.
+    d.kept();
+    d.close();
+    d.open();
+    d.open_settings();
+    assert_eq!(d.live(|l| l.get_mode()), 2);
+    d.live(|l| l.invoke_choose_mode(0));
+    assert_eq!((shown().0.as_str(), d.secs()), ("25:00", 25 * 60));
+    d.click(PLAIN);
+    assert_eq!(d.state(), State::Running);
 });
 
 scenario!(a_pause_stops_the_time_however_long_it_is, |d| {

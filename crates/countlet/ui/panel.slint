@@ -1,6 +1,6 @@
 import { Glyph, Theme } from "theme.slint";
 import { Live, PageName } from "live.slint";
-import { DropDown, DurationBoxes, Icon, Label, Question, Tile } from "controls.slint";
+import { DropDown, DurationBoxes, Icon, Label, Question, Tile, TextButton } from "controls.slint";
 import { StatusBanner } from "status.slint";
 import { PanelUsage } from "ring.slint";
 import { CallRow } from "calls.slint";
@@ -65,8 +65,10 @@ export component PanelWindow inherits Window {
         TouchArea { clicked => { keys.focus(); } }
         StatusBanner { compact: true; y: 0px; height: 84px; }
 
-        DropDown { x: 18px; y: 98px; width: 116px; choices: ["Timer", "Stopwatch"]; current: Live.stopwatch ? 1 : 0; chosen(i) => { Live.choose-mode(i); } }
-        DurationBoxes {
+        DropDown { x: 18px; y: 98px; width: 116px; choices: ["Timer", "Stopwatch", "Reminder", "Break"]; current: Live.mode; chosen(i) => { Live.choose-mode(i); } }
+        if Live.mode >= 2: Label { x: 146px; y: 98px; width: 130px; height: 30px; text: Live.reminder-every; font-size: 13px; color: Theme.text2; overflow: elide; }
+        if Live.mode >= 2: TextButton { x: parent.width - self.width - 18px; y: 98px; text: Live.reminder-off ? "Turn on" : "Change"; clicked => { Live.open-page(PageName.reminders); } }
+        if Live.mode < 2: DurationBoxes {
             x: parent.width - self.preferred-width - 18px;
             y: 98px;
             width: self.preferred-width;

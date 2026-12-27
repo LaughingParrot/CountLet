@@ -68,6 +68,13 @@ export global Live {
     in property <float> fraction;
     in property <WidgetState> state;
     in property <bool> stopwatch;
+    // The place in the list of modes: timer, stopwatch, next reminder, next break.
+    in property <int> mode;
+    // It counts down to a reminder now, so there is nothing to start or stop.
+    in property <bool> to-reminder;
+    // "Every 50 minutes", and whether it is off or lacks something.
+    in property <string> reminder-every;
+    in property <bool> reminder-off;
     // The working widget in the settings window.
     in property <[string]> digits;
     in property <length> time-width;

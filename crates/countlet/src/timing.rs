@@ -7,6 +7,7 @@ use crate::{
     win::{clock, hub},
 };
 use countlet_core::{
+    ahead::{Ahead, Shows, Target},
     log::Deed,
     clicks::refused_message,
     engine::{Action, Engine, Event, Mode, Refused, State, View},
@@ -47,6 +48,10 @@ pub struct Timing {
     frozen: Cell<bool>,
     /// It was the freeze that has paused it, and not the user.
     halted: Cell<bool>,
+    /// When the next regular reminder and the next break come.
+    ahead: Cell<[Option<Duration>; 2]>,
+    /// What was left when the time to the reminder that is shown began to stand still.
+    stood: Cell<Option<u64>>,
 }
 
 fn secs(n: impl Into<u64>) -> Duration {
@@ -73,11 +78,69 @@ impl Timing {
             noted: Cell::new(State::Ready),
             frozen: Cell::default(),
             halted: Cell::default(),
+            ahead: Cell::default(),
+            stood: Cell::default(),
         })
     }
 
     pub fn view(&self) -> View {
         self.engine.borrow().view(clock::now())
+    }
+
+    // ---- The way to a reminder ----
+
+    /// The reminder that TickLet counts down to now. A timer that runs, such as one for a break, goes before it.
+    pub fn target(&self) -> Option<Target> {
+        let target = Target::of(&self.saved.settings().borrow(), clock::utc())?;
+        (self.state() == State::Ready).then_some(target)
+    }
+
+    /// In milliseconds, if it is known.
+    fn left_to(&self, t: &Target) -> Option<u64> {
+        let [regular, rest] = self.ahead.get();
+        let due = if t.shows == Shows::Break { rest } else { regular }?;
+        Some(due.saturating_sub(clock::now()).as_millis() as u64)
+    }
+
+    /// What TickLet shows. `view` is the timer or stopwatch behind it.
+    pub fn shown(&self) -> View {
+        self.target().map_or_else(|| self.view(), |t| t.view(self.left_to(&t), self.stood.get()))
+    }
+
+    pub fn is_stopwatch(&self) -> bool {
+        self.mode() == Mode::Stopwatch && self.target().is_none()
+    }
+
+    pub fn expect(&self, a: Ahead) {
+        let now = clock::now();
+        if let Some(t) = self.target() {
+            // It stands still from now on.
+            let known = if t.shows == Shows::Break { a.rest } else { a.regular };
+            if let Some(left) = self.left_to(&t).filter(|_| known.is_none()) {
+                self.stood.set(Some(left));
+            }
+        }
+        self.ahead.set([a.regular, a.rest].map(|ms| ms.map(|ms| now + Duration::from_millis(ms.max(0) as u64))));
+        if self.target().is_some() {
+            self.refresh();
+        }
+    }
+
+    pub fn follow_settings(&self) {
+        let Some(t) = self.target() else { return };
+        if t.lacks.is_some() {
+            // It begins anew when it is back.
+            self.stood.set(None);
+        }
+        self.refresh();
+    }
+
+    /// Shows a reminder, or the timer or stopwatch again.
+    pub fn show(&self, shows: Shows) {
+        self.stood.set(None);
+        self.saved.settings().borrow_mut().shows = shows;
+        self.refresh();
+        self.saved.changed();
     }
 
     pub fn state(&self) -> State {
@@ -109,8 +172,14 @@ impl Timing {
         self.on_event(event);
         let v = self.engine.borrow().view(now);
         self.note(v.state);
-        self.told.send(Told::Shows(v));
-        let next = self.engine.borrow().next_change(now);
+        let target = self.target();
+        self.told.send(Told::Shows(self.shown()));
+        let left = target.filter(|t| t.lacks.is_none()).and_then(|t| self.left_to(&t)).filter(|ms| *ms > 0);
+        let next = match target {
+            // To the next whole second.
+            Some(_) => left.map(|ms| Duration::from_millis((ms - 1) % 1000 + 1)),
+            None => self.engine.borrow().next_change(now),
+        };
         hub::backup(next);
         self.check_lateness(next);
         match next {
@@ -158,7 +227,7 @@ impl Timing {
     // ---- What the user does ----
 
     pub fn act(&self, a: Action) {
-        if !self.refuses() {
+        if !self.refuses() && !self.counts_to_reminder() {
             self.apply(a);
         }
     }
@@ -188,6 +257,15 @@ impl Timing {
         self.refresh();
     }
 
+    /// A reminder cannot be started or stopped here.
+    fn counts_to_reminder(&self) -> bool {
+        let target = self.target();
+        if let Some(t) = target {
+            self.told.send(Told::Refused(t.shows.refusal()));
+        }
+        target.is_some()
+    }
+
     fn refuses(&self) -> bool {
         if self.frozen.get() {
             self.told.send(Told::Refused("CountLet is frozen"));
@@ -202,7 +280,7 @@ impl Timing {
     }
 
     pub fn start_or_pause(&self) {
-        if self.refuses() {
+        if self.refuses() || self.counts_to_reminder() {
             return;
         }
         let was = self.view();
@@ -234,7 +312,9 @@ impl Timing {
         }
         let usual = self.saved.settings().borrow().duration_secs;
         self.engine.borrow_mut().set_duration(long);
-        self.act(Action::Start);
+        if !self.refuses() {
+            self.apply(Action::Start);
+        }
         self.engine.borrow_mut().run_once();
         self.engine.borrow_mut().set_duration(secs(usual));
         self.refresh();

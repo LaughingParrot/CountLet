@@ -1,5 +1,6 @@
 //! The rules of CountLet, without any Windows code.
 
+pub mod ahead;
 pub mod alerts;
 pub mod around;
 pub mod away;

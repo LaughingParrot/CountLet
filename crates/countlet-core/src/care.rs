@@ -1,6 +1,7 @@
 //! When a health reminder is due. Everything comes in as numbers, so nothing here needs Windows.
 
 use crate::{
+    ahead::Ahead,
     alerts::Alert,
     breaks::{Breaks, When},
     browser::is_within,
@@ -510,6 +511,20 @@ impl Care {
             When::In(ms) if self.front.is_some() => Some(ms),
             _ => None,
         }
+    }
+
+    /// How long it is until each reminder that repeats, for whoever wants to see it coming.
+    pub fn ahead(&mut self, up: i64) -> Ahead {
+        let each = i64::from(self.settings.regular_secs) * SECOND;
+        let regular = self.step(up).map(|(_, total, told)| ((total / each).max(told) + 1) * each - total);
+        let rest = match self.breaks.when(up) {
+            _ if self.front.is_none() => None,
+            When::Never => None,
+            When::In(ms) => Some(ms),
+            // It only waits for a good moment.
+            When::Now { .. } => Some(0),
+        };
+        Ahead { regular, rest }
     }
 
     pub fn reply(&mut self, r: &Reply, up: i64) {

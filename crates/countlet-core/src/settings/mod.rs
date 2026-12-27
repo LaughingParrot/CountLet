@@ -1,7 +1,7 @@
 //! The user's choices, and the file that keeps them.
 
 use crate::log::Deed;
-use crate::{alerts::{Alert, Alerts}, clicks::ClickSetup, engine::Mode, focus::FocusSettings, geometry::Anchor, hotkey::Hotkey, upgrade};
+use crate::{ahead::Shows, alerts::{Alert, Alerts}, clicks::ClickSetup, engine::Mode, focus::FocusSettings, geometry::Anchor, hotkey::Hotkey, upgrade};
 use commands::first_shortcuts;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, io, path::Path, thread, time::Duration};
@@ -154,6 +154,8 @@ pub struct Settings {
     pub version: u32,
     pub mode: Mode,
     pub duration_secs: u32,
+    /// What TickLet shows while neither of them runs.
+    pub shows: Shows,
     /// The stopwatch alerts, and its ring is full, each time it has run this long.
     pub stopwatch_every_secs: u32,
     /// The timer begins again by itself when time is up.
@@ -203,6 +205,7 @@ impl Default for Settings {
             version: upgrade::NOW,
             mode: Mode::Timer,
             duration_secs: 25 * 60,
+            shows: Shows::default(),
             stopwatch_every_secs: 60,
             restarts: false,
             shape: Shape::Pill,
@@ -241,7 +244,7 @@ impl Settings {
     /// What the user has changed since then, for the detailed log.
     pub fn changes_since(&self, old: &Settings) -> Vec<Deed> {
         let (a, b) = (self, old);
-        let timer = |s: &Settings| (s.mode, s.duration_secs, s.stopwatch_every_secs, s.restarts, s.alert_secs);
+        let timer = |s: &Settings| (s.mode, s.shows, s.duration_secs, s.stopwatch_every_secs, s.restarts, s.alert_secs);
         [
             (a.ticklet && !b.ticklet, Deed::Shown),
             (!a.ticklet && b.ticklet, Deed::Hidden),

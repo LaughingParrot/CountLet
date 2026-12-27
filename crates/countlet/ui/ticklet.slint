@@ -50,8 +50,8 @@ component Swatch inherits Rectangle {
 export component TickLet inherits Page {
     title: "TickLet";
     detail: "Your floating timer and stopwatch.";
-    // A stopwatch goes on by itself, so it has no choice there.
-    property <length> choice: Live.stopwatch ? 0px : 63px;
+    // A stopwatch and the reminders go on by themselves, so they have no choice there.
+    property <length> choice: Live.mode == 0 ? 63px : 0px;
     out property <length> needed: 777px + choice;
     PageSwitch {
         y: 84px;
@@ -66,14 +66,22 @@ export component TickLet inherits Page {
     Row {
         y: 193px;
         name: "Mode";
-        detail: "Count down from a set time, or count up from zero";
-        DropDown { x: parent.width - self.width; choices: ["Timer", "Stopwatch"]; current: Live.stopwatch ? 1 : 0; chosen(i) => { Live.choose-mode(i); } }
+        detail: ["Count down from a set time", "Count up from zero", "Count down to the next regular reminder", "Count down to the next break reminder"][Live.mode];
+        DropDown { x: parent.width - self.width; choices: ["Timer", "Stopwatch", "Next reminder", "Next break"]; current: Live.mode; chosen(i) => { Live.choose-mode(i); } }
     }
-    Row {
+    if Live.mode >= 2: Row {
         y: 256px;
-        name: Live.stopwatch ? "Alert every" : "Duration";
+        name: Live.mode == 3 ? "Break reminder" : "Regular reminder";
+        detail: Live.reminder-off ? Live.detail : Live.reminder-every;
+        detail-ink: Live.reminder-off ? Theme.warn : Theme.text2;
+        last: true;
+        TextButton { x: parent.width - self.width; y: 15px; text: "Open Reminders"; clicked => { Live.open-page(PageName.reminders); } }
+    }
+    if Live.mode < 2: Row {
+        y: 256px;
+        name: Live.mode == 1 ? "Alert every" : "Duration";
         demo: DemoKind.typing;
-        detail: Live.stopwatch ? "You are told each time the ring fills" : "How long the timer runs";
+        detail: Live.mode == 1 ? "You are told each time the ring fills" : "How long the timer runs";
         last: true;
         DurationBoxes {
             x: parent.width - self.preferred-width;
@@ -143,8 +151,8 @@ export component TickLet inherits Page {
         }
         look := DropDown { x: parent.width - self.width; choices: ["Battery", "Minimal"]; current: Live.snapped-look; chosen(i) => { Live.choose-snapped-look(i); } }
     }
-    Heading { y: 610px; text: Live.stopwatch ? "AT EACH INTERVAL" : "WHEN TIME IS UP"; }
-    if !Live.stopwatch: Row {
+    Heading { y: 610px; text: Live.mode == 1 ? "AT EACH INTERVAL" : "WHEN TIME IS UP"; }
+    if Live.mode == 0: Row {
         y: 627px;
         name: "The timer";
         detail: "Stops and waits for you, or starts again by itself";

@@ -97,10 +97,10 @@ impl Hand {
 
     /// Shows what the timer says.
     pub fn show(&self, v: &View) {
-        self.stage.body.show_time(v, self.mode() == Mode::Stopwatch);
+        self.stage.body.show_time(v, self.stage.timing.is_stopwatch());
         self.fit();
         self.stage.show_face();
-        self.show_icon(v);
+        self.show_icon();
     }
 
     /// The look and size that belong to what it shows now.
@@ -120,11 +120,11 @@ impl Hand {
         geometry::is_on(self.stage.body.shape(), input::cursor())
     }
 
-    fn show_icon(&self, v: &View) {
+    fn show_icon(&self) {
         let icon = if self.face_hovered.get() || self.stage.hovered.get() && self.is_on() {
             let click = held_click();
-            let action = self.stage.saved.settings().borrow().clicks.table(self.mode()).get(click, v.state);
-            hover_icon(action, click, v.state).into()
+            let state = self.stage.timing.state();
+            hover_icon(self.action(click), click, state).into()
         } else {
             IconKind::Dot
         };
@@ -148,7 +148,7 @@ impl Hand {
 
     /// While the mouse is over the widget, its icon follows the keys that are held.
     fn watch_keys(&self) {
-        self.show_icon(&self.stage.timing.view());
+        self.show_icon();
         if self.is_over() {
             self.key_check.start(TimerMode::Repeated, KEYS, self.me.call(Hand::check_keys));
         } else {
@@ -168,7 +168,7 @@ impl Hand {
         if !self.views.are_under(mouse) {
             self.face_hovered.set(false);
         }
-        self.show_icon(&stage.timing.view());
+        self.show_icon();
         if !self.is_over() {
             self.key_check.stop();
         }
@@ -176,12 +176,18 @@ impl Hand {
 
     // ---- Clicks ----
 
+    fn action(&self, click: Click) -> ClickAction {
+        let timing = &self.stage.timing;
+        let action = self.stage.saved.settings().borrow().clicks.table(self.mode()).get(click, timing.state());
+        // On the way to a reminder there is nothing to start or stop.
+        let fits = matches!(action, ClickAction::SwitchShape | ClickAction::Settings);
+        if fits || timing.target().is_none() { action } else { ClickAction::NoAction }
+    }
+
     /// Also for the working widget in the settings window.
     pub fn click(&self) {
         let click = held_click();
-        let state = self.stage.timing.state();
-        let action = self.stage.saved.settings().borrow().clicks.table(self.mode()).get(click, state);
-        self.run(action, click);
+        self.run(self.action(click), click);
     }
 
     fn run(&self, a: ClickAction, click: Click) {
@@ -198,6 +204,9 @@ impl Hand {
             ClickAction::SwitchShape => self.switch_shape(),
             ClickAction::Settings => self.wants_panel.send(()),
             ClickAction::NoAction => {
+                if let Some(t) = timing.target() {
+                    return self.stage.refuse(t.shows.refusal());
+                }
                 let (col, mode) = (Column::from(timing.state()), self.mode());
                 let changed = self.stage.saved.settings().borrow().clicks.table(mode).is_changed(click, col);
                 self.stage.refuse(no_action_message(click, changed, mode));

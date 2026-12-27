@@ -120,6 +120,11 @@ pub fn backup(next: Option<Duration>) {
 
 pub fn tell(news: News) {
     let _ = slint::invoke_from_event_loop(move || {
+        // In a test the time goes faster than for the thread that watches the real desktop.
+        #[cfg(test)]
+        if matches!(news, News::Usage(crate::usage::Report::Ahead(_))) {
+            return;
+        }
         let listener = LISTENER.with_borrow(Clone::clone);
         if let Some(f) = listener {
             f(news);
