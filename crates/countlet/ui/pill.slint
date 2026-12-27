@@ -48,8 +48,6 @@ export component PillWindow inherits Window {
             animate opacity { duration: shown ? 160ms : 260ms; easing: ease-in-out; }
             border-radius: min(16px, self.height / 2);
             background: Ground.body;
-            border-width: 1.5px;
-            border-color: face.tint;
             clip: true;
             face := NoteFace {
                 x: 0px;
@@ -131,8 +129,6 @@ export component TailWindow inherits Window {
             border-radius: flap ? min(16px, self.height / 2) : 22px * size;
             // It lights up in the colour of the message, and then stays easy to read.
             background: Ground.body.mix(face.tint, 1 - glow * 0.35);
-            border-width: 1.5px;
-            border-color: face.tint;
             clip: true;
             face := NoteFace {
                 x: form == TailForm.right ? body : 0px;
