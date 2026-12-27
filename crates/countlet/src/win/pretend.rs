@@ -97,6 +97,8 @@ pub struct Desktop {
     pub no_lists: Cell<bool>,
     /// The app in front is a game.
     pub in_game: Cell<bool>,
+    /// The plants in the settings window, which take long to paint in a test. See `shell::plants`.
+    pub plants: Cell<Option<bool>>,
     /// Another app uses the microphone or the camera.
     pub in_call: Cell<bool>,
     /// The screens of a break, and whether everything is quiet for it.
@@ -223,6 +225,7 @@ impl Desktop {
             no_lists: Cell::default(),
             in_game: Cell::default(),
             in_call: Cell::default(),
+            plants: Cell::default(),
             rests: RefCell::default(),
             calm: Cell::default(),
             keys_kept: Cell::default(),

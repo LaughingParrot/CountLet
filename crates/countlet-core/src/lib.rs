@@ -17,6 +17,7 @@ pub mod finding;
 pub mod focus;
 pub mod feedback;
 pub mod format;
+pub mod garden;
 pub mod gaps;
 pub mod geometry;
 pub mod glance;

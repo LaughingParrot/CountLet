@@ -9,6 +9,7 @@ mod extension;
 mod files;
 mod focus;
 mod gallery;
+mod garden;
 mod help;
 mod places;
 mod question;

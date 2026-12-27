@@ -10,6 +10,7 @@ mod browsers;
 mod extension;
 mod face;
 mod diag;
+mod garden;
 mod glance;
 mod gray;
 mod lists;

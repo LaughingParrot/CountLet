@@ -1,0 +1,11 @@
+import { Theme } from "theme.slint";
+import { Live } from "live.slint";
+import { WidgetState } from "widget.slint";
+
+// The colour of the status area, which follows the state. Red near the end, as on TickLet.
+export global Shade {
+    property <color> state: Live.frozen != "" ? Theme.red : Live.state == WidgetState.running ? (Live.low ? Theme.red : Theme.green)
+        : Live.state == WidgetState.paused ? #f5a623
+        : Live.state == WidgetState.time-up ? Theme.red : #828c9c;
+    out property <color> of-state: state.with-alpha(Theme.dark ? 0.275 : 0.23);
+}

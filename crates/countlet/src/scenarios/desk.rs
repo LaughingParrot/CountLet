@@ -420,6 +420,20 @@ impl Desk {
         self.settle();
     }
 
+    /// The mouse in the window that was opened last, pressed or not.
+    pub fn point(&self, at: (f32, f32), press: Option<bool>) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let p = self.papers.0.borrow().iter().rev().find_map(Weak::upgrade).expect("a window is open");
+        let position = slint::LogicalPosition::new(at.0, at.1);
+        p.dispatch_event(WindowEvent::PointerMoved { position });
+        let button = PointerEventButton::Left;
+        match press {
+            Some(true) => p.dispatch_event(WindowEvent::PointerPressed { position, button }),
+            Some(false) => p.dispatch_event(WindowEvent::PointerReleased { position, button }),
+            None => {}
+        }
+    }
+
     /// The mouse wheel over the page of the window that was opened last, to its end.
     pub fn scroll_down(&self) {
         let p = self.papers.0.borrow().iter().rev().find_map(Weak::upgrade).expect("a window is open");
@@ -432,14 +446,33 @@ impl Desk {
     pub fn picture(&self, name: &str, (w, h): (u32, u32)) {
         let p = self.papers.0.borrow().iter().rev().find_map(Weak::upgrade).expect("a window is open");
         p.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: 2.0 });
-        let (w, h) = (w * 2, h * 2);
-        p.set_size(PhysicalSize::new(w, h));
+        p.set_size(PhysicalSize::new(w * 2, h * 2));
         self.run(Duration::from_millis(400));
+        self.snapshot(name);
+    }
+
+    /// What the window that was opened last looks like in this moment, with its width and height.
+    pub fn pixels(&self) -> (Vec<slint::Rgb8Pixel>, u32, u32) {
+        let p = self.papers.0.borrow().iter().rev().find_map(Weak::upgrade).expect("a window is open");
+        let PhysicalSize { width: w, height: h, .. } = p.size();
         p.request_redraw();
         let mut pixels = vec![slint::Rgb8Pixel::default(); (w * h) as usize];
         p.draw_if_needed(|r| {
             r.render(&mut pixels, w as usize);
         });
+        (pixels, w, h)
+    }
+
+    /// On a screen with this scale and in this size.
+    pub fn resize(&self, scale: f32, (w, h): (u32, u32)) {
+        let p = self.papers.0.borrow().iter().rev().find_map(Weak::upgrade).expect("a window is open");
+        p.dispatch_event(slint::platform::WindowEvent::ScaleFactorChanged { scale_factor: scale });
+        p.set_size(PhysicalSize::new((w as f32 * scale) as u32, (h as f32 * scale) as u32));
+    }
+
+    /// The same as it is in this moment.
+    pub fn snapshot(&self, name: &str) {
+        let (pixels, w, h) = self.pixels();
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
         fs::create_dir_all(&folder).unwrap();
         let mut file = format!("P6 {w} {h} 255\n").into_bytes();

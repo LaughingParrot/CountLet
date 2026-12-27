@@ -2,6 +2,7 @@
 
 use super::{typing::Presses, Page, Place};
 use crate::{
+    garden::Keeper,
     parts::{self, views::Views},
     signal::Me,
     widget::stage::Stage,
@@ -14,7 +15,7 @@ use slint::{
     CloseRequestResponse, ComponentHandle, PhysicalPosition, PhysicalSize, Timer, TimerMode,
 };
 use std::{
-    cell::Cell,
+    cell::{Cell, RefCell},
     rc::Rc,
     time::Duration,
 };
@@ -62,6 +63,8 @@ pub struct Dialogs {
     look: Timer,
     /// The user has given the open settings window another size.
     sized: Cell<bool>,
+    /// The plants of the open settings window.
+    garden: RefCell<Option<Rc<Keeper>>>,
 }
 
 /// A press beside a number field of this window ends typing in it.
@@ -79,7 +82,7 @@ where
 
 impl Dialogs {
     pub fn new(views: Rc<Views>, stage: Rc<Stage>, pages: Vec<Rc<dyn Page>>) -> Rc<Self> {
-        let d = Rc::new_cyclic(|me| Dialogs { me: Me::new(me), views, stage, pages, panel_closed: Cell::new(None), stay: Cell::default(), look: Timer::default(), sized: Cell::new(false) });
+        let d = Rc::new_cyclic(|me| Dialogs { me: Me::new(me), views, stage, pages, panel_closed: Cell::new(None), stay: Cell::default(), look: Timer::default(), sized: Cell::new(false), garden: RefCell::default() });
         d.views.outdated.connect(d.me.link(|d, ()| d.fill()));
         d.views.wanted.connect(d.me.link(|d, page| {
             d.open_settings();
@@ -106,6 +109,9 @@ impl Dialogs {
         }
         if let Some(s) = self.views.settings.borrow().as_ref() {
             s.set_dark(dark);
+        }
+        if let Some(g) = self.garden.borrow().as_ref() {
+            g.look_soon();
         }
         if let Some(m) = self.views.menu.borrow().as_ref() {
             m.set_dark(dark);
@@ -262,6 +268,7 @@ impl Dialogs {
         let Ok(s) = SettingsWindow::new() else { return };
         self.enter(Place::Settings, &s.global::<Live>());
         self.connect(&s);
+        self.garden.replace(Keeper::new(&s));
         self.sized.set(false);
         let spot = self.settings_spot();
         let scale = self.stage.body.scale();
@@ -360,6 +367,7 @@ impl Dialogs {
             return;
         }
         if let Some(s) = self.views.settings.take() {
+            self.garden.take();
             parts::close(s);
             self.leave(Place::Settings);
             self.stage.show_or_hide();

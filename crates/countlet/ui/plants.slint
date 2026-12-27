@@ -1,0 +1,73 @@
+// The plants that hold TickLet in the settings window, and the water below them. What moves is painted in
+// `src/garden`; here is only where it lies: always behind the words and buttons.
+import { Live } from "live.slint";
+import { Shade } from "shade.slint";
+import { Theme } from "theme.slint";
+import { WidgetState } from "widget.slint";
+
+// A small picture and its place, from the top left of the area beside the menu.
+export struct Sprig { x: length, y: length, w: length, h: length, picture: image, seen: float }
+
+// Where TickLet belongs: its middle, its size, and where the words beside it begin.
+export struct Perch { x: length, y: length, w: length, h: length, seated: bool, shown: bool, words: length }
+
+export global Plants {
+    // They move. If not, they only hang there, and TickLet stays in the status area.
+    in property <bool> lively;
+    in property <image> still;
+    // The same in autumn, and how far it has come.
+    in property <image> turned;
+    in property <float> autumn;
+    in property <[Sprig]> land;
+    in property <[Sprig]> under;
+    // What lies behind TickLet and in front of it, seen from its middle.
+    in property <Sprig> nest;
+    in property <Sprig> hold;
+    in property <Sprig> rays;
+    in property <Sprig> edge;
+    // How blue the water is, from 0 to 1.
+    in property <float> depth;
+    // TickLet finds its way back by itself, and its middle is here.
+    in property <bool> flies;
+    in property <length> x;
+    in property <length> y;
+    // The user has it.
+    in-out property <bool> in-hand;
+
+    callback widened(length);
+    callback belongs(Perch);
+    callback carried(length, length);
+    callback let-go();
+    callback paused(bool);
+}
+
+component Bits inherits Rectangle {
+    in property <[Sprig]> all;
+    for b in all: Image { x: b.x; y: b.y; width: b.w; height: b.h; source: b.picture; opacity: b.seen; }
+}
+
+// The ground of the settings window beside the menu.
+export component PlantGround inherits Rectangle {
+    in property <length> shore;
+    clip: true;
+    property <bool> paused: Live.state == WidgetState.paused && Live.frozen == "";
+    changed paused => { Plants.paused(paused); }
+    changed width => { Plants.widened(self.width); }
+    init => { Plants.paused(paused); Plants.widened(self.width); }
+
+    if Plants.depth > 0: Rectangle {
+        property <color> top: Theme.dark ? #165470 : #c4e8f4;
+        property <color> low: Theme.dark ? #082c61 : #9ed4f2;
+        y: shore;
+        height: root.height - shore;
+        background: @linear-gradient(180deg, top.with-alpha(0.74 * Plants.depth) 0%, low.with-alpha(0.96 * Plants.depth) max(1, 300px / max(300px, self.height) * 100) * 1%, low.with-alpha(0.96 * Plants.depth) 100%);
+        clip: true;
+        Image { x: Plants.rays.x; y: 0px; width: Plants.rays.w; height: Plants.rays.h; source: Plants.rays.picture; opacity: Plants.depth; }
+    }
+    Bits { all: Plants.under; }
+    Rectangle { x: 0px; y: 0px; height: shore; background: Shade.of-state; }
+    Image { x: 0px; y: 0px; source: Plants.still; width: self.source.width * 1phx; height: self.source.height * 1phx; opacity: Plants.turned.width == 0 ? 1 : min(1, 2 - 2 * Plants.autumn); }
+    if Plants.autumn > 0: Image { x: 0px; y: 0px; source: Plants.turned; width: self.source.width * 1phx; height: self.source.height * 1phx; opacity: min(1, 2 * Plants.autumn); }
+    Bits { visible: Plants.lively || !Plants.in-hand; all: Plants.land; }
+    if Plants.edge.w > 0: Image { x: Plants.edge.x; y: Plants.edge.y; width: Plants.edge.w; height: Plants.edge.h; source: Plants.edge.picture; }
+}

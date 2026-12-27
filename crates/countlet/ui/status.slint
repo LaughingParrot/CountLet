@@ -1,6 +1,8 @@
 import { Glyph, Theme } from "theme.slint";
 import { Live } from "live.slint";
 import { Icon, Label, TextButton } from "controls.slint";
+import { Perch, Plants } from "plants.slint";
+import { Shade } from "shade.slint";
 import { WidgetFace, WidgetState } from "widget.slint";
 
 component RoundButton inherits Rectangle {
@@ -42,17 +44,16 @@ component SmallLine inherits HorizontalLayout {
     if Live.usage-off != "": Label { text: Live.usage-off; font-size: 13px; color: ink; vertical-alignment: center; }
 }
 
-// TickLet itself, in the colour of its state. In the settings window it can be dragged into the title bar.
+// TickLet itself, in the colour of its state. In the settings window it can be dragged into the title bar, and the
+// ground with the colour and the plants lies below the page.
 export component StatusBanner inherits Rectangle {
     in property <bool> compact;
-    // Red near the end, as on TickLet.
+    // How far down TickLet can be dragged.
+    in property <length> floor: root.height;
     property <bool> frozen: Live.frozen != "";
     property <bool> shown: Live.ticklet && !frozen;
     // In the quick panel, only what is not as usual has a line of its own.
     property <bool> lined: compact && !frozen && (Live.aside != "" || Live.usage-off != "");
-    property <color> state-colour: frozen ? Theme.red : Live.state == WidgetState.running ? (Live.low ? Theme.red : Theme.green)
-        : Live.state == WidgetState.paused ? #f5a623
-        : Live.state == WidgetState.time-up ? Theme.red : #828c9c;
     property <length> button: compact ? 34px : 34px;
     property <length> step: 44px;
     property <length> middle: compact ? (lined ? 34px : 42px) : 57px;
@@ -74,6 +75,19 @@ export component StatusBanner inherits Rectangle {
     property <int> nudges: Live.nudges;
     property <int> acts: Live.acts;
     changed nudges => { face.nudge(); }
+    // Where it belongs while nobody moves it.
+    property <Perch> perch: {
+        x: (seated ? seat-from + Live.seat / 100 * seat-room + seat-width / 2 : home-x + face.full-width / 2),
+        y: seated ? strip / 2 : middle - (face.label ? 12px : 0px),
+        w: face.full-width * (seated ? 27 / 44 : 1),
+        h: seated ? 27px : 44px,
+        seated: seated,
+        shown: shown,
+        words: home-x + (!shown || seated ? 0px : face.full-width + 24px) - 12px,
+    };
+    changed perch => { tell-perch(); }
+    init => { tell-perch(); }
+    function tell-perch() { if (!compact) { Plants.belongs(perch); } }
     changed acts => { face.act(Live.acted); }
 
     function carry() {
@@ -83,23 +97,30 @@ export component StatusBanner inherits Rectangle {
             drag-x = face.x;
             drag-y = face.y;
             moving = true;
+            Plants.in-hand = true;
             keys.focus();
         }
         drag-x = clamp(drag-x + face.mouse-x - min(face.pressed-x, face.width), 0px, root.width - 88px - face.width);
-        drag-y = clamp(drag-y + face.mouse-y - min(face.pressed-y, face.height), 0px, root.height - face.height);
+        drag-y = clamp(drag-y + face.mouse-y - min(face.pressed-y, face.height), 0px, (Plants.lively ? floor : root.height) - face.height);
+        Plants.carried(drag-x + face.width / 2, drag-y + face.height / 2);
+    }
+    function let-go() {
+        Plants.let-go();
+        Plants.in-hand = false;
+        moving = false;
     }
     function drop() {
         if (moving) {
             Live.place-seat(above-strip ? round(aimed * 100) : -1);
-            moving = false;
+            let-go();
         } else if (pressed && face.on-face) {
             Live.face-clicked();
         }
         pressed = false;
     }
 
-    background: state-colour.with-alpha(Theme.dark ? 0.275 : 0.23);
-    clip: true;
+    background: compact ? Shade.of-state : transparent;
+    clip: compact;
 
     keys := FocusScope {
         width: 0px;
@@ -107,7 +128,7 @@ export component StatusBanner inherits Rectangle {
         focus-on-click: false;
         // Taken back to where it was.
         key-pressed(e) => {
-            if (e.text == Key.Escape && moving) { moving = false; pressed = false; return accept; }
+            if (e.text == Key.Escape && moving) { let-go(); pressed = false; return accept; }
             return reject;
         }
     }
@@ -139,12 +160,22 @@ export component StatusBanner inherits Rectangle {
     }
     if lined: SmallLine { x: home-x; y: 58px; width: root.width - 2 * home-x; height: 18px; }
 
+    if !compact: Image {
+        visible: shown && (Plants.lively || !moving);
+        x: face.x + face.width / 2 + Plants.nest.x;
+        y: face.y + face.height / 2 + Plants.nest.y;
+        width: Plants.nest.w;
+        height: Plants.nest.h;
+        source: Plants.nest.picture;
+    }
+
     face := WidgetFace {
         visible: shown;
         out property <length> full-width: self.disc ? 44px : 63px + Live.time-width + self.unit-w;
-        x: moving ? drag-x : seated ? seat-from + Live.seat / 100 * seat-room : home-x;
-        y: moving ? drag-y : seated ? (strip - self.height) / 2 : middle - self.height / 2 - (self.label ? 12px : 0px);
-        animate x, y { duration: moving ? 0ms : 200ms; easing: ease-in-out; }
+        property <bool> flies: !compact && Plants.flies;
+        x: moving ? drag-x : flies ? Plants.x - self.width / 2 : seated ? seat-from + Live.seat / 100 * seat-room : home-x;
+        y: moving ? drag-y : flies ? Plants.y - self.height / 2 : seated ? (strip - self.height) / 2 : middle - self.height / 2 - (self.label ? 12px : 0px);
+        animate x, y { duration: moving || (!compact && Plants.lively) ? 0ms : 200ms; easing: ease-in-out; }
         size: seated && !moving ? 27 / 44 : 1;
         quiet: seated && !moving && !noticed;
         minimal: Live.snapped-look == 1;
@@ -168,6 +199,15 @@ export component StatusBanner inherits Rectangle {
         init => { tell(); }
         changed place => { tell(); }
         function tell() { if (!compact) { Live.face-placed(root.x + self.x, root.y + self.y, self.width, self.height); } }
+    }
+
+    if !compact: Image {
+        visible: shown && (Plants.lively || !moving);
+        x: face.x + face.width / 2 + Plants.hold.x;
+        y: face.y + face.height / 2 + Plants.hold.y;
+        width: Plants.hold.w;
+        height: Plants.hold.h;
+        source: Plants.hold.picture;
     }
 
     if frozen: TextButton {

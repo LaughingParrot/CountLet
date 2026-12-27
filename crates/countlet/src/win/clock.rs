@@ -7,7 +7,7 @@ use windows::Win32::{
         Time::{
             FileTimeToSystemTime, SystemTimeToFileTime, SystemTimeToTzSpecificLocalTime, TzSpecificLocalTimeToSystemTime,
         },
-        WindowsProgramming::{QueryInterruptTime, QueryUnbiasedInterruptTime},
+        WindowsProgramming::{QueryInterruptTime, QueryInterruptTimePrecise, QueryUnbiasedInterruptTime},
     },
     UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO},
 };
@@ -16,6 +16,12 @@ use windows::Win32::{
 pub fn now() -> Duration {
     pretend!(|d| d.now());
     Duration::from_nanos(unsafe { QueryInterruptTime() } * 100)
+}
+
+/// Like `now`, but good enough for the next picture of a movement. `now` may stand still for 16 ms.
+pub fn precise() -> Duration {
+    pretend!(|d| d.now());
+    Duration::from_nanos(unsafe { QueryInterruptTimePrecise() } * 100)
 }
 
 /// The date and time on the wall.

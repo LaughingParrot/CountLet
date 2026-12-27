@@ -1,6 +1,6 @@
 //! Opening files, folders and addresses, and what Windows tells about itself.
 
-use windows::{core::{w, HSTRING}, Win32::{System::{Registry::*, SystemInformation::GetSystemWindowsDirectoryW}, UI::{Shell::ShellExecuteW, WindowsAndMessaging::*}}};
+use windows::{core::{w, HSTRING}, Win32::{System::{Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS}, Registry::*, SystemInformation::GetSystemWindowsDirectoryW}, UI::{Shell::ShellExecuteW, WindowsAndMessaging::*}}};
 
 /// Shows a folder in File Explorer.
 pub fn open_folder(folder: &std::path::Path) {
@@ -54,6 +54,15 @@ pub fn animations() -> bool {
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), Default::default())
     };
     on.as_bool()
+}
+
+/// Whether the plants in the settings window are painted, and whether they also move. They do not if the user wants no
+/// movement, or while Windows saves the battery.
+pub fn plants() -> Option<bool> {
+    pretend!(|d| d.plants.get());
+    let mut power = SYSTEM_POWER_STATUS::default();
+    let saves = unsafe { GetSystemPowerStatus(&mut power) }.is_ok() && power.SystemStatusFlag == 1;
+    Some(animations() && !saves)
 }
 
 /// Tells the user why CountLet stopped. There is no other place to show it.

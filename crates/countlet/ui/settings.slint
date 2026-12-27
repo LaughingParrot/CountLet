@@ -2,6 +2,7 @@ import { AboutSlint } from "std-widgets.slint";
 import { Glyph, Theme } from "theme.slint";
 import { DemoKind, Live, PageName, TourKind } from "live.slint";
 import { Icon, Label, Question, TextButton } from "controls.slint";
+import { PlantGround } from "plants.slint";
 import { StatusBanner } from "status.slint";
 import { General } from "general.slint";
 import { CallList } from "calls.slint";
@@ -206,11 +207,8 @@ export component SettingsWindow inherits Window {
         NavItem { y: parent.height - 50px; glyph: Glyph.quit; text: "Quit CountLet"; ink: Theme.danger; clicked => { Live.quit(); } }
     }
 
-    StatusBanner { x: Menu.width; y: 0px; width: parent.width - self.x; height: 100px; }
-    WindowButton { x: root.width - 132px; y: 0px; glyph: "\u{E921}"; accessible-label: "Minimise"; clicked => { root.minimise(); } }
-    WindowButton { x: root.width - 88px; y: 0px; glyph: maximised ? "\u{E923}" : "\u{E922}"; accessible-label: maximised ? "Restore" : "Maximise"; clicked => { root.maximise(); } }
-    WindowButton { x: root.width - 44px; y: 0px; glyph: "\u{E8BB}"; closing: true; accessible-label: "Close"; clicked => { root.dismiss(); } }
-
+    out property <length> ground-width: root.width - Menu.width;
+    PlantGround { x: Menu.width; y: 0px; width: parent.width - self.x; height: parent.height; shore: 100px; }
     // How tall the open page is, and how far it scrolls.
     out property <length> page-needs: view.page-height;
     out property <length> page-scrolls: view.content-height;
@@ -316,6 +314,12 @@ export component SettingsWindow inherits Window {
         }
     }
     ScrollMark { x: root.width - 9px; y: view.y + 4px; height: view.height - 8px; content: view.content-height; at: view.content-y; }
+
+    // Above the page, because TickLet can be dragged over it.
+    StatusBanner { x: Menu.width; y: 0px; width: parent.width - self.x; height: 100px; floor: root.height; }
+    WindowButton { x: root.width - 132px; y: 0px; glyph: "\u{E921}"; accessible-label: "Minimise"; clicked => { root.minimise(); } }
+    WindowButton { x: root.width - 88px; y: 0px; glyph: maximised ? "\u{E923}" : "\u{E922}"; accessible-label: maximised ? "Restore" : "Maximise"; clicked => { root.maximise(); } }
+    WindowButton { x: root.width - 44px; y: 0px; glyph: "\u{E8BB}"; closing: true; accessible-label: "Close"; clicked => { root.dismiss(); } }
 
     if Menu.narrow && Menu.hint != "": Rectangle {
         x: Menu.width + 4px;
