@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.0 Special Edition
+
+Everything of 1.4.0, and a settings window that lives:
+- Plants hold TickLet at the top of the settings window. They lie behind the words and buttons, and follow when you drag TickLet
+- Drag TickLet below the status area and the page becomes water with fish, which bring it up again. Birds carry it home, and into the title bar
+- While the timer is paused it becomes autumn. When it goes on, it is summer again
+- Nothing moves if Windows shows no animations, or while it saves the battery
+- With the settings closed it uses no more than the ordinary version. With them open it needs about 3 MB more memory, and more of the processor while something moves ([figures](docs/PERFORMANCE.md))
+- Updates come only from this edition, so the plants stay. For the ordinary CountLet, install it over this one. Your settings and data stay either way
+
 ## 1.4.0
 
 **TickLet**

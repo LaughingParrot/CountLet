@@ -21,6 +21,8 @@ use std::{
 };
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// The version as people read it. This edition has the plants.
+pub const NAMED: &str = concat!(env!("CARGO_PKG_VERSION"), " Special Edition");
 const LOG: &str = "countlet.log";
 /// Written while CountLet breaks down.
 pub const CRASH: &str = "crash.txt";

@@ -145,7 +145,7 @@ mod tests {
 
     fn release(bytes: &[u8]) -> Release {
         let json = format!(
-            r#"{{"tag_name":"v9.0.0","draft":false,"prerelease":false,"assets":[{{"name":"CountLet-Setup.exe","size":{},"digest":"sha256:{}"}}]}}"#,
+            r#"[{{"tag_name":"v9.0.0-plants","draft":false,"prerelease":false,"assets":[{{"name":"CountLet-Setup.exe","size":{},"digest":"sha256:{}"}}]}}]"#,
             bytes.len(),
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );

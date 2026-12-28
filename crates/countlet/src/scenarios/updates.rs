@@ -13,7 +13,7 @@ const NEW: &str = "999.0.0";
 fn release(version: &str) -> Option<Release> {
     let digest = "ab".repeat(32);
     let json = format!(
-        r#"{{"tag_name":"v{version}","draft":false,"prerelease":false,"assets":[{{"name":"CountLet-Setup.exe","size":9,"digest":"sha256:{digest}"}}]}}"#
+        r#"[{{"tag_name":"v{version}-plants","draft":false,"prerelease":false,"assets":[{{"name":"CountLet-Setup.exe","size":9,"digest":"sha256:{digest}"}}]}}]"#
     );
     Release::parse(json.as_bytes())
 }
@@ -140,7 +140,7 @@ scenario!(the_next_countlet_says_how_it_went, closed |d| {
     d.run(11 * SECOND);
     assert_eq!(d.card_name(), format!("CountLet is now version {mine}"));
     d.answer_card(true);
-    assert_eq!(d.win.opened.take(), [format!("https://github.com/LaughingParrot/CountLet/releases/tag/v{mine}")]);
+    assert_eq!(d.win.opened.take(), [format!("https://github.com/LaughingParrot/CountLet/releases/tag/v{mine}-plants")]);
     assert_eq!(d.kept().updates.installing, None);
 });
 
@@ -195,7 +195,7 @@ scenario!(a_copy_without_the_installer_only_leads_to_the_website, |d| {
     assert_eq!((d.win.lookups.get(), page(d).1.as_str()), (1, "Open website"));
     assert!(!d.live(|l| l.get_update_installs()));
     d.live(|l| l.invoke_press_update());
-    assert!(d.win.opened.borrow()[0].ends_with("/releases/tag/v999.0.0") && d.win.loads.get() == 0);
+    assert!(d.win.opened.borrow()[0].ends_with("/releases/tag/v999.0.0-plants") && d.win.loads.get() == 0);
 });
 
 scenario!(frozen_or_turned_off_it_stays_quiet, closed |d| {

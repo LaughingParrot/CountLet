@@ -106,7 +106,7 @@ impl HelpPage {
     pub fn start_report(&self, subject: Option<Subject>) {
         let report = subject.as_ref().map(|s| {
             let known = diag::known();
-            let here = Here { version: diag::VERSION, windows: &shell::version(), known: &known };
+            let here = Here { version: diag::NAMED, windows: &shell::version(), known: &known };
             s.report(&here, &diag::health(), &diag::entries())
         });
         let report = report.unwrap_or_default();
@@ -217,7 +217,7 @@ impl HelpPage {
 
 impl Page for HelpPage {
     fn connect(&self, l: &Live<'_>) {
-        l.set_version(diag::VERSION.into());
+        l.set_version(diag::NAMED.into());
         l.set_components(self.rows.clone().into());
         l.set_log(self.log.clone().into());
         l.set_motto(MOTTO.into());

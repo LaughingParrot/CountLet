@@ -2,7 +2,7 @@ name: Release
 # Builds a version tag on a computer of GitHub, has it signed, and prepares a draft release.
 on:
   push:
-    tags: ["v*"]
+    tags: ["v*-plants"]
 permissions:
   contents: read
 jobs:
@@ -23,8 +23,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
-      - name: The tag must match the version
-        run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' crates/countlet/Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
+      - name: The tag must match the version of this edition
+        run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' crates/countlet/Cargo.toml | head -1)-plants" = "$GITHUB_REF_NAME"
       - name: Install Inno Setup, from its own project and only this very file
         run: |
           curl -fsSL --retry 3 -o "$RUNNER_TEMP/inno.exe" https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe
@@ -87,7 +87,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd dist && sha256sum CountLet.exe CountLet-Setup.exe CountLet-Extension-Chrome.zip CountLet-Extension-Firefox.zip > SHA256SUMS.txt)
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "CountLet ${GITHUB_REF_NAME#v}" --notes-file CHANGELOG.md \
+          gh release create "$GITHUB_REF_NAME" --draft --latest=false --verify-tag --title "CountLet $(echo "$GITHUB_REF_NAME" | sed 's/^v//; s/-plants$//') Special Edition" --notes-file CHANGELOG.md \
             dist/CountLet-Setup.exe dist/CountLet.exe dist/SHA256SUMS.txt \
             dist/CountLet-Extension-Chrome.zip dist/CountLet-Extension-Firefox.zip \
             dist/LICENSE dist/NOTICE dist/THIRD-PARTY-NOTICES.txt

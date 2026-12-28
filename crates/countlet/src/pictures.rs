@@ -537,6 +537,7 @@ fn pictures_of_setup() {
     let all = [
         ("first", SetupStep::Ready, "", false, 0, true),
         ("update", SetupStep::Ready, "1.3.0", false, 3, false),
+        ("same", SetupStep::Ready, "1.4.0", false, 3, true),
         ("web", SetupStep::Working, "", false, 9, true),
         ("older", SetupStep::Ready, "1.9.0", true, 9, true),
         ("working", SetupStep::Working, "1.3.0", false, 14, false),

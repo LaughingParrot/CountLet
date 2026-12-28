@@ -30,7 +30,7 @@ component Face inherits Window {
     if band > 0px: Rectangle { y: 0px; height: band; background: Theme.green.with-alpha(Theme.dark ? 0.275 : 0.23); }
     Image { x: 24px; y: 18px; width: 28px; height: 28px; source: @image-url("../assets/countlet.png"); image-rendering: smooth; }
     Label { x: 62px; y: 14px; text: "CountLet"; font-size: 16px; strong: true; }
-    Label { x: 62px; y: 34px; text: "Version " + Setup.version; font-size: 12px; color: Theme.text2; }
+    Label { x: 62px; y: 34px; text: "Version " + Setup.version + " Special Edition, with plants"; font-size: 12px; color: Theme.text2; }
     // While it works, there is nothing to stop any more.
     if Setup.step != SetupStep.working: CloseCross { x: root.width - 46px; y: 16px; clicked => { Setup.leave(); } }
     @children
@@ -163,20 +163,20 @@ export component SetupWindow inherits Face {
                 strong: true;
                 color: older ? Theme.warn : Theme.text;
                 text: old == "" ? "For your Windows account, without administrator rights" : older ? "Version " + old + " is installed. This one is older"
-                    : old == Setup.version ? "This version is installed already. You can install it again" : "Updates version " + old + ". Your settings and data stay";
+                    : old == Setup.version ? "Version " + old + " is installed. Your settings and data stay" : "Updates version " + old + ". Your settings and data stay";
             }
             Label { x: 24px; y: 37px; width: parent.width - 48px; text: folder + "  ·  " + size-text; font-size: 12px; color: Theme.text2; overflow: elide; }
             Label { x: 24px; y: 58px; text: "By Rushil Dharwal. Free and open source:"; font-size: 12px; color: Theme.text2; }
             Link { x: 246px; y: 58px; text: "AGPL 3.0"; font-size: 12px; clicked => { root.read-licence(); } }
             Link { x: 24px; y: parent.height - 40px; text: "More options"; clicked => { root.ordinary(); } }
-            TextButton { x: parent.width - self.width - 24px; y: parent.height - 46px; width: older ? 160px : 116px; text: old == "" ? "Install" : old == Setup.version ? "Install again" : older ? "Install the older one" : "Update"; main: true; clicked => { root.install(); } }
+            TextButton { x: parent.width - self.width - 24px; y: parent.height - 46px; width: older ? 160px : 116px; text: old == "" ? "Install" : older ? "Install the older one" : old == Setup.version ? "Install" : "Update"; main: true; clicked => { root.install(); } }
         }
         if Setup.step == SetupStep.working: Rectangle {
-            Label { x: 24px; y: 34px; text: old == "" ? "Installing…" : "Updating…"; font-size: 14px; strong: true; }
+            Label { x: 24px; y: 34px; text: old == "" || old == Setup.version ? "Installing…" : "Updating…"; font-size: 14px; strong: true; }
             Bar { x: 24px; y: 66px; width: parent.width - 48px; part: root.part; }
         }
         if Setup.step == SetupStep.done: Rectangle {
-            Label { x: 24px; y: 22px; text: old == "" ? "CountLet is ready" : "CountLet is now version " + Setup.version; font-size: 16px; strong: true; }
+            Label { x: 24px; y: 22px; text: old == "" ? "CountLet is ready" : "CountLet is now version " + Setup.version + " Special Edition"; font-size: 16px; strong: true; }
             Label { x: 24px; y: 50px; width: parent.width - 48px; text: "Its sign is beside the clock of Windows. Right-click TickLet for everything else."; font-size: 13px; color: Theme.text2; wrap: word-wrap; }
             TextButton { x: parent.width - self.width - 24px; y: parent.height - 46px; text: "Open CountLet"; main: true; clicked => { root.open(); } }
             TextButton { x: parent.width - self.width - 158px; y: parent.height - 46px; text: "Close"; clicked => { Setup.leave(); } }

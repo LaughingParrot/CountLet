@@ -22,6 +22,8 @@
   <a href="PRIVACY.md">Privacy</a>
 </p>
 
+> **Special Edition.** This branch has living plants in the settings window. [Download it here](../../releases/tag/v1.4.0-plants). The big button above leads to the ordinary CountLet.
+
 Its floating timer and stopwatch is called **TickLet**: a small pill or disc that stays on top of what you do. Everything else works without it too.
 
 ## Main features

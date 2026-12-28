@@ -104,7 +104,7 @@ fn removal_args(forget: bool) -> Vec<&'static str> {
 /// The page where the user can say why. It only opens; nothing is sent.
 fn page(reason: usize) -> Option<String> {
     let why = REASONS.get(reason).copied().unwrap_or_default();
-    let typed = format!("What would have made you keep CountLet?\n\n\n\nCountLet {}, Windows {}", diag::VERSION, shell::version());
+    let typed = format!("What would have made you keep CountLet?\n\n\n\nCountLet {}, Windows {}", diag::NAMED, shell::version());
     feedback::address(feedback::SITE?, &Subject::Leaving(why.into()), &typed, "")
 }
 
