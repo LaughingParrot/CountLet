@@ -42,6 +42,11 @@ impl Grip {
         self.0.replace(Some(Press { mouse, shape, moving: false, at: mouse, up_since: None }));
     }
 
+    /// It is in the hand already.
+    pub fn hold(&self, mouse: (i32, i32), shape: Rect) {
+        self.0.replace(Some(Press { mouse, shape, moving: true, at: mouse, up_since: None }));
+    }
+
     pub fn is_pressed(&self) -> bool {
         self.0.borrow().is_some()
     }

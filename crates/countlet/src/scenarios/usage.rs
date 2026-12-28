@@ -128,16 +128,19 @@ pub fn recorder() -> HWND {
 }
 
 pub fn find_recorder() -> Option<HWND> {
-    let mut last = None;
-    while let Ok(w) = unsafe { FindWindowExW(None, last, link::TRACKER, None) } {
-        let mut id = 0;
-        unsafe { GetWindowThreadProcessId(w, Some(&mut id)) };
-        if id == std::process::id() {
-            return Some(w);
+    // Other scenarios have such windows too. When one of them closes during the walk, it breaks off there.
+    (0..20).find_map(|_| {
+        let mut last = None;
+        while let Ok(w) = unsafe { FindWindowExW(None, last, link::TRACKER, None) } {
+            let mut id = 0;
+            unsafe { GetWindowThreadProcessId(w, Some(&mut id)) };
+            if id == std::process::id() {
+                return Some(w);
+            }
+            last = Some(w);
         }
-        last = Some(w);
-    }
-    None
+        None
+    })
 }
 
 scenario!(a_lock_and_sleep_are_written_down, |d| {

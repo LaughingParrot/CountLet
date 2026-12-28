@@ -2,6 +2,20 @@
 
 ## 1.4.1
 
+**One TickLet**
+- There is only one TickLet now. While the settings are open it is in them: in their title bar if it was in one before, otherwise at its place in the green header. Drag it out if you want it elsewhere. When you go on to another app, it returns to where it was, or with **Follow active window** to the title bar of that app
+- With **Follow active window** off, TickLet stays with its window. If its place gets covered, it slides to a free one in the same title bar, then goes to the window on top, and returns as soon as its own place is visible again
+- **In full screen**, TickLet goes into the title bar if one is visible, else into the taskbar if that is visible, else into the corner farthest from the mouse, where it goes faint. Afterwards it returns to its place
+- **By hand** in the list of apps now lets you do it: the settings step aside, the app comes to the front, the screen goes darker, and only TickLet can be moved. Click anywhere or press a key to save, or Esc to change nothing. If the app is not open, this starts when you next use it
+- When there is no free space where you drop TickLet, it floats and says so
+
+**Browsers and private windows**
+- All browsers on this computer are in the lists by themselves, for time limits and for private browsing. Where private windows need the browser extension, it says "not connected" until you have connected it
+
+**Snapping**
+- When a screen is connected again, TickLet returns to its place there
+
+**Also**
 - With **Scroll to change the time**, the duration in the settings and in the quick panel follows the wheel while a timer runs too, and the next run has that length. The length of a break stays as it was
 - TickLet in the taskbar no longer flickers when a screenshot tool closes. Windows lifts the taskbar over it at that moment, and TickLet is now back before the next picture is drawn
 - **Add a time limit**: the field for a website address has a line of its own and no longer covers the Private browsing tab

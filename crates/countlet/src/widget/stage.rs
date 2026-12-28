@@ -11,7 +11,7 @@ use crate::{
     },
     signal::{Me, Signal},
     timing::Timing,
-    win::{bars, clock, theme, screens, shell, steady::Steady, window},
+    win::{bars, clock, dialog, theme, screens, shell, steady::Steady, window},
     IconKind, LevelNote, RingDesign, RingInks,
 };
 use countlet_core::{
@@ -25,6 +25,18 @@ use std::{cell::Cell, rc::Rc, time::Duration};
 
 /// How soon it tries again to join the taskbar, or to leave it.
 const TRY_AGAIN: Duration = Duration::from_millis(300);
+/// Out of the settings it appears once it has reached the app in use.
+const ARRIVED: Duration = Duration::from_millis(600);
+
+/// Whether the one TickLet is seen in the settings window instead of its own.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+enum Inside {
+    #[default]
+    No,
+    Yes,
+    /// It has left, and its own window is not to be seen yet.
+    Leaving,
+}
 
 pub struct Stage {
     me: Me<Stage>,
@@ -39,6 +51,12 @@ pub struct Stage {
     hidden: Cell<bool>,
     /// It is turned off, see `is_off`.
     off: Cell<bool>,
+    inside: Cell<Inside>,
+    /// Where it is in the settings: in hundredths of their title bar, or else below that.
+    face_seat: Cell<Option<u8>>,
+    arrives: Timer,
+    /// The user puts it into a title bar by hand now, so a click on it does nothing.
+    pub placing: Cell<bool>,
     message: Rc<Message>,
     join: Timer,
     steady: Steady,
@@ -69,6 +87,10 @@ impl Stage {
             views,
             hidden: Cell::new(false),
             off: Cell::default(),
+            inside: Cell::default(),
+            face_seat: Cell::default(),
+            arrives: Timer::default(),
+            placing: Cell::default(),
             message: Rc::default(),
             join: Timer::default(),
             steady: Steady::default(),
@@ -100,7 +122,7 @@ impl Stage {
         ui.set_inks(ring.1);
         ui.set_faint(!noticed && self.sight.is_faint());
         ui.set_still(self.sight.is_full());
-        let seen = !self.is_off() && !self.is_hidden() && !self.sight.is_full() && !self.sight.is_faint();
+        let seen = !self.is_off() && !self.hidden.get() && !self.sight.is_full() && !self.sight.is_faint();
         ui.set_breathes(seen && shell::animations());
     }
 
@@ -156,7 +178,7 @@ impl Stage {
     pub fn refuse(&self, text: &str) {
         self.body.ui.invoke_nudge();
         self.views.each(|l| l.set_nudges(l.get_nudges().wrapping_add(1)));
-        self.show_message(Said::Text(text), if self.is_hidden() { self.where_to_speak() } else { self.body.shape() });
+        self.show_message(Said::Text(text), if self.is_hidden() { self.where_to_speak() } else { self.seen_at() });
     }
 
     /// Shows for a moment what was just done.
@@ -195,6 +217,61 @@ impl Stage {
         }
     }
 
+    // ---- In the settings window ----
+
+    pub fn is_inside(&self) -> bool {
+        self.inside.get() == Inside::Yes
+    }
+
+    pub fn face_seat(&self) -> Option<u8> {
+        self.face_seat.get()
+    }
+
+    /// From now on it is seen in the settings. Its own window stays at its place, out of sight.
+    pub fn go_inside(&self, seat: Option<u8>) {
+        self.arrives.stop();
+        self.inside.set(Inside::Yes);
+        self.face_seat.set(seat);
+        self.show_or_hide();
+        self.show_inside();
+    }
+
+    /// Back to its own window, at once or after its way to another app.
+    pub fn come_out(&self, travels: bool) {
+        if !self.is_inside() {
+            return;
+        }
+        self.inside.set(Inside::Leaving);
+        self.show_inside();
+        if travels {
+            self.arrives.start(TimerMode::SingleShot, ARRIVED, self.me.call(Stage::arrive));
+        } else {
+            self.arrive();
+        }
+    }
+
+    fn arrive(&self) {
+        self.arrives.stop();
+        self.inside.set(Inside::No);
+        self.show_or_hide();
+    }
+
+    /// The user has moved it within the settings.
+    pub fn seat_face(&self, seat: Option<u8>) {
+        self.face_seat.set(seat);
+        if seat.is_some() {
+            self.saved.set(|s| s.seat_in_settings = seat);
+        }
+        self.show_inside();
+    }
+
+    fn show_inside(&self) {
+        self.views.each(|l| {
+            l.set_inside(self.is_inside());
+            l.set_seat(self.face_seat.get().map_or(-1, i32::from));
+        });
+    }
+
     // ---- In sight or not ----
 
     /// Something fills the main screen. Also while the switch for moving away is off.
@@ -202,8 +279,18 @@ impl Stage {
         self.sight.is_full() || screens::screen_at((0, 0)).is_some_and(|s| bars::fills(s.all).is_some())
     }
 
+    /// The user cannot see it anywhere, neither its own window nor in the settings.
     pub fn is_hidden(&self) -> bool {
-        self.hidden.get()
+        self.hidden.get() && (self.off.get() || !self.is_inside())
+    }
+
+    /// Where the user sees it.
+    pub fn seen_at(&self) -> Rect {
+        let settings = self.views.settings_in_view().filter(|_| self.is_inside()).and_then(window::frame);
+        settings.map_or(self.body.shape(), |f| {
+            let [x, y, w, h] = dialog::face().map(|v| self.body.px(v as f32));
+            Rect::new(f.x + x, f.y + y, w, h)
+        })
     }
 
     /// The user does not want it on the screen at all, or CountLet is frozen.
@@ -212,10 +299,10 @@ impl Stage {
         !s.ticklet || s.is_frozen(clock::utc())
     }
 
-    /// CountLet's own windows are no reason to hide: the widget stays as it is beside and above them.
+    /// While it is in the settings, its own window is out of sight.
     pub fn show_or_hide(&self) {
         let off = self.is_off();
-        let hide = off || self.seat.is_tucked() || self.is_hidden_by_full_screen();
+        let hide = off || self.inside.get() != Inside::No || self.seat.is_tucked() || self.is_hidden_by_full_screen();
         let Some(h) = self.body.handle() else { return };
         if self.hidden.replace(hide) != hide {
             window::conceal(h, hide);
@@ -286,13 +373,6 @@ impl Stage {
         Rect::new(right - w, middle - h / 2, w, h)
     }
 
-    /// The same place with the size that it has while it floats.
-    pub fn as_floating(&self, r: Rect) -> Rect {
-        let (right, middle) = right_middle(r);
-        let (w, h) = self.body.size_at(self.floating_size(), self.wants_disc(), false);
-        Rect::new(right - w, middle - h / 2, w, h)
-    }
-
     /// The saved place, or the top right of the main screen, at the size known so far.
     pub fn start_place(&self) -> Rect {
         let areas = screens::work_areas();
@@ -358,6 +438,10 @@ impl Stage {
 }
 
 impl Stage {
+    pub fn settings_window(&self) -> Option<windows::Win32::Foundation::HWND> {
+        self.views.settings_in_view()
+    }
+
     pub fn settings_in_front(&self) -> bool {
         self.views.settings_in_view().is_some_and(window::in_front)
     }

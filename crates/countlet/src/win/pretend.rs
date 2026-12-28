@@ -6,7 +6,7 @@ use crate::{CardWindow, CoverWindow, AroundWindow, InboxWindow, MessageWindow, P
 use countlet_core::{
     finding::{self, Level},
     gaps::Bar,
-    geometry::Rect,
+    geometry::{overlap, Rect},
     settings::{kept_for, SnapSettings},
 };
 use std::{
@@ -25,11 +25,22 @@ use windows::{
 /// Where the taskbar is.
 pub const TASKBAR: Rect = Rect { x: 0, y: 1032, w: 1920, h: 48 };
 
+/// What sort of window it is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Titled,
+    /// Without a title bar, such as the floating widget of another app.
+    Bare,
+    /// It belongs to another window, such as Save.
+    Dialog,
+}
+
 /// An app of another program.
 #[derive(Debug, Clone)]
 pub struct Other {
     pub frame: Rect,
     pub minimised: bool,
+    pub kind: Kind,
     /// What can be read of its title bar.
     pub bar: Option<Bar>,
 }
@@ -67,6 +78,10 @@ pub struct Desktop {
     pub other: RefCell<Option<Other>>,
     /// Windows of other apps that are not in front.
     pub behind: RefCell<Vec<(HWND, Other)>>,
+    /// Those that lie above everything, the last one highest.
+    pub on_top: RefCell<Vec<(HWND, Other)>>,
+    /// The taskbar can be seen although an app fills the screen.
+    pub taskbar_above: Cell<bool>,
     pub clipboard: RefCell<Option<String>>,
     pub clipboard_busy: Cell<bool>,
     /// What was opened in another program, and whether Windows can do that.
@@ -101,6 +116,8 @@ pub struct Desktop {
     pub in_game: Cell<bool>,
     /// Another app uses the microphone or the camera.
     pub in_call: Cell<bool>,
+    /// The dark cover while TickLet is placed by hand.
+    pub placing: RefCell<slint::Weak<crate::PlacingWindow>>,
     /// The screens of a break, and whether everything is quiet for it.
     pub rests: RefCell<Vec<slint::Weak<RestWindow>>>,
     pub calm: Cell<bool>,
@@ -206,6 +223,8 @@ impl Desktop {
             tray_added: Cell::default(),
             other: RefCell::default(),
             behind: RefCell::default(),
+            on_top: RefCell::default(),
+            taskbar_above: Cell::default(),
             clipboard: RefCell::default(),
             clipboard_busy: Cell::default(),
             opened: RefCell::default(),
@@ -226,6 +245,7 @@ impl Desktop {
             no_lists: Cell::default(),
             in_game: Cell::default(),
             in_call: Cell::default(),
+            placing: RefCell::default(),
             rests: RefCell::default(),
             calm: Cell::default(),
             keys_kept: Cell::default(),
@@ -284,7 +304,47 @@ impl Desktop {
 
     /// The other app is in front, with this frame.
     pub fn show_other(&self, frame: Rect, bar: Option<Bar>) {
-        self.other.replace(Some(Other { frame, minimised: false, bar }));
+        self.other.replace(Some(Other { frame, minimised: false, kind: Kind::Titled, bar }));
+    }
+
+    /// Something lies above everything, and the app in front stays in front.
+    pub fn lay_on_top(&self, frame: Rect, kind: Kind) -> HWND {
+        let h = hidden();
+        self.on_top.borrow_mut().push((h, Other { frame, minimised: false, kind, bar: None }));
+        h
+    }
+
+    /// The windows above this one that lie over a part of it, the front one first.
+    pub fn above(&self, window: HWND, part: Rect, settings: Option<HWND>) -> Vec<(HWND, Rect)> {
+        let mut all: Vec<(HWND, Rect)> = self.on_top.borrow().iter().rev().map(|(h, o)| (*h, o.frame)).collect();
+        if self.front().is_none() {
+            all.extend(settings.filter(|h| self.is_open(*h)).and_then(|h| Some((h, self.frame(h)?))));
+        }
+        all.extend(self.front().and_then(|h| Some((h, self.frame(h)?))));
+        all.extend(self.behind.borrow().iter().rev().filter(|(_, o)| !o.minimised).map(|(h, o)| (*h, o.frame)));
+        all.into_iter().take_while(|(h, _)| *h != window).filter(|(_, f)| overlap(*f, part)).collect()
+    }
+
+    pub fn kind(&self, h: HWND) -> Option<Kind> {
+        self.app(h).map(|o| o.kind)
+    }
+
+    /// The windows of other apps, the front one first.
+    pub fn in_order(&self) -> Vec<HWND> {
+        let behind: Vec<HWND> = self.behind.borrow().iter().rev().map(|(h, _)| *h).collect();
+        self.front().into_iter().chain(behind).collect()
+    }
+
+    /// Changes a window of another app, wherever it is.
+    pub fn change(&self, h: HWND, f: impl FnOnce(&mut Other)) {
+        if h == self.others.get() {
+            if let Some(o) = self.other.borrow_mut().as_mut() {
+                return f(o);
+            }
+        }
+        if let Some((_, o)) = self.behind.borrow_mut().iter_mut().find(|(w, _)| *w == h) {
+            f(o);
+        }
     }
 
     /// The other app closes, and one that was behind it is in front.
@@ -320,7 +380,8 @@ impl Desktop {
     /// The other app with this window.
     fn app(&self, h: HWND) -> Option<Other> {
         let front = self.other.borrow().clone().filter(|_| h == self.others.get());
-        front.or_else(|| self.behind.borrow().iter().find(|(w, _)| *w == h).map(|(_, o)| o.clone()))
+        let find = |all: &RefCell<Vec<(HWND, Other)>>| all.borrow().iter().find(|(w, _)| *w == h).map(|(_, o)| o.clone());
+        front.or_else(|| find(&self.behind)).or_else(|| find(&self.on_top))
     }
 
     /// Windows closes one of them, if it is there.
@@ -372,7 +433,7 @@ impl Desktop {
             let bar = self.taskbar.borrow().clone().map_or(Look::Unknown, Look::Bar);
             return (SnapSettings::TASKBAR.into(), bar, Level::Positions);
         }
-        let Some(other) = self.other.borrow().clone() else { return (String::new(), Look::Unknown, Level::Ask) };
+        let Some(other) = self.app(HWND(window as _)) else { return (String::new(), Look::Unknown, Level::Ask) };
         let ways = finding::ways(rules.finding, kept_for(&rules.levels, EDITOR), self.class.get());
         self.ways.borrow_mut().extend(&ways);
         let whole = || Bar { width: other.frame.w, top: 0, height: 32, free: vec![(0, other.frame.w - 140)], dark: None };

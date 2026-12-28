@@ -219,13 +219,21 @@ pub fn ignore_raw_input() {
 
 /// Brings a window to the front and gives it the keyboard.
 pub fn focus(h: HWND) {
-    pretend!(|d| d.return_to(h));
+    pretend!(|d| {
+        d.settings_minimised.set(d.settings_minimised.get() && h != d.own());
+        d.return_to(h);
+    });
     unsafe {
         if IsIconic(h).as_bool() {
             let _ = ShowWindow(h, SW_RESTORE);
         }
         let _ = SetForegroundWindow(h);
     }
+}
+
+pub fn minimise(h: HWND) {
+    pretend!(|d| d.settings_minimised.set(d.settings_minimised.get() || h == d.own()));
+    let _ = unsafe { ShowWindow(h, SW_MINIMIZE) };
 }
 
 /// Gives the keyboard to a window also while the user is in another app. Windows allows that only to the program that
@@ -337,6 +345,7 @@ pub fn above_contents(h: HWND, frame: Rect) -> i32 {
 
 /// The window to which a dialog belongs, or the window itself.
 pub fn whole_app(h: HWND) -> HWND {
+    pretend!(|_d| h);
     let root = unsafe { GetAncestor(h, GA_ROOTOWNER) };
     if root.is_invalid() { h } else { root }
 }

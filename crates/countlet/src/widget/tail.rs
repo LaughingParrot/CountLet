@@ -16,6 +16,7 @@ use countlet_core::{
 };
 use slint::{ComponentHandle, Timer, TimerMode};
 use std::{cell::RefCell, rc::Rc, time::Duration};
+use windows::Win32::Foundation::HWND;
 
 const LEAVES: Duration = Duration::from_millis(300);
 const LOOK: Duration = Duration::from_millis(30);
@@ -67,18 +68,22 @@ impl Tail {
     }
 
     fn state(&self) -> Was {
-        (self.stage.body.shape(), self.stage.is_disc(), self.stage.is_hidden())
+        (self.stage.seen_at(), self.stage.is_disc(), self.stage.is_hidden())
     }
 
     /// The screen that TickLet is on, as far as it may be used.
+    fn taskbar(&self) -> Option<HWND> {
+        self.stage.seat.taskbar().filter(|_| !self.stage.is_inside())
+    }
+
     fn area(&self) -> Rect {
-        let shape = self.stage.body.shape();
+        let shape = self.stage.seen_at();
         let screen = screens::screen_at((shape.x + shape.w / 2, shape.y + shape.h / 2)).filter(|_| self.stage.sight.is_full());
         screen.map(|s| s.all).or_else(|| nearest(shape, &screens::work_areas())).unwrap_or(shape)
     }
 
     fn around(&self) -> Around {
-        let shape = self.stage.body.shape();
+        let shape = self.stage.seen_at();
         let in_place = self.stage.saved.settings().borrow().alerts.fitting == Fitting::InPlace;
         let in_bar = self.stage.seat.with(|s| {
             let Some(frame) = frame_of(s.window, s.taskbar) else { return Around::Bar { free: None, over: None } };
@@ -94,16 +99,21 @@ impl Tail {
 
     /// Chooses the form, which `t` has afterwards.
     fn choose(&self, t: &TailWindow) -> Form {
+        if self.stage.is_inside() {
+            // It is a part of the settings there and cannot grow.
+            t.set_form(TailForm::Flap);
+            return Form::Flap;
+        }
         t.set_form(TailForm::Right);
         let wide = (t.get_needed() * self.stage.body.scale()).ceil() as i32;
-        let form = form(self.stage.body.shape(), self.around(), wide);
+        let form = form(self.stage.seen_at(), self.around(), wide);
         t.set_form(form.into());
         form
     }
 
     /// Where the window belongs, in the size that it has. Its text stays where it is when the buttons come.
     fn spot(&self, t: &TailWindow, form: Form) -> (i32, i32) {
-        let (shape, scale) = (self.stage.body.shape(), self.stage.body.scale());
+        let (shape, scale) = (self.stage.seen_at(), self.stage.body.scale());
         let px = |v: f32| (v * scale).ceil() as i32;
         let (wide, high, more) = (px(t.get_needed()), px(t.get_high()), px(t.get_buttons_height()));
         let shut = if t.get_spread() { high - more } else { high };
@@ -141,7 +151,7 @@ impl Tail {
         t.on_asked(self.me.call(|me| me.asked.send(())));
         t.on_hovered(self.me.link(Tail::open));
         let above = self.stage.body.handle();
-        let taskbar = self.stage.seat.taskbar();
+        let taskbar = self.taskbar();
         let shown = parts::show(&t, spot, move |t, h| {
             window::make_floating(h, false);
             window::belong_to(h, taskbar);
@@ -166,11 +176,11 @@ impl Tail {
 
     /// As TickLet is now.
     fn dress(&self, t: &TailWindow) {
-        let body = &self.stage.body;
+        let (body, inside) = (&self.stage.body, self.stage.is_inside());
         t.set_ground(self.stage.ground());
-        t.set_size(self.stage.size());
-        t.set_snapped(self.stage.seat.is_snapped());
-        t.set_body(body.shape().w as f32 / body.scale());
+        t.set_size(if inside { 1.0 } else { self.stage.size() });
+        t.set_snapped(!inside && self.stage.seat.is_snapped());
+        t.set_body(self.stage.seen_at().w as f32 / body.scale());
     }
 
     /// The mouse is on the message, so that its buttons come. They stay until it leaves.
@@ -199,7 +209,7 @@ impl Tail {
     fn place(&self, t: &TailWindow, form: Form) {
         let (x, y) = self.spot(t, form);
         if let Some(h) = window::handle(t.window()) {
-            window::belong_to(h, self.stage.seat.taskbar());
+            window::belong_to(h, self.taskbar());
             window::move_to(h, x, y);
         }
     }

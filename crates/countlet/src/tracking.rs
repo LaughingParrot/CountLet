@@ -8,7 +8,7 @@ use crate::{
     win::{call, clock, hub::{self, News}, link},
 };
 use countlet_core::{
-    browser::{called, can_mark_private, private_in, title, PRIVATE_KEY},
+    browser::{called, can_mark_private, is_known, private_in, title, PRIVATE_KEY},
     care::Reply,
     focus::FocusList,
     health::Problem,
@@ -65,10 +65,15 @@ impl Known {
     /// The browsers whose private windows can have a limit of their own, by their names.
     pub fn private_browsers(&self) -> Vec<String> {
         let mut all: Vec<String> = self.browsers.borrow().iter().map(|c| c.exe.to_lowercase()).collect();
-        all.extend(self.apps.borrow().iter().map(|r| r.app.exe.to_lowercase()).filter(|exe| can_mark_private(exe)));
+        all.extend(self.apps.borrow().iter().map(|r| r.app.exe.to_lowercase()).filter(|exe| is_known(exe)));
         all.sort_by_key(|exe| title(exe));
         all.dedup();
         all
+    }
+
+    /// Whether anything tells CountLet that a window of this browser is private.
+    pub fn sees_private(&self, exe: &str) -> bool {
+        can_mark_private(exe) || self.browsers.borrow().iter().any(|c| c.exe.eq_ignore_ascii_case(exe))
     }
 
     /// The name of the app with this file name.

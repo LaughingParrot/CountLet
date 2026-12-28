@@ -52,21 +52,18 @@ pub fn is_beside(widget: Rect, point: (i32, i32), margin: i32) -> bool {
     widget.contains(point, margin) && !widget.contains(point, 0)
 }
 
-/// In the middle, where a film or a game has its picture.
-fn in_the_middle(widget: Rect, screen: Rect) -> bool {
-    let inner = Rect::new(screen.x + screen.w / 10, screen.y + screen.h / 10, screen.w * 4 / 5, screen.h * 4 / 5);
-    inner.contains((widget.x + widget.w / 2, widget.y + widget.h / 2), 0)
-}
-
-/// Where the widget sits over a full-screen app: where the user put it for this app, or where it is,
-/// unless that is in the middle. A remembered spot is the distance from the top right corner.
-pub fn full_screen_spot(widget: Rect, screen: Rect, remembered: Option<(i32, i32)>, margin: i32) -> Rect {
+/// Where the widget sits over a full-screen app: where the user put it for this app, or in the corner that is farthest
+/// away from the mouse. A remembered spot is the distance from the top right corner.
+pub fn full_screen_spot(widget: Rect, screen: Rect, remembered: Option<(i32, i32)>, mouse: (i32, i32), margin: i32) -> Rect {
     let at = |(x, y): (i32, i32)| Rect { x: screen.x + screen.w - x - widget.w, y: screen.y + y, ..widget };
-    let wanted = match remembered {
-        Some(spot) => at(spot),
-        None if in_the_middle(widget, screen) => at((margin, margin)),
-        None => widget,
+    let (far, low) = (screen.w - margin - widget.w, screen.h - margin - widget.h);
+    let distance = |r: &Rect| {
+        let gap = |a: i32, b: i32| i64::from(a - b).pow(2);
+        gap(r.x + r.w / 2, mouse.0) + gap(r.y + r.h / 2, mouse.1)
     };
+    // Of corners that are equally far away, the last one counts.
+    let corners = [(far, low), (margin, low), (far, margin), (margin, margin)].map(at);
+    let wanted = remembered.map(at).or_else(|| corners.into_iter().max_by_key(distance)).unwrap_or(widget);
     keep_visible(wanted, &[screen])
 }
 
@@ -164,13 +161,15 @@ mod tests {
     #[test]
     fn over_a_film_it_leaves_the_middle() {
         let at = |x, y| Rect::new(x, y, 120, 44);
-        assert_eq!(full_screen_spot(at(2700, 400), SCREEN, None, 24), at(3376, 24));
-        assert_eq!(full_screen_spot(at(1930, 850), SCREEN, None, 24), at(1930, 850));
+        let far = |mouse| full_screen_spot(at(2700, 400), SCREEN, None, mouse, 24);
+        assert_eq!(far((2000, 800)), at(3376, 24), "the corner that is farthest from the mouse");
+        assert_eq!(far((3400, 850)), at(1944, 24));
+        assert_eq!(far((3400, 50)), at(1944, 832));
         let kept = spot_in(at(2700, 400), SCREEN);
         assert_eq!(kept, (700, 400));
-        assert_eq!(full_screen_spot(at(3376, 24), SCREEN, Some(kept), 24), at(2700, 400));
+        assert_eq!(full_screen_spot(at(3376, 24), SCREEN, Some(kept), (0, 0), 24), at(2700, 400));
         // Remembered on a much larger screen.
-        assert_eq!(full_screen_spot(at(2700, 400), SCREEN, Some((9000, 9000)), 24), at(1920, 856));
+        assert_eq!(full_screen_spot(at(2700, 400), SCREEN, Some((9000, 9000)), (0, 0), 24), at(1920, 856));
     }
 
     const ALL: Ways = Ways { side: true, corner: true, far: 160, margin: 12 };

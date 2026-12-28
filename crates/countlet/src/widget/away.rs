@@ -121,7 +121,7 @@ impl Away {
         }
         let stage = &self.stage;
         // Beside CountLet's own window nobody works around it, so it stays clear.
-        let floats = self.may_move() && !stage.is_hidden() && !stage.settings_in_front();
+        let floats = self.may_move() && !stage.is_hidden() && !stage.is_inside() && !stage.settings_in_front();
         let now = clock::now();
         let r = stage.body.shape();
         let mouse = input::cursor();
@@ -187,6 +187,10 @@ impl Away {
     // ---- Full screen ----
 
     fn look_for_full_screen(&self) {
+        self.snap.end_visit();
+        if self.stage.placing.get() {
+            return;
+        }
         let full = self.read(|s| s.full);
         if full == WhenFull::Normal {
             return;
@@ -226,7 +230,7 @@ impl Away {
         let (screen, spot) = (full.screen, self.read(|s| s.spot(&full.app)));
         stage.sight.enter(full);
         self.snap.leave_seat();
-        let to = full_screen_spot(self.floating_here(), screen, spot, stage.body.px(24.0));
+        let to = full_screen_spot(self.floating_here(), screen, spot, input::cursor(), stage.body.px(24.0));
         stage.show_look();
         stage.show_or_hide();
         if to != stage.body.shape() {

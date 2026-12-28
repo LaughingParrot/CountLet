@@ -10,6 +10,7 @@ mod files;
 mod focus;
 mod gallery;
 mod help;
+mod one;
 mod places;
 mod question;
 mod rest;

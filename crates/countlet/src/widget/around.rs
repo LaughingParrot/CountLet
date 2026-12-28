@@ -99,7 +99,7 @@ impl AroundPanel {
 
     fn may_open(&self) -> bool {
         let s = &self.stage;
-        !(s.is_hidden() || s.sight.is_full() || s.grip.is_pressed() || s.seat.hopping.get())
+        !(s.is_hidden() || s.is_inside() || s.sight.is_full() || s.placing.get() || s.grip.is_pressed() || s.seat.hopping.get())
     }
 
     pub fn open(&self, a: &Around) {

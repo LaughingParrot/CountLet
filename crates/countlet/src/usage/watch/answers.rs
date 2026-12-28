@@ -10,9 +10,9 @@ use crate::{
         store::{delete_all, Details, Fault, KnownApp, Rows, Store},
         AppRow, Ask, Look, Report,
     },
-    win::{link, program::each_window},
+    win::{browsers, link, program::each_window},
 };
-use countlet_core::{browser::host, extension::{Day, Times}, health::Problem, report, rules::Kind, settings::UsageSettings, usage::Ended};
+use countlet_core::{browser::{host, is_known, title}, extension::{Day, Times}, health::Problem, report, rules::Kind, settings::UsageSettings, usage::Ended};
 use std::{collections::BTreeMap, path::Path};
 use crate::win::com::Com;
 
@@ -224,7 +224,7 @@ pub fn answer_alone(path: &Path, a: Ask) -> Report {
     }
 }
 
-/// The apps in the database, and those that are open now.
+/// The apps in the database, those that are open now, and all browsers, so that a rule for one can be made at any time.
 fn app_rows(known: Vec<KnownApp>) -> Vec<AppRow> {
     let mut found: BTreeMap<String, AppRow> =
         known.into_iter().map(|app| (app.exe.to_lowercase(), AppRow { app, recorded: true })).collect();
@@ -233,6 +233,9 @@ fn app_rows(known: Vec<KnownApp>) -> Vec<AppRow> {
             .entry(p.exe.to_lowercase())
             .or_insert_with(|| AppRow { app: KnownApp { exe: p.exe.clone(), name: p.name() }, recorded: false });
     });
+    for exe in browsers::installed().into_iter().filter(|e| is_known(e)) {
+        found.entry(exe.to_lowercase()).or_insert_with(|| AppRow { app: KnownApp { name: title(&exe), exe }, recorded: false });
+    }
     let mut rows: Vec<_> = found.into_values().filter(|r| !is_part_of_windows(&r.app.exe)).collect();
     rows.sort_by_key(|r| r.app.name.to_lowercase());
     rows

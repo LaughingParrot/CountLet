@@ -27,7 +27,7 @@ use crate::{
     tracking::Tracking,
     updates::Updates,
     usage::Report,
-    widget::{away::Away, beside::Beside, hand::Hand, snap::Snap, stage::Stage, travel::Travel},
+    widget::{away::Away, hand::Hand, indoors::Indoors, placing::Placing, snap::Snap, stage::Stage, travel::Travel},
     win::{
         call,
         hub::{self, News},
@@ -42,7 +42,7 @@ use countlet_core::{
     settings::Command,
 };
 use slint::{winit_030::WinitWindowAccessor, CloseRequestResponse, ComponentHandle, PhysicalPosition};
-use std::{path::PathBuf, rc::Rc};
+use std::{cell::Cell, path::PathBuf, rc::Rc};
 
 pub struct App {
     me: Me<App>,
@@ -51,7 +51,10 @@ pub struct App {
     stage: Rc<Stage>,
     snap: Rc<Snap>,
     away: Rc<Away>,
-    settings_side: Rc<Beside>,
+    indoors: Rc<Indoors>,
+    placing: Rc<Placing>,
+    /// A screen went away with TickLet on it.
+    displaced: Cell<bool>,
     hand: Rc<Hand>,
     shortcuts: Rc<Shortcuts>,
     tray: Rc<TrayIcon>,
@@ -98,8 +101,9 @@ impl App {
         let announcer = Announcer::new(stage.clone(), sounds.clone());
         let travel = Travel::new(stage.clone());
         let snap = Snap::new(stage.clone(), travel.clone());
-        let away = Away::new(stage.clone(), travel.clone(), snap.clone(), announcer.clone());
-        let settings_side = Beside::new(stage.clone(), travel, snap.clone(), views.clone());
+        let away = Away::new(stage.clone(), travel, snap.clone(), announcer.clone());
+        let indoors = Indoors::new(stage.clone(), snap.clone(), views.clone());
+        let placing = Placing::new(stage.clone(), snap.clone(), views.clone());
         let hand = Hand::new(stage.clone(), snap.clone(), away.clone(), views.clone());
 
         // Usage tracking, and what comes from it.
@@ -156,7 +160,7 @@ impl App {
             shortcuts_page.clone(),
             ClicksPage::new(saved.clone(), views.clone()),
             PlacesPage::new(saved.clone(), snap.clone(), away.clone()),
-            SnapAppsPage::new(saved.clone(), snap.clone(), tracking.clone(), notes.clone(), icons),
+            SnapAppsPage::new(saved.clone(), snap.clone(), placing.clone(), tracking.clone(), notes.clone(), icons),
             notes,
             UsagePage::new(
                 saved.clone(),
@@ -209,7 +213,9 @@ impl App {
             stage,
             snap,
             away,
-            settings_side,
+            indoors,
+            placing,
+            displaced: Cell::default(),
             hand,
             shortcuts,
             tray,
@@ -401,7 +407,7 @@ impl App {
             News::Front(_) => {
                 self.away.front_changed();
                 self.snap.front_changed();
-                self.settings_side.look();
+                self.indoors.look();
             }
             News::Moved(id) => self.snap.window_moved(id),
             News::Gone(id) => self.snap.window_gone(id),
@@ -418,6 +424,7 @@ impl App {
     /// Nothing may cover a call or be heard in it.
     fn call_changed(&self, on: bool) {
         if on {
+            self.placing.end(true);
             self.rest.call_began();
             self.sounds.end_ringing();
         }
@@ -468,9 +475,13 @@ impl App {
         self.views.fill();
         self.timing.refresh();
         if self.stage.seat.is_taken() {
-            self.snap.refit();
+            self.snap.screens_changed();
         } else if !self.stage.grip.is_moving() {
-            self.stage.settle(self.stage.fitted());
+            let fitted = self.stage.fitted();
+            self.displaced.set(self.displaced.get() || fitted != self.stage.body.shape());
+            // Once its screen is there again, it goes back.
+            let home = self.displaced.get() && !self.stage.sight.is_full();
+            self.stage.settle(if home { self.stage.start_place() } else { fitted });
             self.stage.place();
         }
     }

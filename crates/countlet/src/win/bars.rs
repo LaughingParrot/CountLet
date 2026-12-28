@@ -2,11 +2,11 @@
 
 use super::{
     program::{behind, class, owner, Seen},
-    screens::{scale_at, screen_at},
+    screens::screen_at,
     theme,
     window::{above_contents, bounds, frame},
 };
-use countlet_core::{geometry::Rect, settings::Theme};
+use countlet_core::{geometry::{overlap, Rect}, settings::Theme};
 use windows::{
     core::{w, BOOL, PCWSTR},
     Win32::{
@@ -16,8 +16,6 @@ use windows::{
     },
 };
 
-/// Narrower windows are dialogs and tools.
-const LEAST_WIDTH: f32 = 360.0;
 /// With less than this above its contents, a window draws its title bar itself.
 const LEAST_TITLE: i32 = 16;
 
@@ -71,22 +69,23 @@ pub fn has_dark_title(window: HWND) -> bool {
     dark.as_bool() || draws_itself() && theme::is_dark(Theme::System)
 }
 
-/// An ordinary window of another app, large enough to have free space in its title bar.
+/// A window of its own of another app, however small. One that belongs to another window, such as Save, is none.
+pub fn is_app(window: HWND) -> bool {
+    pretend!(|d| d.is_open(window) && !matches!(d.kind(window), None | Some(super::pretend::Kind::Dialog)));
+    let owned = unsafe { GetWindow(window, GW_OWNER) }.is_ok_and(|o| !o.is_invalid());
+    let plain = style(window, GWL_EXSTYLE) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE).0 == 0;
+    is_open_app(window) && !owned && plain && frame(window).is_some() && !is_desktop(window) && !is_taskbar(window)
+}
+
+/// The user works in this app now. A screenshot tool or Windows itself is only there for a moment.
+pub fn is_in_use(window: HWND) -> bool {
+    is_app(window) && !is_passing(window)
+}
+
+/// The same with a title bar that TickLet could sit in.
 pub fn is_suitable(window: HWND) -> bool {
-    pretend!(|d| d.is_other(window) && d.is_open(window));
-    unsafe {
-        if !IsWindowVisible(window).as_bool() || IsIconic(window).as_bool() || is_cloaked(window) {
-            return false;
-        }
-        let owned = GetWindow(window, GW_OWNER).is_ok_and(|o| !o.is_invalid());
-        let plain = style(window, GWL_EXSTYLE) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE).0 == 0;
-        if style(window, GWL_STYLE) & WS_CAPTION.0 != WS_CAPTION.0 || owned || !plain {
-            return false;
-        }
-    }
-    let Some(f) = frame(window) else { return false };
-    owner(window).is_some_and(|pid| pid != std::process::id())
-        && f.w as f32 >= LEAST_WIDTH * scale_at((f.x + f.w / 2, f.y))
+    pretend!(|d| d.is_open(window) && d.kind(window) == Some(super::pretend::Kind::Titled));
+    style(window, GWL_STYLE) & WS_CAPTION.0 == WS_CAPTION.0 && is_app(window)
 }
 
 /// A window of another program that can be seen. In full screen it may have lost its title bar and still draw one.
@@ -116,13 +115,83 @@ fn each_window(mut stop_at: impl FnMut(HWND) -> bool) -> Option<HWND> {
 
 /// The suitable window closest to the front.
 pub fn top_window() -> Option<HWND> {
-    pretend!(|d| d.front());
+    pretend!(|d| d.in_order().into_iter().find(|h| is_suitable(*h)));
     each_window(is_suitable)
+}
+
+/// What menus, hints and the like are made of. They are gone again in a moment.
+fn is_brief(window: HWND, app: Option<u32>) -> bool {
+    let tool = style(window, GWL_EXSTYLE) & (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE).0 != 0;
+    let titled = style(window, GWL_STYLE) & WS_CAPTION.0 == WS_CAPTION.0;
+    class_is(window, &["#32768", "tooltips_class32"]) || owner(window) == app && (tool || !titled)
+}
+
+/// The windows that lie over this part of another one, the front one first. Of CountLet's own only the settings count.
+pub fn above(window: HWND, part: Rect, settings: Option<HWND>) -> Vec<(HWND, Rect)> {
+    pretend!(|d| d.above(window, part, settings));
+    let (app, own) = (owner(window), Some(std::process::id()));
+    let mut all = Vec::new();
+    each_window(|h| {
+        if h == window {
+            return true;
+        }
+        let ex = style(h, GWL_EXSTYLE);
+        let seen = unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() };
+        if !seen || ex & WS_EX_TRANSPARENT.0 != 0 || owner(h) == own && Some(h) != settings {
+            return false;
+        }
+        let Some(f) = frame(h).filter(|f| overlap(*f, part)) else { return false };
+        // Some tools lay an empty window over the whole screen.
+        let empty = ex & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW).0 != 0 && is_whole_screen(f);
+        if is_cloaked(h) || empty || Some(h) != settings && (is_brief(h, app) || is_desktop(h) || is_passing(h)) {
+            return false;
+        }
+        all.push((h, f));
+        false
+    });
+    all
+}
+
+/// The app that is on top on this screen. It may have no title bar.
+pub fn top_on(screen: Rect) -> Option<HWND> {
+    let here = |f: Rect| screen.contains((f.x + f.w / 2, f.y + f.h / 2), 0);
+    pretend!(|d| d.in_order().into_iter().find(|h| is_app(*h) && d.frame(*h).is_some_and(here)));
+    each_window(|h| is_app(h) && frame(h).is_some_and(here) && !is_passing(h))
+}
+
+/// Whether the user sees this window of CountLet at a point. TickLet and its messages do not count.
+pub fn is_seen_at(window: HWND, point: (i32, i32)) -> bool {
+    let spot = Rect::new(point.0, point.1, 1, 1);
+    frame(window).is_some_and(|f| f.contains(point, 0)) && above(window, spot, Some(window)).is_empty()
+}
+
+/// Whether the taskbar can be seen although this window fills the screen.
+pub fn taskbar_is_above(taskbar: HWND, window: HWND) -> bool {
+    pretend!(|d| d.taskbar_above.get() && taskbar == d.bar && window != d.bar);
+    is_behind(window, taskbar)
+}
+
+/// Whether this window belongs to the app with this key, or with this file name.
+pub fn is_of(window: HWND, key: &str) -> bool {
+    pretend!(|d| d.is_other(window) && key.starts_with(super::pretend::EDITOR));
+    matches!(behind(window), Seen::App(p) if if key.contains('#') { p.key() == key } else { p.exe.eq_ignore_ascii_case(key) })
+}
+
+/// The open window of that app that was used last.
+pub fn window_of(key: &str) -> Option<HWND> {
+    pretend!(|d| d.in_order().into_iter().find(|h| is_suitable(*h) && is_of(*h, key)));
+    each_window(|h| is_suitable(h) && is_of(h, key))
+}
+
+/// A game may not be asked anything while it runs.
+pub fn is_game(window: HWND) -> bool {
+    pretend!(|d| d.in_game.get());
+    matches!(behind(window), Seen::App(p) if p.is_game())
 }
 
 /// The window the user sees at a point, without CountLet's own, if it is suitable.
 pub fn window_at(point: (i32, i32)) -> Option<HWND> {
-    pretend!(|d| d.front().filter(|h| d.frame(*h).is_some_and(|f| f.contains(point, 0))));
+    pretend!(|d| d.in_order().into_iter().find(|h| d.frame(*h).is_some_and(|f| f.contains(point, 0))).filter(|h| is_suitable(*h)));
     each_window(|h| {
         let seen = unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() } && !is_cloaked(h);
         let passes = style(h, GWL_EXSTYLE) & WS_EX_TRANSPARENT.0 != 0;

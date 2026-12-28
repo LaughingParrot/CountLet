@@ -123,6 +123,16 @@ Changed on 24 December 2026: before, all five were set and needed four keys each
 
 ## 7. Position
 
+**Since 1.4.1 there is one TickLet, and the user's own table decides where it is.** Where this differs from the text below, it counts:
+- TickLet, its panel and its functions are always about the active app, wherever TickLet is.
+- Floating by choice, or in the taskbar: the same place in every app.
+- **Follow off:** it stays on its window. Covered: slide to free space there; none: the title bar of the window on top, on the same screen; if that has none, it floats. It returns when its place is visible, unless the user moved it. Window closed: it floats at the same place, or snaps if a title bar is near.
+- **Follow on:** the title bar of the active app. Put on another window by hand, it stays there until another app is used. Without an active app it stays.
+- **Full screen:** a visible title bar, else a visible taskbar if snapping there is on, else the corner farthest from the mouse at the start, faint. A corner chosen by dragging is kept for the app. Afterwards back to its place. A full screen on another screen changes nothing.
+- **Settings:** opened or restored, they hold TickLet: in their title bar if it was in one, else in the green header. Dragged out, it stays where it is dropped. When the user goes on, it returns to its place, or to the active app with Follow on.
+- What covers it only for a moment, such as a menu, moves nothing.
+- **By hand:** a dark see-through cover over the screens, without a picture. Only TickLet can be moved. A click or a key saves, Esc does not. Outside the title bar, nothing is saved. It does not start in full screen or during a call.
+
 ### Dragging
 - It can be dragged from any point, and always stays fully on screen and on one monitor.
 - It remembers its position. If a monitor or resolution changes, it moves to the nearest visible spot.
@@ -283,7 +293,7 @@ Wished by the user, in a list of 31 points and one more. Details left open were 
 
 ### TickLet
 - Has a switch. Off: nothing of it is on the screen, and no title bar is read. The timer still works from the quick panel, Settings and shortcuts, and its end is told by a sound and a card.
-- Stays exactly as it is while Settings is open. The status at the top of Settings holds a second, working one, for the same timer. It can be dragged only into the title bar of Settings. Let go anywhere else, it glides back in 0.2 s.
+- While Settings is open, TickLet is in it (section 7). Its messages come out of it there. Dragged a little out of the green header, it is the floating one again. Before 1.4.1 there was a second one in the header.
 - A new duration while a timer runs asks first: "Stop the current timer?". A new "Alert every" of the stopwatch acts at once.
 - The button acts only near the dot. Each action has its own short animation.
 - Clicks at first: click is Pause, Resume, Start. Shift is Restart. Ctrl is Stop. Ctrl + Shift opens the quick panel. Each column offers only actions that can do something there. Actions chosen earlier stay.

@@ -21,6 +21,7 @@ pub mod ask;
 pub mod audible;
 pub mod bars;
 pub mod call;
+pub mod browsers;
 pub mod calm;
 pub mod camera;
 pub mod choose;

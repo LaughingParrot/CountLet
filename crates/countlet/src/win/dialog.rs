@@ -152,6 +152,15 @@ pub fn menu_placed(width: f32, star: [f32; 4]) {
     HEADER.set(Header { menu: width.round() as i32, star: star.map(|v| v.round() as i32), ..HEADER.get() });
 }
 
+/// Where the working TickLet is in the settings.
+pub fn face() -> [i32; 4] {
+    HEADER.get().face
+}
+
+pub fn menu_width() -> f32 {
+    HEADER.get().menu as f32
+}
+
 /// The empty parts of the header: beside the name, and the banner without its buttons.
 fn in_header((x, y): (i32, i32), width: i32, header: Header) -> bool {
     let on = |[left, top, w, h]: [i32; 4]| (left..left + w).contains(&x) && (top..top + h).contains(&y);

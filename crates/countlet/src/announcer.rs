@@ -440,10 +440,10 @@ impl Announcer {
 
     fn show_pill(&self, m: &Rc<Message>) {
         let place = self.stage.saved.settings().borrow().alerts.place;
-        let ticklet = (!self.stage.is_hidden()).then(|| self.stage.body.shape());
+        let ticklet = (!self.stage.is_hidden()).then(|| self.stage.seen_at());
         let app = m.over.unwrap_or_else(window::front_window);
         // Without an app it lies beside TickLet, or where that would be.
-        let wanted = [At::Near { app, place, ticklet }, At::Beside(self.stage.body.shape())];
+        let wanted = [At::Near { app, place, ticklet }, At::Beside(self.stage.seen_at())];
         let (ground, still) = (self.stage.ground(), !shell::animations());
         wanted.into_iter().any(|at| self.pill.show(m.note(still), at, ground, self.answers(m)));
     }

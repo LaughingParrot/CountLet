@@ -7,7 +7,7 @@ use crate::{
     signal::Me,
     tracking::Tracking,
     usage::{store::KnownApp, Ask},
-    widget::snap::Snap,
+    widget::{placing::Placing, snap::Snap},
     win::program::{DESKTOP, OURS},
     Live, SnapRow,
 };
@@ -37,6 +37,7 @@ pub struct SnapAppsPage {
     me: Me<SnapAppsPage>,
     saved: Rc<Saved>,
     snap: Rc<Snap>,
+    placing: Rc<Placing>,
     tracking: Rc<Tracking>,
     notes: Rc<NotesPage>,
     icons: Rc<Icons>,
@@ -70,11 +71,12 @@ fn ink(name: &str) -> i32 {
 }
 
 impl SnapAppsPage {
-    pub fn new(saved: Rc<Saved>, snap: Rc<Snap>, tracking: Rc<Tracking>, notes: Rc<NotesPage>, icons: Rc<Icons>) -> Rc<Self> {
+    pub fn new(saved: Rc<Saved>, snap: Rc<Snap>, placing: Rc<Placing>, tracking: Rc<Tracking>, notes: Rc<NotesPage>, icons: Rc<Icons>) -> Rc<Self> {
         Rc::new_cyclic(|me| SnapAppsPage {
             me: Me::new(me),
             saved,
             snap,
+            placing,
             tracking,
             notes,
             icons,
@@ -164,6 +166,11 @@ impl SnapAppsPage {
     fn change(&self, apps: &[String], choice: Choice) {
         self.touched.borrow_mut().extend(apps.iter().cloned());
         self.snap.choose(apps, choice);
+        if choice == Choice::Way(Level::Hand) {
+            self.placing.want(apps);
+        } else {
+            self.placing.forget(apps);
+        }
     }
 
     fn forget(&self, apps: &[String]) {

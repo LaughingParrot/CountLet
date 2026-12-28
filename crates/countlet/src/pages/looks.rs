@@ -92,7 +92,9 @@ impl Page for LooksPage {
             p.saved.changed();
         }));
         l.on_turn_ticklet(self.me.link(|p, on| p.saved.set(|s| s.ticklet = on)));
-        l.on_place_seat(self.me.link(|p, at: i32| p.saved.set(|s| s.seat_in_settings = u8::try_from(at).ok().filter(|n| *n <= 100))));
+        l.on_place_seat(self.me.link(|p, at: i32| p.stage.seat_face(u8::try_from(at).ok().filter(|n| *n <= 100))));
+        l.on_take_out(self.me.call(|p| p.hand.take_out()));
+        l.on_let_go(self.me.call(|p| p.hand.release()));
         l.on_face_placed(|x, y, w, h| dialog::keep_free([x, y, w, h]));
         l.on_menu_placed(|width, x, y, w, h| dialog::menu_placed(width, [x, y, w, h]));
         l.on_open_page(self.me.link(|p, page| p.views.open_page(page)));
@@ -124,7 +126,8 @@ impl Page for LooksPage {
             l.set_hide_in_captures(s.privacy.hide_in_captures);
             l.set_hide_names(s.privacy.hide_names);
             l.set_ticklet(s.ticklet);
-            l.set_seat(s.seat_in_settings.map_or(-1, i32::from));
+            l.set_inside(self.stage.is_inside());
+            l.set_seat(self.stage.face_seat().map_or(-1, i32::from));
         });
     }
 }

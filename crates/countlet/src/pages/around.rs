@@ -66,11 +66,10 @@ impl AroundPage {
         page
     }
 
-    /// The window that TickLet sits on, or else the one in use.
+    /// The window in use, wherever TickLet sits. While CountLet or the desktop is in front, it is the one that was used last.
     fn window(&self) -> Option<(HWND, Program)> {
-        let seat = self.stage.seat.title_bar();
-        let front = (!window::ours_in_front()).then(window::front_window);
-        let all = seat.or(front).into_iter().chain(bars::top_window());
+        let front = Some(window::front_window()).filter(|h| !window::ours_in_front() && bars::is_app(window::whole_app(*h)));
+        let all = front.or_else(|| self.snap.last_app()).into_iter().chain(bars::top_window());
         all.into_iter().find_map(|h| match program::behind(h) {
             Seen::App(p) => Some((h, p)),
             _ => None,

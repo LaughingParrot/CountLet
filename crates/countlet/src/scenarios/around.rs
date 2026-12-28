@@ -128,6 +128,8 @@ scenario!(the_first_row_is_about_everything, closed |d| {
         on
     });
     assert!(panel(d).is_none());
+    d.close_settings();
+    d.run(SECOND);
     drop(open(d));
     assert!(button(d, 0, 1).on);
     panel(d).unwrap().invoke_pressed(0, 3);

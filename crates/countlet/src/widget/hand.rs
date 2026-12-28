@@ -7,7 +7,7 @@ use crate::{
         views::Views,
     },
     signal::{Me, Signal},
-    win::{input, screens, shell},
+    win::{bars, dialog, input, screens, shell, window},
     IconKind,
 };
 use countlet_core::{
@@ -35,6 +35,9 @@ const NOTCH: f32 = 60.0;
 const DRAG_START: f32 = 4.0;
 const FRAME: Duration = Duration::from_millis(8);
 const KEYS: Duration = Duration::from_millis(50);
+/// The title bar of the settings: how high it is, and what is kept free at its ends. As in `status.slint`.
+const STRIP: f32 = 40.0;
+const ENDS: (f32, f32) = (16.0, 104.0);
 
 pub struct Hand {
     me: Me<Hand>,
@@ -307,7 +310,9 @@ impl Hand {
         stage.body.set_shape(geometry::keep_visible(to, &self.drag_areas()));
         stage.update_outline();
         stage.place();
-        if !stage.sight.is_full() {
+        if self.over_settings().is_some() {
+            self.snap.aim_at_nothing();
+        } else if !stage.sight.is_full() {
             self.snap.aim();
         }
     }
@@ -318,25 +323,65 @@ impl Hand {
         screens::screens().into_iter().map(|s| if all { s.all } else { s.work }).collect()
     }
 
-    fn release(&self) {
+    /// The user drags it out of the settings. From here on its own window is in the hand.
+    pub fn take_out(&self) {
+        let (stage, mouse) = (&self.stage, input::cursor());
+        if !stage.is_inside() || stage.grip.is_pressed() {
+            return;
+        }
+        self.snap.lift();
+        let (w, h) = stage.shape_size();
+        let r = Rect::new(mouse.0 - w / 2, mouse.1 - h / 2, w, h);
+        stage.settle(r);
+        stage.grip.hold(mouse, r);
+        stage.place();
+        stage.come_out(false);
+        // The mouse belongs to the settings window, so nothing tells how it moves.
+        self.drag_check.start(TimerMode::Repeated, FRAME, self.me.call(Hand::drag));
+    }
+
+    /// The place in the settings where it is let go now: in their title bar, or else below that.
+    fn over_settings(&self) -> Option<Option<u8>> {
+        let mouse = input::cursor();
+        let h = self.views.settings_in_view().filter(|h| !self.stage.placing.get() && bars::is_seen_at(*h, mouse))?;
+        let f = window::frame(h)?;
+        let px = |v: f32| self.stage.body.px(v);
+        if mouse.1 - f.y >= px(STRIP) {
+            return Some(None);
+        }
+        let wide = self.stage.body.size_at(27.0 / 44.0, self.stage.is_disc(), true).0;
+        let from = f.x + px(dialog::menu_width() + ENDS.0);
+        let room = (f.x + f.w - px(ENDS.1) - wide - from).max(1);
+        Some(Some(((mouse.0 - wide / 2 - from) * 100 / room).clamp(0, 100) as u8))
+    }
+
+    pub fn release(&self) {
         if self.stage.grip.is_moving() {
             self.drag_check.stop();
             self.drag();
         }
         match self.stage.grip.release() {
             Some(Released::Move) => self.end_move(),
-            Some(Released::Click) if self.is_on() => self.click(),
+            Some(Released::Click) if self.is_on() && !self.stage.placing.get() => self.click(),
             Some(Released::Click) | None => {}
         }
     }
 
     fn end_move(&self) {
         let stage = &self.stage;
+        if let Some(seat) = self.over_settings() {
+            stage.go_inside(seat);
+            stage.seat_face(seat);
+            self.snap.put_back();
+            return self.fit();
+        }
         if stage.sight.is_full() {
             stage.settle(stage.fitted());
         } else if !self.snap.drop_in_bar() {
             stage.settle(stage.fitted());
-            stage.keep_floating();
+            if !stage.placing.get() {
+                stage.keep_floating();
+            }
         }
         self.fit();
         stage.place();

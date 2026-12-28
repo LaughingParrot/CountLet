@@ -1,6 +1,6 @@
 //! What the user chooses in the settings, and with the shortcut, about where TickLet sits.
 
-use super::{Held, Snap, Why};
+use super::{Snap, Why};
 use crate::{parts::message::Speaker, win::window};
 use countlet_core::{
     finding::{Finding, Level},
@@ -10,6 +10,7 @@ use countlet_core::{
 impl Snap {
     pub fn set_title_bar(&self, on: bool) {
         self.write(|s| s.title_bar = on);
+        self.home.take();
         match (on, self.place_now()) {
             (true, Place::Free) => {
                 self.set_place(Place::TitleBar);
@@ -29,6 +30,11 @@ impl Snap {
     pub fn set_follow(&self, on: bool) {
         self.write(|s| s.follow = on);
         self.sync();
+        // Without Follow it stays with the window where it is now.
+        self.home.take();
+        if let Some(s) = self.stage.seat.get().filter(|_| !on) {
+            self.settled_in(&s);
+        }
         if on {
             // While CountLet's own window is in front, the one behind it counts.
             if window::ours_in_front() && self.place_now() == Place::TitleBar {
@@ -126,10 +132,7 @@ impl Snap {
     pub fn exceptions_changed(&self) {
         let seat = self.stage.seat.with(|s| (!s.taskbar && self.read(|r| r.is_excepted(&s.app))).then_some(s.window));
         match seat {
-            Some(Some(window)) => {
-                self.let_go(window);
-                self.stage.keep_floating();
-            }
+            Some(Some(window)) => self.let_go(window),
             None if self.place_now() == Place::TitleBar => self.seek(0),
             _ => {}
         }
@@ -140,11 +143,9 @@ impl Snap {
         if !on && self.place_now() == Place::Taskbar {
             self.set_place(Place::Free);
             // Just above the taskbar.
-            self.let_go(0);
+            self.let_go_here(0);
             self.stage.keep_floating();
             self.sync();
-        } else if self.held.get() == Held::Taskbar {
-            self.refit();
         }
         self.stage.saved.changed();
     }

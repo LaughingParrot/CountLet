@@ -356,18 +356,25 @@ pub fn manifest(exe: &str, firefox: bool) -> String {
         .to_string()
 }
 
+/// The browsers that CountLet can work with, and their names.
+const KNOWN: [(&str, &str); 7] = [
+    ("chrome.exe", "Google Chrome"),
+    ("msedge.exe", "Microsoft Edge"),
+    ("brave.exe", "Brave"),
+    ("vivaldi.exe", "Vivaldi"),
+    ("opera.exe", "Opera"),
+    ("chromium.exe", "Chromium"),
+    ("firefox.exe", "Firefox"),
+];
+
+/// Whether its private windows can have a limit.
+pub fn is_known(exe: &str) -> bool {
+    KNOWN.iter().any(|(e, _)| e.eq_ignore_ascii_case(exe))
+}
+
 /// Browsers go by their file names here.
 pub fn title(exe: &str) -> String {
-    let known = [
-        ("chrome.exe", "Google Chrome"),
-        ("msedge.exe", "Microsoft Edge"),
-        ("brave.exe", "Brave"),
-        ("vivaldi.exe", "Vivaldi"),
-        ("opera.exe", "Opera"),
-        ("chromium.exe", "Chromium"),
-        ("firefox.exe", "Firefox"),
-    ];
-    let name = known.iter().find(|(e, _)| e.eq_ignore_ascii_case(exe)).map(|(_, name)| *name);
+    let name = KNOWN.iter().find(|(e, _)| e.eq_ignore_ascii_case(exe)).map(|(_, name)| *name);
     name.unwrap_or(exe.trim_end_matches(".exe")).to_owned()
 }
 

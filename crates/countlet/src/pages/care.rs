@@ -272,7 +272,10 @@ impl Page for CarePage {
         put_all(&self.rows, h.limits.iter().enumerate().map(|(i, l)| limit_row(l, of(i), now)).collect());
         let entry = |name: String, file: &str| AppEntry { name: name.into(), file: file.into(), excepted: false };
         let browsers = self.tracking.known.private_browsers();
-        let each = browsers.iter().map(|exe| entry(title(exe), exe));
+        let each = browsers.iter().map(|exe| {
+            let more = if self.tracking.known.sees_private(exe) { "" } else { " (not connected)" };
+            entry(title(exe) + more, exe)
+        });
         put_all(&self.private, [entry("All browsers together".into(), "")].into_iter().chain(each).collect());
         let except = match (h.regular_except.count(), h.own_off_sites.count()) {
             (_, 0) => rules_text(&h.regular_except),

@@ -55,6 +55,17 @@ impl Aim {
         Some(id)
     }
 
+    /// The bar under it was read, and it has no room there.
+    pub fn is_full(&self) -> bool {
+        self.target.borrow().is_none() && !self.seen.borrow().is_empty() && self.seen.borrow().values().any(Option::is_some)
+    }
+
+    /// Nothing is under it that it could sit in.
+    pub fn rest(&self) {
+        self.target.take();
+        self.ghost.hide();
+    }
+
     /// The widget was let go. Gives where it sits from now on, unless it floats.
     pub fn finish(&self) -> Option<Sitting> {
         self.ghost.hide();

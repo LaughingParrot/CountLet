@@ -252,7 +252,7 @@ scenario!(ticklet_can_be_turned_off_and_the_timer_still_works, |d| {
     assert_eq!(d.page(), PageName::General);
     let before = d.app().stage.body.shape();
     d.live(|l| l.invoke_turn_ticklet(true));
-    assert_eq!((d.win.concealed.get(), d.app().stage.body.shape()), (false, before), "where it was");
+    assert_eq!((d.app().stage.is_hidden(), d.app().stage.body.shape()), (false, before), "where it was");
 });
 
 scenario!(turned_off_ticklet_reads_no_title_bars, |d| {

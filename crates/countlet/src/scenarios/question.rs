@@ -1,7 +1,7 @@
 //! The question where the time on an unknown page of the browser counts.
 
 use super::desk::*;
-use crate::{usage::{browsers::Connected, Report}, win::hub::News, QuestionWindow};
+use crate::{usage::{browsers::Connected, store::KnownApp, AppRow, Report}, win::hub::News, QuestionWindow};
 use countlet_core::{
     geometry::Rect,
     settings::{Pause, Settings},
@@ -157,6 +157,14 @@ scenario!(the_limit_of_private_windows, closed |d| {
     d.news(News::Usage(Report::Browsers(vec![edge])));
     let listed = d.live(|l| l.get_private_browsers().iter().map(|e| e.name.to_string()).collect::<Vec<_>>());
     assert_eq!(listed, ["All browsers together", "Microsoft Edge"]);
+    // Others that are on this computer can be chosen before anything is connected.
+    let app = |exe: &str| AppRow { app: KnownApp { exe: exe.into(), name: exe.into() }, recorded: false };
+    d.app().tracking.known.apps.replace(vec![app("Chrome.exe"), app("firefox.exe"), app("word.exe")]);
+    d.app().views.fill();
+    let listed = d.live(|l| l.get_private_browsers().iter().map(|e| e.name.to_string()).collect::<Vec<_>>());
+    assert_eq!(listed, ["All browsers together", "Firefox", "Google Chrome (not connected)", "Microsoft Edge"]);
+    d.app().tracking.known.apps.take();
+    d.app().views.fill();
     d.live(|l| l.invoke_add_limit(2, 1, 10, true));
     let limits = d.kept().health.limits;
     assert_eq!((limits.len(), limits[1].name.as_str(), limits[1].mins), (2, "private:msedge.exe", 10));

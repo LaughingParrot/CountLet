@@ -173,6 +173,11 @@ pub fn slide(free: &[(i32, i32)], need: Need, from: i32) -> Option<Spot> {
     free.iter().filter_map(|part| place_in(*part, need, Some(from))).min_by_key(|s| (s.disc, (s.right - from).abs()))
 }
 
+/// What is left of the free parts when these parts are covered.
+pub fn uncovered(free: &[(i32, i32)], covered: &[(i32, i32)]) -> Vec<(i32, i32)> {
+    covered.iter().fold(free.to_vec(), |left, part| without(&left, *part))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -289,5 +294,15 @@ mod tests {
         let things = [(0, 1000), (10, 120), (300, 360), (860, 900), (5, 5), (-90, -10)];
         assert_eq!(free_beside(860, 1000, &things).unwrap(), [(0, 10), (120, 300), (360, 860)]);
         assert_eq!(free_beside(860, 1000, &[(0, 1000)]), None, "only something that holds others");
+    }
+
+    #[test]
+    fn covered_parts_are_not_free() {
+        let free = [(0, 300), (400, 900)];
+        assert_eq!(uncovered(&free, &[]), free);
+        assert_eq!(uncovered(&free, &[(250, 500)]), [(0, 250), (500, 900)]);
+        assert_eq!(uncovered(&free, &[(500, 600), (550, 700)]), [(0, 300), (400, 500), (700, 900)]);
+        assert_eq!(uncovered(&free, &[(-50, 2000)]), []);
+        assert_eq!(uncovered(&free, &[(700, 100)]), free, "nothing is covered by nothing");
     }
 }

@@ -135,6 +135,8 @@ export global Live {
     in property <int> time-up;
     // TickLet is on the screen.
     in property <bool> ticklet;
+    // TickLet is in the settings window now, and nowhere else.
+    in property <bool> inside: true;
     // Where TickLet sits in the title bar of the settings window, in hundredths from the left, or -1.
     in property <int> seat: -1;
     // "Until 7:45 PM" while all of CountLet rests, or nothing.
@@ -452,6 +454,9 @@ export global Live {
     callback choose-theme(int);
     callback turn-ticklet(bool);
     callback place-seat(int);
+    // The user drags it out of this window, and lets it go.
+    callback take-out();
+    callback let-go();
     // Where the working TickLet is in its window, so that dragging it does not move the window.
     callback face-placed(length, length, length, length);
     // The width of the menu, and the place of its star.

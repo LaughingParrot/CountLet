@@ -1,0 +1,35 @@
+import { Theme } from "theme.slint";
+import { Label } from "controls.slint";
+
+// Lies over a screen while the user puts TickLet into a title bar by hand. TickLet is above it.
+export component PlacingWindow inherits Window {
+    in property <string> app;
+    // Only the screen with the app says what to do.
+    in property <bool> main;
+    // With `false`, nothing is saved.
+    callback done(bool);
+    title: "CountLet placing";
+    no-frame: true;
+    always-on-top: true;
+    background: #0b0f1699;
+    default-font-family: Theme.font;
+    init => { keys.focus(); }
+
+    keys := FocusScope {
+        width: 0px;
+        height: 0px;
+        key-pressed(e) => { done(e.text != Key.Escape); return accept; }
+    }
+    TouchArea { clicked => { done(true); } }
+
+    if main: Rectangle {
+        width: min(parent.width - 32px, 470px);
+        height: 104px;
+        border-radius: 14px;
+        background: #1b212b;
+        border-width: 1px;
+        border-color: white.with-alpha(0.14);
+        Label { x: 24px; y: 18px; width: parent.width - 48px; text: "Drag TickLet to its place in " + app; font-size: 17px; strong: true; color: white; overflow: elide; }
+        Label { x: 24px; y: 48px; width: parent.width - 48px; text: "Move it along the title bar. Then click anywhere or press a key to save. Esc changes nothing."; font-size: 13px; color: #cdd4dc; wrap: word-wrap; }
+    }
+}

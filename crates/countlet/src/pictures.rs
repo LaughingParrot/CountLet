@@ -14,7 +14,7 @@ use crate::{
         figures::{Figures, Reach},
         store::{KnownApp, Rows},
     },
-    AppEntry, CardWindow, AroundWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, InboxWindow, Told, DataRow, IconKind, LevelNote, LimitRow, Live, MessageWindow, PageName, PageWord, PanelWindow, NoteText, PillWindow, PrivateRow, QuestionWindow, RestWindow,
+    AppEntry, CardWindow, AroundWindow, ClickCell, ClickRow, ComponentRow, CoverWindow, DataColumn, InboxWindow, Told, DataRow, IconKind, LevelNote, LimitRow, Live, MessageWindow, PageName, PageWord, PanelWindow, PlacingWindow, NoteText, PillWindow, PrivateRow, QuestionWindow, RestWindow,
     SettingsWindow, ShortcutRow, TailForm, TailWindow, WidgetState, WidgetWindow,
 };
 use countlet_core::{
@@ -372,6 +372,19 @@ fn example_nights() -> Vec<NightReport> {
     plans.into_iter().enumerate().map(night).collect()
 }
 
+/// What lies over the screen while TickLet is put into a title bar by hand.
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_placing_by_hand() {
+    let paper = sharp_paper();
+    let w = PlacingWindow::new().unwrap();
+    w.set_app("Notepad".into());
+    w.set_main(true);
+    w.show().unwrap();
+    resize(&paper, (900, 500));
+    take_sharp(&paper, "placing", (900, 500));
+}
+
 /// The window in which a limit is added, and the page with the ways TickLet moves aside.
 #[test]
 #[ignore = "makes pictures to look at"]
@@ -395,7 +408,7 @@ fn pictures_of_limits_and_ways() {
     let list = |all: &[AppEntry]| ModelRc::new(VecModel::from(all.to_vec()));
     l.set_apps(list(&[entry("Google Chrome", "chrome.exe"), entry("Notepad", "notepad.exe")]));
     l.set_sites(list(&[entry("docs.example", ""), entry("video.example", "")]));
-    l.set_private_browsers(list(&[entry("All browsers together", ""), entry("Google Chrome", "chrome.exe"), entry("Microsoft Edge", "msedge.exe")]));
+    l.set_private_browsers(list(&[entry("All browsers together", ""), entry("Firefox", "firefox.exe"), entry("Google Chrome (not connected)", "chrome.exe"), entry("Microsoft Edge", "msedge.exe")]));
     let limit = |name: &str, mins| LimitRow { name: name.into(), used: "12 min used today".into(), part: 0.4, mins, pause: false, free: false };
     l.set_limits(ModelRc::new(VecModel::from(vec![limit("Private browsing in all browsers", 30), limit("Private browsing in Microsoft Edge", 10)])));
     l.set_move_away(true);
@@ -581,7 +594,7 @@ fn pictures_of_setup() {
     w.show().unwrap();
     resize(&paper, SIZE);
     let g = w.global::<Setup>();
-    g.set_version("1.4.0".into());
+    g.set_version("1.4.1".into());
     g.set_still(true);
     let all = [
         ("first", SetupStep::Ready, "", false, 0, true),
@@ -615,7 +628,7 @@ fn pictures_of_the_goodbye() {
     w.show().unwrap();
     resize(&paper, SIZE);
     let g = w.global::<Setup>();
-    g.set_version("1.4.0".into());
+    g.set_version("1.4.1".into());
     g.set_still(true);
     for (name, step, reason, forget, dark) in [("ask", SetupStep::Ready, -1, false, true), ("why", SetupStep::Ready, 3, true, false), ("working", SetupStep::Working, 4, false, true), ("done", SetupStep::Done, 1, false, false)] {
         w.global::<Theme>().set_dark(dark);
