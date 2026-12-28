@@ -161,6 +161,23 @@ scenario!(snapping_ends_and_begins_for_this_app, closed |d| {
     assert!(sits() && !d.kept().snap.is_excepted(&exe()));
 });
 
+scenario!(fits_is_asked_over_a_title_bar_too, closed |d| {
+    d.prepare(on);
+    d.open();
+    d.win.full_bar.set(true);
+    front(d, None);
+    assert!(!open(d).get_asks_fit(), "far away from it");
+    let r = d.app().stage.body.shape();
+    d.drag((WINDOW.x + 700 - r.x, WINDOW.y + 16 - r.y - r.h / 2));
+    d.run(SECOND);
+    let w = open(d);
+    assert!(!w.get_snapped() && w.get_asks_fit());
+    w.invoke_fits(true);
+    drop(w);
+    d.run(SECOND);
+    assert!(d.app().stage.seat.is_taken() && panel(d).is_none());
+});
+
 scenario!(the_app_stays_the_same_and_keeps_the_keyboard, closed |d| {
     d.prepare(on);
     d.open();

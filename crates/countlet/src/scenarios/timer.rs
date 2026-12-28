@@ -222,17 +222,42 @@ scenario!(the_wheel_changes_the_time_if_the_user_wants_that, |d| {
     wheel(-60.0);
     assert_eq!(d.secs(), 26 * 60 - 5, "a little with Shift");
     d.win.keys.set((false, false));
-    // While it runs, only this run changes.
+    // While it runs, this run changes, and with it the length that the settings show.
     d.click(PLAIN);
     d.run(5 * SECOND);
     wheel(60.0);
-    assert_eq!((d.state(), d.secs(), d.kept().duration_secs), (State::Running, 27 * 60 - 10, 26 * 60 - 5));
+    assert_eq!((d.state(), d.secs(), d.kept().duration_secs), (State::Running, 27 * 60 - 10, 27 * 60 - 5));
+    assert_eq!(d.live(|l| (l.get_hours(), l.get_minutes(), l.get_seconds())), (0, 26, 55));
     wheel(-60.0 * 40.0);
     assert_eq!((d.state(), d.secs()), (State::Running, 27 * 60 - 10), "it does not end by that");
     d.win.keys.set((true, false));
     wheel(60.0);
     d.win.keys.set((false, false));
     assert_eq!((d.secs(), d.kept().size), (27 * 60 - 10, 105), "Ctrl is for the size");
+});
+
+scenario!(the_wheel_wins_over_a_time_that_is_being_typed, |d| {
+    let shown = || d.live(|l| (l.get_hours(), l.get_minutes(), l.get_seconds()));
+    d.open_settings();
+    d.live(|l| l.invoke_set_scrolls(true));
+    d.live(|l| l.invoke_type_duration(0, 90, 0));
+    assert_eq!(shown(), (0, 90, 0), "as typed");
+    let before = d.live(|l| l.get_length_turn());
+    d.app().stage.body.ui.invoke_turned(60.0);
+    d.settle();
+    assert_eq!((shown(), d.kept().duration_secs), ((1, 31, 0), 91 * 60));
+    assert_ne!(d.live(|l| l.get_length_turn()), before, "the box with the cursor has to show it too");
+    d.live(|l| l.invoke_end_duration());
+    assert_eq!(d.kept().duration_secs, 91 * 60, "leaving the box does not bring the old time back");
+});
+
+scenario!(the_wheel_leaves_the_usual_length_alone_in_a_break, |d| {
+    d.prepare(|s| s.scrolls = true);
+    d.open();
+    assert!(d.app().timing.start_break(5 * MINUTE));
+    d.app().stage.body.ui.invoke_turned(60.0);
+    d.settle();
+    assert_eq!((d.secs(), d.kept().duration_secs), (6 * 60, 25 * 60));
 });
 
 scenario!(silence_still_shows_that_time_is_up, closed |d| {

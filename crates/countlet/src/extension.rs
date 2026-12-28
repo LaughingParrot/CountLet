@@ -10,7 +10,7 @@ use crate::{
 };
 use countlet_core::{
     around::{limit_for, press, Here as Place},
-    browser::Shown,
+    browser::{placed, Shown},
     care::Reply as Said,
     extension::{here, Answer, Asked, Here, Reply, Request, Status, Times, What},
     status::pause_text,
@@ -113,8 +113,9 @@ impl ExtensionTalk {
         // Without tracking no name is told, except with a click on this.
         let answer = match request {
             Request::Press { what: What::Call, .. } => {
-                let note = self.apply(&name, &request);
-                self.view(&name, &Times::default(), note)
+                let exe = self.tracking.known.browser_of(relay);
+                let note = self.apply(&exe, &name, &request);
+                self.view(&exe, &name, &Times::default(), note)
             }
             _ => Answer::Gone {},
         };
@@ -123,19 +124,20 @@ impl ExtensionTalk {
 
     /// Asks usage tracking whether this is in front there, and for its time.
     fn look(&self, l: Look) {
-        let limit = limit_for(&self.saved.settings().borrow(), true, &l.name).cloned();
+        let name = placed(&l.name, &self.tracking.known.browser_of(l.relay));
+        let limit = limit_for(&self.saved.settings().borrow(), true, &name).cloned();
         self.tracking.ask(Ask::Shown(Box::new(Look { limit, ..l })));
     }
 
-    fn view(&self, name: &str, t: &Times, note: Option<String>) -> Answer {
-        let h = here(&self.saved.settings().borrow(), name, t, clock::utc());
+    fn view(&self, exe: &str, name: &str, t: &Times, note: Option<String>) -> Answer {
+        let h = here(&self.saved.settings().borrow(), exe, name, t, clock::utc());
         Answer::Here(Box::new(Here { note, ..h }))
     }
 
     /// Carries out a wish about what is in front. Gives why it could not be done.
-    fn apply(&self, name: &str, r: &Request) -> Option<String> {
-        let place = Place { site: Some(name.into()), ..Default::default() };
-        let limited = || limit_for(&self.saved.settings().borrow(), true, name).map(|l| l.name.clone());
+    fn apply(&self, exe: &str, name: &str, r: &Request) -> Option<String> {
+        let place = Place { exe: exe.into(), site: Some(name.into()), ..Default::default() };
+        let limited = || limit_for(&self.saved.settings().borrow(), true, &placed(name, exe)).map(|l| l.name.clone());
         let done = match r {
             Request::Press { what, .. } => self.tracking.press(|s| press(s, what.deed(), &place, clock::utc())),
             Request::More { .. } => {
@@ -165,10 +167,10 @@ impl ExtensionTalk {
             Report::Shown(l, None) => link::reply(l.relay, &Reply { id: l.id, answer: Answer::Gone {} }),
             Report::Shown(l, Some(t)) => match &l.request {
                 Request::Here { .. } => {
-                    link::reply(l.relay, &Reply { id: l.id, answer: self.view(&l.name, t, l.note.clone()) });
+                    link::reply(l.relay, &Reply { id: l.id, answer: self.view(&self.tracking.known.browser_of(l.relay), &l.name, t, l.note.clone()) });
                 }
                 wish => {
-                    let note = self.apply(&l.name, wish);
+                    let note = self.apply(&self.tracking.known.browser_of(l.relay), &l.name, wish);
                     self.look(Look { request: Request::Here { name: l.name.clone() }, note, ..(**l).clone() });
                 }
             },

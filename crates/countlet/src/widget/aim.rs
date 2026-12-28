@@ -64,7 +64,7 @@ impl Aim {
 }
 
 /// The window or taskbar whose bar the widget is held over, and whether it is a taskbar.
-fn bar_under(stage: &Stage, s: &SnapSettings) -> Option<(HWND, bool)> {
+pub fn bar_under(stage: &Stage, s: &SnapSettings) -> Option<(HWND, bool)> {
     let mouse = input::cursor();
     let under = |h: &HWND| s.taskbar && window::bounds(*h).is_some_and(|b| b.contains(mouse, 0));
     if let Some(h) = bars::taskbars().into_iter().find(under) {
@@ -78,7 +78,8 @@ fn bar_under(stage: &Stage, s: &SnapSettings) -> Option<(HWND, bool)> {
     (middle - top < stage.body.px(NEAR)).then_some((h, false))
 }
 
-fn landing(stage: &Stage, h: HWND, taskbar: bool, (app, bar, by): Seen) -> Option<Sitting> {
+/// Where it would sit in this bar, as close as possible to where it is now.
+pub fn landing(stage: &Stage, h: HWND, taskbar: bool, (app, bar, by): Seen) -> Option<Sitting> {
     let f = if taskbar { window::bounds(h) } else { window::frame(h) }?;
     let wanted = right_middle(stage.body.shape()).0 - f.x;
     let (spot, size) = room::find(stage, &bar, room::wish(stage, taskbar, false), None, Some(wanted))?;

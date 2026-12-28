@@ -90,6 +90,10 @@ impl SnapAppsPage {
     /// By name: every app with something of its own, those that were used while tracking was on, and those that are open.
     fn lines(&self) -> Vec<Line> {
         let s = self.saved.settings().borrow();
+        for list in [&self.touched, &self.picked] {
+            let now = list.borrow().iter().map(|k| s.snap.listed_as(k)).collect();
+            list.replace(now);
+        }
         let mut keys: BTreeSet<String> = s.snap.known().into_iter().map(str::to_owned).collect();
         keys.extend(self.touched.borrow().iter().cloned());
         let used: Vec<String> = self.tracking.known.apps.borrow().iter().map(|r| r.app.exe.to_lowercase()).filter(|e| ![DESKTOP, OURS].contains(&e.as_str())).collect();

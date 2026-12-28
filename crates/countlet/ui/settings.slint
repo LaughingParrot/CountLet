@@ -274,6 +274,7 @@ export component SettingsWindow inherits Window {
             x: view.page-x;
             width: view.page-width;
             init => { view.page-height = self.needed; }
+            changed needed => { view.page-height = self.needed; }
             edit-apps => { snapping = true; }
         }
         if page == PageName.ai: AiAccess {

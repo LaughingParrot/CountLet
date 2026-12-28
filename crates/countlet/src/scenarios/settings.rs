@@ -23,7 +23,7 @@ scenario!(each_switch_changes_its_own_setting_only, |d| {
     d.live(|l| l.invoke_set_snap_title(true));
     let mut wanted = d.kept();
     type Step = (fn(&Live), fn(&mut Settings));
-    let steps: [Step; 25] = [
+    let steps: [Step; 28] = [
         (|l| l.invoke_set_hide_in_captures(true), |s| s.privacy.hide_in_captures = true),
         (|l| l.invoke_set_hide_names(true), |s| s.privacy.hide_names = true),
         (|l| l.invoke_set_hide_names(false), |s| s.privacy.hide_names = false),
@@ -44,6 +44,9 @@ scenario!(each_switch_changes_its_own_setting_only, |d| {
         (|l| l.invoke_set_snap_taskbar(false), |s| s.snap.taskbar = false),
         (|l| l.invoke_set_move_away(false), |s| s.away.on = false),
         (|l| l.invoke_set_when_floating(1), |s| s.away.floating = WhenFloating::FadeAndMove),
+        (|l| l.invoke_set_way_aside(0, false), |s| s.away.to_title_bar = false),
+        (|l| l.invoke_set_way_aside(1, false), |s| s.away.to_side = false),
+        (|l| l.invoke_set_way_aside(2, false), |s| s.away.to_corner = false),
         (|l| l.invoke_set_when_full(1), |s| (s.away.full, s.away.asked) = (WhenFull::Notify, true)),
         (|l| l.invoke_set_when_full(2), |s| s.away.full = WhenFull::Normal),
         (|l| l.invoke_set_when_full(1), |s| s.away.full = WhenFull::Notify),

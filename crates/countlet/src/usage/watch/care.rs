@@ -4,7 +4,7 @@ use super::{events::{last_input, now}, Thread, CARE};
 use crate::{usage::{store::Rows, watcher::Now, Report}, win::{call, clock, hush::{self, Hush, Scene}, link, program::{behind, each_window, Seen}, quiet}};
 use countlet_core::{
     alerts::Alert,
-    browser::is_within,
+    browser::{is_within, placed},
     ahead::Ahead,
     care::{cover_of, Care, Cover, Moment, Warning, REST},
     focus::{Focus, FocusList, FocusNotice},
@@ -124,7 +124,7 @@ impl<T: Fn(Report)> Thread<T> {
             step.calls.iter().for_each(|n| (self.tell)(Report::CallNotice(*n)));
         }
         self.warn(step.warning);
-        self.quiet = quiet_sites(&step.covers, step.lifted, self.watcher.in_front().and_then(|f| f.site));
+        self.quiet = quiet_sites(&step.covers, step.lifted, self.watcher.in_front().and_then(|f| f.site.map(|s| placed(&s, &f.exe))));
         self.cover(if step.lifted { Vec::new() } else { step.covers });
         self.closing = self.closing.filter(|(_, until)| t.at.up < *until);
         self.hush();
@@ -246,7 +246,8 @@ impl<T: Fn(Report)> Thread<T> {
         for s in &rows.stays {
             let shown = &rows.sites[s.site];
             if settings.records(shown) {
-                *sites.entry(shown.key()).or_default() += s.stop - s.start;
+                let exe = rows.spans.get(s.span).and_then(|s| s.app).map_or("", |a| &rows.apps[a].exe);
+                *sites.entry(placed(&shown.key(), exe)).or_default() += s.stop - s.start;
             }
         }
         self.care.seed(apps, sites, stretch, t.at.up);

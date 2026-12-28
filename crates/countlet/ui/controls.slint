@@ -195,6 +195,9 @@ export component DurationBoxes inherits HorizontalLayout {
     in property <int> seconds;
     in property <bool> enabled: true;
     in property <length> box-width: 72px;
+    // Another time has come from elsewhere, which ends typing.
+    in property <int> turn;
+    changed turn => { if (typing) { Typing.leave(); } }
     callback typed(int, int, int);
     callback done();
     spacing: 6px;

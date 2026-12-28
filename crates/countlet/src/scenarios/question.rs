@@ -1,11 +1,12 @@
 //! The question where the time on an unknown page of the browser counts.
 
 use super::desk::*;
-use crate::{usage::Report, win::hub::News, QuestionWindow};
+use crate::{usage::{browsers::Connected, Report}, win::hub::News, QuestionWindow};
 use countlet_core::{
     geometry::Rect,
     settings::{Pause, Settings},
 };
+use slint::Model;
 
 const BROWSER: Rect = Rect { x: 100, y: 50, w: 1200, h: 800 };
 
@@ -151,6 +152,17 @@ scenario!(the_limit_of_private_windows, closed |d| {
     assert_eq!((limits.len(), limits[0].title.as_str(), limits[0].mins), (1, "Private browsing", 45));
     d.live(|l| l.invoke_add_limit(2, 0, 20, false));
     assert_eq!(d.kept().health.limits[0].mins, 20);
+    // One browser alone, besides that for all.
+    let edge = Connected { exe: "msedge.exe".into(), ..Default::default() };
+    d.news(News::Usage(Report::Browsers(vec![edge])));
+    let listed = d.live(|l| l.get_private_browsers().iter().map(|e| e.name.to_string()).collect::<Vec<_>>());
+    assert_eq!(listed, ["All browsers together", "Microsoft Edge"]);
+    d.live(|l| l.invoke_add_limit(2, 1, 10, true));
+    let limits = d.kept().health.limits;
+    assert_eq!((limits.len(), limits[1].name.as_str(), limits[1].mins), (2, "private:msedge.exe", 10));
+    let rows = d.live(|l| l.get_limits().iter().map(|r| r.name.to_string()).collect::<Vec<_>>());
+    assert_eq!(rows, ["Private browsing in all browsers", "Private browsing in Microsoft Edge"]);
+    d.live(|l| l.invoke_remove_limit(1));
     d.live(|l| l.invoke_remove_limit(0));
     assert!(d.kept().health.limits.is_empty());
 });

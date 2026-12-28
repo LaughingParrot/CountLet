@@ -6,7 +6,7 @@ mod fitting;
 pub use fitting::Verdict;
 
 use super::{
-    aim::Aim,
+    aim::{bar_under, landing, Aim},
     full_bar::{is_same_bar, FullBars, Known},
     room,
     seat::{frame_of, hwnd, Sitting},
@@ -24,7 +24,7 @@ use crate::{
     },
 };
 use countlet_core::{
-    finding::Level,
+    finding::{Finding, Level},
     gaps::{Bar, Spot},
     geometry::{keep_visible, Anchor, Rect},
     settings::{Place, SnapSettings},
@@ -32,6 +32,7 @@ use countlet_core::{
 use slint::{Timer, TimerMode};
 use std::{
     cell::{Cell, RefCell},
+    collections::BTreeMap,
     rc::Rc,
     time::Duration,
 };
@@ -55,6 +56,8 @@ enum Why {
     Aside,
     /// The settings window fills the screen, and this is the taskbar.
     Rest,
+    /// It floats over this title bar, and the user has said that it fits there.
+    Here,
     /// The user has said no, and this is the next way.
     Next(Level),
 }
@@ -209,7 +212,7 @@ impl Snap {
         }
         let same = match look {
             Look::Same => true,
-            Look::Unknown => false,
+            Look::Unknown | Look::Full => false,
             Look::Bar(b) => self.stage.seat.with(|s| s.window != window || is_same_bar(&s.bar, b)).unwrap_or(shown),
         };
         if !same {
@@ -274,12 +277,15 @@ impl Snap {
 
     fn ask_bar(&self, window: isize, why: Why) {
         let what = match why {
-            Why::Check => For::Check(self.stage.body.shape()),
-            Why::Drag => For::Hand,
+            Why::Check => For::Check(self.stage.seat.is_in(window).then(|| self.stage.body.shape())),
+            Why::Drag | Why::Here => For::Hand,
             Why::Switch(_) | Why::Aside | Why::Rest | Why::Next(_) => For::Place,
         };
         let size = room::in_title_bar(&self.stage);
-        let rules = self.read(|s| Rules { finding: s.finding, levels: s.levels.clone(), size });
+        let rules = self.read(|s| match why {
+            Why::Here => Rules { finding: Finding::ByHand, levels: BTreeMap::new(), size },
+            _ => Rules { finding: s.finding, levels: s.levels.clone(), size },
+        });
         let ticket = self.reader.borrow_mut().ask(window, what, rules);
         self.asked.set(Some((ticket, why)));
     }
@@ -430,6 +436,9 @@ impl Snap {
         if why == Why::Rest {
             return self.rest_or_not(found, held);
         }
+        if why == Why::Here {
+            return self.sit_by_hand(found, held);
+        }
         if let Why::Next(level) = why {
             return self.better_or_next(found, level, held);
         }
@@ -456,6 +465,7 @@ impl Snap {
                     self.full_bars.has_none(found.window);
                 }
             }
+            (Look::Full, _) => self.let_go(found.window),
             (Look::Unknown, Why::Switch(n)) if n < TRIES => {
                 let id = found.window;
                 self.settle_then(TRY_AGAIN, move |a| a.ask_bar(id, Why::Switch(n + 1)));
@@ -719,16 +729,18 @@ impl Snap {
         });
         self.sync();
         let Some(t) = target else { return false };
+        self.sit_where_put(t);
+        true
+    }
+
+    /// The user has chosen this place.
+    fn sit_where_put(&self, t: Sitting) {
         let at = self.stage.rect_of(&t).filter(|_| t.taskbar).map(right_middle);
         self.write(|s| {
             s.remember(&t.app, t.off);
-            if t.by == Level::Hand {
-                s.set_level(&t.app, Level::Hand);
-            }
             s.taskbar_at = at.or(s.taskbar_at);
         });
         self.sit(t);
-        true
     }
 }
 

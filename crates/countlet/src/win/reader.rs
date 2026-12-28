@@ -22,7 +22,7 @@ use countlet_core::{
     settings::{kept_for, SnapSettings},
 };
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     ffi::c_void,
     sync::mpsc::{channel, Receiver, Sender},
     time::{Duration, Instant},
@@ -40,9 +40,9 @@ const TOO_LONG: Duration = Duration::from_millis(1500);
 /// Threads that may be left behind before CountLet stops asking for a while.
 const MOST_LOST: u8 = 4;
 /// A bar that takes longer to look at is looked at less often.
-const SLOW: Duration = Duration::from_millis(20);
-/// So many checks go by before something is looked at again that seemed to be the same.
-const SELDOM: u32 = 40;
+const SLOW: Duration = Duration::from_millis(40);
+/// Of what takes long, only every so many checks looks again.
+const SELDOM: u32 = 10;
 /// Places for TickLet that are looked at, from the window buttons on.
 const GLIMPSES: i32 = 5;
 
@@ -63,6 +63,8 @@ pub enum Look {
     Bar(Bar),
     /// It is as it was the last time.
     Same,
+    /// The window has told before what is free, and now nothing is.
+    Full,
     /// There is no free space, or the window does not tell.
     Unknown,
 }
@@ -81,9 +83,10 @@ pub struct Rules {
 pub enum For {
     /// TickLet looks for a place there.
     Place,
-    /// Whether everything is as before. TickLet has this place on the screen.
-    Check(Rect),
-    /// The user holds TickLet over it and can see for themselves what is free.
+    /// Whether everything is as before. If TickLet sits there, it has this place on the screen. If it only waits for
+    /// room, the spot under it says nothing.
+    Check(Option<Rect>),
+    /// The user holds TickLet over it, which would be in a picture.
     Hand,
 }
 
@@ -191,6 +194,8 @@ struct Last {
 struct Worker {
     automation: Option<IUIAutomation2>,
     last: Last,
+    /// Kinds of windows that have told what is free in their title bar.
+    talkers: HashSet<String>,
 }
 
 impl Worker {
@@ -205,38 +210,35 @@ impl Worker {
             }
         }
         let start = Instant::now();
-        let (app, found) = if taskbar {
-            (SnapSettings::TASKBAR.into(), self.taskbar(window).map(|b| (b, Level::Positions)))
+        let (app, look, by) = if taskbar {
+            (SnapSettings::TASKBAR.into(), self.taskbar(window).map_or(Look::Unknown, Look::Bar), Level::Positions)
         } else {
             self.title(window, q)
         };
         let width = bounds_width(window, taskbar);
-        self.last = Last { window: q.window, width, by: found.as_ref().map(|f| f.1), others, took: start.elapsed(), checks: 0 };
-        match found {
-            Some((bar, by)) => (app, Look::Bar(bar), by),
-            None => (app, Look::Unknown, Level::Ask),
-        }
+        let known = (look != Look::Unknown).then_some(by);
+        self.last = Last { window: q.window, width, by: known, others, took: start.elapsed(), checks: 0 };
+        (app, look, known.unwrap_or(Level::Ask))
     }
 
     /// Whether it is not worth looking again.
-    fn is_same(&self, window: HWND, place: Rect, others: u64) -> bool {
+    fn is_same(&self, window: HWND, place: Option<Rect>, others: u64) -> bool {
         let l = &self.last;
         let taskbar = is_taskbar(window);
         if l.window != window.0 as isize || l.width != bounds_width(window, taskbar) || l.others != others {
             return false;
         }
-        let rested = l.checks.is_multiple_of(SELDOM);
-        match l.by {
-            _ if taskbar => !rested,
-            Some(Level::Ask) => ask::is_still_free(window, place) || l.took > SLOW && !rested && !lies_in_strip(window, place),
-            Some(Level::Positions) => !rested,
-            Some(Level::Picture | Level::Hand) => true,
-            None => l.took > SLOW && !rested,
+        let waits = l.took > SLOW && !l.checks.is_multiple_of(SELDOM);
+        match (l.by, place) {
+            // The user has chosen the place, and TickLet itself would be in the picture.
+            (Some(Level::Picture | Level::Hand), _) if !taskbar => true,
+            (Some(Level::Ask), Some(p)) if !taskbar => Strip::of(window).is_some_and(|s| ask::is_still_free(window, &s, p)),
+            _ => waits,
         }
     }
 
-    fn title(&mut self, window: HWND, q: &Question) -> (String, Option<(Bar, Level)>) {
-        let nothing = (String::new(), None);
+    fn title(&mut self, window: HWND, q: &Question) -> (String, Look, Level) {
+        let nothing = (String::new(), Look::Unknown, Level::Ask);
         if unsafe { IsHungAppWindow(window) }.as_bool() {
             return nothing;
         }
@@ -246,38 +248,45 @@ impl Worker {
         }
         let (Seen::App(p), Some(strip)) = (behind(window), Strip::of(window)) else { return nothing };
         let app = p.key();
-        let ways = ways(q.rules.finding, kept_for(&q.rules.levels, &app), &class(window));
-        let found = self.first_that_works(window, &strip, &ways, q);
-        (app, found)
+        let class = class(window);
+        let ways = ways(q.rules.finding, kept_for(&q.rules.levels, &app), &class);
+        let kind = format!("{app}|{class}");
+        let (look, by) = self.first_that_works(window, &strip, &ways, q, self.talkers.contains(&kind));
+        if matches!((&look, by), (Look::Bar(_), Level::Ask | Level::Positions)) {
+            self.talkers.insert(kind);
+        }
+        (app, look, by)
     }
 
-    fn first_that_works(&mut self, window: HWND, s: &Strip, ways: &[Level], q: &Question) -> Option<(Bar, Level)> {
-        let by_hand = q.what == For::Hand;
+    fn first_that_works(&mut self, window: HWND, s: &Strip, ways: &[Level], q: &Question, talks: bool) -> (Look, Level) {
         let bar = |free, height| Bar { width: s.width, top: s.hidden, height, free, dark: None };
         let mut poor = None;
+        let mut full = None;
         for way in ways {
             let found = match way {
                 Level::Ask => match ask::free(window, s) {
                     (Asked::Free(free), height) => Some(bar(free, height)),
                     // It is still starting. Another way would be no better now.
-                    (Asked::Silent, _) => return None,
-                    (Asked::Nothing | Asked::Blocked, _) => None,
+                    (Asked::Silent, _) => return (Look::Unknown, *way),
+                    (Asked::Nothing, height) => Some(bar(Vec::new(), height)),
+                    (Asked::Blocked, _) => None,
                 },
                 Level::Positions => {
                     self.automation = self.automation.take().or_else(positions::start);
                     self.automation.as_ref().and_then(|a| positions::free(a, window, s)).map(|free| bar(free, s.height))
                 }
-                Level::Picture if by_hand => None,
+                Level::Picture if q.what == For::Hand => None,
                 Level::Picture => Some(plain_places(window, s, q.rules.size)).filter(|f| !f.is_empty()).map(|free| bar(free, s.height)),
                 Level::Hand => Some(bar(vec![(0, s.end)], s.height)),
             };
-            match found.filter(|b| !b.free.is_empty()) {
-                Some(b) if *way == Level::Ask && is_far_left(&b.free, s.width) => poor = Some((b, *way)),
-                Some(b) => return Some((b, *way)),
+            match found {
+                Some(b) if b.free.is_empty() => full = talks.then_some((Look::Full, *way)),
+                Some(b) if *way == Level::Ask && is_far_left(&b.free, s.width) => poor = Some((Look::Bar(b), *way)),
+                Some(b) => return (Look::Bar(b), *way),
                 None => {}
             }
         }
-        poor.or_else(|| by_hand.then(|| (bar(vec![(0, s.end)], s.height), Level::Hand)))
+        poor.or(full).unwrap_or((Look::Unknown, Level::Ask))
     }
 
     fn taskbar(&mut self, window: HWND) -> Option<Bar> {
@@ -301,12 +310,6 @@ impl Worker {
 
 fn bounds_width(window: HWND, taskbar: bool) -> i32 {
     if taskbar { bounds(window) } else { frame(window) }.map_or(0, |f| f.w)
-}
-
-/// Whether TickLet is in the title bar and not somewhere else on the screen.
-fn lies_in_strip(window: HWND, place: Rect) -> bool {
-    let middle = place.y + place.h / 2;
-    Strip::of(window).is_some_and(|s| (s.y..s.y + s.height).contains(&middle) && place.x >= s.x && place.x < s.x + s.width)
 }
 
 /// Those of the few places beside the window buttons on which nothing is drawn.
@@ -358,10 +361,46 @@ mod tests {
     #[test]
     fn a_window_that_is_gone_has_no_bar() {
         let mut w = Worker::default();
-        for what in [For::Place, For::Hand, For::Check(Rect::new(0, 0, 10, 10))] {
+        for what in [For::Place, For::Hand, For::Check(None), For::Check(Some(Rect::new(0, 0, 10, 10)))] {
             let q = Question { ticket: 1, window: 0, what, rules: rules() };
             assert_eq!(w.look(&q), (String::new(), Look::Unknown, Level::Ask));
         }
+    }
+
+    #[test]
+    fn only_a_window_that_has_told_before_is_full() {
+        super::super::ask::tests::with_window(0, |h| {
+            let s = Strip { x: 300, y: 0, width: 300, end: 290, scale: 1.0, hidden: 0, height: 32 };
+            let mut w = Worker::default();
+            for what in [For::Place, For::Hand] {
+                let q = Question { ticket: 1, window: h.0 as isize, what, rules: rules() };
+                let mut look = |ways: &[Level], talks| w.first_that_works(h, &s, ways, &q, talks);
+                assert_eq!(look(&[Level::Ask], true).0, Look::Full);
+                assert_eq!(look(&[Level::Ask], false).0, Look::Unknown, "a drop is no reason to place it by hand");
+                assert!(matches!(look(&[Level::Hand], false), (Look::Bar(_), Level::Hand)));
+            }
+        });
+    }
+
+    #[test]
+    fn it_looks_again_whenever_something_may_have_changed() {
+        // Content lies from 300 to 600, on a window that is 1000 wide.
+        super::super::ask::tests::with_window(0, |h| {
+            let known = |by, took| Worker {
+                last: Last { window: h.0 as isize, width: bounds_width(h, false), by, took, checks: 1, ..Last::default() },
+                ..Worker::default()
+            };
+            let (free, taken) = (Some(Rect::new(200, 2, 40, 27)), Some(Rect::new(400, 2, 40, 27)));
+            let quick = |by, place| known(Some(by), Duration::ZERO).is_same(h, place, 0);
+            assert!(quick(Level::Ask, free) && !quick(Level::Ask, taken));
+            assert!(!quick(Level::Ask, None), "it only floats there, so a free spot under it is no reason to stay away");
+            assert!(!quick(Level::Positions, free) && !quick(Level::Positions, None));
+            assert!(quick(Level::Hand, taken) && quick(Level::Picture, free), "the user's own place");
+            let slow = known(Some(Level::Positions), SLOW * 2);
+            assert!(slow.is_same(h, free, 0));
+            let rested = Worker { last: Last { checks: SELDOM, ..slow.last }, ..Worker::default() };
+            assert!(!rested.is_same(h, free, 0));
+        });
     }
 
     /// Prints what is found on this computer, without a name: `cargo test -p countlet look_at_bars -- --ignored --nocapture`
@@ -384,7 +423,7 @@ mod tests {
             let check = if let Look::Bar(b) = &look {
                 let f = if is_taskbar(h) { bounds(h) } else { frame(h) }.unwrap();
                 let right = b.free.last().map_or(0, |g| g.1);
-                Some(time(For::Check(Rect::new(f.x + right - 110, f.y + b.top + 3, 100, 26))))
+                Some(time(For::Check(Some(Rect::new(f.x + right - 110, f.y + b.top + 3, 100, 26)))))
             } else {
                 None
             };

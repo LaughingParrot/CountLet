@@ -57,6 +57,7 @@ pub mod single;
 pub mod sound;
 pub mod sqlite;
 pub mod startup;
+pub mod steady;
 pub mod theme;
 pub mod toast;
 pub mod tray;

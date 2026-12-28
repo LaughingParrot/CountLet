@@ -1,7 +1,7 @@
 //! Finds room for the widget in a bar.
 
 use super::stage::Stage;
-use countlet_core::gaps::{fit, height_in, Bar, Need, Spot};
+use countlet_core::gaps::{fit, height_in, slide, Bar, Need, Spot};
 
 /// Heights of the widget.
 const FLOATING: f32 = 44.0;
@@ -9,13 +9,15 @@ const IN_TITLE_BAR: f32 = 27.0;
 const IN_TASKBAR: f32 = 32.0;
 /// Kept free beside the widget.
 const MARGIN: f32 = 8.0;
+/// As much is enough where there is little room.
+const TIGHT: f32 = 2.0;
 
 /// Keeps the current spot as long as it is free, so the widget does not jump around.
-/// Leaves it only when a pill has to shrink, or can be a pill again.
+/// Leaves it only when something else is there or it can be a pill again, and then goes no further than it must.
 fn choose(free: &[(i32, i32)], need: Need, now: Option<Spot>, wanted: Option<i32>) -> Option<Spot> {
-    let best = fit(free, need, wanted)?;
-    let Some(now) = now else { return Some(best) };
-    let stays = fit(free, need, Some(now.right)) == Some(now);
+    let Some(now) = now else { return fit(free, need, wanted) };
+    let best = if wanted.is_some() { fit(free, need, wanted) } else { slide(free, need, now.right) }?;
+    let stays = fit(free, Need { margin: need.tight, ..need }, Some(now.right)) == Some(now);
     let could_grow = now.disc && !best.disc;
     Some(if stays && !could_grow { now } else { best })
 }
@@ -38,6 +40,7 @@ pub fn find(stage: &Stage, bar: &Bar, wish: f32, now: Option<Spot>, wanted: Opti
         pill: body.px(body.pill_width() * size),
         disc: body.px(FLOATING * size),
         margin: body.px(MARGIN),
+        tight: body.px(TIGHT),
         only_disc: stage.wants_disc(),
     };
     let now = now.map(|s| Spot { disc: s.disc || need.only_disc, ..s });
@@ -57,7 +60,7 @@ pub fn in_title_bar(stage: &Stage) -> (i32, i32) {
 mod tests {
     use super::*;
 
-    const NEED: Need = Need { pill: 100, disc: 34, margin: 10, only_disc: false };
+    const NEED: Need = Need { pill: 100, disc: 34, margin: 10, tight: 2, only_disc: false };
 
     fn at(right: i32, disc: bool) -> Option<Spot> {
         Some(Spot { right, disc })
@@ -68,7 +71,8 @@ mod tests {
         let free = [(0, 300), (400, 900)];
         assert_eq!(choose(&free, NEED, None, None), at(890, false));
         assert_eq!(choose(&free, NEED, at(200, false), None), at(200, false), "more room elsewhere is no reason to move");
-        assert_eq!(choose(&free, NEED, at(350, false), None), at(890, false), "something is there now");
+        assert_eq!(choose(&free, NEED, at(350, false), None), at(290, false), "something is there now, and this is the nearest free place");
+        assert_eq!(choose(&[(0, 202)], NEED, at(200, false), None), at(200, false), "the free part ends just beside it");
         assert_eq!(choose(&free, NEED, at(350, false), Some(250)), at(250, false));
         assert_eq!(choose(&[], NEED, at(200, false), None), None);
     }
@@ -77,7 +81,7 @@ mod tests {
     fn a_disc_becomes_a_pill_again_when_there_is_room() {
         assert_eq!(choose(&[(0, 60)], NEED, at(200, false), None), at(50, true));
         assert_eq!(choose(&[(0, 60)], NEED, at(50, true), None), at(50, true));
-        assert_eq!(choose(&[(0, 60), (100, 400)], NEED, at(50, true), None), at(390, false));
+        assert_eq!(choose(&[(0, 60), (100, 400)], NEED, at(50, true), None), at(210, false));
         // The user's own disc stays where it is.
         let disc = Need { only_disc: true, ..NEED };
         assert_eq!(choose(&[(0, 60), (100, 400)], disc, at(50, true), None), at(50, true));

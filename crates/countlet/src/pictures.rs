@@ -372,6 +372,55 @@ fn example_nights() -> Vec<NightReport> {
     plans.into_iter().enumerate().map(night).collect()
 }
 
+/// The window in which a limit is added, and the page with the ways TickLet moves aside.
+#[test]
+#[ignore = "makes pictures to look at"]
+fn pictures_of_limits_and_ways() {
+    const TALL: (u32, u32) = (860, 1040);
+    let paper = sharp_paper();
+    let click = |x: f32, y: f32| {
+        let (position, button) = (LogicalPosition::new(x, y), PointerEventButton::Left);
+        paper.dispatch_event(WindowEvent::PointerPressed { position, button });
+        paper.dispatch_event(WindowEvent::PointerReleased { position, button });
+        paper.dispatch_event(WindowEvent::PointerExited);
+    };
+    let s = SettingsWindow::new().unwrap();
+    let l = s.global::<Live>();
+    show_running(&l);
+    l.set_care_on(true);
+    l.set_save_sites(true);
+    l.set_save_private(true);
+    l.set_browsers("Google Chrome, Microsoft Edge".into());
+    let entry = |name: &str, file: &str| AppEntry { name: name.into(), file: file.into(), excepted: false };
+    let list = |all: &[AppEntry]| ModelRc::new(VecModel::from(all.to_vec()));
+    l.set_apps(list(&[entry("Google Chrome", "chrome.exe"), entry("Notepad", "notepad.exe")]));
+    l.set_sites(list(&[entry("docs.example", ""), entry("video.example", "")]));
+    l.set_private_browsers(list(&[entry("All browsers together", ""), entry("Google Chrome", "chrome.exe"), entry("Microsoft Edge", "msedge.exe")]));
+    let limit = |name: &str, mins| LimitRow { name: name.into(), used: "12 min used today".into(), part: 0.4, mins, pause: false, free: false };
+    l.set_limits(ModelRc::new(VecModel::from(vec![limit("Private browsing in all browsers", 30), limit("Private browsing in Microsoft Edge", 10)])));
+    l.set_move_away(true);
+    l.set_when_floating(1);
+    l.set_snap_title(true);
+    l.set_aside_title(true);
+    l.set_aside_side(true);
+    l.set_aside_corner(true);
+    s.show().unwrap();
+    resize(&paper, TALL);
+    for (look, dark) in [("dark", true), ("light", false)] {
+        s.set_dark(dark);
+        s.set_page(PageName::Position);
+        take_sharp(&paper, &format!("ways-{look}"), TALL);
+        s.set_page(PageName::Reminders);
+        take_sharp(&paper, &format!("limits-{look}"), TALL);
+        click(787.0, 896.0);
+        for (i, x) in [(0, 220.0), (1, 300.0), (2, 420.0)] {
+            click(x, 354.0);
+            take_sharp(&paper, &format!("limit-add{i}-{look}"), TALL);
+        }
+        click(5.0, 5.0);
+    }
+}
+
 #[test]
 #[ignore = "makes pictures to look at"]
 fn pictures_of_health() {
@@ -626,18 +675,19 @@ fn pictures_of_the_panel_around_ticklet() {
     w.show().unwrap();
     let mut s = Settings::default();
     (s.usage.on, s.health.on) = (true, true);
-    let app = Here { exe: "paint.exe".into(), title: "Paint".into(), snapped: true, ..Default::default() };
+    let app = Here { exe: "paint.exe".into(), title: "Paint".into(), in_title_bar: true, ..Default::default() };
     let site = Here { site: Some("meeting.example.com".into()), target_runs: true, ..app.clone() };
-    let floating = Here { snapped: false, ..app.clone() };
+    let floating = Here { in_title_bar: false, ..app.clone() };
     let desktop = Here::default();
     press(&mut s, Deed::TimeLimit, &site, 0);
     press(&mut s, Deed::CallApp, &site, 0);
-    for (name, here, tracks) in [("app", &app, true), ("site", &site, true), ("floating", &floating, false), ("desktop", &desktop, true)] {
+    let all = [("app", &app, true, true), ("site", &site, true, true), ("over", &app, false, true), ("floating", &floating, false, false), ("desktop", &desktop, false, true)];
+    for (name, here, snapped, tracks) in all {
         s.usage.on = tracks;
         crate::widget::around::fill(&w, &around(&s, here, 0));
-        w.set_snapped(here.snapped);
-        (if here.snapped { w.set_face_width(92.0) } else { w.set_face_width(136.0) });
-        w.set_face_height(if here.snapped { 30.0 } else { 44.0 });
+        w.set_snapped(snapped);
+        w.set_face_width(if snapped { 92.0 } else { 136.0 });
+        w.set_face_height(if snapped { 30.0 } else { 44.0 });
         let size = (w.get_full_width().ceil() as u32, w.get_full_height().ceil() as u32);
         resize(&paper, size);
         for (look, dark) in [("dark", true), ("light", false)] {

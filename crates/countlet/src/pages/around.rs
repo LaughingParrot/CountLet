@@ -98,7 +98,7 @@ impl AroundPage {
 
     fn view(&self) -> countlet_core::around::Around {
         let mut here = self.here.borrow_mut();
-        here.snapped = self.stage.seat.title_bar().is_some();
+        here.in_title_bar = self.stage.seat.title_bar().is_some() || self.snap.floats_over().is_some();
         here.target_runs = self.focus.is_running();
         around(&self.stage.saved.settings().borrow(), &here, clock::utc())
     }

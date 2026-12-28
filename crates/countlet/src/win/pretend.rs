@@ -142,8 +142,8 @@ pub struct Desktop {
     pub ways: RefCell<Vec<Level>>,
     /// The windows of CountLet are missing in screenshots.
     pub hidden: Cell<bool>,
-    /// A bar that does not tell anything can be used by hand.
-    pub by_hand: Cell<bool>,
+    /// The bar tells that nothing in it is free.
+    pub full_bar: Cell<bool>,
     /// This copy was put here by the installer.
     pub installed: Cell<bool>,
     /// The apps whose icons were looked for.
@@ -245,7 +245,7 @@ impl Desktop {
             answers: Cell::new(Level::Ask),
             finds: RefCell::default(),
             ways: RefCell::default(),
-            by_hand: Cell::default(),
+            full_bar: Cell::default(),
             hidden: Cell::default(),
             installed: Cell::default(),
             icons_wanted: RefCell::default(),
@@ -366,8 +366,8 @@ impl Desktop {
     }
 
     /// What the reader of the bars would find. With `positions` the app does not answer when it is asked.
-    pub fn read_bar(&self, window: isize, what: super::reader::For, rules: &super::reader::Rules) -> (String, super::reader::Look, Level) {
-        use super::reader::{For, Look};
+    pub fn read_bar(&self, window: isize, _: super::reader::For, rules: &super::reader::Rules) -> (String, super::reader::Look, Level) {
+        use super::reader::Look;
         if window == self.bar.0 as isize {
             let bar = self.taskbar.borrow().clone().map_or(Look::Unknown, Look::Bar);
             return (SnapSettings::TASKBAR.into(), bar, Level::Positions);
@@ -389,8 +389,8 @@ impl Desktop {
                 return (EDITOR.into(), Look::Bar(b), way);
             }
         }
-        if what == For::Hand && self.by_hand.get() {
-            return (EDITOR.into(), Look::Bar(whole()), Level::Hand);
+        if self.full_bar.get() {
+            return (EDITOR.into(), Look::Full, Level::Ask);
         }
         (EDITOR.into(), Look::Unknown, Level::Ask)
     }

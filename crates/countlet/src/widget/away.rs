@@ -8,7 +8,7 @@ use crate::{
 };
 use countlet_core::{
     note::Button,
-    away::{full_screen_spot, is_beside, quiet_place, spot_in, Beside},
+    away::{full_screen_spot, is_beside, quiet_place, spot_in, Beside, Ways},
     engine::{Mode, State},
     geometry::{nearest, Anchor, Rect},
     settings::{AwaySettings, WhenFloating, WhenFull},
@@ -148,7 +148,11 @@ impl Away {
             return;
         }
         self.busy.replace(busy);
-        self.snap.go_up(front);
+        if self.read(|s| s.to_title_bar) {
+            self.snap.go_up(front);
+        } else {
+            self.go_beside(front);
+        }
     }
 
     fn go_beside(&self, front: isize) {
@@ -160,8 +164,9 @@ impl Away {
         }
         let Some(frame) = window::frame(hwnd(front)) else { return };
         let (w, h) = stage.shape_size();
+        let ways = self.read(|s| Ways { side: s.to_side, corner: s.to_corner, far: stage.body.px(FAR), margin: stage.body.px(MARGIN) });
         let spot = nearest(r, &screens::work_areas()).and_then(|area| {
-            quiet_place(Rect { w, h, ..r }, area, frame, &bars::open_frames(), &busy, stage.body.px(FAR), stage.body.px(MARGIN))
+            quiet_place(Rect { w, h, ..r }, area, frame, &bars::open_frames(), &busy, ways)
         });
         if let Some(to) = spot {
             self.beside.take();
@@ -289,6 +294,17 @@ impl Away {
 
     pub fn set_when_floating(&self, w: WhenFloating) {
         self.write(|s| s.floating = w);
+        self.stage.saved.changed();
+    }
+
+    /// The first way is up into the title bar, the second beside the window, the third into a corner.
+    pub fn set_way(&self, i: i32, on: bool) {
+        self.write(|s| match i {
+            0 => s.to_title_bar = on,
+            1 => s.to_side = on,
+            2 => s.to_corner = on,
+            _ => {}
+        });
         self.stage.saved.changed();
     }
 

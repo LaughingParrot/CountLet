@@ -170,6 +170,12 @@ impl SnapSettings {
         all
     }
 
+    /// The key under which this app is listed. One that was known only by its file name can be known better by now.
+    pub fn listed_as(&self, key: &str) -> String {
+        let better = |k: &&str| k.contains('#') && file_of(k) == key;
+        if key.contains('#') { key.to_owned() } else { self.known().into_iter().find(better).unwrap_or(key).to_owned() }
+    }
+
     /// The user does not want it in the title bar of this program.
     pub fn is_excepted(&self, app: &str) -> bool {
         self.kept_out.contains(file_of(&app.to_lowercase()))
@@ -221,6 +227,10 @@ pub enum WhenFull {
 pub struct AwaySettings {
     pub on: bool,
     pub floating: WhenFloating,
+    /// The ways it moves, tried in this order: up into the title bar, beside the window, into the farthest corner.
+    pub to_title_bar: bool,
+    pub to_side: bool,
+    pub to_corner: bool,
     pub full: WhenFull,
     /// The question about full screen is asked only once.
     pub asked: bool,
@@ -234,6 +244,9 @@ impl Default for AwaySettings {
         AwaySettings {
             on: true,
             floating: WhenFloating::Fade,
+            to_title_bar: true,
+            to_side: true,
+            to_corner: true,
             full: WhenFull::Faint,
             asked: false,
             spots: BTreeMap::new(),

@@ -852,6 +852,16 @@ scenario!(over_a_maximised_window_it_goes_to_the_far_corner, closed |d| {
     assert!(near(there.y, 0) || near(there.y + there.h, 1032), "{there:?}");
 });
 
+scenario!(the_user_chooses_which_ways_it_moves, closed |d| {
+    over_the_text(d, WINDOW, bar(&[(300, 1000)]));
+    d.app().away.set_way(0, false);
+    d.win.show_next(WINDOW, bar(&[(300, 1000)]));
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    work_beside(d);
+    d.run(SECOND);
+    assert!(!sits(d) && shape(d).x >= WINDOW.x + WINDOW.w, "beside it, though the title bar is free: {:?}", shape(d));
+});
+
 // ---- How free space is found ----
 
 scenario!(an_app_is_asked_and_nothing_else, |d| {
@@ -966,14 +976,105 @@ scenario!(yes_remembers_the_way_and_the_place, |d| {
     assert_eq!((s.levels.get("editor.exe"), s.spots.contains_key("editor.exe")), (Some(&Level::Positions), true));
 });
 
-scenario!(a_bar_that_tells_nothing_can_be_used_by_hand, |d| {
-    d.win.by_hand.set(true);
+scenario!(a_drop_alone_never_changes_the_way_to_by_hand, |d| {
     front(d, WINDOW, None);
     assert!(!sits(d));
     let r = shape(d);
     d.drag((900 - r.x, 116 - (r.y + r.h / 2)));
     d.run(SECOND);
-    assert!(sits(d) && d.kept().snap.levels.get("editor.exe") == Some(&Level::Hand));
+    assert!(!sits(d) && level(d).is_none(), "the user has only moved it");
+    d.app().snap.fits();
+    d.run(SECOND);
+    assert!(sits(d) && level(d) == Some(Level::Hand), "now they have said it");
+});
+
+scenario!(another_way_for_an_app_counts_at_once, |d| {
+    use countlet_core::settings::Choice;
+    d.win.finds.borrow_mut().insert(Level::Positions, vec![(300, 700)]);
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    let first = shape(d);
+    d.app().snap.choose(&["editor.exe".into()], Choice::Way(Level::Positions));
+    d.run(SECOND);
+    let second = shape(d);
+    assert!(sits(d) && second.x + second.w <= WINDOW.x + 700, "{first:?} {second:?}");
+    d.app().snap.choose(&["editor.exe".into()], Choice::Way(Level::Ask));
+    d.run(SECOND);
+    assert_eq!(shape(d), first);
+});
+
+scenario!(an_app_is_never_listed_twice, |d| {
+    use countlet_core::settings::Choice;
+    d.win.no_lists.set(true);
+    d.open_settings();
+    d.app().tracking.known.apps.replace(vec![AppRow { app: KnownApp { exe: "paint.exe".into(), name: "Paint".into() }, recorded: true }]);
+    d.live(|l| l.invoke_open_snap_apps(true));
+    let names = |d: &Desk| d.live(|l| l.get_snap_apps().iter().map(|r| (r.name.to_string(), r.choice)).collect::<Vec<_>>());
+    let paint = |c| vec![("Paint".to_string(), c)];
+    d.live(|l| l.invoke_pick_snap_app(0));
+    d.live(|l| l.invoke_choose_snap_app(0, 2));
+    assert_eq!(names(d), paint(2));
+    // TickLet comes into it, and CountLet knows now which program that is.
+    d.app().stage.saved.set(|s| s.snap.choose("paint.exe#1f3a9c02", Choice::Way(Level::Ask)));
+    assert_eq!((names(d), d.live(|l| l.get_snap_picked())), (paint(1), 1));
+    d.live(|l| l.invoke_choose_snap_app(0, 5));
+    assert_eq!(names(d), paint(5), "and what is chosen counts at once");
+    d.live(|l| l.invoke_choose_snap_apps(0));
+    assert_eq!(names(d), paint(0));
+});
+
+scenario!(new_tabs_make_it_slide_then_shrink_then_float, |d| {
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    let first = shape(d);
+    // The tabs reach its place, and there is room left of them.
+    d.win.show_other(WINDOW, bar(&[(300, 960)]));
+    d.run(4 * SECOND);
+    let second = shape(d);
+    assert!(sits(d) && second.w == first.w && second.x < first.x && first.x - second.x < 60, "{first:?} {second:?}");
+    // Just enough for the disc, and not a pixel more than that.
+    let least = second.h + 4;
+    d.win.show_other(WINDOW, bar(&[(1000 - least, 1000)]));
+    d.run(4 * SECOND);
+    assert!(sits(d) && shape(d).w == shape(d).h, "{:?}", shape(d));
+    // It can also be put there.
+    d.drag((0, 300));
+    assert!(!sits(d));
+    let r = shape(d);
+    d.drag((1180 - r.x - r.w / 2, 116 - (r.y + r.h / 2)));
+    d.run(SECOND);
+    assert!(sits(d), "{:?}", shape(d));
+    // Nothing is free any more. It does not stay on a tab.
+    d.win.show_other(WINDOW, None);
+    d.win.full_bar.set(true);
+    d.run(4 * SECOND);
+    assert!(!sits(d));
+    d.win.full_bar.set(false);
+    d.win.show_other(WINDOW, bar(&[(300, 1000)]));
+    d.run(4 * SECOND);
+    assert!(sits(d), "without another window in between");
+});
+
+scenario!(in_a_full_bar_the_user_can_say_that_it_fits, |d| {
+    d.win.full_bar.set(true);
+    front(d, WINDOW, None);
+    assert!(!sits(d));
+    let r = shape(d);
+    d.drag((900 - r.x, 116 - (r.y + r.h / 2)));
+    d.run(SECOND);
+    assert!(!sits(d) && level(d).is_none(), "a full bar is no reason to change the way of this app");
+    let floating = shape(d);
+    d.app().snap.does_not_fit();
+    d.run(SECOND);
+    assert_eq!((sits(d), shape(d)), (false, floating));
+    d.app().snap.fits();
+    d.run(4 * SECOND);
+    assert_eq!((sits(d), level(d), d.kept().snap.place), (true, Some(Level::Hand), Place::TitleBar));
+    let there = shape(d);
+    assert!((there.x + there.w - floating.x - floating.w).abs() <= 1, "{floating:?} {there:?}");
+    // Somewhere else it is no question.
+    d.drag((0, 300));
+    d.app().snap.fits();
+    d.run(SECOND);
+    assert!(!sits(d));
 });
 
 scenario!(only_by_hand_means_only_by_hand, closed |d| {

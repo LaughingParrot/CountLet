@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4.1
+
+- With **Scroll to change the time**, the duration in the settings and in the quick panel follows the wheel while a timer runs too, and the next run has that length. The length of a break stays as it was
+- TickLet in the taskbar no longer flickers when a screenshot tool closes. Windows lifts the taskbar over it at that moment, and TickLet is now back before the next picture is drawn
+- **Add a time limit**: the field for a website address has a line of its own and no longer covers the Private browsing tab
+- **Private browsing** can have a time limit for each browser, or one for all browsers together. The list of limits names which it is
+- **Fade and move** shows the three ways it moves, in their order: into the title bar, beside the window, into the far corner. Turn each of them on or off on the Position page
+- **Snapping when tabs come and go**: TickLet slides to the nearest free place, becomes a disc if only that fits, and floats only if there is no room at all. It no longer stays on top of a new tab, and it snaps again as soon as there is room
+- A small gap that is just large enough can be used too. Before, TickLet could stay in one but could not be dropped there
+- **Fits here?** in the panel around TickLet is also there while it floats over a title bar. The check puts it right there
+- Dropping TickLet no longer changes an app to **By hand**. Only you choose that
+- **Snapping in each app**: no app is listed twice any more, and another way counts at once
+
 ## 1.4.0
 
 **TickLet**

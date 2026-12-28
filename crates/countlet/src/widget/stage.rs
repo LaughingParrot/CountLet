@@ -11,7 +11,7 @@ use crate::{
     },
     signal::{Me, Signal},
     timing::Timing,
-    win::{bars, clock, theme, screens, shell, window},
+    win::{bars, clock, theme, screens, shell, steady::Steady, window},
     IconKind, LevelNote, RingDesign, RingInks,
 };
 use countlet_core::{
@@ -41,6 +41,7 @@ pub struct Stage {
     off: Cell<bool>,
     message: Rc<Message>,
     join: Timer,
+    steady: Steady,
     /// The widget has just been hidden, so the mouse is not on it any more.
     pub concealed: Signal,
     /// A click with the other mouse button.
@@ -70,6 +71,7 @@ impl Stage {
             off: Cell::default(),
             message: Rc::default(),
             join: Timer::default(),
+            steady: Steady::default(),
             concealed: Signal::default(),
             asked: Signal::default(),
             turned: Signal::default(),
@@ -185,6 +187,7 @@ impl Stage {
     /// It belongs to the taskbar only while it sits there.
     pub fn join_taskbar(&self) {
         let Some(h) = self.body.handle() else { return };
+        self.steady.sits(h, self.seat.taskbar());
         if window::belong_to(h, self.seat.taskbar()) {
             self.join.stop();
         } else {

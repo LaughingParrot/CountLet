@@ -136,6 +136,8 @@ To find free space in a window's title bar, CountLet:
 3. finds the gaps, and uses the last spot chosen for that app or the nearest gap;
 4. snaps only if it is sure. **Otherwise it stays where it is on the screen.**
 
+Since 1.4.1, dropping, staying and sliding use one measure, exact to the pixel: 8 px beside TickLet, or 2 px where there is little room. When something else takes its place, it slides to the nearest free one, then becomes a disc, and floats only if even that has no room. While it floats it goes on looking. A window that told before what is free and now has nothing is full; that is not the same as one that does not tell. Only the user turns an app to By hand: in the table, or with the check at "Fits here?".
+
 - Dragging near a title bar shows an outline where it will land. It can slide along the bar, and pulling it down detaches it.
 - In a low title bar it becomes a little smaller.
 - In a narrow gap it becomes a disc, and returns to the chosen shape when there is room.
@@ -164,7 +166,7 @@ The main switch is **Avoid covering your work** (default On).
 
 ### When floating
 - **Fade only (default):** it goes faint while the user works right beside it. Hover restores it.
-- **Fade and move (optional, built last):** after several seconds of work right beside it, CountLet looks once for a clearly quiet, plain spot. It waits for a pause of about 2 s, then fades out and in at the new spot. It does not move while the mouse is near, moves at most once per window, and a drag by the user always wins.
+- **Fade and move (optional, built last):** after several seconds of work right beside it, CountLet waits for a pause of about 2 s and then tries three ways in this order: free space in the title bar of the window (with Snap to title bar), the empty desktop beside the window, and the corner farthest from the mouse and the text cursor. Each can be turned off. It takes no picture for this. It fades out and in at the new spot. It does not move while the mouse is near, moves at most once per window, and a drag by the user always wins.
 
 Both use only the positions of the mouse and text cursor. Keys typed are never read.
 

@@ -4,7 +4,7 @@ use crate::{
     ahead::Ahead,
     alerts::Alert,
     breaks::{Breaks, When},
-    browser::is_within,
+    browser::{exactness, is_within, placed},
     call::CallNotice,
     nights::Schedule,
     note::Brief,
@@ -233,7 +233,8 @@ impl Care {
     }
 
     pub fn front(&mut self, f: Front, up: i64) {
-        let f = Front { exe: f.exe.to_lowercase(), ..f };
+        let site = f.site.map(|s| placed(&s, &f.exe));
+        let f = Front { exe: f.exe.to_lowercase(), site, ..f };
         if self.front.as_ref().is_some_and(|(old, _)| *old == f) {
             return;
         }
@@ -564,8 +565,9 @@ impl Care {
 /// and among websites the one that covers most.
 pub fn cover_of<'a>(covers: &'a [Cover], exe: &str, site: Option<&str>) -> Option<&'a Cover> {
     let app = covers.iter().find(|c| !c.site && c.name.eq_ignore_ascii_case(exe));
-    let sites = covers.iter().filter(|c| c.site && site.is_some_and(|s| is_within(s, &c.name)));
-    app.or_else(|| sites.min_by_key(|c| (c.name.len(), &c.name)))
+    let site = site.map(|s| placed(s, exe));
+    let sites = covers.iter().filter(|c| c.site && site.as_deref().is_some_and(|s| is_within(s, &c.name)));
+    app.or_else(|| sites.min_by_key(|c| (exactness(&c.name), &c.name)))
 }
 
 /// A changed limit is a new one.

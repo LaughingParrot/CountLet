@@ -30,11 +30,17 @@ pub struct TimerPage {
     hand: Rc<Hand>,
     questions: Rc<Questions>,
     views: Rc<Views>,
-    /// Hours, minutes and seconds exactly as typed, until the user leaves the boxes.
-    typed: Cell<Option<(i32, i32, i32)>>,
+    /// Hours, minutes and seconds exactly as typed, until the user leaves the boxes. They count only while the length is
+    /// still this one: the wheel over TickLet may change it meanwhile.
+    typed: Cell<Option<(Parts, u32)>>,
+    /// The length in the boxes, and how often it has changed other than by typing.
+    boxed: Cell<(u32, i32)>,
     /// The question whether something may end the current run.
     asked: Cell<Option<u32>>,
 }
+
+/// Hours, minutes and seconds.
+type Parts = (i32, i32, i32);
 
 pub fn mode_at(i: i32) -> Mode {
     if i == 1 {
@@ -44,7 +50,7 @@ pub fn mode_at(i: i32) -> Mode {
     }
 }
 
-fn typed_secs((h, m, s): (i32, i32, i32)) -> u32 {
+fn typed_secs((h, m, s): Parts) -> u32 {
     let part = |n: i32| n.max(0) as u32;
     duration_from_parts(part(h), part(m), part(s))
 }
@@ -67,6 +73,7 @@ impl TimerPage {
             questions,
             views,
             typed: Cell::new(None),
+            boxed: Cell::default(),
             asked: Cell::new(None),
         })
     }
@@ -157,18 +164,24 @@ impl TimerPage {
         self.timing.mode() == Mode::Timer && self.timing.is_under_way()
     }
 
-    fn type_length(&self, (h, m, s): (i32, i32, i32)) {
-        self.typed.set(Some((h, m, s)));
+    fn type_length(&self, parts: Parts) {
         if self.keeps_its_length() {
+            self.typed.set(Some((parts, self.length())));
             self.views.fill();
         } else {
-            self.timing.set_length(typed_secs((h, m, s)));
+            self.typed.set(Some((parts, typed_secs(parts))));
+            self.timing.set_length(typed_secs(parts));
         }
+    }
+
+    /// What the user is typing, unless the length has changed since.
+    fn typed(&self) -> Option<Parts> {
+        self.typed.get().filter(|(_, length)| *length == self.length()).map(|(parts, _)| parts)
     }
 
     /// The user has left the boxes, or pressed Enter.
     fn end_typing(&self) {
-        let Some(typed) = self.typed.get().map(typed_secs) else { return };
+        let Some(typed) = self.typed().map(typed_secs) else { return };
         let same = typed == self.length();
         if !same && self.keeps_its_length() {
             // The boxes show the new length while the question is open.
@@ -213,7 +226,11 @@ impl Page for TimerPage {
         let (stopwatch, mode, waits) = (self.timing.is_stopwatch(), self.mode(), self.timing.target().is_some());
         let reminder = Target::of(&self.saved.settings().borrow(), clock::utc());
         let every = reminder.map_or_else(String::new, |t| format!("Every {}", length_text(t.each)));
-        let (hr, min, sec) = self.typed.get().unwrap_or(boxes(self.length()));
+        let typed = self.typed();
+        let (hr, min, sec) = typed.unwrap_or(boxes(self.length()));
+        let (was, turn) = self.boxed.get();
+        let turn = if typed.is_none() && was != self.length() { turn.wrapping_add(1) } else { turn };
+        self.boxed.set((self.length(), turn));
         let (alert, restarts, scrolls) = {
             let s = self.saved.settings().borrow();
             (s.alert_secs, s.restarts, s.scrolls)
@@ -227,6 +244,7 @@ impl Page for TimerPage {
             l.set_hours(hr);
             l.set_minutes(min);
             l.set_seconds(sec);
+            l.set_length_turn(turn);
             l.set_alert_secs(alert.into());
             l.set_scrolls(scrolls);
             l.set_time_up(restarts.into());

@@ -33,6 +33,8 @@ impl Page for PlacesPage {
         l.on_set_when_floating(self.me.link(|p, i| {
             p.away.set_when_floating(if i == 1 { WhenFloating::FadeAndMove } else { WhenFloating::Fade });
         }));
+        let f = self.me.link(|p, (i, on)| p.away.set_way(i, on));
+        l.on_set_way_aside(move |i, on| f((i, on)));
         l.on_set_when_full(self.me.link(|p, i| {
             p.away.set_when_full(match i {
                 1 => WhenFull::Notify,
@@ -52,6 +54,9 @@ impl Page for PlacesPage {
             l.set_snap_taskbar(s.snap.taskbar);
             l.set_move_away(s.away.on);
             l.set_when_floating(s.away.floating as i32);
+            l.set_aside_title(s.away.to_title_bar);
+            l.set_aside_side(s.away.to_side);
+            l.set_aside_corner(s.away.to_corner);
             l.set_when_full(s.away.full as i32);
         });
     }

@@ -1,7 +1,7 @@
 //! The panel around TickLet: what its buttons say about the app or website in front, and what they change.
 
 use crate::{
-    browser::{called, is_inside, is_within, PRIVATE_KEY},
+    browser::{called, exactness, is_inside, is_within, placed, PRIVATE_KEY},
     rules::Rules,
     settings::{Limit, Pause, Settings, Shape, Tracks},
 };
@@ -33,8 +33,8 @@ pub struct Here {
     pub title: String,
     /// The website in it, if CountLet may know it, or the page of the browser or private window, see `Shown::key`.
     pub site: Option<String>,
-    /// TickLet sits in its title bar.
-    pub snapped: bool,
+    /// TickLet sits in a title bar or floats over one.
+    pub in_title_bar: bool,
     pub target_runs: bool,
 }
 
@@ -72,14 +72,14 @@ impl Here {
     /// The daily limit for exactly this.
     fn limit<'a>(&self, s: &'a Settings) -> Option<&'a Limit> {
         let (site, name) = self.thing();
-        limit_for(s, site, name)
+        limit_for(s, site, &if site { placed(name, &self.exe) } else { name.to_owned() })
     }
 }
 
 /// The daily limit for an app or website. Of several that hold for a website it is the one that is meant most exactly.
 pub fn limit_for<'a>(s: &'a Settings, site: bool, name: &str) -> Option<&'a Limit> {
     let holds = |l: &&Limit| l.site == site && if site { is_within(name, &l.name) } else { l.name == name };
-    s.health.limits.iter().filter(holds).max_by_key(|l| l.name.len())
+    s.health.limits.iter().filter(holds).max_by_key(|l| exactness(&l.name))
 }
 
 /// The next daily limit: from none through the usual ones to none again.
@@ -122,7 +122,7 @@ pub fn around(s: &Settings, h: &Here, now: i64) -> Around {
     ];
     let title = h.site.as_deref().map_or_else(|| h.title.clone(), called);
     let here = if h.exe.is_empty() { Vec::new() } else { about(s, h, tracks) };
-    let asks_fit = h.snapped && !here.is_empty();
+    let asks_fit = h.in_title_bar && !here.is_empty();
     Around { title: if here.is_empty() { String::new() } else { title }, all, here, asks_fit }
 }
 
@@ -242,9 +242,9 @@ mod tests {
     }
 
     #[test]
-    fn fits_is_asked_only_while_snapped() {
+    fn fits_is_asked_only_in_a_title_bar() {
         assert!(!around(&all_on(), &app("a.exe"), 0).asks_fit);
-        assert!(around(&all_on(), &Here { snapped: true, ..app("a.exe") }, 0).asks_fit);
+        assert!(around(&all_on(), &Here { in_title_bar: true, ..app("a.exe") }, 0).asks_fit);
     }
 
     #[test]

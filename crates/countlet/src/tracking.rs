@@ -8,6 +8,7 @@ use crate::{
     win::{call, clock, hub::{self, News}, link},
 };
 use countlet_core::{
+    browser::{called, can_mark_private, private_in, title, PRIVATE_KEY},
     care::Reply,
     focus::FocusList,
     health::Problem,
@@ -56,15 +57,35 @@ impl Known {
         }
     }
 
+    /// The browser at the other end of this connection of its extension, or nothing if it is not known yet.
+    pub fn browser_of(&self, relay: isize) -> String {
+        self.browsers.borrow().iter().find(|c| c.relays.contains(&relay)).map(|c| c.exe.clone()).unwrap_or_default()
+    }
+
+    /// The browsers whose private windows can have a limit of their own, by their names.
+    pub fn private_browsers(&self) -> Vec<String> {
+        let mut all: Vec<String> = self.browsers.borrow().iter().map(|c| c.exe.to_lowercase()).collect();
+        all.extend(self.apps.borrow().iter().map(|r| r.app.exe.to_lowercase()).filter(|exe| can_mark_private(exe)));
+        all.sort_by_key(|exe| title(exe));
+        all.dedup();
+        all
+    }
+
     /// The name of the app with this file name.
     pub fn name_of(&self, exe: &str) -> Option<String> {
         self.apps.borrow().iter().find(|r| r.app.exe.eq_ignore_ascii_case(exe)).map(|r| r.app.name.clone())
     }
 
-    /// What stands at this place in the list of apps (0) or websites (1): whether it is a website, its name in lower
+    /// What stands at this place in the list of apps (0), websites (1) or private browsing (2), which begins with that in
+    /// all browsers: whether it is a website, its name in lower
     /// case, and what the user reads.
     pub fn at(&self, kind: i32, i: i32) -> Option<(bool, String, String)> {
         let i = usize::try_from(i).ok()?;
+        if kind == 2 {
+            let key = if i == 0 { PRIVATE_KEY.to_owned() } else { private_in(self.private_browsers().get(i - 1)?) };
+            let title = called(&key);
+            return Some((true, key, title));
+        }
         if kind == 1 {
             return self.sites.borrow().get(i).map(|s| (true, s.clone(), s.clone()));
         }

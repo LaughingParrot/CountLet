@@ -142,6 +142,11 @@ fn is_freezer(exe: &str) -> bool {
     FREEZERS.iter().any(|f| f.eq_ignore_ascii_case(exe))
 }
 
+/// A screenshot tool shows this window.
+pub(super) fn is_frozen_by(window: HWND) -> bool {
+    matches!(behind(window), Seen::App(p) if is_freezer(&p.exe))
+}
+
 /// Windows itself or a screenshot tool covers the screen for a moment. That is no app that somebody watches or plays.
 fn is_passing(window: HWND) -> bool {
     match behind(window) {

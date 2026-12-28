@@ -182,7 +182,8 @@ scenario!(any_program_can_send_anything_as_a_browser, closed |d| {
     send(page, br#"chrome.exe
 {"is":"site","site":"shop.example"}"#);
     d.until("the browser is known", || !d.live(|l| l.get_browsers()).is_empty());
-    assert_eq!(d.app().tracking.known.browsers.borrow()[..], [Connected { exe: "chrome.exe".into(), private: None }]);
+    let browsers = d.app().tracking.known.browsers.borrow().clone();
+    assert_eq!((browsers.len(), browsers[0].exe.as_str(), browsers[0].private, browsers[0].relays.len()), (1, "chrome.exe", None, 1));
     for said in [
         &br#"{"is":"access","private":false}"#[..],
         br#"{"is":"page","page":"wallet"}"#,
@@ -609,7 +610,7 @@ scenario!(browsers_can_reach_countlet_only_while_it_is_wanted, |d| {
     let extension = d.local().join("Browser\\Extension");
     let manifest: serde_json::Value = serde_json::from_slice(&fs::read(extension.join("manifest.json")).unwrap()).unwrap();
     assert!(manifest["version"].is_string());
-    d.news(News::Usage(Report::Browsers(["chrome.exe", "msedge.exe"].map(|e| Connected { exe: e.into(), private: None }).into())));
+    d.news(News::Usage(Report::Browsers(["chrome.exe", "msedge.exe"].map(|e| Connected { exe: e.into(), private: None, ..Default::default() }).into())));
     assert!(d.live(|l| l.get_browsers()).contains(", "));
     d.live(|l| l.invoke_copy(1));
     assert_eq!(d.win.clipboard.take(), Some(extension.display().to_string()));

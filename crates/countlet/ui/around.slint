@@ -97,7 +97,8 @@ export component AroundWindow inherits Window {
     property <length> foot: 30px;
     property <length> rows: here.length == 0 ? 36px : 72px;
     property <string> pointed: first.pointed != "" ? first.pointed : second.pointed;
-    out property <length> full-width: max(190px, face-width + 2 * margin);
+    // Beside a floating TickLet over a title bar, the name of the app needs more room.
+    out property <length> full-width: max(190px, face-width + 2 * margin + (asks-fit && !snapped ? 90px : 0px));
     out property <length> full-height: head + rows + foot;
     title: "CountLet around TickLet";
     no-frame: true;
@@ -118,7 +119,7 @@ export component AroundWindow inherits Window {
         border-bottom-left-radius: upwards ? by-ticklet : away;
         border-bottom-right-radius: upwards ? by-ticklet : away;
     }
-    if snapped: Label {
+    if snapped || asks-fit: Label {
         x: 16px;
         y: upwards ? parent.height - head : 0px;
         width: max(0px, parent.width - face-width - margin - 24px);
@@ -138,8 +139,8 @@ export component AroundWindow inherits Window {
         y: upwards ? 2px : parent.height - foot - 2px;
         height: foot;
         if pointed != "": Label { width: 100%; height: 100%; horizontal-alignment: center; text: pointed; font-size: 12.5px; strong: true; overflow: elide; }
-        if pointed == "" && !snapped: Label { x: 12px; width: parent.width - 24px; height: 100%; horizontal-alignment: center; text: about; font-size: 12.5px; color: Theme.blue; overflow: elide; }
-        if pointed == "" && snapped && asks-fit: HorizontalLayout {
+        if pointed == "" && !snapped && !asks-fit: Label { x: 12px; width: parent.width - 24px; height: 100%; horizontal-alignment: center; text: about; font-size: 12.5px; color: Theme.blue; overflow: elide; }
+        if pointed == "" && asks-fit: HorizontalLayout {
             alignment: center;
             spacing: 4px;
             Label { height: foot; text: "Fits here?"; font-size: 12.5px; color: Theme.text2; }

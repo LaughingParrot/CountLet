@@ -184,7 +184,7 @@ mod tests {
     use super::*;
 
     fn browser(exe: &str, private: Option<bool>) -> Connected {
-        Connected { exe: exe.into(), private }
+        Connected { exe: exe.into(), private, ..Default::default() }
     }
 
     #[test]

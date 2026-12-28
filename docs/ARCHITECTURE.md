@@ -41,6 +41,7 @@ flowchart LR
   Usage --> DB[("usage.db")]
   UI --> Settings[("settings.json")]
   UI --> Calm["Calm thread<br>sound during a break"]
+  UI --> Steady["Steady thread<br>TickLet in the taskbar"]
   Browser["Browser extension"] <--> Relay["CountLet.exe<br>as a relay"] <--> Usage
   AI["AI app"] <--> MCP["CountLet.exe --mcp"] -- read only --> DB
 ```
@@ -48,6 +49,7 @@ flowchart LR
 - **Interface thread.** Draws only what has changed. A running timer wakes once a second, and not at all while it waits.
 - **Usage thread.** Exists only while usage tracking is on. Windows tells it when another window comes to the front. It writes about once a minute.
 - **Quiet thread.** Starts with the first pause screen over an app. It pauses that app through Windows, and mutes it if it plays on.
+- **Steady thread.** Exists only while TickLet sits in the taskbar. It sleeps until a screenshot tool closes, and then keeps TickLet above the taskbar, which Windows lifts at that moment.
 - **Calm thread.** Exists only during a break that covers the screens. It pauses and mutes what plays, and brings it back.
 - **Update thread.** Exists only while CountLet asks GitHub or loads an installer. The installer ends CountLet, replaces it and opens it again.
 - **Relay.** The browser starts it for the extension. It passes on the name of the website, the first word of a page of the browser itself, whether a private window is in use, and which website to mute. When the user wants to add usage to a chat, it reads the database itself, like an AI app does and under the same switches, and gives the extension the text.

@@ -353,6 +353,7 @@ impl Timing {
         if self.is_under_way() {
             if self.engine.borrow_mut().shift(by.into(), clock::now()) {
                 self.told.send(Told::Used);
+                self.keep_length_of_run();
             }
             return self.refresh();
         }
@@ -364,6 +365,14 @@ impl Timing {
         }
         let new = i64::from(self.saved.settings().borrow().duration_secs) + i64::from(by);
         if let Some(n) = u32::try_from(new).ok().filter(|n| (1..=MAX_DURATION_SECS).contains(n)) {
+            self.set_length(n);
+        }
+    }
+
+    /// The settings show the length that the run has now, and the next run has it too. A break leaves the usual one alone.
+    fn keep_length_of_run(&self) {
+        let n = self.run_secs();
+        if self.mode() == Mode::Timer && !self.engine.borrow().is_single() && (1..=MAX_DURATION_SECS).contains(&n) {
             self.set_length(n);
         }
     }

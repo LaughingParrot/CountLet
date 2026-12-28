@@ -121,15 +121,15 @@ pub fn free(window: HWND, s: &Strip) -> (Asked, i32) {
     (found, if height > px(HIGH) { s.height.max(px(USUAL)) } else { height })
 }
 
-/// Whether the place that TickLet has in the bar is still free. This is asked again and again, so it is short.
-pub fn is_still_free(window: HWND, place: Rect) -> bool {
+/// Whether the place that TickLet has in the bar is still free, in the same rows as when it was found. This is asked again
+/// and again, so it is short.
+pub fn is_still_free(window: HWND, s: &Strip, place: Rect) -> bool {
     const POINTS: i32 = 5;
-    let y = place.y + place.h / 2;
-    (0..=POINTS).all(|i| answer_of(window, POINT { x: place.x + (place.w - 1) * i / POINTS, y }) == Answer::Free)
+    (0..=POINTS).all(|i| column(window, s, place.x - s.x + (place.w - 1) * i / POINTS) == Answer::Free)
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use windows::{
         core::w,
@@ -148,7 +148,7 @@ mod tests {
         unsafe { DefWindowProcW(h, message, a, b) }
     }
 
-    fn with_window(slow: isize, look: impl FnOnce(HWND) + Send + 'static) {
+    pub fn with_window(slow: isize, look: impl FnOnce(HWND) + Send + 'static) {
         unsafe {
             let class = WNDCLASSW { lpfnWndProc: Some(answers), lpszClassName: w!("CountLetAskTest"), ..Default::default() };
             RegisterClassW(&class);
@@ -175,8 +175,8 @@ mod tests {
         with_window(0, |h| {
             let (Asked::Free(f), height) = free(h, &STRIP) else { panic!() };
             assert_eq!((f.len(), height), (2, 36));
-            assert!(f[0].1 <= 300 && f[1].0 >= 600 && f[1].1 == 860, "{f:?}");
-            assert!(is_still_free(h, Rect::new(700, 2, 100, 27)) && !is_still_free(h, Rect::new(550, 2, 100, 27)));
+            assert_eq!((f[0].1, f[1]), (300, (600, 860)));
+            assert!(is_still_free(h, &STRIP, Rect::new(700, 2, 100, 27)) && !is_still_free(h, &STRIP, Rect::new(550, 2, 100, 27)));
         });
     }
 

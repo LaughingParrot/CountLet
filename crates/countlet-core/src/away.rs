@@ -75,10 +75,22 @@ pub fn spot_in(widget: Rect, screen: Rect) -> (i32, i32) {
     ((screen.x + screen.w - widget.x - widget.w).max(0), (widget.y - screen.y).max(0))
 }
 
-/// A place for the widget where it covers no work, at least `far` away from everything in `busy`: beside the window in
+/// Where it may go when the title bar has no room, or isn't wanted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Ways {
+    pub side: bool,
+    pub corner: bool,
+    /// At least so far from the mouse and the text cursor.
+    pub far: i32,
+    /// Kept free around it.
+    pub margin: i32,
+}
+
+/// A place for the widget where it covers no work, far away from everything in `busy`: beside the window in
 /// use, on the bare desktop, or else in the corner of the screen that is farthest away. CountLet knows only where windows
 /// begin and end, not what is in them.
-pub fn quiet_place(widget: Rect, area: Rect, front: Rect, others: &[Rect], busy: &[(i32, i32)], far: i32, margin: i32) -> Option<Rect> {
+pub fn quiet_place(widget: Rect, area: Rect, front: Rect, others: &[Rect], busy: &[(i32, i32)], ways: Ways) -> Option<Rect> {
+    let Ways { far, margin, .. } = ways;
     let (right, bottom) = (area.x + area.w - margin - widget.w, area.y + area.h - margin - widget.h);
     let (left, top) = (area.x + margin, area.y + margin);
     let at = |x, y| Rect { x, y, ..widget };
@@ -87,14 +99,14 @@ pub fn quiet_place(widget: Rect, area: Rect, front: Rect, others: &[Rect], busy:
     let bare = |r: &Rect| others.iter().chain([&front]).all(|o| !overlap(r, o, margin));
     let sides = [front.x + front.w + margin, front.x - margin - widget.w];
     let heights = [widget.y.clamp(top.min(bottom), bottom.max(top)), top, bottom];
-    let beside = sides.into_iter().flat_map(|x| heights.map(|y| at(x, y))).find(|r| inside(r) && bare(r) && quiet(r));
+    let beside = sides.into_iter().flat_map(|x| heights.map(|y| at(x, y))).find(|r| ways.side && inside(r) && bare(r) && quiet(r));
     let distance = |r: &Rect| {
         let middle = (r.x + r.w / 2, r.y + r.h / 2);
         let to = |b: &(i32, i32)| i64::from(b.0 - middle.0).pow(2) + i64::from(b.1 - middle.1).pow(2);
         busy.iter().map(to).min().unwrap_or(i64::MAX)
     };
     let corners = [at(right, top), at(left, top), at(right, bottom), at(left, bottom)];
-    beside.or_else(|| corners.into_iter().filter(|r| inside(r) && quiet(r)).max_by_key(distance))
+    beside.or_else(|| corners.into_iter().filter(|r| ways.corner && inside(r) && quiet(r)).max_by_key(distance))
 }
 
 /// Whether two things are closer than `margin`.
@@ -161,11 +173,12 @@ mod tests {
         assert_eq!(full_screen_spot(at(2700, 400), SCREEN, Some((9000, 9000)), 24), at(1920, 856));
     }
 
+    const ALL: Ways = Ways { side: true, corner: true, far: 160, margin: 12 };
     const DESK: Rect = Rect::new(-1920, 0, 1920, 1040);
 
     fn place(widget: (i32, i32), front: Rect, others: &[Rect], busy: &[(i32, i32)]) -> Option<(i32, i32)> {
         let widget = Rect::new(widget.0, widget.1, 120, 44);
-        quiet_place(widget, DESK, front, others, busy, 160, 12).map(|r| (r.x, r.y))
+        quiet_place(widget, DESK, front, others, busy, ALL).map(|r| (r.x, r.y))
     }
 
     #[test]
@@ -176,6 +189,15 @@ mod tests {
         assert_eq!(place((-1000, 500), left, &[], &[(-900, 520)]), Some((-1632, 500)));
         // Close to the mouse at that height, but not at the top.
         assert_eq!(place((-600, 500), front, &[], &[(-450, 520)]), Some((-408, 12)));
+    }
+
+    #[test]
+    fn it_takes_only_the_ways_that_are_wanted() {
+        let front = Rect::new(-1920, 0, 1500, 1040);
+        let go = |ways| quiet_place(Rect::new(-1000, 500, 120, 44), DESK, front, &[], &[(-900, 520)], ways).map(|r| (r.x, r.y));
+        assert_eq!(go(Ways { side: true, corner: false, ..ALL }), Some((-408, 500)));
+        assert!(go(Ways { side: false, corner: true, ..ALL }).is_some_and(|(x, y)| [-1908, -132].contains(&x) && [12, 984].contains(&y)));
+        assert_eq!(go(Ways { side: false, corner: false, ..ALL }), None);
     }
 
     #[test]
@@ -191,6 +213,6 @@ mod tests {
         let everywhere = [(-1900, 20), (-20, 20), (-1900, 1000), (-20, 1000)];
         assert_eq!(place((-1000, 500), DESK, &[], &everywhere), None);
         let tiny = Rect::new(0, 0, 100, 40);
-        assert_eq!(quiet_place(Rect::new(0, 0, 120, 44), tiny, tiny, &[], &[], 10, 12), None);
+        assert_eq!(quiet_place(Rect::new(0, 0, 120, 44), tiny, tiny, &[], &[], Ways { far: 10, ..ALL }), None);
     }
 }

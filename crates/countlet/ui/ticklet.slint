@@ -88,6 +88,7 @@ export component TickLet inherits Page {
             hours: Live.hours;
             minutes: Live.minutes;
             seconds: Live.seconds;
+            turn: Live.length-turn;
             typed(h, m, s) => { Live.type-duration(h, m, s); }
             done => { Live.end-duration(); }
         }
@@ -187,7 +188,10 @@ export component TickLet inherits Page {
 
 export component Position inherits Page {
     callback edit-apps();
-    out property <length> needed: 698px;
+    // The ways it moves out of the way are listed only if it does.
+    property <bool> moving: Live.move-away && Live.when-floating == 1;
+    property <length> ways: moving ? 189px : 0px;
+    out property <length> needed: 698px + ways;
     title: "Position";
     detail: "Choose where TickLet stays and how it keeps out of your way.";
     Rectangle {
@@ -277,13 +281,35 @@ export component Position inherits Page {
     Row {
         y: 558px;
         name: "When floating";
-        detail: "What to do when TickLet covers your work";
+        detail: moving ? "After some seconds of work beside it, once for each window" : "What to do when TickLet covers your work";
         sub: true;
         enabled: Live.move-away;
         DropDown { x: parent.width - self.width; choices: ["Fade only", "Fade and move"]; current: Live.when-floating; enabled: Live.move-away; chosen(i) => { Live.set-when-floating(i); } }
     }
-    Row {
+    if moving: Row {
         y: 621px;
+        name: "1. Into the title bar";
+        detail: Live.snap-title ? "Free space in the title bar of the window is tried first" : "Turn on Snap to title bar for this";
+        sub: true;
+        enabled: Live.snap-title;
+        Toggle { x: parent.width - self.width; name: "Into the title bar"; on: Live.aside-title; enabled: Live.snap-title; switched(on) => { Live.set-way-aside(0, on); } }
+    }
+    if moving: Row {
+        y: 684px;
+        name: "2. Beside the window";
+        detail: "Then the empty desktop to the right or left of it";
+        sub: true;
+        Toggle { x: parent.width - self.width; name: "Beside the window"; on: Live.aside-side; switched(on) => { Live.set-way-aside(1, on); } }
+    }
+    if moving: Row {
+        y: 747px;
+        name: "3. Into the far corner";
+        detail: "Then the corner farthest from your mouse and text cursor";
+        sub: true;
+        Toggle { x: parent.width - self.width; name: "Into the far corner"; on: Live.aside-corner; switched(on) => { Live.set-way-aside(2, on); } }
+    }
+    Row {
+        y: 621px + ways;
         name: "In full screen";
         detail: "During games, videos and presentations";
         last: true;

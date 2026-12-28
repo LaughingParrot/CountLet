@@ -499,6 +499,21 @@ fn page(browser: &str, site: &str) -> Front {
     Front { site: Some(site.into()), ..app(browser) }
 }
 
+#[test]
+fn the_private_windows_of_one_browser_can_have_a_limit_of_their_own() {
+    let mut b = Bench::new(on(|s| s.set_limit(Limit { pause: true, ..site_limit("private:a.exe", 1) })));
+    b.care.settings.limit_warn_secs = 0;
+    let private = |exe: &str| Front { site: Some("private:windows".into()), ..app(exe) };
+    b.front(private("b.exe"), 0);
+    assert!(b.look(2 * MIN).covers.is_empty(), "another browser");
+    b.front(private("A.exe"), 2 * MIN);
+    assert!(b.look(2 * MIN + MIN / 2).covers.is_empty());
+    let covers = b.look(3 * MIN + 1).covers;
+    assert_eq!(covers.len(), 1);
+    assert!(cover_of(&covers, "a.exe", Some("private:windows")).is_some());
+    assert!(cover_of(&covers, "b.exe", Some("private:windows")).is_none() && cover_of(&covers, "a.exe", Some("a.org")).is_none());
+}
+
 /// The browser has a limit as an app, and a website in it has its own.
 #[test]
 fn private_windows_share_one_limit_and_cover_nothing_else() {

@@ -137,6 +137,11 @@ impl Engine {
         self.single = true;
     }
 
+    /// The current run has a length of its own, such as that of a break.
+    pub fn is_single(&self) -> bool {
+        self.single
+    }
+
     /// Another run follows the current one by itself.
     pub fn will_repeat(&self) -> bool {
         self.repeats && !self.single && self.mode == Mode::Timer

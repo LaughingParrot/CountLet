@@ -6,7 +6,7 @@ use crate::usage::{
     store::{Fault, Rows, Store},
 };
 use countlet_core::{
-    browser::{is_within, Shown},
+    browser::{is_within, placed, Shown},
     nights::{Night, NightReport},
     report,
     settings::{HealthSettings, Limit, UsageSettings},
@@ -52,7 +52,8 @@ fn is_told(l: &Limit, u: &UsageSettings) -> bool {
 
 fn limit(l: &Limit, rows: &Rows) -> Value {
     let ms: i64 = if l.site {
-        rows.stays.iter().filter(|s| is_within(&rows.sites[s.site].key(), &l.name)).map(|s| s.stop - s.start).sum()
+        let exe = |s: &report::Stay| rows.spans.get(s.span).and_then(|s| s.app).map_or("", |a| &rows.apps[a].exe);
+        rows.stays.iter().filter(|s| is_within(&placed(&rows.sites[s.site].key(), exe(s)), &l.name)).map(|s| s.stop - s.start).sum()
     } else {
         rows.spans.iter().filter(|s| s.app.is_some_and(|a| rows.apps[a].exe.eq_ignore_ascii_case(&l.name))).map(|s| s.stop - s.start).sum()
     };

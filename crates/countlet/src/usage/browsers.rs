@@ -22,9 +22,11 @@ struct Relay {
 }
 
 /// A browser with the extension.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Connected {
     pub exe: String,
+    /// The connections of its profiles.
+    pub relays: Vec<isize>,
     /// Whether all its profiles let the extension see private windows. Nothing if one has not said it yet.
     pub private: Option<bool>,
 }
@@ -97,16 +99,17 @@ impl Browsers {
 
     /// The connected browsers, each once.
     pub fn connected(&self) -> Vec<Connected> {
-        let mut all: BTreeMap<&str, Option<bool>> = BTreeMap::new();
+        let mut all: BTreeMap<&str, (Option<bool>, Vec<isize>)> = BTreeMap::new();
         for r in &self.relays {
-            let private = all.entry(&r.exe).or_insert(Some(true));
+            let (private, relays) = all.entry(&r.exe).or_insert((Some(true), Vec::new()));
+            relays.push(r.window);
             *private = match (*private, r.private) {
                 (Some(false), _) | (_, Some(false)) => Some(false),
                 (Some(true), Some(true)) => Some(true),
                 _ => None,
             };
         }
-        all.into_iter().map(|(exe, private)| Connected { exe: exe.into(), private }).collect()
+        all.into_iter().map(|(exe, (private, relays))| Connected { exe: exe.into(), relays, private }).collect()
     }
 
     /// What `exe`, which is in front, shows. `marked`: Windows itself shows that the window is private. `settled`: a
@@ -188,6 +191,11 @@ impl Browsers {
     /// The connections, each the way to one browser profile.
     pub fn relays(&self) -> Vec<isize> {
         self.relays.iter().map(|r| r.window).collect()
+    }
+
+    /// The browser at the other end of this connection.
+    pub fn exe_of(&self, relay: isize) -> &str {
+        self.relays.iter().find(|r| r.window == relay).map_or("", |r| &r.exe)
     }
 
     /// Another period begins, so an earlier doubt no longer matters.

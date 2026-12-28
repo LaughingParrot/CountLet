@@ -3,7 +3,7 @@
 
 use crate::{
     around::{around, limit_for, Button, Deed, Here as Place},
-    browser::{called, Shown},
+    browser::{called, placed, Shown},
     pages::{category_name, MISCELLANEOUS},
     settings::{Settings, Tracks},
 };
@@ -162,15 +162,18 @@ pub struct Times {
     pub limit: Option<(i64, i64)>,
 }
 
-pub fn here(s: &Settings, name: &str, t: &Times, now: i64) -> Here {
+/// `name` is in front in the browser `exe`.
+pub fn here(s: &Settings, exe: &str, name: &str, t: &Times, now: i64) -> Here {
     let shown = Shown::from_key(name);
-    let place = Place { exe: "browser.exe".into(), title: String::new(), site: Some(name.into()), ..Default::default() };
+    // Without usage tracking nobody has said which browser it is.
+    let exe = if exe.is_empty() { "browser.exe" } else { exe };
+    let place = Place { exe: exe.into(), title: String::new(), site: Some(name.into()), ..Default::default() };
     let all = around(s, &place, now).here;
     let tile = |d: Deed| all.iter().find(|b| b.deed == d).map(Tile::new);
     let empty = || Tile { on: false, usable: false, text: "Off".into(), name: String::new() };
     let tracking = tile(Deed::Tracking).unwrap_or_else(empty);
     let time_limit = tile(Deed::TimeLimit).unwrap_or_else(empty);
-    let bound = limit_for(s, true, name).filter(|_| time_limit.usable).zip(t.limit).map(|(l, (spent, at))| Bound {
+    let bound = limit_for(s, true, &placed(name, exe)).filter(|_| time_limit.usable).zip(t.limit).map(|(l, (spent, at))| Bound {
         spent,
         at,
         of: (l.name != name).then(|| called(&l.name)),
@@ -322,19 +325,19 @@ mod tests {
     #[test]
     fn a_website_has_four_buttons() {
         let mut s = all_on();
-        let h = here(&s, "a.org", &T, 0);
+        let h = here(&s, "chrome.exe", "a.org", &T, 0);
         let texts = |h: &Here| [&h.tracking, &h.alerts, &h.time_limit].map(|t| (t.on, t.usable, t.text.clone()));
         assert_eq!((h.title.as_str(), h.ms, h.visits, h.counts_as.clone()), ("a.org", Some(60_000), 3, None));
         assert_eq!(texts(&h), [(true, true, "On".into()), (true, true, "On".into()), (false, true, "None".into())]);
         assert_eq!(h.call.map(|t| t.text), Some("Off".into()));
         s.health.set_limit(Limit { site: true, name: "a.org".into(), title: "a.org".into(), mins: 90, ..Default::default() });
-        let h = here(&s, "a.org", &Times { limit: Some((60_000, 5_400_000)), ..T }, 0);
+        let h = here(&s, "chrome.exe", "a.org", &Times { limit: Some((60_000, 5_400_000)), ..T }, 0);
         assert_eq!(h.time_limit.text, "1 h 30 min");
         assert_eq!(h.limit, Some(Bound { spent: 60_000, at: 5_400_000, of: None, free: false }));
-        let h = here(&s, "mail.a.org", &Times { limit: Some((60_000, 5_400_000)), ..T }, 0);
+        let h = here(&s, "chrome.exe", "mail.a.org", &Times { limit: Some((60_000, 5_400_000)), ..T }, 0);
         assert_eq!(h.limit.and_then(|l| l.of), Some("a.org".into()));
         s.usage.hidden_sites.add("a.org");
-        let h = here(&s, "a.org", &T, 0);
+        let h = here(&s, "chrome.exe", "a.org", &T, 0);
         assert_eq!((h.ms, h.limit.clone()), (None, None));
         assert_eq!(texts(&h), [(false, true, "Off".into()), (false, false, "Off".into()), (false, false, "–".into())]);
     }
@@ -342,12 +345,12 @@ mod tests {
     #[test]
     fn a_page_of_the_browser_and_a_private_window_have_no_call() {
         let mut s = all_on();
-        let h = here(&s, "page:wallet", &T, 0);
+        let h = here(&s, "chrome.exe", "page:wallet", &T, 0);
         assert_eq!((h.title.as_str(), h.call.clone(), h.counts_as.as_deref()), ("Wallet page", None, Some("Miscellaneous")));
         s.usage.pages.put("wallet", "Money");
-        assert_eq!(here(&s, "page:wallet", &T, 0).counts_as.as_deref(), Some("Money"));
-        assert_eq!(here(&s, "page:downloads", &T, 0).counts_as.as_deref(), Some("Downloads"));
-        let h = here(&s, PRIVATE_KEY, &T, 0);
+        assert_eq!(here(&s, "chrome.exe", "page:wallet", &T, 0).counts_as.as_deref(), Some("Money"));
+        assert_eq!(here(&s, "chrome.exe", "page:downloads", &T, 0).counts_as.as_deref(), Some("Downloads"));
+        let h = here(&s, "chrome.exe", PRIVATE_KEY, &T, 0);
         assert_eq!((h.title.as_str(), h.call, h.counts_as), ("Private browsing", None, None));
     }
 
@@ -356,16 +359,16 @@ mod tests {
         for what in [What::Tracking, What::Alerts, What::Limit, What::Call] {
             let mut s = all_on();
             let place = Place { exe: "browser.exe".into(), site: Some("a.org".into()), ..Default::default() };
-            let before = here(&s, "a.org", &T, 0);
+            let before = here(&s, "chrome.exe", "a.org", &T, 0);
             assert!(press(&mut s, what.deed(), &place, 0));
-            assert_ne!(here(&s, "a.org", &T, 0), before, "{what:?}");
+            assert_ne!(here(&s, "chrome.exe", "a.org", &T, 0), before, "{what:?}");
         }
     }
 
     #[test]
     fn an_answer_comes_over_as_it_was() {
         let s = all_on();
-        for answer in [Answer::Here(Box::new(here(&s, "a.org", &T, 0))), Answer::Day(Day { ms: 5, sites: vec![("a.org".into(), 5)] }), Answer::Gone {}] {
+        for answer in [Answer::Here(Box::new(here(&s, "chrome.exe", "a.org", &T, 0))), Answer::Day(Day { ms: 5, sites: vec![("a.org".into(), 5)] }), Answer::Gone {}] {
             let r = Reply { id: 7, answer };
             assert_eq!(serde_json::from_str::<Reply>(&serde_json::to_string(&r).unwrap()).unwrap(), r);
         }

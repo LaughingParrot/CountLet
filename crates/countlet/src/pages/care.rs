@@ -12,10 +12,10 @@ use crate::{
     tracking::Tracking,
     usage::{Ask, Report},
     win::{clock, toast},
-    LimitRow, Live,
+    AppEntry, LimitRow, Live,
 };
 use countlet_core::{
-    browser::{called, PRIVATE_KEY},
+    browser::{title, PRIVATE_KEY},
     report::length,
     settings::{HealthSettings, Limit},
 };
@@ -24,9 +24,6 @@ use std::{
     cell::{Cell, RefCell},
     rc::Rc,
 };
-
-/// The part of the list for private browsing. It has one entry.
-const PRIVATE: i32 = 2;
 
 pub struct CarePage {
     me: Me<CarePage>,
@@ -45,6 +42,8 @@ pub struct CarePage {
     /// Today's milliseconds for each limit.
     spent: RefCell<Vec<i64>>,
     rows: Rc<VecModel<LimitRow>>,
+    /// What can be picked for private browsing.
+    private: Rc<VecModel<AppEntry>>,
     /// The notes of CountLet are turned off in Windows.
     blocked: Cell<bool>,
 }
@@ -62,7 +61,8 @@ fn limit_row(l: &Limit, spent: i64, now: i64) -> LimitRow {
         _ => format!("{} used today", length(spent)),
     };
     let part = (spent as f64 / (f64::from(l.mins) * 60_000.0)).clamp(0.0, 1.0) as f32;
-    LimitRow { name: l.title.as_str().into(), used: used.into(), part, mins: l.mins.into(), pause: l.pause, free }
+    let name = if l.site && l.name == PRIVATE_KEY { "Private browsing in all browsers" } else { &l.title };
+    LimitRow { name: name.into(), used: used.into(), part, mins: l.mins.into(), pause: l.pause, free }
 }
 
 impl CarePage {
@@ -86,6 +86,7 @@ impl CarePage {
             typed_warn: Cell::new(None),
             spent: RefCell::default(),
             rows: Rc::default(),
+            private: Rc::default(),
             blocked: Cell::new(false),
         })
     }
@@ -143,11 +144,7 @@ impl CarePage {
     }
 
     fn add_limit(&self, kind: i32, i: i32, mins: i32, pause: bool) {
-        let found = match kind {
-            PRIVATE => Some((true, PRIVATE_KEY.to_owned(), called(PRIVATE_KEY))),
-            _ => self.tracking.known.at(kind, i),
-        };
-        let Some((site, name, title)) = found else { return };
+        let Some((site, name, title)) = self.tracking.known.at(kind, i) else { return };
         if self.saved.settings().borrow().health.limits.len() >= HealthSettings::MOST_LIMITS {
             return self.speaker.say("You have reached the maximum number of limits");
         }
@@ -157,6 +154,7 @@ impl CarePage {
 
     fn connect_limits(&self, l: &Live<'_>) {
         l.set_limits(self.rows.clone().into());
+        l.set_private_browsers(self.private.clone().into());
         let f = self.me.link(|p, (row, mins): (i32, i32)| {
             let Ok(row) = usize::try_from(row) else { return };
             p.tracking.change_care(|h| {
@@ -272,6 +270,10 @@ impl Page for CarePage {
         let spent = self.spent.borrow();
         let of = |i: usize| spent.get(i).copied().unwrap_or(0);
         put_all(&self.rows, h.limits.iter().enumerate().map(|(i, l)| limit_row(l, of(i), now)).collect());
+        let entry = |name: String, file: &str| AppEntry { name: name.into(), file: file.into(), excepted: false };
+        let browsers = self.tracking.known.private_browsers();
+        let each = browsers.iter().map(|exe| entry(title(exe), exe));
+        put_all(&self.private, [entry("All browsers together".into(), "")].into_iter().chain(each).collect());
         let except = match (h.regular_except.count(), h.own_off_sites.count()) {
             (_, 0) => rules_text(&h.regular_except),
             (0, _) => rules_text(&h.own_off_sites),

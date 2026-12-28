@@ -1,7 +1,8 @@
 //! Whether TickLet fits where it sits, and the next way to find a place when the user says no.
 
-use super::{Snap, Why};
+use super::{bar_under, landing, Snap, Why};
 use crate::{
+    parts::message::Speaker,
     widget::seat::hwnd,
     win::{
         clock, program,
@@ -11,6 +12,7 @@ use crate::{
 use countlet_core::{
     finding::{after_no, Level, Next},
     note::Button,
+    settings::Place,
 };
 use std::time::Duration;
 
@@ -43,8 +45,35 @@ pub(super) struct Doubt {
 const PATIENCE: Duration = Duration::from_secs(2);
 
 impl Snap {
-    /// It fits where it sits: the same way and the same place the next time.
+    /// The window over whose title bar it floats, if it may snap there.
+    pub fn floats_over(&self) -> Option<isize> {
+        if self.stage.seat.is_taken() || self.stage.sight.is_full() {
+            return None;
+        }
+        self.read(|s| bar_under(&self.stage, s)).filter(|(_, taskbar)| !taskbar).map(|(h, _)| h.0 as isize)
+    }
+
+    /// The user knows better than CountLet that there is room, so from now on their place counts in this app.
+    pub(super) fn sit_by_hand(&self, found: Found, held: bool) {
+        let Look::Bar(bar) = found.bar else { return };
+        if held || self.floats_over() != Some(found.window) {
+            return;
+        }
+        if self.read(|s| s.is_excepted(&found.app)) {
+            return self.stage.say("Snapping is off for this app");
+        }
+        let Some(t) = landing(&self.stage, hwnd(found.window), false, (found.app, bar, found.by)) else { return };
+        self.set_place(Place::TitleBar);
+        self.sync();
+        self.sit_where_put(t);
+        self.fits();
+    }
+
+    /// It fits where it is: the same way and the same place the next time.
     pub fn fits(&self) {
+        if let Some(window) = self.floats_over() {
+            return self.ask_bar(window, Why::Here);
+        }
         if let Some((window, app, by, off)) = self.stage.seat.with(|s| (s.window, s.app.clone(), s.by, s.off)) {
             self.write(|s| {
                 s.set_level(&app, by);
@@ -57,6 +86,7 @@ impl Snap {
 
     /// It does not. The next way is tried, and the one after that if it leads to the same place.
     pub fn does_not_fit(&self) {
+        // While it floats, it just goes on floating.
         let wide = self.stage.body.shape().w;
         let doubt = self.stage.seat.with(|s| Doubt {
             window: s.window,

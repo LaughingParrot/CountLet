@@ -102,6 +102,8 @@ export global Live {
     in property <int> hours;
     in property <int> minutes;
     in property <int> seconds;
+    // Changes whenever the length changes other than by typing.
+    in property <int> length-turn;
     in property <int> shape;
     // Of the floating TickLet, in percent.
     in property <int> ticklet-size: 100;
@@ -206,6 +208,8 @@ export global Live {
     in property <bool> save-private;
     in property <string> excepted-sites-text;
     in property <[AppEntry]> sites;
+    // For a limit on private browsing: all browsers together, then each one.
+    in property <[AppEntry]> private-browsers;
     // The place in the list of apps (0) or websites (1) of what the user has just named. The turn counts up each time.
     in property <int> found: -1;
     in property <int> found-kind;
@@ -417,6 +421,10 @@ export global Live {
     in property <PrivacyNote> note;
     in property <bool> move-away;
     in property <int> when-floating;
+    // The three ways it moves then.
+    in property <bool> aside-title;
+    in property <bool> aside-side;
+    in property <bool> aside-corner;
     in property <int> when-full;
 
     in property <bool> ask-keep;
@@ -499,6 +507,7 @@ export global Live {
     callback explained(bool);
     callback set-move-away(bool);
     callback set-when-floating(int);
+    callback set-way-aside(int, bool);
     callback set-when-full(int);
     callback open-settings();
     callback open-page(PageName);

@@ -31,6 +31,30 @@ pub enum Shown {
 const PAGE_KEY: &str = "page:";
 /// All private windows of all browsers together.
 pub const PRIVATE_KEY: &str = "private:windows";
+const PRIVATE: &str = "private:";
+
+/// The browser in a name for the private windows of one browser only, see `private_in`.
+fn private_browser(key: &str) -> Option<&str> {
+    key.strip_prefix(PRIVATE).filter(|exe| exe.len() > 4 && exe.ends_with(".exe") && !exe.contains(['/', '\\', ':']))
+}
+
+/// The name for the private windows of this browser. A limit can hold for them alone.
+pub fn private_in(exe: &str) -> String {
+    format!("{PRIVATE}{}", exe.to_lowercase())
+}
+
+/// `site`, which `exe` shows, but private windows with their browser.
+pub fn placed(site: &str, exe: &str) -> String {
+    if site == PRIVATE_KEY && !exe.is_empty() { private_in(exe) } else { site.to_owned() }
+}
+
+/// What a browser itself is told for a name in those lists. Nothing if that is about another browser.
+pub fn told_to(name: &str, exe: &str) -> Option<String> {
+    match private_browser(name) {
+        Some(browser) => browser.eq_ignore_ascii_case(exe).then(|| PRIVATE_KEY.to_owned()),
+        None => Some(name.to_owned()),
+    }
+}
 
 impl Shown {
     /// The name in the lists of websites, where a page of a browser and private windows have a place too. No website
@@ -45,7 +69,7 @@ impl Shown {
 
     /// Nothing if the text is no name in the form in which it is saved.
     pub fn from_key(key: &str) -> Option<Shown> {
-        if key == PRIVATE_KEY {
+        if key == PRIVATE_KEY || private_browser(key).is_some() {
             return Some(Shown::Private);
         }
         match key.strip_prefix(PAGE_KEY) {
@@ -71,7 +95,10 @@ pub fn is_inside(key: &str) -> bool {
 /// What the user reads for a name in those lists.
 pub fn called(key: &str) -> String {
     match Shown::from_key(key) {
-        Some(Shown::Private) => "Private browsing".into(),
+        Some(Shown::Private) => match private_browser(key) {
+            Some(exe) => format!("Private browsing in {}", title(exe)),
+            None => "Private browsing".into(),
+        },
         Some(Shown::Page(word)) => {
             let word = word.replace('-', " ");
             let (first, rest) = word.split_at(word.len().min(1));
@@ -285,11 +312,20 @@ pub fn host(address: &str) -> &str {
 }
 
 /// Whether `name` is `address` itself or lies below it: `mail.site.example` and `site.example/images` lie below
-/// `site.example`, and `site.example/images/a` lies below `site.example/images`.
+/// `site.example`, and `site.example/images/a` lies below `site.example/images`. The private windows of one browser lie
+/// below those of all.
 pub fn is_within(name: &str, address: &str) -> bool {
+    if name.starts_with(PRIVATE) {
+        return name == address || address == PRIVATE_KEY;
+    }
     let ((site, path), (wide, start)) = (split(name), split(address));
     site.strip_suffix(wide).is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
         && path.strip_prefix(start).is_some_and(|rest| start.is_empty() || rest.is_empty() || rest.starts_with('/'))
+}
+
+/// Of several names that hold for the same thing, the larger one is meant more exactly.
+pub fn exactness(name: &str) -> (bool, usize) {
+    (name != PRIVATE_KEY, name.len())
 }
 
 fn split(address: &str) -> (&str, &str) {
@@ -338,6 +374,21 @@ pub fn title(exe: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn private_windows_of_one_browser_have_a_name_too() {
+        let edge = private_in("MsEdge.exe");
+        assert_eq!((edge.as_str(), called(&edge).as_str()), ("private:msedge.exe", "Private browsing in Microsoft Edge"));
+        assert_eq!((Shown::from_key(&edge), placed(PRIVATE_KEY, "msedge.exe")), (Some(Shown::Private), edge.clone()));
+        assert_eq!([placed("a.org", "msedge.exe"), placed(PRIVATE_KEY, "")], ["a.org", PRIVATE_KEY]);
+        assert!(is_within(&edge, PRIVATE_KEY) && is_within(&edge, &edge));
+        assert!(!is_within(PRIVATE_KEY, &edge) && !is_within(&edge, "private:chrome.exe") && !is_within(&edge, "exe"));
+        assert_eq!([told_to(&edge, "msedge.exe").as_deref(), told_to(&edge, "chrome.exe").as_deref()], [Some(PRIVATE_KEY), None]);
+        assert_eq!(told_to("a.org", "chrome.exe").as_deref(), Some("a.org"));
+        for odd in ["private:.exe", "private:a", "private:a/b.exe"] {
+            assert_eq!(Shown::from_key(odd), None, "{odd}");
+        }
+    }
 
     #[test]
     fn everything_in_a_browser_has_one_name() {

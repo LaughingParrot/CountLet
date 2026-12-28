@@ -307,7 +307,9 @@ fn place_over(h: HWND, under: HWND) -> Option<HWND> {
 /// Puts a floating window directly above the taskbar, and below whatever covers that, such as a frozen screen.
 pub fn raise_over(h: HWND, taskbar: HWND) {
     if let Some(above) = place_over(h, taskbar) {
-        let _ = unsafe { SetWindowPos(h, Some(above), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) };
+        // The taskbar owns it. To place that as well takes Windows ten times as long.
+        let alone = SWP_NOOWNERZORDER | SWP_NOSENDCHANGING;
+        let _ = unsafe { SetWindowPos(h, Some(above), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | alone) };
     }
 }
 

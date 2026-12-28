@@ -62,6 +62,10 @@ impl Snap {
                 }
             }
         });
+        if choice != Choice::Way(Level::Hand) && here.is_some_and(|(app, _)| apps.iter().any(|a| is_same_app(&app, a))) {
+            // Where the old way had put it is no reason to stay there.
+            self.misplaced.set(true);
+        }
         self.exceptions_changed();
         if self.place_now() == Place::TitleBar {
             self.look_again();
@@ -84,6 +88,7 @@ impl Snap {
 
     pub fn set_finding(&self, f: Finding) {
         self.write(|s| s.finding = f);
+        self.misplaced.set(self.stage.seat.with(|s| self.read(|r| r.level(&s.app).is_none())) == Some(true));
         self.look_again();
         self.stage.saved.changed();
     }

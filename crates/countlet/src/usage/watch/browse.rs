@@ -2,7 +2,7 @@
 
 use super::{events::{now, NEWS}, link, Thread, SETTLE};
 use crate::{usage::{browsers::{Now as Showing, SETTLE_MS}, locked, Report}, win::{group, program::{behind, Seen}, window}};
-use countlet_core::browser::{Message, Shown, Wishes};
+use countlet_core::browser::{told_to, Message, Shown, Wishes};
 use std::collections::{BTreeSet, VecDeque};
 use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
@@ -84,15 +84,15 @@ impl<T: Fn(Report)> Thread<T> {
         if relays.is_empty() {
             return;
         }
-        let wishes = Wishes {
-            parts: self.parts(),
-            quiet: self.quiet.clone(),
-        };
+        let parts = self.parts();
         for relay in relays {
+            let exe = self.browsers.exe_of(relay);
+            let quiet: BTreeSet<_> = self.quiet.iter().filter_map(|name| told_to(name, exe)).collect();
+            let wishes = Wishes { parts: parts.clone(), quiet: quiet.into_iter().collect() };
             let old = self.wished.get(&relay);
             // It may have muted tabs for an earlier CountLet, so it hears even that there is nothing.
             if old != Some(&wishes) && link::wish(relay, &wishes) {
-                self.wished.insert(relay, wishes.clone());
+                self.wished.insert(relay, wishes);
             }
         }
     }
