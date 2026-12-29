@@ -162,6 +162,25 @@ scenario!(it_sits_in_the_title_bar_of_the_app_in_front, |d| {
     assert!(is_inside(shape(d), FILM));
 });
 
+scenario!(in_a_narrow_gap_it_gets_smaller_before_it_floats, |d| {
+    let look = |d: &Desk, gap| {
+        d.win.show_other(WINDOW, bar(&[(500, 500 + gap)]));
+        d.run(4 * SECOND);
+        let r = shape(d);
+        assert!(!sits(d) || is_inside(r, Rect::new(200 + 500, 100, gap, 32)), "{gap}: {r:?}");
+        (sits(d), d.app().stage.body.ui.get_disc(), r.h)
+    };
+    front(d, WINDOW, bar(&[(500, 900)]));
+    let (full, floating) = (shape(d).h, 44);
+    let all: Vec<_> = (18..160).rev().map(|gap| look(d, gap)).collect();
+    let first = |sits, disc, small: bool| all.iter().position(|a| (a.0, a.1) == (sits, disc) && (a.2 < full) == small);
+    let order = [first(true, false, false), first(true, false, true), first(true, true, false), first(true, true, true), first(false, false, false)];
+    assert!(order.iter().all(Option::is_some) && order.is_sorted(), "pill, smaller pill, disc, smaller disc, floating: {order:?}");
+    assert!(all.iter().filter(|a| a.0).all(|a| a.2 >= 20), "{all:?}");
+    assert_eq!(shape(d).h, floating, "it floats as large as before");
+    assert_eq!(look(d, 400), (true, false, full), "with room again it is as it was");
+});
+
 scenario!(its_window_closes_or_is_minimised, |d| {
     let id = d.win.others().0 as isize;
     front(d, WINDOW, bar(&[(300, 1000)]));
@@ -296,7 +315,7 @@ scenario!(it_sits_in_the_taskbar_and_outlives_explorer, |d| {
     d.run(SECOND);
     assert_eq!((sits(d), shape(d)), (true, there), "also after the next start");
     // New icons take its room.
-    d.win.taskbar.replace(taskbar(&[(1300, 1330)]));
+    d.win.taskbar.replace(taskbar(&[(1300, 1320)]));
     d.run(4 * SECOND);
     assert!(!sits(d));
     d.win.taskbar.replace(taskbar(&[(900, 1500)]));
@@ -390,7 +409,7 @@ scenario!(in_the_taskbar_it_belongs_to_it_so_that_start_does_not_cover_it, |d| {
     assert!(!sits(d) && !d.win.in_taskbar.get(), "taken out by hand");
     into_taskbar();
     // No room any more, and room again.
-    d.win.taskbar.replace(taskbar(&[(1300, 1330)]));
+    d.win.taskbar.replace(taskbar(&[(1300, 1320)]));
     d.run(4 * SECOND);
     assert!(!sits(d) && !d.win.in_taskbar.get());
     d.win.taskbar.replace(taskbar(&[(900, 1500)]));
@@ -496,6 +515,28 @@ scenario!(each_film_has_its_own_place_for_the_widget, |d| {
     assert_ne!(home, there, "at home nothing has changed");
     front(d, FILM, None);
     assert_eq!(shape(d), there);
+});
+
+scenario!(places_over_films_are_kept_only_if_wanted_and_can_be_forgotten, |d| {
+    d.win.no_lists.set(true);
+    d.app().snap.set_remember_places(false);
+    front(d, FILM, None);
+    d.drag((-600, 300));
+    assert!(d.app().stage.sight.is_full() && d.kept().away.spots.is_empty());
+    d.app().snap.set_remember_places(true);
+    d.drag((100, 50));
+    assert_eq!(d.kept().away.spots.len(), 1);
+    d.app().snap.set_remember_places(false);
+    assert!(d.kept().away.spots.is_empty());
+    d.app().snap.set_remember_places(true);
+    d.drag((-100, 50));
+    d.open_settings();
+    d.live(|l| l.invoke_open_snap_apps(true));
+    assert_eq!(d.live(|l| (l.get_snap_apps().row_count(), l.get_snap_known())), (1, 1));
+    assert_eq!(d.live(|l| l.get_snap_apps().row_data(0).unwrap().place), "In full screen");
+    d.live(|l| l.invoke_forget_snap_app(0));
+    assert_eq!(d.live(|l| (l.get_snap_apps().row_count(), l.get_snap_known())), (0, 0));
+    assert!(d.kept().away.spots.is_empty());
 });
 
 scenario!(full_screen_has_a_choice_of_its_own, |d| {

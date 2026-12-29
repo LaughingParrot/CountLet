@@ -34,6 +34,8 @@ use windows::{
 const TOGETHER: Duration = Duration::from_millis(40);
 /// While something is covered or quiet, a missed change must not matter for long.
 const WHILE_COVERED: Duration = Duration::from_secs(5);
+/// Windows may still be starting its sound. Until then an answer without any sign is only a guess.
+const GUESS: Duration = Duration::from_secs(15);
 
 /// Before the first look it counts as a call, so nothing is ever covered by mistake.
 static ON: AtomicBool = AtomicBool::new(!cfg!(test));
@@ -90,8 +92,10 @@ pub fn is_on() -> bool {
 
 /// The same, but nothing before the first look.
 pub fn known() -> Option<bool> {
+    // In this order, because `ON` is stored first.
+    let looked = LOOKED.load(SeqCst);
     let on = is_on();
-    LOOKED.load(SeqCst).then_some(on)
+    looked.then_some(on)
 }
 
 /// The apps that the user calls with, in lower case.
@@ -141,6 +145,7 @@ impl Drop for Covering {
 }
 
 fn watch(send: &Sender<News>, news: &Receiver<News>, changed: impl Fn(bool)) {
+    let begun = Instant::now();
     let mut calls = Calls::default();
     let mut eyes = Eyes::open(send);
     let (mut ears, mut opened) = (None::<Ears>, Instant::now());
@@ -164,7 +169,9 @@ fn watch(send: &Sender<News>, news: &Receiver<News>, changed: impl Fn(bool)) {
         }
         let on = calls.look(clock::now().as_millis() as i64, signs.as_ref());
         let new = ON.swap(on, SeqCst) != on;
-        LOOKED.store(true, SeqCst);
+        if signs.is_some() || !on || begun.elapsed() >= GUESS {
+            LOOKED.store(true, SeqCst);
+        }
         if new {
             changed(on);
         }

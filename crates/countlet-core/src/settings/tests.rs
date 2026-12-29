@@ -559,6 +559,15 @@ fn an_old_place_is_still_found() {
 }
 
 #[test]
+fn a_place_over_a_full_screen_app_can_be_forgotten() {
+    let mut a = AwaySettings::default();
+    a.remember("Film.exe", (10, 20));
+    assert_eq!(a.spot("film.exe"), Some((10, 20)));
+    a.forget("film.exe#1f3a9c02");
+    assert_eq!(a.spot("film.exe"), None);
+}
+
+#[test]
 fn nothing_is_remembered_when_it_is_off() {
     let mut s = SnapSettings::default();
     s.remember("a.exe", 5);

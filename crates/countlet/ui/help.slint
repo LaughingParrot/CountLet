@@ -90,7 +90,7 @@ export component Help inherits Page {
         name: "Notify me when a component fails";
         detail: "Shown once per problem, never over full-screen apps";
         last: true;
-        Toggle { x: parent.width - self.width; on: Live.notify-failures; switched(on) => { Live.set-notify-failures(on); } }
+        Toggle { x: parent.width - self.width; name: "Notify me when a component fails"; on: Live.notify-failures; switched(on) => { Live.set-notify-failures(on); } }
     }
     Label { x: 0px; y: after + 500px; height: 20px; text: Live.motto; font-size: 13.5px; strong: true; }
     HorizontalLayout {

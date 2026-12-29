@@ -46,7 +46,7 @@ export component UsageTracking inherits Page {
         kept: on && Live.save-sites ? 196px : 50px;
         enabled: on;
         if on && Live.save-sites: TextButton { x: parent.width - self.width - 48px; y: 15px; text: "Connect browsers"; clicked => { Live.look-for-browsers(); connect-browser(); } }
-        Toggle { x: parent.width - self.width; on: Live.save-sites; enabled: on; switched(on) => { Live.set-save-sites(on); } }
+        Toggle { x: parent.width - self.width; name: "Websites"; on: Live.save-sites; enabled: on; switched(on) => { Live.set-save-sites(on); } }
     }
     Row {
         y: 324px;
@@ -75,7 +75,7 @@ export component UsageTracking inherits Page {
         enabled: on;
         last: true;
         if on && Live.save-private: TextButton { x: parent.width - self.width - 48px; y: 15px; text: "Set up"; clicked => { allow-private(); } }
-        Toggle { x: parent.width - self.width; on: Live.save-private; enabled: on; switched(on) => { Live.set-save-private(on); } }
+        Toggle { x: parent.width - self.width; name: "Private windows"; on: Live.save-private; enabled: on; switched(on) => { Live.set-save-private(on); } }
     }
     Heading { y: 525px; text: "YOUR DATA"; }
     Row {

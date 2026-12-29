@@ -45,6 +45,21 @@ scenario!(a_quick_drop_waits_for_the_answer, |d| {
     assert!(is_on(d, z) && (r.x + r.w / 2 - 900).abs() < 4, "{r:?}");
 });
 
+scenario!(a_quick_drop_on_another_window_waits_for_its_answer, |d| {
+    // The bar that it leaves is known, and that says nothing about the other one.
+    follow(d, false);
+    let z = open(d, Z);
+    let a = open(d, LOW);
+    assert!(is_on(d, z));
+    d.win.change(a, |o| o.bar = None);
+    let r = shape(d);
+    d.drag((1200 - r.x - r.w / 2, 416 - r.y - r.h / 2));
+    d.win.change(a, |o| o.bar = bar(LOW.w));
+    d.run(2 * SECOND);
+    let r = shape(d);
+    assert!(is_on(d, a) && (r.x + r.w / 2 - 1200).abs() < 4, "{r:?}");
+});
+
 scenario!(search_and_other_parts_of_windows_do_not_move_it, |d| {
     let z = open(d, Z);
     let first = shape(d);
@@ -231,6 +246,19 @@ scenario!(it_never_glides_over_a_search_box, |d| {
     assert!(seen(d).0 >= BOX.1 && d.app().stage.seat.is_in(z), "{ways:?}");
     ways.dedup();
     assert!(ways.len() > 4, "it still glides at both ends: {ways:?}");
+});
+
+scenario!(forgetting_another_app_does_not_move_it, |d| {
+    d.app().snap.set_remember_places(false);
+    let z = open(d, Z);
+    drag_to(d, 900, 116);
+    let there = shape(d);
+    d.app().snap.forget(Some(&["other.exe".to_string()]));
+    d.run(2 * SECOND);
+    assert_eq!((is_on(d, z), shape(d)), (true, there));
+    d.app().snap.forget(Some(&["editor.exe".to_string()]));
+    d.run(2 * SECOND);
+    assert!(is_on(d, z) && shape(d) != there, "its own place is forgotten");
 });
 
 scenario!(in_the_hand_it_stays_beside_a_search_box, |d| {

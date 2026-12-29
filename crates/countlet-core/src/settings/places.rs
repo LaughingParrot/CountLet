@@ -277,6 +277,11 @@ impl AwaySettings {
         self.spots.get(&app.to_lowercase()).copied()
     }
 
+    /// Full screen knows an app only by its file name.
+    pub fn forget(&mut self, app: &str) {
+        self.spots.remove(file_of(&app.to_lowercase()));
+    }
+
     pub(super) fn repair(&mut self) {
         let far = 0..=MAX_PLACE;
         self.spots.retain(|app, (x, y)| !app.is_empty() && far.contains(x) && far.contains(y));

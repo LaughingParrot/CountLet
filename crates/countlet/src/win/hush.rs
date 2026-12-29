@@ -5,8 +5,7 @@
 use super::{
     com::Com,
     audible::{is_audible, runs, sessions, sessions_of},
-    call,
-    media,
+    media::{self, Stop},
     program::{all, behind, Seen},
 };
 use countlet_core::replace_file;
@@ -50,14 +49,14 @@ pub struct Scene {
 /// What this needs from Windows.
 trait Sound {
     /// Then nothing may be made quiet.
-    fn in_call(&self) -> bool;
+    fn interrupted(&self) -> bool;
     fn exe_of(&self, window: isize) -> Option<String>;
     fn is_shown(&self, window: isize) -> bool;
     fn is_running(&self, exe: &str) -> bool;
     fn pause(&mut self, window: isize);
     fn is_audible(&mut self, exe: &str) -> bool;
-    /// Leaves alone what was muted before.
-    fn mute(&mut self, exe: &str);
+    /// True only if at least one previously unmuted session was muted.
+    fn mute(&mut self, exe: &str) -> bool;
     /// False if the app has no sound that could be given back.
     fn unmute(&mut self, exe: &str) -> bool;
 }
@@ -93,7 +92,7 @@ impl<S: Sound> Quiet<S> {
 
     /// Does what the scene asks for. Gives the time until it must be done again.
     fn act(&mut self) -> Option<Duration> {
-        if self.sound.in_call() {
+        if self.sound.interrupted() {
             self.end();
             self.covered.clear();
             self.leaving.clear();
@@ -121,6 +120,10 @@ impl<S: Sound> Quiet<S> {
         let mut again = None;
         for window in scene.covered {
             self.sound.pause(window);
+            // A call may have begun or the worker may have been stopped meanwhile.
+            if self.sound.interrupted() {
+                return self.act();
+            }
             if let Some(exe) = self.sound.exe_of(window) {
                 self.quieten(&exe);
                 if !self.covered.iter().any(|(_, w)| *w == window) {
@@ -148,7 +151,8 @@ impl<S: Sound> Quiet<S> {
 
     /// Mutes it, whether it can be heard just now or not.
     fn hold(&mut self, exe: &str) {
-        if !self.is_muted(exe) {
+        let new = !self.is_muted(exe);
+        if new {
             self.muted.push(exe.to_owned());
             // Without the note, a crash would leave the app without sound.
             if !self.save() {
@@ -156,7 +160,10 @@ impl<S: Sound> Quiet<S> {
                 return;
             }
         }
-        self.sound.mute(exe);
+        // An interrupted attempt must not make us unmute the user's own sessions later.
+        if !self.sound.mute(exe) && new {
+            self.forget(exe);
+        }
     }
 
     fn give_back(&mut self, exe: &str) {
@@ -179,6 +186,7 @@ impl<S: Sound> Quiet<S> {
 
 #[derive(Default)]
 struct Windows {
+    stop: Stop,
     /// What was muted here, and nothing that the user has muted.
     held: HashMap<String, Vec<IAudioSessionControl2>>,
 }
@@ -196,8 +204,8 @@ fn set_mute(s: &IAudioSessionControl2, on: bool) -> bool {
 }
 
 impl Sound for Windows {
-    fn in_call(&self) -> bool {
-        call::is_on()
+    fn interrupted(&self) -> bool {
+        self.stop.interrupted()
     }
 
     fn exe_of(&self, window: isize) -> Option<String> {
@@ -216,20 +224,29 @@ impl Sound for Windows {
     }
 
     fn pause(&mut self, window: isize) {
-        let _ = media::pause(HWND(window as *mut c_void));
+        let _ = media::pause(HWND(window as *mut c_void), &self.stop);
     }
 
     fn is_audible(&mut self, exe: &str) -> bool {
         is_audible(exe)
     }
 
-    fn mute(&mut self, exe: &str) {
+    fn mute(&mut self, exe: &str) -> bool {
+        if self.stop.interrupted() {
+            return false;
+        }
         let held = self.held.entry(exe.to_lowercase()).or_default();
+        let before = held.len();
         for s in sessions_of(exe).unwrap_or_default() {
-            if !is_mute(&s) && set_mute(&s, true) {
+            let muted = is_mute(&s);
+            if self.stop.interrupted() {
+                break;
+            }
+            if !muted && set_mute(&s, true) {
                 held.push(s);
             }
         }
+        held.len() > before
     }
 
     fn unmute(&mut self, exe: &str) -> bool {
@@ -251,19 +268,22 @@ pub struct AllQuiet(Quiet<Windows>);
 
 impl AllQuiet {
     /// Also knows what was still muted when an earlier time ended without a word.
-    pub fn new(file: PathBuf) -> AllQuiet {
-        AllQuiet(Quiet::new(Windows::default(), file))
+    pub fn new(file: PathBuf, stop: Stop) -> AllQuiet {
+        AllQuiet(Quiet::new(Windows { stop, ..Default::default() }, file))
     }
 
     /// Mutes what plays now. Leaves alone what is muted already.
     pub fn quieten(&mut self) {
-        if call::is_on() {
+        if self.0.sound.interrupted() {
             return;
         }
         let programs = all();
         let loud = sessions(eRender).unwrap_or_default().into_iter().filter(|s| runs(s) && !is_mute(s));
         let loud = loud.filter_map(|s| unsafe { s.GetProcessId() }.ok()).filter(|pid| *pid != std::process::id());
         for exe in loud.filter_map(|pid| programs.get(&pid)).map(|p| p.exe.clone()).collect::<BTreeSet<_>>() {
+            if self.0.sound.interrupted() {
+                break;
+            }
             self.0.hold(&exe);
         }
     }
@@ -275,6 +295,7 @@ impl AllQuiet {
 
 /// Works on a thread of its own, because apps may answer slowly.
 pub struct Hush {
+    stop: Stop,
     tell: Sender<Scene>,
     ended: Receiver<()>,
     told: Scene,
@@ -288,12 +309,14 @@ impl Hush {
     pub fn start(file: PathBuf) -> Option<Hush> {
         let (tell, scenes) = channel();
         let (alive, ended) = channel::<()>();
+        let stop = Stop::default();
+        let signal = stop.clone();
         let thread = std::thread::Builder::new().name("quiet".into()).spawn(move || {
             let _alive = alive;
             let _com = Com::shared();
-            work(Quiet::new(Windows::default(), file), &scenes);
+            work(Quiet::new(Windows { stop: signal, ..Default::default() }, file), &scenes);
         });
-        thread.ok().map(|_| Hush { tell, ended, told: Scene::default() })
+        thread.ok().map(|_| Hush { stop, tell, ended, told: Scene::default() })
     }
 
     pub fn show(&mut self, scene: Scene) {
@@ -305,6 +328,7 @@ impl Hush {
 
     /// Gives all sound back.
     pub fn end(self) {
+        self.stop.request();
         drop(self.tell);
         let _ = self.ended.recv_timeout(LAST_WORDS);
     }
@@ -334,6 +358,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         in_call: bool,
+        call_comes: bool,
         loud: bool,
         there: bool,
         closed: bool,
@@ -343,7 +368,7 @@ mod tests {
     }
 
     impl Sound for Fake {
-        fn in_call(&self) -> bool {
+        fn interrupted(&self) -> bool {
             self.in_call
         }
         fn exe_of(&self, window: isize) -> Option<String> {
@@ -357,12 +382,17 @@ mod tests {
         }
         fn pause(&mut self, window: isize) {
             self.paused.push(window);
+            self.in_call |= self.call_comes;
         }
         fn is_audible(&mut self, _: &str) -> bool {
             self.loud
         }
-        fn mute(&mut self, exe: &str) {
+        fn mute(&mut self, exe: &str) -> bool {
+            if self.interrupted() || self.mute.iter().any(|m| m.eq_ignore_ascii_case(exe)) {
+                return false;
+            }
             self.mute.push(exe.into());
+            true
         }
         fn unmute(&mut self, exe: &str) -> bool {
             self.mute.retain(|m| !m.eq_ignore_ascii_case(exe));
@@ -419,6 +449,17 @@ mod tests {
     }
 
     #[test]
+    fn a_call_that_begins_while_an_app_is_asked_to_pause_is_heard() {
+        let mut q = quiet("asked", true);
+        see(&mut q, covered(&[1]));
+        assert_eq!(q.sound.mute.len(), 1);
+        q.sound.call_comes = true;
+        assert_eq!(see(&mut q, covered(&[1, 2])), Some(WHILE_COVERED));
+        assert!(q.sound.mute.is_empty() && !q.file.exists());
+        assert_eq!(q.sound.paused, [1, 1], "nothing else is asked during the call");
+    }
+
+    #[test]
     fn an_app_that_pauses_is_not_muted() {
         let mut q = quiet("pauses", false);
         assert_eq!(see(&mut q, covered(&[1])), Some(WHILE_COVERED));
@@ -463,6 +504,22 @@ mod tests {
         assert_eq!(fs::read_to_string(&q.file).unwrap(), "a.exe\nb.exe");
         q.end();
         assert!(q.sound.mute.is_empty() && !q.file.exists());
+    }
+
+    #[test]
+    fn a_skipped_mute_leaves_the_users_sound_and_prior_recovery_alone() {
+        let mut q = quiet("skipped", false);
+        q.sound.mute.push("user.exe".into());
+        q.hold("user.exe");
+        assert!(!q.file.exists());
+        q.hold("held.exe");
+        q.sound.in_call = true;
+        q.hold("held.exe");
+        q.hold("interrupted.exe");
+        assert_eq!(fs::read_to_string(&q.file).unwrap(), "held.exe");
+        q.end();
+        assert_eq!(q.sound.mute, ["user.exe"]);
+        assert!(!q.file.exists());
     }
 
     #[test]

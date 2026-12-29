@@ -179,7 +179,8 @@ impl Away {
     pub fn moved_by_hand(&self) {
         self.moved_for.set(window::front_window().0 as isize);
         let shape = self.stage.body.shape();
-        if let Some((app, spot)) = self.stage.sight.full(|f| (f.app.clone(), spot_in(shape, f.screen))) {
+        let remembers = self.stage.saved.settings().borrow().snap.remember_places;
+        if let Some((app, spot)) = self.stage.sight.full(|f| (f.app.clone(), spot_in(shape, f.screen))).filter(|_| remembers) {
             self.write(|s| s.remember(&app, spot));
         }
     }

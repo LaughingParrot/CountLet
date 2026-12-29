@@ -366,6 +366,7 @@ impl Page for RingsPage {
         put_all(&self.days, days(f));
         let on = self.tracking.is_on();
         let empty = match (on, self.week.get()) {
+            (_, false) if f.ms > 0 && f.timeline.blocks.is_empty() => "Visits were too short to show on the timeline.",
             (false, _) => "No usage recorded. Usage tracking is off.",
             (true, false) => "No usage recorded today",
             (true, true) => "No usage recorded in the last 7 days",

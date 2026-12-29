@@ -120,6 +120,24 @@ fn earlier_use_counts_even_if_no_app_is_in_front_at_first() {
     std::fs::remove_dir_all(dir).ok();
 }
 
+/// Windows gives the number of a closed window to another one, which must not get its website.
+#[test]
+fn a_closed_window_of_a_browser_is_forgotten_with_the_next_saving() {
+    use countlet_core::browser::{Page, Shown};
+    let (_order, orders) = std::sync::mpsc::channel();
+    let mut t = Thread::new(HWND::default(), PathBuf::new(), |_| {}, orders, Default::default());
+    // The connection is still there, so only the window itself tells that it is gone.
+    let (there, closed) = (unsafe { GetDesktopWindow() }.0 as isize, 1);
+    for (window, number) in [(closed, 7), (there, 8)] {
+        let page = Page::Shown(Shown::Site("a.org".into()));
+        t.browsers.heard(there, "chrome.exe", Some((page, Some(number))));
+        t.browsers.is_shown_in(window, "chrome.exe");
+    }
+    assert!(t.browsers.site_in(closed).is_some());
+    t.timer(WRITE);
+    assert_eq!((t.browsers.site_in(closed), t.browsers.site_in(there)), (None, Some("a.org")));
+}
+
 /// Right after the start it only assumes a call, so that nothing is covered by mistake.
 #[test]
 fn a_break_is_not_said_to_wait_for_a_call_that_nobody_knows_of() {

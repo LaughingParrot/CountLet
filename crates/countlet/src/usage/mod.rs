@@ -190,8 +190,7 @@ struct Running {
     orders: Sender<Order>,
     /// The window of the thread, or 0.
     window: Arc<AtomicIsize>,
-    /// Closed when the thread has ended.
-    ended: Receiver<()>,
+    failed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Running {
@@ -209,9 +208,33 @@ pub struct Usage<T> {
     running: Option<Running>,
     /// Held by the one thread that may use the database.
     turn: Arc<Mutex<()>>,
+    /// Each worker holds a sender from before spawn until after its last database operation.
+    workers: (Sender<()>, Receiver<()>),
     shown: Shown,
-    /// Questions while tracking is off. Threads get their turn in any order, so each answers the oldest one here.
-    waiting: Arc<Mutex<VecDeque<Ask>>>,
+    waiting: Arc<Mutex<Questions>>,
+}
+
+/// While tracking is off, one worker drains the queue, including arrivals during a read.
+#[derive(Default)]
+struct Questions {
+    pending: VecDeque<Ask>,
+    active: bool,
+}
+
+impl Questions {
+    /// True only for the caller that must start a worker.
+    fn enqueue(&mut self, ask: Ask) -> bool {
+        self.pending.push_back(ask);
+        !std::mem::replace(&mut self.active, true)
+    }
+
+    fn take(&mut self) -> Option<Ask> {
+        let ask = self.pending.pop_front();
+        if ask.is_none() {
+            self.active = false;
+        }
+        ask
+    }
 }
 
 /// The website in each window of a browser that CountLet hears from.
@@ -223,7 +246,7 @@ fn locked<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
     pub fn new(path: PathBuf, tell: T) -> Self {
-        Usage { path, tell, running: None, turn: Arc::default(), shown: Arc::default(), waiting: Arc::default() }
+        Usage { path, tell, running: None, turn: Arc::default(), workers: channel(), shown: Arc::default(), waiting: Arc::default() }
     }
 
     /// Starts, stops or updates the thread. Never waits.
@@ -231,6 +254,9 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
         if !s.runs_at(wall) {
             self.stop(if s.on { Ended::Paused } else { Ended::Off });
             return;
+        }
+        if self.running.as_ref().is_some_and(|r| r.failed.load(Ordering::SeqCst)) {
+            self.stop(Ended::Off);
         }
         let begins = self.running.is_none();
         if begins {
@@ -240,7 +266,7 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
             r.order(Order::Set(s.clone()));
             if begins {
                 // It has the database until tracking ends, so it also answers what still waits.
-                locked(&self.waiting).drain(..).for_each(|a| r.order(Order::Ask(a)));
+                locked(&self.waiting).pending.drain(..).for_each(|a| r.order(Order::Ask(a)));
             }
         }
     }
@@ -295,27 +321,29 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
 
     fn start(&self) -> Option<Running> {
         let (orders, inbox) = channel();
-        let (alive, ended) = channel::<()>();
+        let alive = self.workers.0.clone();
+        let failed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let failure = failed.clone();
         let window = Arc::new(AtomicIsize::new(0));
         let (path, tell, turn, place) = (self.path.clone(), self.tell.clone(), self.turn.clone(), window.clone());
         let shown = self.shown.clone();
         let thread = Builder::new().name("usage".into()).spawn(move || {
             let _alive = alive;
             let _turn = locked(&turn);
-            watch::run(path, tell, inbox, &place, shown);
+            watch::run(path, tell, inbox, &place, shown, &failure);
         });
         if let Err(e) = thread {
             crate::diag::failed(countlet_core::health::Problem::UsageStart, e.raw_os_error().unwrap_or(-1));
             (self.tell)(Report::Trouble(Some(watch::NOT_STARTED)));
             return None;
         }
-        Some(Running { orders, window, ended })
+        Some(Running { orders, window, failed })
     }
 
-    fn stop(&mut self, why: Ended) -> Option<Receiver<()>> {
-        let r = self.running.take()?;
-        r.order(Order::End(why));
-        Some(r.ended)
+    fn stop(&mut self, why: Ended) {
+        if let Some(r) = self.running.take() {
+            r.order(Order::End(why));
+        }
     }
 
     /// The answer comes as a report.
@@ -325,29 +353,33 @@ impl<T: Fn(Report) + Send + Clone + 'static> Usage<T> {
             return;
         }
         let (path, tell, turn, waiting) = (self.path.clone(), self.tell.clone(), self.turn.clone(), self.waiting.clone());
-        locked(&self.waiting).push_back(a);
-        // If no thread can be made, the next question brings the answer to this one too.
-        let _ = Builder::new().name("usage question".into()).spawn(move || {
+        let mut queue = locked(&self.waiting);
+        if !queue.enqueue(a) {
+            return;
+        }
+        let alive = self.workers.0.clone();
+        let thread = Builder::new().name("usage question".into()).spawn(move || {
+            let _alive = alive;
             let _turn = locked(&turn);
             loop {
-                let Some(a) = locked(&waiting).pop_front() else { return };
+                let Some(a) = locked(&waiting).take() else { return };
                 tell(watch::answer_alone(&path, a));
             }
         });
+        if thread.is_err() {
+            queue.active = false;
+            let rejected = queue.pending.pop_back().unwrap();
+            drop(queue);
+            (self.tell)(if rejected.deletes() { Report::Deleted(false) } else { Report::Trouble(Some(watch::NOT_STARTED)) });
+        }
     }
 
     /// CountLet closes: writes what is left, and waits for it.
     pub fn end(&mut self, why: Ended) {
-        if let Some(ended) = self.stop(why) {
-            let _ = ended.recv_timeout(LAST_WRITE);
-        }
-        // One that was turned off a moment ago may still be writing.
-        for _ in 0..20 {
-            match self.turn.try_lock() {
-                Err(std::sync::TryLockError::WouldBlock) => std::thread::sleep(LAST_WRITE / 20),
-                _ => break,
-            }
-        }
+        self.stop(why);
+        let (alive, ended) = std::mem::replace(&mut self.workers, channel());
+        drop(alive);
+        let _ = ended.recv_timeout(LAST_WRITE);
     }
 }
 
@@ -393,6 +425,29 @@ mod tests {
         assert!(u.turn.try_lock().is_ok(), "the thread is gone");
         assert_eq!(window.load(Ordering::SeqCst), 0);
         fs::remove_dir_all(path.parent().unwrap()).ok();
+    }
+
+    #[test]
+    fn arrivals_during_a_read_reuse_the_worker_until_it_exits() {
+        let mut queue = Questions::default();
+        assert!(queue.enqueue(Ask::Sites));
+        for _ in 0..100 {
+            assert_eq!(queue.take(), Some(Ask::Sites));
+            assert!(!queue.enqueue(Ask::Sites));
+        }
+        assert_eq!(queue.take(), Some(Ask::Sites));
+        assert_eq!(queue.take(), None);
+        assert!(queue.enqueue(Ask::Apps));
+    }
+
+    #[test]
+    fn quitting_waits_for_questions_even_before_tracking_starts() {
+        let (mut u, reports, _) = usage("quit-queued");
+        u.ask(Ask::DeleteAll);
+        u.ask(Ask::Sites);
+        u.end(Ended::Quit);
+        assert_eq!(reports.try_recv(), Ok(Report::Deleted(true)));
+        assert_eq!(reports.try_recv(), Ok(Report::Sites(Vec::new())));
     }
 
     #[test]

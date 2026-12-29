@@ -156,6 +156,9 @@ impl Placing {
         self.covers.take().into_iter().for_each(parts::close);
         let begun = self.stage.placing.get();
         let saved = begun && self.snap.end_placing(save);
+        // It may still have been in the hand, and nothing else hears that it no longer is.
+        self.stage.pin.set(None);
+        self.snap.hide_landing();
         self.stage.saved.changed();
         if self.from_settings.replace(false) {
             self.views.open_settings();

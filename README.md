@@ -137,7 +137,7 @@ When a limit is reached, CountLet can notify you or cover that app or website, a
 
 ### Ask your own AI app
 
-"Where did my afternoon go?" If you allow it, an AI app on your computer that supports MCP can read your usage data and answer. It can't change anything. In a chat on claude.ai, ChatGPT or Gemini, the browser extension can put your usage into the message box: you see the text first, and you press Send. Both are off until you turn on AI access, and websites need a separate permission. Many AI apps work in the cloud, so what yours reads can leave your computer.
+"Where did my afternoon go?" If you allow it, an AI app on your computer that supports MCP can read your usage data and answer. It can't change anything. In a chat on claude.ai, ChatGPT or Gemini, the browser extension can put your usage into the message box. You can preview the text first. The site can read it as soon as you add it, even before you press Send. Both are off until you turn on AI access, and websites need a separate permission. Many AI apps work in the cloud, so what yours reads can leave your computer.
 
 ### On a shared screen
 

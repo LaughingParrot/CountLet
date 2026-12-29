@@ -148,9 +148,9 @@ fn run(last: Option<Crash>) -> Result<(), Box<dyn std::error::Error>> {
     choose_drawing()?;
     let app = App::new(settings_path(), usage_path())?;
     app.start(last)?;
-    slint::run_event_loop_until_quit()?;
+    let result = slint::run_event_loop_until_quit();
     app.end();
-    Ok(())
+    Ok(result?)
 }
 
 #[cfg(test)]

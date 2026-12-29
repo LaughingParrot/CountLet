@@ -59,10 +59,19 @@ pub fn set(on: bool) -> bool {
     }
     let show = |colours| unsafe { MagSetFullscreenColorEffect(&MAGCOLOREFFECT { transform: colours }) }.as_bool();
     let done = if on {
-        unsafe { MagInitialize() }.as_bool() && show(GRAY)
+        if !unsafe { MagInitialize() }.as_bool() {
+            return false;
+        }
+        let applied = show(GRAY);
+        if !applied {
+            let _ = unsafe { MagUninitialize() };
+        }
+        applied
     } else {
         let done = show(AS_IT_IS);
-        let _ = unsafe { MagUninitialize() };
+        if done {
+            let _ = unsafe { MagUninitialize() };
+        }
         done
     };
     if done {

@@ -23,6 +23,8 @@ jobs:
         shell: bash
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: The tag must match the version
         run: test "v$(sed -n 's/^version = "\(.*\)"/\1/p' crates/countlet/Cargo.toml | head -1)" = "$GITHUB_REF_NAME"
       - name: Install Inno Setup, from its own project and only this very file

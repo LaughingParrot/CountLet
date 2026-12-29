@@ -13,7 +13,7 @@ A store gives the extension an ID of its own. **Before the store page is public*
 ## Name and summary
 **CountLet**
 
-Shows your screen time by website in CountLet. Website names go only to CountLet on this computer.
+Track screen time by website in CountLet. Optionally add a usage summary to an AI chat you choose.
 
 ## Description
 CountLet is a free timer and screen time app for Windows 11. This extension adds your websites to it.
@@ -22,7 +22,7 @@ CountLet is a free timer and screen time app for Windows 11. This extension adds
 - Set a daily limit for a website, start a target, or stop tracking a website
 - Choose where the time on pages of the browser itself counts
 - Let breaks and limits wait while you are in a call on a website you call with
-- If you allow AI access in CountLet, put your usage into the message box of an AI chat. You see the text first, and you press Send
+- If you allow AI access in CountLet, put your usage into the message box of an AI chat. You can preview the text first. The site can read it as soon as you add it, even before you press Send.
 
 You need the CountLet app for Windows 11. Without it, the extension does nothing.
 
@@ -45,7 +45,7 @@ It asks for no access to websites in general, and loads no code from elsewhere.
 
 ## Data
 - Handles: web history, as the names of websites. In a private window only that one is in use, and only if the user allows it.
-- It goes to the CountLet app on the same computer. It isn't sent to the developer or to anybody else, sold, or used for anything but the purpose above.
+- It goes to the CountLet app on the same computer. It isn't sent to the developer or to anybody else, sold, or used for anything but the purpose above. The only exception: with **Add to chat**, the user can put their usage into the message box of an AI website where the site can read it immediately. The extension checks the draft locally to confirm insertion.
 - Privacy policy: [PRIVACY.md](../PRIVACY.md)
 
 ## Pictures

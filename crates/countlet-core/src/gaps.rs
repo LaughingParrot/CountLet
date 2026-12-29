@@ -25,6 +25,8 @@ pub struct Need {
     pub tight: i32,
     /// The user chose the disc.
     pub only_disc: bool,
+    /// How small the pill and the disc may become where there is too little room, in percent.
+    pub least: (i32, i32),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +34,8 @@ pub struct Spot {
     /// Right edge.
     pub right: i32,
     pub disc: bool,
+    /// How large it is there, in percent of the size it has with enough room.
+    pub percent: i32,
 }
 
 /// What a window says about one point of its title bar.
@@ -166,21 +170,39 @@ pub fn without(free: &[(i32, i32)], taken: (i32, i32)) -> Vec<(i32, i32)> {
     left
 }
 
-/// The place in one free part that is closest to `wanted`, or far right. In a narrow part it is a disc.
-fn place_in((a, b): (i32, i32), need: Need, wanted: Option<i32>) -> Option<Spot> {
-    let room = b.saturating_sub(a);
-    let disc = need.only_disc || room < need.pill + 2 * need.tight;
-    let width = if disc { need.disc } else { need.pill };
-    let beside = ((room - width) / 2).min(need.margin);
-    (beside >= need.tight).then(|| Spot { right: wanted.unwrap_or(i32::MAX).clamp(a + beside + width, b - beside), disc })
+/// How large something of this width can be in this room, in percent. In steps, so that it does not follow every pixel.
+fn percent_in(room: i32, width: i32, least: i32) -> Option<i32> {
+    const STEP: i32 = 5;
+    if room >= width {
+        return Some(100);
+    }
+    let percent = room.max(0) * 100 / width / STEP * STEP;
+    (percent >= least).then_some(percent)
 }
 
-/// The place closest to `wanted`, a right edge. Without a wish: far right, and rather a pill than a disc.
+/// The place in one free part that is closest to `wanted`, or far right. In a narrow part it is a smaller pill, then a
+/// disc, then a smaller disc.
+fn place_in((a, b): (i32, i32), need: Need, wanted: Option<i32>) -> Option<Spot> {
+    let room = b.saturating_sub(a);
+    let inside = room - 2 * need.tight;
+    let pill = percent_in(inside, need.pill, need.least.0).filter(|_| !need.only_disc);
+    let (disc, percent) = match pill {
+        Some(percent) => (false, percent),
+        None => (true, percent_in(inside, need.disc, need.least.1)?),
+    };
+    let full = if disc { need.disc } else { need.pill };
+    // Rounded up, so that it never touches what is beside it.
+    let width = (full * percent + 99) / 100;
+    let beside = ((room - width) / 2).min(need.margin);
+    (beside >= need.tight).then(|| Spot { right: wanted.unwrap_or(i32::MAX).clamp(a + beside + width, b - beside), disc, percent })
+}
+
+/// The place closest to `wanted`, a right edge. Without a wish: rather a pill than a disc, rather large than small, and far right.
 pub fn fit(free: &[(i32, i32)], need: Need, wanted: Option<i32>) -> Option<Spot> {
     let spots = free.iter().filter_map(|part| place_in(*part, need, wanted));
     match wanted {
         Some(w) => spots.min_by_key(|s| (s.right - w).abs()),
-        None => spots.max_by_key(|s| (!s.disc, s.right)),
+        None => spots.max_by_key(|s| (!s.disc, s.percent, s.right)),
     }
 }
 
@@ -198,10 +220,14 @@ pub fn uncovered(free: &[(i32, i32)], covered: &[(i32, i32)]) -> Vec<(i32, i32)>
 mod tests {
     use super::*;
 
-    const NEED: Need = Need { pill: 100, disc: 34, margin: 10, tight: 2, only_disc: false };
+    const NEED: Need = Need { pill: 100, disc: 34, margin: 10, tight: 2, only_disc: false, least: (80, 60) };
 
     fn spot(right: i32, disc: bool) -> Option<Spot> {
-        Some(Spot { right, disc })
+        Some(Spot { right, disc, percent: 100 })
+    }
+
+    fn small(right: i32, disc: bool, percent: i32) -> Option<Spot> {
+        Some(Spot { right, disc, percent })
     }
 
     #[test]
@@ -235,11 +261,29 @@ mod tests {
     fn exactly_enough_room_counts() {
         assert_eq!(fit(&[(0, 120)], NEED, None), spot(110, false));
         assert_eq!(fit(&[(0, 104)], NEED, None), spot(102, false), "a little less beside it is no reason to refuse");
-        assert_eq!(fit(&[(0, 103)], NEED, None), spot(93, true));
+        assert_eq!(fit(&[(0, 83)], NEED, None), spot(73, true));
         assert_eq!(fit(&[(0, 38)], NEED, None), spot(36, true));
-        assert_eq!(fit(&[(0, 37)], NEED, None), None);
         assert_eq!(fit(&[], NEED, Some(5)), None);
         assert_eq!(fit(&[(0, 500)], Need { only_disc: true, ..NEED }, None), spot(490, true));
+    }
+
+    #[test]
+    fn with_too_little_room_it_gets_smaller_before_it_gives_up() {
+        assert_eq!(fit(&[(0, 103)], NEED, None), small(99, false, 95), "a pill that is a little smaller");
+        assert_eq!(fit(&[(0, 84)], NEED, None), small(82, false, 80));
+        assert_eq!(fit(&[(0, 83)], NEED, None), spot(73, true), "then the disc");
+        assert_eq!(fit(&[(0, 37)], NEED, None), small(35, true, 95), "then a smaller disc");
+        assert_eq!(fit(&[(0, 25)], NEED, None), small(23, true, 60));
+        assert_eq!(fit(&[(0, 24)], NEED, None), None, "too small to be read or clicked");
+        assert_eq!(fit(&[(0, 104), (200, 290)], NEED, None), spot(102, false), "rather large than far right");
+        // Whatever the room: it stays inside, with a little left on both sides.
+        for room in 0..200 {
+            for wanted in [None, Some(-50), Some(room / 2), Some(900)] {
+                let Some(s) = fit(&[(1000, 1000 + room)], NEED, wanted.map(|w| w + 1000)) else { continue };
+                let width = (if s.disc { NEED.disc } else { NEED.pill } * s.percent + 99) / 100;
+                assert!(s.right - width >= 1002 && s.right <= 998 + room, "{room}: {s:?}");
+            }
+        }
     }
 
     #[test]
@@ -286,7 +330,8 @@ mod tests {
         assert_eq!(slide(&free, NEED, 640), spot(490, false));
         assert_eq!(slide(&free, NEED, 720), spot(910, false));
         assert_eq!(slide(&[(0, 50), (600, 660)], NEED, 500), spot(644, true));
-        assert_eq!(slide(&[(0, 30)], NEED, 500), None);
+        assert_eq!(slide(&[(0, 30)], NEED, 500), small(28, true, 75));
+        assert_eq!(slide(&[(0, 20)], NEED, 500), None);
     }
 
     #[test]

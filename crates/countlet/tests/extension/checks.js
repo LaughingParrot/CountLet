@@ -321,6 +321,9 @@ check("a call website is said without its name, also in the background", async (
   await turn(false);
   await turn(true);
   same(said().map((m) => m.on), [true, false, true]);
+  b.port().onMessage.fire({ status: { ...STATUS, calls: ["talk.example"] } });
+  await soon();
+  same(said().map((m) => m.on), [true, false, true, true], "a CountLet that was opened again hears it too");
   b.tabs.splice(1, 1);
   b.chrome.tabs.onRemoved.fire(2);
   await soon();
@@ -333,9 +336,12 @@ check("private windows and pages of the browser are muted under their own names"
     tab(2, "https://a.example/", { audible: true, active: false }),
     tab(3, "chrome://newtab/", { audible: true, active: false }),
   ], ON);
+  let reads = 0;
+  Object.defineProperty(b.tabs[0], "url", { get() { reads++; return "https://private.example/"; } });
   b.port().onMessage.fire({ ...ON, quiet: ["private:windows", "page:newtab"] });
   await soon();
   same(b.muted, [[1, true], [3, true]]);
+  same(reads, 0, "mute decisions must not inspect a private address");
 });
 
 check("nothing stays muted when nothing is covered any more", async () => {
@@ -560,6 +566,7 @@ check("the days are the user's own", async () => {
 check("the text is shown as text, then goes into the box", async () => {
   const text = "<b>1 h</b>\n<img src=x onerror=alert(1)>";
   const p = await chat((b) => (b.usage = { text, bars: [["<i>a", 60000]] }));
+  same(p.at("chat").textContent.includes("even before you press Send"), true);
   same([p.at("preview").hidden, p.all(".bars li span")[0].textContent], [true, "<i>a"]);
   p.at("exact").click();
   same([p.at("preview").hidden, p.at("preview").textContent, p.at("preview").children.length, p.at("add").disabled], [false, text, 0, false]);

@@ -87,7 +87,7 @@ fn read(from: &Path) -> windows::core::Result<Option<Vec<u8>>> {
         let kind = reader.GetCurrentMediaType(first)?;
         let rate = kind.GetUINT32(&MF_MT_AUDIO_SAMPLES_PER_SECOND)?;
         let channels = kind.GetUINT32(&MF_MT_AUDIO_NUM_CHANNELS)?;
-        if rate == 0 || !(1..=32).contains(&channels) {
+        if !Wave::RATES.contains(&rate) || !(1..=32).contains(&channels) {
             return Ok(None);
         }
         let enough = (rate as usize).saturating_mul(channels as usize * 2 * LONGEST_SECS);
@@ -100,7 +100,8 @@ fn read(from: &Path) -> windows::core::Result<Option<Vec<u8>>> {
                 let (mut start, mut len) = (std::ptr::null_mut(), 0);
                 buffer.Lock(&mut start, None, Some(&mut len))?;
                 if !start.is_null() {
-                    data.extend_from_slice(std::slice::from_raw_parts(start, len as usize));
+                    let take = (len as usize).min(enough - data.len());
+                    data.extend_from_slice(std::slice::from_raw_parts(start, take));
                 }
                 buffer.Unlock()?;
             }
@@ -112,7 +113,6 @@ fn read(from: &Path) -> windows::core::Result<Option<Vec<u8>>> {
                 break;
             }
         }
-        data.truncate(enough);
         Ok(wave_file(&data, rate, channels as usize))
     }
 }

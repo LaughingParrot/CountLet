@@ -176,7 +176,7 @@ Estimates until then: 5 to 10 MB per browser for the extension, 2 to 5 MB for ea
 - **Parts of a website:** the user can name addresses such as `video.example/shorts`. The extension compares them itself and sends only the named part. They are saved, but never shown to AI apps.
 - **View data:** every table and column as it is saved, 50 rows at a time, with a copy as CSV.
 - **Pause** also for a time of the user's own.
-- **Add to chat:** on claude.ai, chatgpt.com and gemini.google.com the small window of the extension shows the usage of today, the last 7 days or one day as text, and puts it into the message box. The user presses Send. It asks for no lasting access to those websites (`activeTab`), reads no messages, and gets the same as an AI app under the same switches. An online relay for MCP was considered and dropped: nothing of CountLet goes online.
+- **Add to chat:** on claude.ai, chatgpt.com and gemini.google.com the small window of the extension shows the usage of today, the last 7 days or one day as text, and puts it into the message box. The site can read the inserted text before the user presses Send. It asks for no lasting access to those websites (`activeTab`), checks the draft locally to confirm insertion, and gets the same as an AI app under the same switches. An online relay for MCP was considered and dropped: nothing of CountLet goes online.
 
 ### Browsers, changed for 1.2.0
 

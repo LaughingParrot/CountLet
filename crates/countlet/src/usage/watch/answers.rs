@@ -214,7 +214,12 @@ pub fn answer_alone(path: &Path, a: Ask) -> Report {
     } else if !path.exists() {
         nothing(&a)
     } else {
-        Store::open(path).and_then(|mut s| answer(&mut s, a.clone())).unwrap_or_else(|_| {
+        // The report asks every second. The whole file is checked only if it can't simply be read.
+        let store = match a {
+            Ask::Figures(..) => Store::only_read(path).or_else(|_| Store::open(path)),
+            _ => Store::open(path),
+        };
+        store.and_then(|mut s| answer(&mut s, a.clone())).unwrap_or_else(|_| {
             if deletes {
                 Report::Deleted(false)
             } else {
@@ -258,5 +263,26 @@ mod tests {
         let rows = app_rows(vec![app("OpenWith.exe"), app("a-test-app.exe")]);
         assert!(rows.iter().any(|r| r.app.exe == "a-test-app.exe"));
         assert!(rows.iter().all(|r| r.app.exe != "OpenWith.exe"));
+    }
+
+    /// The report asks every second while tracking is paused. Opening the database for writing would check all of it.
+    #[test]
+    fn the_report_only_reads_while_tracking_is_off() {
+        use crate::{usage::store::RunInfo, win::clock};
+        use countlet_core::usage::Period;
+        let dir = crate::scratch::folder("only-reads");
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("usage.db");
+        let mut store = Store::open(&path).unwrap();
+        let start = clock::day_start();
+        let run = RunInfo { id: 1, exe: "a.exe".into(), name: "A".into(), opened: 0, closed: None };
+        let used = Period { key: 1, start, stop: start + 1000, run: Some(1), ended: Ended::Switched };
+        store.write(&[run], &[used], &[], &[]).unwrap();
+        // Nobody else can write now, but everybody can read.
+        store.db.run("BEGIN IMMEDIATE", &[]).unwrap();
+        let answer = answer_alone(&path, Ask::Figures(Reach::Today, Box::default()));
+        assert!(matches!(&answer, Report::Figures(f) if f.ms == 1000), "{answer:?}");
+        drop(store);
+        std::fs::remove_dir_all(dir).ok();
     }
 }

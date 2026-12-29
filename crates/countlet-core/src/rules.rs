@@ -148,7 +148,8 @@ impl Rules {
         let name = name.to_lowercase();
         let odd = format!("/^{}$/", regex_lite::escape(&name));
         let is_own = |r: &Rules, i: usize, t: &Test| match t {
-            Test::Name(_) => t.matches(r.kind, if r.kind == Kind::Sites { host(&name) } else { &name }),
+            Test::Name(rule) if r.kind == Kind::Sites => rule.as_str() == host(&name),
+            Test::Name(_) => t.matches(r.kind, &name),
             _ => r.text.lines().nth(i).is_some_and(|l| l.trim() == odd),
         };
         let mut new = self.clone();
@@ -462,6 +463,13 @@ mod tests {
         let mut r = apps("");
         r.add("");
         assert_eq!(r.text(), "");
+    }
+
+    #[test]
+    fn a_rule_for_the_whole_website_stays() {
+        let mut r = sites("bank.example\n");
+        assert!(!r.set("online.bank.example", false) && r.text() == "bank.example\n");
+        assert!(r.set("bank.example", false) && r.text().is_empty());
     }
 
     #[test]

@@ -42,6 +42,8 @@ struct Diag {
     detailed: bool,
     /// The last deed, and when it was noted.
     last: Option<(Deed, Duration)>,
+    /// The day on which old lines were deleted last.
+    tidied_on: String,
 }
 
 static STATE: Mutex<Option<Diag>> = Mutex::new(None);
@@ -57,7 +59,15 @@ fn time_text(ms: i64) -> String {
 
 impl Diag {
     fn new(folder: &Path) -> Diag {
-        Diag { folder: folder.into(), health: Health::default(), since: time_text(clock::utc()), untold: Vec::new(), detailed: false, last: None }
+        Diag {
+            folder: folder.into(),
+            health: Health::default(),
+            since: time_text(clock::utc()),
+            untold: Vec::new(),
+            detailed: false,
+            last: None,
+            tidied_on: time_text(clock::utc())[..10].to_owned(),
+        }
     }
 
     fn write(&self, what: What) {
@@ -119,6 +129,12 @@ impl Diag {
     }
 
     fn did(&mut self, d: Deed, now: Duration) {
+        // CountLet can stay open for weeks. This also hears of every time the computer wakes up.
+        let today = time_text(clock::utc())[..10].to_owned();
+        if self.tidied_on != today {
+            self.tidied_on = today;
+            let _ = self.tidy();
+        }
         let again = self.last.is_some_and(|(last, at)| last == d && now.saturating_sub(at) < ONCE_IN);
         if again || !(self.detailed || d.is_plain()) {
             return;
@@ -373,6 +389,20 @@ mod tests {
         let new = fs::read_to_string(&path).unwrap();
         fs::write(&path, format!("2020-01-01 00:00:00  0.1.0  OPENED\r\nsecret\r\n{new}")).unwrap();
         d.tidy().unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), new);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn old_lines_also_go_while_countlet_stays_open() {
+        let dir = folder("tidy-open");
+        let mut d = Diag::new(&dir);
+        d.open();
+        let path = dir.join(LOG);
+        let new = fs::read_to_string(&path).unwrap();
+        fs::write(&path, format!("2020-01-01 00:00:00  0.1.0  OPENED\r\n{new}")).unwrap();
+        d.tidied_on = "2020-01-01".into();
+        d.did(Deed::Awake, Duration::from_secs(1));
         assert_eq!(fs::read_to_string(&path).unwrap(), new);
         fs::remove_dir_all(dir).unwrap();
     }

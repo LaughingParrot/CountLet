@@ -43,7 +43,7 @@ export component Reminders inherits Page {
             typed(h, m) => { Live.type-break(h, m); }
             done => { Live.end-break(); }
         }
-        Toggle { x: parent.width - self.width; on: Live.break-on; enabled: on; switched(on) => { Live.set-break(on); } }
+        Toggle { x: parent.width - self.width; name: "Break reminder"; on: Live.break-on; enabled: on; switched(on) => { Live.set-break(on); } }
     }
     Row {
         property <bool> any: on && Live.break-on;
@@ -111,7 +111,7 @@ export component Reminders inherits Page {
             typed(h, m, s) => { Live.type-regular(h, m, s); }
             done => { Live.end-regular(); }
         }
-        Toggle { x: parent.width - self.width; on: Live.regular-on; enabled: on; switched(on) => { Live.set-regular(on); } }
+        Toggle { x: parent.width - self.width; name: "Regular reminder"; on: Live.regular-on; enabled: on; switched(on) => { Live.set-regular(on); } }
     }
     Row {
         y: 548px;
@@ -277,7 +277,7 @@ export component Sleep inherits Page {
         plot := Rectangle {
             x: 70px;
             y: 72px;
-            width: 396px;
+            width: min(396px, parent.width - 164px);
             height: 7 * 26px;
             Rectangle { x: Live.plan-from * parent.width; width: Live.plan-length * parent.width; border-radius: 4px; background: Theme.text.with-alpha(0.06); }
             for m in Live.night-marks: Label { x: m.from * plot.width - self.width / 2; y: plot.height + 5px; height: 14px; text: m.text; font-size: 11px; color: Theme.text3; }

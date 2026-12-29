@@ -114,10 +114,15 @@ pub fn site_totals(spans: &[Span], stays: &[Stay], app: Option<usize>) -> Vec<To
     let mut before: Option<&Stay> = None;
     for s in stays.iter().filter(|s| s.stop > s.start && s.span < spans.len()) {
         let went_on = before.is_some_and(|b| {
-            let between = spans.get(b.span..=s.span).unwrap_or_default();
-            let stayed = between.iter().all(|p| p.app == spans[s.span].app || p.stop <= p.start);
-            // Within one span, a gap is a page without a site.
-            b.site == s.site && stayed && (b.span != s.span || b.stop == s.start)
+            if b.site != s.site || b.span == s.span {
+                return b.site == s.site && b.stop == s.start;
+            }
+            // A filtered report can omit other pages. Only a break between apps' spans is free of browsing.
+            b.span < s.span
+                && spans[b.span].app == spans[s.span].app
+                && b.stop == spans[b.span].stop
+                && s.start == spans[s.span].start
+                && spans[b.span + 1..s.span].iter().all(|p| p.stop <= p.start)
         });
         if app.is_none() || spans[s.span].app == app {
             add(&mut all, s.site, s.stop - s.start, !went_on);
@@ -329,6 +334,18 @@ mod tests {
         assert_eq!(plain(&site_totals(&spans, &stays, None)), [(8, 33, 3), (7, 12, 1)]);
         assert_eq!(plain(&site_totals(&spans, &stays, Some(1))), []);
         assert_eq!(site_totals(&spans, &stays, Some(0)).len(), 2);
+    }
+
+    #[test]
+    fn filtered_sites_do_not_bridge_other_pages_across_a_break() {
+        let spans = [span(0, 10, 0), span(20, 30, 0), span(40, 50, 0)];
+        for stays in [
+            [stay(0, 5, 0, 7), stay(20, 30, 1, 7)],
+            [stay(0, 10, 0, 7), stay(25, 30, 1, 7)],
+            [stay(0, 10, 0, 7), stay(40, 50, 2, 7)],
+        ] {
+            assert_eq!(site_totals(&spans, &stays, None)[0].visits, 2);
+        }
     }
 
     #[test]

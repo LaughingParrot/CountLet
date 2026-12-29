@@ -516,6 +516,28 @@ scenario!(by_hand_the_user_puts_it_there_and_comes_back_to_the_settings, |d| {
     assert_eq!((is_on(d, z), shape(d)), (true, there));
 });
 
+scenario!(a_call_while_it_is_placed_by_hand_leaves_no_blue_area, |d| {
+    open(d, Z);
+    d.app().snap.fits();
+    settings(d);
+    by_hand(d);
+    let r = shape(d);
+    d.win.mouse.set((r.x + r.w / 2, r.y + r.h / 2));
+    d.win.button.set(true);
+    d.app().stage.body.ui.invoke_pressed();
+    d.win.mouse.set((700, 116));
+    d.app().stage.body.ui.invoke_dragged();
+    d.run(SECOND);
+    assert!(d.app().snap.landing_shown().is_some());
+    d.call(true);
+    d.run(SECOND);
+    assert!(cover(d).is_none() && d.app().snap.landing_shown().is_none());
+    d.win.button.set(false);
+    d.app().stage.body.ui.invoke_released();
+    d.run(SECOND);
+    assert!(d.app().snap.landing_shown().is_none());
+});
+
 scenario!(by_hand_it_keeps_its_size_and_its_middle_where_the_title_bar_is_high_enough, |d| {
     // As large as it floats.
     const LARGE: i32 = 44;

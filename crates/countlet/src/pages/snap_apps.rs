@@ -13,7 +13,7 @@ use crate::{
 };
 use countlet_core::{
     finding::Level,
-    settings::{file_of, Choice, SnapSettings},
+    settings::{file_of, Choice, Settings},
 };
 use slint::{ModelRc, VecModel};
 use std::{
@@ -52,11 +52,24 @@ pub struct SnapAppsPage {
     keys: RefCell<Vec<String>>,
 }
 
-fn place_of(s: &SnapSettings, key: &str) -> &'static str {
-    match (s.choice(key), s.spot(key)) {
+/// Every app with something of its own, by its key, and `more`. Of a full screen only the file name is known.
+fn known(s: &Settings, more: &BTreeSet<String>) -> BTreeSet<String> {
+    let mut keys: BTreeSet<String> = s.snap.known().into_iter().map(str::to_owned).collect();
+    keys.extend(more.iter().cloned());
+    for app in s.away.spots.keys() {
+        if !keys.iter().any(|k| file_of(k) == app) {
+            keys.insert(app.clone());
+        }
+    }
+    keys
+}
+
+fn place_of(s: &Settings, key: &str) -> &'static str {
+    match (s.snap.choice(key), s.snap.spot(key)) {
         (Choice::Off, _) => "Floats",
         (_, Some(_)) => "Your place",
         (Choice::Way(Level::Hand), None) => "Drag it there",
+        _ if s.away.spots.contains_key(file_of(key)) => "In full screen",
         _ => "",
     }
 }
@@ -96,15 +109,14 @@ impl SnapAppsPage {
             let now = list.borrow().iter().map(|k| s.snap.listed_as(k)).collect();
             list.replace(now);
         }
-        let mut keys: BTreeSet<String> = s.snap.known().into_iter().map(str::to_owned).collect();
-        keys.extend(self.touched.borrow().iter().cloned());
+        let mut keys = known(&s, &self.touched.borrow());
         let used: Vec<String> = self.tracking.known.apps.borrow().iter().map(|r| r.app.exe.to_lowercase()).filter(|e| ![DESKTOP, OURS].contains(&e.as_str())).collect();
         for exe in used {
             if !keys.iter().any(|k| file_of(k) == exe) {
                 keys.insert(exe);
             }
         }
-        let line = |key: String| Line { name: self.tracking.title_of(&key), choice: s.snap.choice(&key), place: place_of(&s.snap, &key), key };
+        let line = |key: String| Line { name: self.tracking.title_of(&key), choice: s.snap.choice(&key), place: place_of(&s, &key), key };
         let mut all: Vec<Line> = keys.into_iter().map(line).collect();
         all.sort_by_cached_key(|l| (l.name.to_lowercase(), l.key.clone()));
         // Two programs with the same name are told apart by a number.
@@ -220,7 +232,7 @@ impl Page for SnapAppsPage {
     }
 
     fn fill(&self, views: &Views) {
-        let known = self.saved.settings().borrow().snap.known().len() as i32;
+        let known = known(&self.saved.settings().borrow(), &BTreeSet::new()).len() as i32;
         views.each(|l| l.set_snap_known(known));
         if !self.open.get() {
             return;

@@ -211,6 +211,21 @@ scenario!(the_time_until_someone_counts_as_away, |d| {
 
 // ---- Figures ----
 
+scenario!(a_short_visit_is_not_an_empty_day, closed |d| {
+    d.use_real_clock();
+    let start = crate::win::clock::day_start() + MIN;
+    let stop = start + 1000;
+    let run = RunInfo { id: 1, exe: "a.exe".into(), name: "A".into(), opened: start, closed: Some(stop) };
+    let period = Period { key: 1, start, stop, run: Some(1), ended: Ended::Switched };
+    Store::open(&data(d)).unwrap().write(&[run], &[period], &[], &[]).unwrap();
+    d.open();
+    look(d);
+    d.live(|l| l.invoke_look_at_report());
+    d.until("the visit is counted", || rows(d).len() == 1);
+    assert_eq!(d.live(|l| l.get_report_blocks()).row_count(), 0);
+    assert_eq!(d.live(|l| l.get_report_empty()), "Visits were too short to show on the timeline.");
+});
+
 scenario!(the_figures_of_a_day_and_a_week, closed |d| {
     seed(d, &[("a", 10, 60, None), ("b", 70, 30, None), ("a", 100, 15, None), ("b", 5 - 3 * 1440, 120, None)]);
     d.open();
@@ -462,6 +477,21 @@ scenario!(the_saved_data_can_be_read_saved_and_deleted, closed |d| {
     d.news(News::PlaceChosen(file));
     d.live(|l| l.invoke_open_data(-5));
     d.live(|l| l.invoke_open_data(700));
+});
+
+scenario!(the_quick_panel_leaves_the_table_in_the_settings_as_it_is, closed |d| {
+    let all: Vec<Seed> = (0..60).map(|i| ("web", i * 2, 1, None)).collect();
+    seed(d, &all);
+    d.open();
+    look(d);
+    let rows = |d: &Desk| d.live(|l| l.get_data_rows().row_count());
+    d.live(|l| l.invoke_open_data(0));
+    d.until("the rows are there", || rows(d) == 50);
+    d.live_in_panel(|_| {});
+    assert!(d.app().views.panel.borrow().is_none());
+    assert_eq!(rows(d), 50);
+    d.live(|l| l.invoke_go_in_data(1));
+    d.until("the older ones are there", || rows(d) == 10);
 });
 
 scenario!(chosen_addresses_are_counted_until_they_are_removed, closed |d| {

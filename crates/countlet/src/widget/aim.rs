@@ -51,9 +51,11 @@ impl Aim {
         Some(id)
     }
 
-    /// The bar under it was read, and it has no room there.
-    pub fn is_full(&self) -> bool {
-        self.target.borrow().is_none() && !self.seen.borrow().is_empty() && self.seen.borrow().values().any(Option::is_some)
+    /// The bar of this window was read, and it has no room there.
+    pub fn is_full(&self, window: isize, s: &SnapSettings) -> bool {
+        let seen = self.seen.borrow();
+        let has_bar = matches!(seen.get(&window), Some(Some((app, ..))) if !s.is_excepted(app));
+        has_bar && self.target.borrow().is_none()
     }
 
     /// Nothing is under it that it could sit in.

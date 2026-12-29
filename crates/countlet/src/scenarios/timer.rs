@@ -515,6 +515,26 @@ scenario!(a_stop_at_the_very_end_does_not_swallow_the_alert, closed |d| {
     assert_eq!((d.state(), d.win.rung.get()), (State::TimeUp, 1));
 });
 
+scenario!(the_wheel_at_the_very_end_does_not_swallow_the_alert, closed |d| {
+    d.prepare(|s| (s.duration_secs, s.scrolls) = (1, true));
+    d.open();
+    d.click(PLAIN);
+    // Time is up, but nothing has noticed it yet.
+    d.win.awake.set(d.win.awake.get() + SECOND);
+    d.app().stage.body.ui.invoke_turned(60.0);
+    assert_eq!((d.state(), d.win.rung.get()), (State::TimeUp, 1));
+    assert_eq!(d.kept().duration_secs, 1, "what is over is not made longer");
+});
+
+scenario!(the_wheel_at_an_interval_does_not_swallow_its_alert, closed |d| {
+    d.prepare(|s| (s.mode, s.stopwatch_every_secs, s.scrolls) = (Mode::Stopwatch, 90, true));
+    d.open();
+    d.click(PLAIN);
+    d.win.awake.set(d.win.awake.get() + 90 * SECOND);
+    d.app().stage.body.ui.invoke_turned(60.0);
+    assert_eq!((d.state(), d.secs(), d.win.rung.get()), (State::Running, 150, 1));
+});
+
 scenario!(the_icon_follows_the_keys_that_are_held, |d| {
     let app = d.app();
     let ui = &app.stage.body.ui;

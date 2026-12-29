@@ -99,7 +99,7 @@ const DEEDS: [(Deed, &str, &str); 31] = [
 ];
 
 impl Deed {
-    /// Tells nothing about when someone used the computer, so it is noted without the detailed log.
+    /// Holds no name and no choice of the user, so it is noted without the detailed log. PRIVACY.md lists these.
     pub fn is_plain(self) -> bool {
         matches!(self, Deed::BrowserConnected | Deed::BrowserLost | Deed::UpdateLooked | Deed::UpdateStarted)
     }

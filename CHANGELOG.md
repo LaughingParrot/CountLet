@@ -36,11 +36,23 @@
 - **Add a time limit**: the field for a website address has a line of its own and no longer covers the Private browsing tab
 - **Private browsing** can have a time limit for each browser, or one for all browsers together. The list of limits names which it is
 - **Fade and move** shows the three ways it moves, in their order: into the title bar, beside the window, into the far corner. Turn each of them on or off on the Position page
-- **Snapping when tabs come and go**: TickLet slides to the nearest free place, becomes a disc if only that fits, and floats only if there is no room at all. It no longer stays on top of a new tab, and it snaps again as soon as there is room
+- **Snapping when tabs come and go**: TickLet slides to the nearest free place and floats only if there is no room at all. In a narrow gap it first gets a little smaller, then becomes a disc, then a smaller disc. With more room it is as large as before. It no longer stays on top of a new tab, and it snaps again as soon as there is room
 - A small gap that is just large enough can be used too. Before, TickLet could stay in one but could not be dropped there
 - **Fits here?** in the panel around TickLet is also there while it floats over a title bar. The check puts it right there
 - Dropping TickLet no longer changes an app to **By hand**. Only you choose that
 - **Snapping in each app**: no app is listed twice any more, and another way counts at once
+- **In a call** in the quick panel now counts until you turn it off, also on a computer whose sound can't be read. It used to end after 10 minutes there
+- A media player that hangs no longer keeps other apps muted when a call begins during a break
+- When CountLet is opened again during a call on a website, the browser extension tells it about the call again
+- Turning tracking or alerts on for a part of a website, such as online.bank.example, no longer removes your rule for the whole website
+- **Remember my places** and **Forget** now also count for places over full screen apps, and the list of apps shows those too
+- The blue area no longer stays on the screen when a call begins while you place TickLet by hand
+- Dropped quickly on a title bar, TickLet waits until it knows it, instead of saying at once that there is no room
+- Closing the quick panel no longer empties the table of saved data in the settings
+- **Add to chat** keeps working after a date that was typed only in part, and opening the extension on a website with a one-word name no longer stops its time
+- Changing the time at the very moment the timer ends no longer swallows the alert
+- Lines of the diagnostic log are deleted after 14 days also while CountLet stays open
+- Screen readers can press buttons such as **Save** and **Add limit**, and know the names of all switches
 
 ## 1.4.0
 

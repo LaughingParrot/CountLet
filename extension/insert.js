@@ -1,5 +1,5 @@
 // Runs in the page of an AI chat, and only after the user has pressed "Add to chat" there. It puts the text into the
-// message box. It reads no message and presses nothing: the user looks at the text and sends it.
+// message box. It compares the draft locally to check insertion. Only the user presses Send.
 "use strict";
 
 (() => {

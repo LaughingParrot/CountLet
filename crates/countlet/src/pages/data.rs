@@ -169,8 +169,11 @@ impl Page for DataPage {
         }
     }
 
-    fn leave(&self, _: Place) {
-        self.close();
+    fn leave(&self, at: Place) {
+        // The table is only in the settings, not in the panel.
+        if at == Place::Settings {
+            self.close();
+        }
     }
 }
 

@@ -16,7 +16,7 @@ hidden=""
 for from in "$home/registry/src=lib" "$here=countlet" "$(cygpath -m "$USERPROFILE")=home"; do
   hidden="$hidden\"--remap-path-prefix=$from\",\"--remap-path-prefix=$(echo "${from%=*}" | tr / '\\' | sed 's/\\/\\\\/g')=${from##*=}\","
 done
-cargo build --release -p countlet --config "target.x86_64-pc-windows-msvc.rustflags=[$hidden\"-Ctarget-feature=+crt-static\"]"
+cargo build --locked --release -p countlet --config "target.x86_64-pc-windows-msvc.rustflags=[$hidden\"-Ctarget-feature=+crt-static\"]"
 fi
 mkdir -p dist
 kits="/c/Program Files (x86)/Windows Kits/10/bin"

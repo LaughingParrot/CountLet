@@ -51,8 +51,11 @@ impl Calls {
                 self.blind = None;
                 self.see(up, s)
             }
-            // When in doubt it is a call.
-            None => up - *self.blind.get_or_insert(up) < BLIND && self.is_on(),
+            // When in doubt it is a call. What the user has said counts also without a sound system.
+            None => {
+                let recent = up - *self.blind.get_or_insert(up) < BLIND;
+                self.said || recent && self.is_on()
+            }
         };
         self.on = Some(on);
         on
@@ -279,6 +282,11 @@ mod tests {
         assert!(c.is_on() && c.look(9999 * SECOND, Some(&Signs::default())));
         c.say(false, 0, None);
         assert!(!c.look(10_000 * SECOND, Some(&Signs::default())));
+        let mut c = quiet();
+        c.say(true, 0, None);
+        assert!(c.look(0, None) && c.look(9999 * SECOND, None), "also without a sound system");
+        c.say(false, 9999 * SECOND, None);
+        assert!(!c.look(10_000 * SECOND, None));
     }
 
     #[test]

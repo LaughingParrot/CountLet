@@ -35,8 +35,9 @@ export component Toggle inherits Rectangle {
     forward-focus: keys;
     accessible-role: switch;
     accessible-label: name;
+    accessible-enabled: enabled;
     accessible-checked: on;
-    accessible-action-default => { switched(!on); }
+    accessible-action-default => { if (enabled) { switched(!on); } }
 
     Rectangle {
         x: (on ? 20px : 3px) * scale;
@@ -400,6 +401,8 @@ export component IconButton inherits Field {
     callback clicked();
     width: 30px;
     accessible-role: button;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (enabled) { clicked(); } }
     background: touch.has-hover && enabled ? Theme.picked : Theme.field;
     Icon { text: glyph; font-size: 12px; color: enabled ? Theme.text : Theme.disabled; }
     touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
@@ -414,6 +417,9 @@ export component TextButton inherits Field {
     width: label.preferred-width + (tight ? 18px : 28px);
     height: tight ? 24px : 30px;
     accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { if (enabled) { clicked(); } }
     opacity: main && !enabled ? 0.45 : 1;
     background: main ? (touch.has-hover && enabled ? #0f9d70 : #0d8c64) : touch.has-hover && enabled ? Theme.picked : Theme.field;
     label := Label { text: root.text; font-size: tight ? 12px : 13px; color: main ? white : enabled ? Theme.text : Theme.disabled; }

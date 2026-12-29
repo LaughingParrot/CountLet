@@ -43,14 +43,14 @@ export component AiAccess inherits Page {
         name: "Websites";
         detail: Live.save-sites ? "Shared only if you turn this on" : "Not recorded, so there is nothing to share";
         enabled: Live.ai-on && Live.save-sites;
-        Toggle { x: parent.width - self.width; on: Live.ai-sites; enabled: Live.ai-on && Live.save-sites; switched(on) => { Live.set-ai-sites(on); } }
+        Toggle { x: parent.width - self.width; name: "Websites"; on: Live.ai-sites; enabled: Live.ai-on && Live.save-sites; switched(on) => { Live.set-ai-sites(on); } }
     }
     Row {
         y: 388px;
         name: "Private windows";
         detail: Live.save-private ? "Shared only if you turn this on" : "Not recorded, so there is nothing to share";
         enabled: Live.ai-on && Live.save-private;
-        Toggle { x: parent.width - self.width; on: Live.ai-private; enabled: Live.ai-on && Live.save-private; switched(on) => { Live.set-ai-private(on); } }
+        Toggle { x: parent.width - self.width; name: "Private windows"; on: Live.ai-private; enabled: Live.ai-on && Live.save-private; switched(on) => { Live.set-ai-private(on); } }
     }
     Row {
         y: 451px;

@@ -350,6 +350,8 @@ impl Timing {
         if self.refuses() || self.counts_to_reminder() {
             return;
         }
+        // What is over already must be told first.
+        self.refresh();
         if self.is_under_way() {
             if self.engine.borrow_mut().shift(by.into(), clock::now()) {
                 self.told.send(Told::Used);

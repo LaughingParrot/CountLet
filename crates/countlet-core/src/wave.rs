@@ -18,6 +18,8 @@ fn number(bytes: &[u8], at: usize) -> Option<u32> {
 }
 
 impl Wave {
+    pub const RATES: std::ops::RangeInclusive<u32> = 1000..=400_000;
+
     /// Nothing if the file is damaged or keeps its sound in another way than 16-bit samples.
     pub fn read(file: &[u8]) -> Option<Wave> {
         if file.get(..4)? != b"RIFF" || file.get(8..12)? != b"WAVE" {
@@ -33,7 +35,7 @@ impl Wave {
                     // The last kind of plain samples is told in a longer way.
                     let plain = short(0)? == 1 || short(0)? == 0xFFFE && short(24)? == 1;
                     let (channels, rate) = (short(2)?, number(part, 4)?);
-                    if !plain || short(14)? != 16 || !(1..=8).contains(&channels) || !(1000..=400_000).contains(&rate) {
+                    if !plain || short(14)? != 16 || !(1..=8).contains(&channels) || !Self::RATES.contains(&rate) {
                         return None;
                     }
                     kind = Some((channels, rate));

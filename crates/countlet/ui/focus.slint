@@ -47,7 +47,11 @@ export component Focus inherits Page {
             width: 200px;
             enabled: free;
             hint: "Target";
-            edited => { Live.name-focus(self.text); }
+            edited => {
+                Live.name-focus(self.text);
+                // As long as FocusList::LONGEST_NAME. The rest is not saved.
+                if (self.text.character-count > 30) { self.text = Live.focus-name; }
+            }
         }
     }
     Row {

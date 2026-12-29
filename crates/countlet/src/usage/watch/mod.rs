@@ -60,7 +60,7 @@ const CLOSING_MS: i64 = 5000;
 const TRIES: u8 = 5;
 
 /// Ends when it is ordered to.
-pub fn run(path: PathBuf, tell: impl Fn(Report), orders: Receiver<Order>, place: &AtomicIsize, shown: Shown) {
+pub fn run(path: PathBuf, tell: impl Fn(Report), orders: Receiver<Order>, place: &AtomicIsize, shown: Shown, failed: &std::sync::atomic::AtomicBool) {
     let _com = Com::shared();
     match hidden_window() {
         Ok(window) => {
@@ -86,8 +86,17 @@ pub fn run(path: PathBuf, tell: impl Fn(Report), orders: Receiver<Order>, place:
             link::tell_relays();
         }
         Err(e) => {
+            failed.store(true, Ordering::SeqCst);
             diag::failed(Problem::UsageStart, e.code().0);
             tell(Report::Trouble(Some(NOT_STARTED)));
+            // Keep answering accepted requests until the next settings sync retries tracking.
+            for order in orders {
+                match order {
+                    Order::Ask(a) => tell(answer_alone(&path, a)),
+                    Order::End(_) => break,
+                    _ => {}
+                }
+            }
         }
     }
 }
@@ -265,6 +274,8 @@ impl<T: Fn(Report)> Thread<T> {
                 if self.browsers.check(link::exists) {
                     (self.tell)(Report::Browsers(self.browsers.connected()));
                 }
+                // Those of closed windows go too, because Windows uses their numbers again.
+                self.browsers.keep_windows(link::exists);
                 // Also finds a change that Windows did not report.
                 self.look();
                 self.save();

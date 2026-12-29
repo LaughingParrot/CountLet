@@ -132,7 +132,7 @@ function answered(id, answer) {
 function heardStatus(now) {
   status = now;
   if (status) status = { ...now, calls: words(now.calls), categories: words(now.categories), chats: Array.isArray(now.chats) ? now.chats : [] };
-  lookForCall();
+  lookForCall(!!now);
   showIcons();
   tellPages();
 }
@@ -170,7 +170,7 @@ function frontOf(tab) {
 }
 
 function hush(tab) {
-  const place = placeOf(tab.url);
+  const place = tab.incognito ? null : placeOf(tab.url);
   const inside = tab.incognito ? "private:windows" : `page:${pageOf(tab.url)}`;
   const covered = quiet.includes(inside) || (!tab.incognito && !!place && quiet.some((q) => isWithin(place, q)));
   const muted = tab.mutedInfo?.muted === true;
@@ -184,8 +184,8 @@ function hushAll() {
   api.tabs.query({}).then((tabs) => tabs.forEach(hush)).catch(() => {});
 }
 
-// A call may go on in a tab in the background.
-async function lookForCall() {
+// A call may go on in a tab in the background. With `repeat`, CountLet may have been opened again and hear of it anew.
+async function lookForCall(repeat = false) {
   const calls = status?.calls ?? [];
   const tabs = calls.length ? await api.tabs.query({ audible: true }).catch(() => null) : [];
   if (!tabs || !port) return;
@@ -193,7 +193,7 @@ async function lookForCall() {
     const place = t.audible && !t.incognito && placeOf(t.url);
     return !!place && calls.some((c) => isWithin(place, c));
   });
-  if (on === calling) return;
+  if (on === calling && !(on && repeat)) return;
   calling = on;
   port.postMessage({ is: "call", on });
 }
@@ -284,7 +284,7 @@ api.tabs.onActivated.addListener(({ tabId }) => {
 });
 api.tabs.onCreated?.addListener(showIcon);
 api.tabs.onReplaced?.addListener(look);
-api.tabs.onRemoved.addListener(lookForCall);
+api.tabs.onRemoved.addListener(() => lookForCall());
 api.tabs.onUpdated.addListener((id, change, tab) => {
   if (tab.active && (change.url || change.status)) {
     look();

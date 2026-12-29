@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "CountLet",
   "version": "1.4.0",
-  "description": "Shows your screen time by website in CountLet. Website names go only to CountLet on this computer.",
+  "description": "Track screen time by website in CountLet. Optionally add a usage summary to an AI chat you choose.",
   "icons": {
     "16": "icon-16.png",
     "48": "icon-48.png",

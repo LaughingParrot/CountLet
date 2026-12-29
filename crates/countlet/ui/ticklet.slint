@@ -234,7 +234,7 @@ export component Position inherits Page {
         name: "Snap to title bar";
         demo: DemoKind.snap;
         detail: "Use the free space in a window's title bar";
-        Toggle { x: parent.width - self.width; on: Live.snap-title; switched(on) => { Live.set-snap-title(on); } }
+        Toggle { x: parent.width - self.width; name: "Snap to title bar"; on: Live.snap-title; switched(on) => { Live.set-snap-title(on); } }
     }
     Row {
         y: 243px;
@@ -242,7 +242,7 @@ export component Position inherits Page {
         detail: "Move to the window you switch to";
         sub: true;
         enabled: Live.snap-title;
-        Toggle { x: parent.width - self.width; on: Live.follow; enabled: Live.snap-title; switched(on) => { Live.set-follow(on); } }
+        Toggle { x: parent.width - self.width; name: "Follow active window"; on: Live.follow; enabled: Live.snap-title; switched(on) => { Live.set-follow(on); } }
     }
     Row {
         y: 306px;
@@ -269,14 +269,14 @@ export component Position inherits Page {
         demo: DemoKind.taskbar;
         info: 4;
         detail: "Drag TickLet there to use its free space";
-        Toggle { x: parent.width - self.width; on: Live.snap-taskbar; switched(on) => { Live.set-snap-taskbar(on); } }
+        Toggle { x: parent.width - self.width; name: "Snap to taskbar"; on: Live.snap-taskbar; switched(on) => { Live.set-snap-taskbar(on); } }
     }
     Row {
         y: 495px;
         name: "Avoid covering your work";
         demo: DemoKind.away;
         detail: "Make room when TickLet is over what you're doing";
-        Toggle { x: parent.width - self.width; on: Live.move-away; switched(on) => { Live.set-move-away(on); } }
+        Toggle { x: parent.width - self.width; name: "Avoid covering your work"; on: Live.move-away; switched(on) => { Live.set-move-away(on); } }
     }
     Row {
         y: 558px;

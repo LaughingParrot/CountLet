@@ -680,7 +680,7 @@ impl Snap {
             self.was_at.borrow_mut().remove(&window);
         }
         let stays = seat.is_in(window) && !wrong;
-        let now = seat.with(|s| Spot { right: bar.width - s.off, disc: s.disc }).filter(|_| stays);
+        let now = seat.with(|s| Spot { right: bar.width - s.off, disc: s.disc, percent: 100 }).filter(|_| stays);
         let before = || self.was_at.borrow().get(&window).copied().filter(|_| !stays);
         let wanted = spot.or_else(before).map(|off| bar.width - off);
         let open = if taskbar { bar.clone() } else { self.open_part(hwnd(window), &bar) };
@@ -938,7 +938,7 @@ impl Snap {
 
     /// Nothing is in the hand any more.
     pub fn hide_landing(&self) {
-        self.aim.ghost.hide();
+        self.aim.finish();
     }
 
     #[cfg(test)]
@@ -959,7 +959,10 @@ impl Snap {
 
     /// The widget was let go. Gives whether it sits in a bar now.
     pub fn drop_in_bar(&self) -> bool {
-        let (under, full) = (self.read(|s| bar_under(&self.stage, s)), self.aim.is_full());
+        let (under, full) = self.read(|s| {
+            let under = bar_under(&self.stage, s);
+            (under, under.is_some_and(|(h, _)| self.aim.is_full(h.0 as isize, s)))
+        });
         let target = self.aim.finish();
         if self.placing.get() != 0 {
             return self.placed(target);

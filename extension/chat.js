@@ -35,6 +35,7 @@ function chatView(name, tab, go) {
   let rows = [];
   let turn = 0;
   const day = el("input", { type: "date", class: "field", id: "day", "aria-label": "Day", hidden: true });
+  day.min = "1970-01-01";
   day.max = day.value = dayText(0);
   const preview = el("pre", { id: "preview", tabindex: "0", "aria-label": "Text to add" });
   const chart = el("div");
@@ -53,7 +54,7 @@ function chatView(name, tab, go) {
 
   function daysOf(choice) {
     if (choice === "week") return { from: dayText(WEEK - 1), to: dayText(0) };
-    const one = choice === "day" ? day.value : dayText(0);
+    const one = choice !== "day" ? dayText(0) : day.validity.valid ? day.value : "";
     return one ? { from: one, to: one } : null;
   }
 
@@ -103,7 +104,7 @@ function chatView(name, tab, go) {
   });
   const all = el("section", { id: "chat" },
     el("h1", { id: "to" }, `Ask ${name} about your day`),
-    el("p", { class: "soft" }, "It goes into the message box. You press Send"), days, day, chart, exact, preview, note, el("div", { class: "acts" }, copy, add),
+    el("p", { class: "soft" }, "The site can read your usage as soon as you click Add to chat, even before you press Send."), days, day, chart, exact, preview, note, el("div", { class: "acts" }, copy, add),
     el("button", { class: "line", onclick: () => go("here") }, symbol("tracking"), el("span", {}, "Time and limits of this website"), symbol("right")));
   load();
   return [all];

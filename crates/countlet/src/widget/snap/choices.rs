@@ -110,13 +110,27 @@ impl Snap {
                 s.pictures = None;
             }
         });
-        self.misplaced.set(true);
+        {
+            let mut all = self.stage.saved.settings().borrow_mut();
+            match apps {
+                Some(some) => some.iter().for_each(|a| all.away.forget(a)),
+                None => all.away.spots.clear(),
+            }
+        }
+        // Only where it sits now can its place be a wrong one.
+        let here = self.stage.seat.with(|s| !s.taskbar && apps.is_none_or(|all| all.iter().any(|a| is_same_app(&s.app, a))));
+        if here == Some(true) {
+            self.misplaced.set(true);
+        }
         self.look_again();
         self.stage.saved.changed();
     }
 
     pub fn set_remember_places(&self, on: bool) {
         self.write(|s| s.set_remember_places(on));
+        if !on {
+            self.stage.saved.settings().borrow_mut().away.spots.clear();
+        }
         self.stage.saved.changed();
     }
 

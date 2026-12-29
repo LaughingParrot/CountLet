@@ -198,6 +198,17 @@ fn say(r: &Reply) -> bool {
     write(&mut io::stdout().lock(), &serde_json::to_string(r).unwrap_or_default()).is_ok()
 }
 
+/// The answer to a question that CountLet does not understand. It says nothing about what is in front.
+fn refusal(said: &[u8]) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_slice(said).ok()?;
+    if v["is"] == "usage" {
+        return Some(json!({ "usage": { "failed": true } }).to_string());
+    }
+    v.get("do")?;
+    let id = u32::try_from(v["id"].as_u64()?).ok()?;
+    serde_json::to_string(&Reply { id, answer: Answer::Gone {} }).ok()
+}
+
 fn write(to: &mut impl Write, text: &str) -> io::Result<()> {
     to.write_all(&(text.len() as u32).to_ne_bytes())?;
     to.write_all(text.as_bytes())?;
@@ -286,7 +297,10 @@ pub fn relay(usage: impl Fn(&chat::Ask) -> String) -> Result<()> {
                     Some(ask) => write(&mut io::stdout().lock(), &usage(&ask)).is_ok(),
                     None => match Asked::parse(&s) {
                         Some(a) => r.asked(&s, a),
-                        None => r.heard(s),
+                        None => match refusal(&s) {
+                            Some(text) => write(&mut io::stdout().lock(), &text).is_ok(),
+                            None => r.heard(s),
+                        },
                     },
                 })
             }),
@@ -333,6 +347,14 @@ mod tests {
         assert_eq!(text, want);
         r.told = Some(State::default());
         assert!(!r.wish_text(r.wishes.clone()).unwrap().contains("org"), "website tracking is off");
+    }
+
+    #[test]
+    fn a_question_that_is_not_understood_gets_an_answer() {
+        let said = |text: &str| refusal(text.as_bytes());
+        assert_eq!(said(r#"{"id":7,"do":{"want":"here","name":"router"}}"#).as_deref(), Some(r#"{"id":7,"answer":{"gone":{}}}"#));
+        assert_eq!(said(r#"{"is":"usage","from":"0002-12-24","to":"0002-12-24"}"#).as_deref(), Some(r#"{"usage":{"failed":true}}"#));
+        assert_eq!((said(r#"{"is":"site"}"#), said("")), (None, None));
     }
 
     #[test]

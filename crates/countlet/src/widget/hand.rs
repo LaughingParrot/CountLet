@@ -285,6 +285,8 @@ impl Hand {
     fn drag(&self) {
         let far = (DRAG_START * self.stage.body.scale()) as i32;
         match self.stage.grip.pull(input::cursor(), input::button_held(), Instant::now(), far) {
+            // Placing it by hand may have ended meanwhile, which took it out of the hand.
+            Pull::Nothing if !self.stage.grip.is_pressed() => self.drag_check.stop(),
             Pull::Nothing => {}
             Pull::Lost { moving } => {
                 self.drag_check.stop();
