@@ -140,6 +140,7 @@ pub fn move_to(h: HWND, x: i32, y: i32) {
 
 /// Moves a window and gives it this size, in one step.
 pub fn put(h: HWND, r: Rect) {
+    pretend!(also |d| d.put_at.set(r));
     unsafe {
         let _ = SetWindowPos(h, None, r.x, r.y, r.w, r.h, SWP_NOACTIVATE | SWP_NOZORDER);
     }

@@ -24,7 +24,7 @@ CountLet works on your computer only. It has no account, no advertising and no a
 ## How TickLet finds free space
 CountLet takes no pictures of your screen, unless you allow it as described below. You choose the way with **Find free space** on the Position page, and the small i beside it explains each one:
 - **Ask, then use positions** is set at first. CountLet asks the window in use about single points of its title bar, as Windows does before you drag a window. The answer is a number: content, button or empty. In apps where that isn't enough, such as Word or Store apps, it asks where buttons and texts are, but not what they say. Browsers are never asked for positions.
-- **Ask the window** uses only the first of the two.
+- **Ask the window** uses only the first of the two. Word, Excel, PowerPoint and Store apps answer wrongly when they are asked, so there it uses the positions instead.
 - **Place by hand** asks nothing. You drag TickLet to a place in each app.
 - **Look at a picture too** is experimental and off. If the other ways find nothing, or you say that TickLet doesn't fit, CountLet looks at a small picture of the few places where TickLet could sit, never at the whole window. The picture can show parts of titles of tabs or of a web address. CountLet doesn't read it. It checks only whether the place is empty, in memory that Windows may not write to its page file, and erases it at once. It is never saved, sent, or part of a crash report. Two things are outside of CountLet: Windows and the graphics card hold their own copy of what is on the screen, and hibernation saves all of the memory.
 

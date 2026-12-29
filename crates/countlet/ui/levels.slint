@@ -23,7 +23,7 @@ export component LevelSteps inherits Rectangle {
     animate at { duration: still ? 0ms : 900ms; delay: still ? 0ms : 450ms; easing: ease-in-out; }
     height: 44px;
     Rectangle { x: 12px; y: 11px; width: parent.width - 24px; height: 2px; background: #ffffff30; }
-    Rectangle { x: 12px + note.from * step; y: 11px; width: (at - note.from) * step; height: 2px; background: #10b981; }
+    Rectangle { x: 12px + min(note.from, at) * step; y: 11px; width: abs(at - note.from) * step; height: 2px; background: #10b981; }
     for name[i] in ["Ask", "Positions", "Picture", "By hand"]: Rectangle {
         property <bool> tried: !note.fits && i >= note.from && i < at - 0.5 && !(i == 1 && note.no-positions);
         x: 12px + i * step - self.width / 2;

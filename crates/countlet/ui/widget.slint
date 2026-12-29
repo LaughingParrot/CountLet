@@ -495,6 +495,8 @@ export component WidgetWindow inherits Window {
     // It is moving from one bar to another: up and out, then down and in.
     in property <bool> away;
     in property <bool> faint;
+    // Less than 1 while it goes past something that it must not cover.
+    in property <float> strength: 1;
     in property <bool> still;
     in property <bool> breathes;
     // Of the bar it lies in.
@@ -528,8 +530,8 @@ export component WidgetWindow inherits Window {
 
     property <float> gone: away ? 1 : 0;
     animate gone { duration: 160ms; easing: ease-in-out; }
-    property <float> strength: faint ? 0.3 : 1;
-    animate strength { duration: 300ms; easing: ease-in-out; }
+    property <float> plain: faint ? 0.3 : 1;
+    animate plain { duration: 300ms; easing: ease-in-out; }
 
     title: "CountLet";
     no-frame: true;
@@ -547,7 +549,7 @@ export component WidgetWindow inherits Window {
         x: left ? side : root.width - side - self.width;
         // Its middle stays at the same height whatever its size.
         y: middle - self.height / 2 - gone * 24px * size;
-        opacity: (1 - gone) * strength;
+        opacity: (1 - gone) * plain * strength;
         size: root.size;
         quiet: root.quiet;
         minimal: root.minimal;

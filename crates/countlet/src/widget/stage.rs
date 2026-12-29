@@ -38,6 +38,17 @@ enum Inside {
     Leaving,
 }
 
+/// While it is in the hand over a bar, it is seen at the place there that is nearest to the mouse.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Pin {
+    /// Its right edge and its middle.
+    pub at: (i32, i32),
+    pub size: f32,
+    pub disc: bool,
+    /// The window, and the free part of its bar.
+    pub part: (isize, Option<(i32, i32)>),
+}
+
 pub struct Stage {
     me: Me<Stage>,
     pub body: Rc<Body>,
@@ -46,6 +57,7 @@ pub struct Stage {
     pub seat: Seat,
     pub sight: Sight,
     pub grip: Grip,
+    pub pin: Cell<Option<Pin>>,
     pub hovered: Cell<bool>,
     views: Rc<Views>,
     hidden: Cell<bool>,
@@ -83,6 +95,7 @@ impl Stage {
             seat: Seat::default(),
             sight: Sight::default(),
             grip: Grip::default(),
+            pin: Cell::default(),
             hovered: Cell::new(false),
             views,
             hidden: Cell::new(false),
@@ -154,7 +167,7 @@ impl Stage {
     }
 
     pub fn is_disc(&self) -> bool {
-        self.wants_disc() || self.seat.must_be_disc()
+        self.wants_disc() || self.seat.must_be_disc() || self.pin.get().is_some_and(|p| p.disc)
     }
 
     pub fn wants_disc(&self) -> bool {
@@ -230,6 +243,7 @@ impl Stage {
     /// From now on it is seen in the settings. Its own window stays at its place, out of sight.
     pub fn go_inside(&self, seat: Option<u8>) {
         self.arrives.stop();
+        self.hush();
         self.inside.set(Inside::Yes);
         self.face_seat.set(seat);
         self.show_or_hide();
@@ -246,6 +260,13 @@ impl Stage {
         if travels {
             self.arrives.start(TimerMode::SingleShot, ARRIVED, self.me.call(Stage::arrive));
         } else {
+            self.arrive();
+        }
+    }
+
+    /// Its way to the app in use is over, so there is nothing more to wait for.
+    pub fn has_arrived(&self) {
+        if self.inside.get() == Inside::Leaving {
             self.arrive();
         }
     }
@@ -282,6 +303,11 @@ impl Stage {
     /// The user cannot see it anywhere, neither its own window nor in the settings.
     pub fn is_hidden(&self) -> bool {
         self.hidden.get() && (self.off.get() || !self.is_inside())
+    }
+
+    /// Its own window cannot be seen now.
+    pub fn is_out_of_sight(&self) -> bool {
+        self.hidden.get()
     }
 
     /// Where the user sees it.
@@ -339,7 +365,7 @@ impl Stage {
 
     /// Now. In a bar that decides.
     pub fn size(&self) -> f32 {
-        self.seat.size().unwrap_or_else(|| self.floating_size())
+        self.seat.size().or(self.pin.get().map(|p| p.size)).unwrap_or_else(|| self.floating_size())
     }
 
     /// Another size for the floating TickLet, in percent. Whether that is new.
@@ -416,12 +442,18 @@ impl Stage {
         self.body.update_outline(self.shape_size());
     }
 
+    /// The shape where it is seen, or would be if it were not on its way.
+    pub fn shown_shape(&self) -> Rect {
+        let (w, h) = self.shape_size();
+        self.pin.get().map_or(self.body.shape(), |p| Rect::new(p.at.0 - w, p.at.1 - h / 2, w, h))
+    }
+
     pub fn place(&self) {
         if self.seat.hopping.get() {
             return;
         }
         if let Some(h) = self.body.handle() {
-            let (x, y) = self.seat.on_the_way(self.body.window_spot(self.body.shape()));
+            let (x, y) = self.seat.on_the_way(self.body.window_spot(self.shown_shape()));
             // With its size, so that a larger window and its new place come in one step.
             let (w, height) = self.body.window_size();
             window::put(h, Rect::new(x, y, w, height));
@@ -456,6 +488,16 @@ impl Stage {
     pub fn say_level(&self, note: LevelNote) {
         let at = self.seat_rect().unwrap_or_else(|| self.body.shape());
         self.show_message(Said::Level(note), at);
+    }
+
+    /// It leaves the app that the message is about.
+    pub fn hush(&self) {
+        self.message.end_about_app();
+    }
+
+    /// The window under it has moved, and the message goes with it.
+    pub fn keep_message_beside(&self) {
+        self.message.stay_beside(self.body.shape(), self.body.scale());
     }
 
     fn show_message(&self, said: Said<'_>, beside: Rect) {

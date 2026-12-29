@@ -106,6 +106,15 @@ pub fn last_free_row(from: i32, to: i32, free: impl FnMut(i32) -> bool) -> i32 {
     last_free(from, (to + 1).max(from), free)
 }
 
+/// The height of a title bar, so that TickLet is level with what is in it. `things` are the tops and bottoms of what lies
+/// beside the window buttons, and `usual` is the height that Windows tells. Some apps have a higher bar than that.
+pub fn height_beside(things: &[(i32, i32)], usual: i32, highest: i32) -> i32 {
+    // What begins below is no part of the bar, and what is higher than any bar only holds others.
+    let mut middles: Vec<_> = things.iter().filter(|(a, b)| b > a && *a >= 0 && *a < usual && *b <= highest).map(|(a, b)| a + b).collect();
+    middles.sort_unstable();
+    middles.get(middles.len() / 2).map_or(usual, |m| (*m).clamp(usual, highest.max(usual)))
+}
+
 /// What is free between the things in a title bar. Whatever is nearly as wide as the bar only holds others.
 /// Nothing if there is not a single thing: then the window did not tell.
 pub fn free_beside(end: i32, width: i32, things: &[(i32, i32)]) -> Option<Vec<(i32, i32)>> {
@@ -115,6 +124,13 @@ pub fn free_beside(end: i32, width: i32, things: &[(i32, i32)]) -> Option<Vec<(i
     }
     taken.push((end, width));
     Some(free_between(width, &taken))
+}
+
+/// Keeps this much empty at the right end of the last free part, for something there that the app does not tell about.
+pub fn spare_the_last(free: &mut Vec<(i32, i32)>, room: i32) {
+    if let Some((from, to)) = free.pop().filter(|(a, b)| b - a > room) {
+        free.push((from, to - room));
+    }
 }
 
 /// Height of the widget in a bar, not larger than `wish`. Everything is in the same unit.
@@ -186,6 +202,17 @@ mod tests {
 
     fn spot(right: i32, disc: bool) -> Option<Spot> {
         Some(Spot { right, disc })
+    }
+
+    #[test]
+    fn ticklet_is_level_with_what_is_in_the_bar() {
+        // Word, where Windows tells 37: a sign, two buttons, and what lies below the bar.
+        let word = [(9, 37), (1, 61), (16, 46), (61, 135), (-28, 2), (-259, -259)];
+        assert_eq!(height_beside(&word, 37, 80), 62);
+        // The Microsoft Store, where Windows tells nothing: a sign, its name, the search box, a picture.
+        assert_eq!(height_beside(&[(0, 0), (15, 45), (25, 36), (9, 51), (11, 48), (60, 138)], 27, 80), 60);
+        assert_eq!(height_beside(&[(2, 30)], 37, 80), 37, "never lower than the window buttons");
+        assert_eq!((height_beside(&[], 37, 80), height_beside(&[(0, 900)], 37, 80)), (37, 37));
     }
 
     #[test]
@@ -294,6 +321,17 @@ mod tests {
         let things = [(0, 1000), (10, 120), (300, 360), (860, 900), (5, 5), (-90, -10)];
         assert_eq!(free_beside(860, 1000, &things).unwrap(), [(0, 10), (120, 300), (360, 860)]);
         assert_eq!(free_beside(860, 1000, &[(0, 1000)]), None, "only something that holds others");
+    }
+
+    #[test]
+    fn room_is_spared_for_what_the_app_does_not_tell() {
+        let spared = |mut free: Vec<(i32, i32)>| {
+            spare_the_last(&mut free, 60);
+            free
+        };
+        assert_eq!(spared(vec![(0, 60), (740, 1128)]), [(0, 60), (740, 1068)]);
+        assert_eq!(spared(vec![(0, 60), (1100, 1128)]), [(0, 60)], "all of it may be taken");
+        assert_eq!(spared(Vec::new()), []);
     }
 
     #[test]

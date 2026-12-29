@@ -3,10 +3,8 @@
 use super::stage::Stage;
 use countlet_core::gaps::{fit, height_in, slide, Bar, Need, Spot};
 
-/// Heights of the widget.
+/// The height of the widget.
 const FLOATING: f32 = 44.0;
-const IN_TITLE_BAR: f32 = 27.0;
-const IN_TASKBAR: f32 = 32.0;
 /// Kept free beside the widget.
 const MARGIN: f32 = 8.0;
 /// As much is enough where there is little room.
@@ -22,20 +20,24 @@ fn choose(free: &[(i32, i32)], need: Need, now: Option<Spot>, wanted: Option<i32
     Some(if stays && !could_grow { now } else { best })
 }
 
-/// The height that the widget would like to have there.
-pub fn wish(stage: &Stage, taskbar: bool, loose: bool) -> f32 {
-    match (loose, taskbar) {
-        (true, _) => FLOATING * stage.floating_size(),
-        (_, true) => IN_TASKBAR,
-        _ => IN_TITLE_BAR,
-    }
+/// How large it is in this bar: as large as it floats, unless the bar is too low for that.
+fn size_in(stage: &Stage, bar: &Bar) -> f32 {
+    height_in(bar.height as f32 / stage.body.scale(), FLOATING * stage.floating_size()) / FLOATING
+}
+
+/// The right end that it needs in this bar, so that its middle stays where it is now.
+pub fn same_middle(stage: &Stage, bar: &Bar) -> i32 {
+    let body = &stage.body;
+    let size = size_in(stage, bar);
+    let r = body.shape();
+    r.x + (r.w + body.size_at(size, stage.wants_disc(), true).0) / 2
 }
 
 /// The spot, and how large the widget is there compared with the floating one. Its `disc` says that a pill
 /// has no room; the user's own disc is no such case, so another choice acts at once.
-pub fn find(stage: &Stage, bar: &Bar, wish: f32, now: Option<Spot>, wanted: Option<i32>) -> Option<(Spot, f32)> {
+pub fn find(stage: &Stage, bar: &Bar, now: Option<Spot>, wanted: Option<i32>) -> Option<(Spot, f32)> {
     let body = &stage.body;
-    let size = height_in(bar.height as f32 / body.scale(), wish) / FLOATING;
+    let size = size_in(stage, bar);
     let need = Need {
         pill: body.px(body.pill_width() * size),
         disc: body.px(FLOATING * size),
@@ -48,12 +50,12 @@ pub fn find(stage: &Stage, bar: &Bar, wish: f32, now: Option<Spot>, wanted: Opti
     Some((Spot { disc: spot.disc && !need.only_disc, ..spot }, size))
 }
 
-/// The size of the pill in a usual title bar, with the room beside it.
+/// The size that it has in a title bar that is high enough, with the room beside it.
 pub fn in_title_bar(stage: &Stage) -> (i32, i32) {
     let body = &stage.body;
-    let size = IN_TITLE_BAR / FLOATING;
-    let width = if stage.wants_disc() { IN_TITLE_BAR } else { body.pill_width() * size };
-    (body.px(width) + 2 * body.px(MARGIN), body.px(IN_TITLE_BAR))
+    let size = stage.floating_size();
+    let width = if stage.wants_disc() { FLOATING } else { body.pill_width() };
+    (body.px(width * size) + 2 * body.px(MARGIN), body.px(FLOATING * size))
 }
 
 #[cfg(test)]

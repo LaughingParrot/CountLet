@@ -42,8 +42,9 @@ pub fn may_ask_for_positions(class: &str) -> bool {
     !is_browser(class)
 }
 
-/// These say that everything in their title bar is empty, although it is not.
-fn answers_wrongly(class: &str) -> bool {
+/// These say that everything in their title bar is empty, although it is not, or that nothing is. So their positions are
+/// used even if CountLet shall only ask.
+pub fn answers_wrongly(class: &str) -> bool {
     ["OpusApp", "XLMAIN", "PPTFrameClass", "ApplicationFrameWindow"].contains(&class)
 }
 
@@ -51,11 +52,11 @@ fn answers_wrongly(class: &str) -> bool {
 /// is treated as if nothing was chosen.
 pub fn ways(finding: Finding, own: Option<Level>, class: &str) -> Vec<Level> {
     if let Some(l) = own.filter(|l| *l != Level::Positions || !is_browser(class)) {
-        return vec![l];
+        return vec![if l == Level::Ask && answers_wrongly(class) { Level::Positions } else { l }];
     }
     let picture = match finding {
         Finding::ByHand => return vec![Level::Hand],
-        Finding::AskOnly => return if answers_wrongly(class) { Vec::new() } else { vec![Level::Ask] },
+        Finding::AskOnly => return vec![if answers_wrongly(class) { Level::Positions } else { Level::Ask }],
         Finding::WithPositions => false,
         Finding::WithPicture => true,
     };
@@ -63,17 +64,21 @@ pub fn ways(finding: Finding, own: Option<Level>, class: &str) -> Vec<Level> {
     all.into_iter().filter(|(_, yes)| *yes).map(|(l, _)| l).collect()
 }
 
-/// The user says that TickLet does not fit where `now` has put it. `pictures` is the user's answer, if there is one.
+/// The user says that TickLet does not fit where `now` has put it: one step further, whatever is chosen for all apps,
+/// because this is about one app only. After the last step it begins again. `pictures` is the user's answer, if there
+/// is one.
 pub fn after_no(now: Level, class: &str, finding: Finding, pictures: Option<bool>) -> Next {
-    let positions = finding != Finding::AskOnly && finding != Finding::ByHand && !is_browser(class);
     match now {
-        Level::Ask if positions => Next::Use(Level::Positions),
-        Level::Ask | Level::Positions => match (finding, pictures) {
-            (Finding::AskOnly | Finding::ByHand, _) | (Finding::WithPositions, Some(false)) => Next::Use(Level::Hand),
-            (Finding::WithPicture, _) | (_, Some(true)) => Next::Use(Level::Picture),
-            (Finding::WithPositions, None) => Next::AskForPicture,
+        Level::Hand if answers_wrongly(class) => Next::Use(Level::Positions),
+        Level::Hand => Next::Use(Level::Ask),
+        Level::Ask if !is_browser(class) => Next::Use(Level::Positions),
+        Level::Ask | Level::Positions if finding == Finding::WithPicture => Next::Use(Level::Picture),
+        Level::Ask | Level::Positions => match pictures {
+            Some(true) => Next::Use(Level::Picture),
+            Some(false) => Next::Use(Level::Hand),
+            None => Next::AskForPicture,
         },
-        Level::Picture | Level::Hand => Next::Use(Level::Hand),
+        Level::Picture => Next::Use(Level::Hand),
     }
 }
 
@@ -98,7 +103,8 @@ mod tests {
         assert_eq!((of(Finding::AskOnly, APP), of(Finding::ByHand, APP)), (vec![Ask], vec![Hand]));
         for class in ["OpusApp", "XLMAIN", "PPTFrameClass", "ApplicationFrameWindow"] {
             assert_eq!(of(Finding::default(), class), [Positions]);
-            assert!(of(Finding::AskOnly, class).is_empty(), "it floats");
+            assert_eq!(of(Finding::AskOnly, class), [Positions], "asking would never work there");
+            assert_eq!(ways(Finding::default(), Some(Ask), class), [Positions]);
         }
     }
 
@@ -120,10 +126,13 @@ mod tests {
         assert_eq!(no(Ask, APP, None), Next::Use(Positions));
         assert_eq!((no(Positions, APP, None), no(Ask, BROWSER, None)), (Next::AskForPicture, Next::AskForPicture));
         assert_eq!((no(Positions, APP, Some(true)), no(Positions, APP, Some(false))), (Next::Use(Picture), Next::Use(Hand)));
-        assert_eq!((no(Picture, APP, Some(true)), no(Hand, APP, None)), (Next::Use(Hand), Next::Use(Hand)));
+        assert_eq!(no(Picture, APP, Some(true)), Next::Use(Hand));
+        assert_eq!((no(Hand, APP, None), no(Hand, "OpusApp", None)), (Next::Use(Ask), Next::Use(Positions)), "it begins again");
         for f in [Finding::AskOnly, Finding::ByHand] {
-            assert_eq!(after_no(Ask, APP, f, None), Next::Use(Hand), "nothing that the user has ruled out");
+            assert_eq!(after_no(Ask, APP, f, None), Next::Use(Positions), "the user has said no for this app");
+            assert_eq!(after_no(Positions, APP, f, None), Next::AskForPicture);
         }
+        assert_eq!(after_no(Ask, BROWSER, Finding::WithPicture, None), Next::Use(Picture));
     }
 
     #[test]

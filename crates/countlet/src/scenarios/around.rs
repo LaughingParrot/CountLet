@@ -1,7 +1,7 @@
 //! The panel around TickLet.
 
 use super::desk::*;
-use crate::{win::{hub::News, pretend::EDITOR}, AroundButton, AroundWindow};
+use crate::{win::{hotkeys::ESC, hub::News, pretend::EDITOR}, AroundButton, AroundWindow};
 use countlet_core::{
     gaps::Bar,
     geometry::Rect,
@@ -199,6 +199,25 @@ scenario!(the_app_stays_the_same_and_keeps_the_keyboard, closed |d| {
     d.win.button.set(false);
 });
 
+scenario!(esc_closes_the_panel_and_belongs_to_the_app_again, |d| {
+    front(d, None);
+    assert!(!d.win.esc_ours.get());
+    drop(open(d));
+    assert!(d.win.esc_ours.get(), "the app in front has the keyboard, so Windows has to give the key");
+    d.news(News::Hotkey(ESC));
+    assert!(panel(d).is_none());
+    assert!(!d.win.esc_ours.get());
+    // However else it closes, the key is free too.
+    drop(open(d));
+    assert!(d.win.esc_ours.get());
+    d.win.mouse.set((5, 5));
+    d.run(12 * SECOND);
+    assert!(panel(d).is_none() && !d.win.esc_ours.get());
+    // A press that was still on its way does nothing.
+    d.news(News::Hotkey(ESC));
+    assert!(panel(d).is_none());
+});
+
 scenario!(without_tracking_the_buttons_say_what_they_need, |d| {
     front(d, None);
     drop(open(d));
@@ -210,4 +229,21 @@ scenario!(without_tracking_the_buttons_say_what_they_need, |d| {
 scenario!(the_empty_desktop_has_no_row, |d| {
     let w = open(d);
     assert_eq!((w.get_everywhere().row_count(), w.get_here().row_count(), w.get_about().as_str()), (4, 0, ""));
+});
+
+scenario!(the_question_names_the_app_it_sits_in, closed |d| {
+    d.prepare(|s| {
+        on(s);
+        s.snap.follow = false;
+    });
+    d.open();
+    front(d, bar());
+    assert_eq!(open(d).get_fits_in(), "", "it sits in the app that the panel is about");
+    d.win.mouse.set((5, 5));
+    d.run(12 * SECOND);
+    d.win.show_above(Rect { y: 400, ..WINDOW }, None);
+    d.news(News::Front(d.win.others().0 as isize));
+    d.run(SECOND);
+    assert!(d.app().stage.seat.is_taken());
+    assert_ne!(open(d).get_fits_in(), "");
 });

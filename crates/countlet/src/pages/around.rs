@@ -66,9 +66,14 @@ impl AroundPage {
         page
     }
 
+    /// Esc was pressed while the panel was open.
+    pub fn leave(&self) {
+        self.panel.close();
+    }
+
     /// The window in use, wherever TickLet sits. While CountLet or the desktop is in front, it is the one that was used last.
     fn window(&self) -> Option<(HWND, Program)> {
-        let front = Some(window::front_window()).filter(|h| !window::ours_in_front() && bars::is_app(window::whole_app(*h)));
+        let front = Some(window::front_window()).filter(|h| !window::ours_in_front() && bars::is_in_use(window::whole_app(*h)));
         let all = front.or_else(|| self.snap.last_app()).into_iter().chain(bars::top_window());
         all.into_iter().find_map(|h| match program::behind(h) {
             Seen::App(p) => Some((h, p)),
@@ -92,7 +97,14 @@ impl AroundPage {
 
     fn open(&self) {
         self.here.replace(self.look());
-        self.panel.open(&self.view());
+        self.panel.open(&self.view(), &self.fits_in());
+    }
+
+    /// The app that "Fits here?" is about, if it is not the one in use.
+    fn fits_in(&self) -> String {
+        let here = self.window().map(|(h, _)| window::whole_app(h).0 as isize);
+        let elsewhere = self.snap.asks_about().is_some_and(|w| Some(w) != here);
+        self.snap.app_asked_about().filter(|_| elsewhere).map(|a| self.tracking.title_of(&a)).unwrap_or_default()
     }
 
     fn view(&self) -> countlet_core::around::Around {
@@ -134,11 +146,16 @@ impl AroundPage {
 
     /// What is different in this app now.
     fn note(&self, v: &Verdict) -> LevelNote {
+        let no_pictures = self.stage.saved.settings().borrow().snap.pictures == Some(false);
         let (text, hint) = match (v.fits, v.to) {
-            (true, _) => ("this way and place are saved", "You can change it in Settings, Position"),
-            (_, Level::Hand) => ("TickLet floats here now", "Drag it to a place that fits, and it stays there"),
-            (_, Level::Picture) => ("a small picture shows where it's free", "Not right yet? Right-click TickLet and say no again"),
-            (_, Level::Ask | Level::Positions) => ("now uses the positions of its buttons", "Not right yet? Right-click TickLet and say no again"),
+            (true, _) if v.keeps_place => ("this way and place are saved", "You can change it in Settings, Position"),
+            (true, _) => ("this way is saved", "Your places are not remembered. You can change it in Settings, Position"),
+            (_, Level::Hand) => ("now by hand", "Drag TickLet to a place that fits. No again starts from the first step"),
+            (_, Level::Picture) => ("now with a small picture", "Not right yet? Right-click TickLet and say no: next is By hand"),
+            (_, Level::Positions) if no_pictures => ("now with the positions of its buttons", "Not right yet? Right-click TickLet and say no: next is By hand"),
+            (_, Level::Positions) => ("now with the positions of its buttons", "Not right yet? Right-click TickLet and say no: next is a small picture"),
+            (_, Level::Ask) if v.from == Level::Hand => ("asks the window again", "It began again with the first step. No goes one step further"),
+            (_, Level::Ask) => ("now asks the window", "Not right yet? Right-click TickLet and say no"),
         };
         LevelNote {
             app: self.tracking.title_of(&v.app).into(),

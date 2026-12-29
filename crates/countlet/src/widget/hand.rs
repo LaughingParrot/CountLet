@@ -37,6 +37,7 @@ const FRAME: Duration = Duration::from_millis(8);
 const KEYS: Duration = Duration::from_millis(50);
 /// The title bar of the settings: how high it is, and what is kept free at its ends. As in `status.slint`.
 const STRIP: f32 = 40.0;
+const HIGHEST: f32 = 32.0;
 const ENDS: (f32, f32) = (16.0, 104.0);
 
 pub struct Hand {
@@ -292,8 +293,15 @@ impl Hand {
                 }
             }
             Pull::Moved { start, by, picked_up } => {
+                let (mut start, mut by) = (start, by);
                 if picked_up {
+                    let slides = self.stage.seat.slide.get().is_some();
                     self.snap.lift();
+                    if slides {
+                        // Caught on its way, it goes on from there and not from where it was going.
+                        (start, by) = (self.stage.body.shape(), (0, 0));
+                        self.stage.grip.hold(input::cursor(), start);
+                    }
                     // Some moves are never reported: those that end at the same point of the moving window.
                     self.drag_check.start(TimerMode::Repeated, FRAME, self.me.call(Hand::drag));
                 }
@@ -305,16 +313,18 @@ impl Hand {
     /// Follows the mouse from where the widget was picked up.
     fn carry(&self, start: Rect, (dx, dy): (i32, i32)) {
         let stage = &self.stage;
-        let r = stage.with_size(start);
-        let to = Rect { x: r.x + dx, y: r.y + dy, ..r };
+        // Out of a bar it grows around its middle, so that it stays under the mouse.
+        let from = self.snap.seen_at();
+        let (w, h) = stage.shape_size();
+        let to = Rect::new(start.x + (start.w - w) / 2 + dx, start.y + (start.h - h) / 2 + dy, w, h);
         stage.body.set_shape(geometry::keep_visible(to, &self.drag_areas()));
         stage.update_outline();
-        stage.place();
         if self.over_settings().is_some() {
-            self.snap.aim_at_nothing();
+            self.snap.aim_at_nothing(from);
         } else if !stage.sight.is_full() {
-            self.snap.aim();
+            self.snap.aim(from);
         }
+        stage.place();
     }
 
     /// The taskbar can be a target, so the widget may move over it.
@@ -349,7 +359,7 @@ impl Hand {
         if mouse.1 - f.y >= px(STRIP) {
             return Some(None);
         }
-        let wide = self.stage.body.size_at(27.0 / 44.0, self.stage.is_disc(), true).0;
+        let wide = self.stage.body.size_at(self.stage.floating_size().min(HIGHEST / 44.0), self.stage.is_disc(), true).0;
         let from = f.x + px(dialog::menu_width() + ENDS.0);
         let room = (f.x + f.w - px(ENDS.1) - wide - from).max(1);
         Some(Some(((mouse.0 - wide / 2 - from) * 100 / room).clamp(0, 100) as u8))
@@ -368,6 +378,12 @@ impl Hand {
     }
 
     fn end_move(&self) {
+        self.put_down();
+        // In a bar its own size and place count from here on.
+        self.stage.pin.set(None);
+    }
+
+    fn put_down(&self) {
         let stage = &self.stage;
         if let Some(seat) = self.over_settings() {
             stage.go_inside(seat);

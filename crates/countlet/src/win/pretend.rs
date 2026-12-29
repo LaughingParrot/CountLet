@@ -33,6 +33,8 @@ pub enum Kind {
     Bare,
     /// It belongs to another window, such as Save.
     Dialog,
+    /// Of Windows itself and only there for a moment, such as Search.
+    Passing,
 }
 
 /// An app of another program.
@@ -92,6 +94,8 @@ pub struct Desktop {
     pub rung: Cell<u32>,
     /// Another program has every shortcut that CountLet asks for.
     pub keys_taken: Cell<bool>,
+    /// CountLet has the Esc key for itself.
+    pub esc_ours: Cell<bool>,
     /// The latest of the small windows. They are gone once they have closed.
     pub card: RefCell<slint::Weak<CardWindow>>,
     /// The oldest first.
@@ -126,6 +130,10 @@ pub struct Desktop {
     pub taken: Cell<u32>,
     /// The screens have no colours.
     pub gray: Cell<bool>,
+    /// Windows shows animations.
+    pub animated: Cell<bool>,
+    /// Where a window of CountLet was put last.
+    pub put_at: Cell<Rect>,
     /// The file names of apps with a window.
     pub open_apps: RefCell<Vec<String>>,
     /// What the browsers with the extension were told.
@@ -155,6 +163,8 @@ pub struct Desktop {
     pub answers: Cell<Level>,
     /// What a way finds instead of the free space of the bar.
     pub finds: RefCell<std::collections::BTreeMap<Level, Vec<(i32, i32)>>>,
+    /// What was found, while the apps are slow. It is told only when the test does so.
+    pub late: RefCell<Option<Vec<super::reader::Found>>>,
     /// Every way that was tried.
     pub ways: RefCell<Vec<Level>>,
     /// The windows of CountLet are missing in screenshots.
@@ -208,6 +218,7 @@ impl Desktop {
             caret: Cell::default(),
             button: Cell::default(),
             mouse_elsewhere: Cell::default(),
+            late: RefCell::default(),
             keys: Cell::default(),
             settings_minimised: Cell::default(),
             settings_maximised: Cell::default(),
@@ -232,6 +243,7 @@ impl Desktop {
             sound: RefCell::default(),
             rung: Cell::default(),
             keys_taken: Cell::default(),
+            esc_ours: Cell::default(),
             card: RefCell::default(),
             covers: RefCell::default(),
             message: RefCell::default(),
@@ -251,6 +263,8 @@ impl Desktop {
             keys_kept: Cell::default(),
             taken: Cell::default(),
             gray: Cell::default(),
+            animated: Cell::default(),
+            put_at: Cell::new(Rect::new(0, 0, 0, 0)),
             open_apps: RefCell::default(),
             statuses: RefCell::default(),
             replies: RefCell::default(),
@@ -427,7 +441,7 @@ impl Desktop {
     }
 
     /// What the reader of the bars would find. With `positions` the app does not answer when it is asked.
-    pub fn read_bar(&self, window: isize, _: super::reader::For, rules: &super::reader::Rules) -> (String, super::reader::Look, Level) {
+    pub fn read_bar(&self, window: isize, what: super::reader::For, rules: &super::reader::Rules) -> (String, super::reader::Look, Level) {
         use super::reader::Look;
         if window == self.bar.0 as isize {
             let bar = self.taskbar.borrow().clone().map_or(Look::Unknown, Look::Bar);
@@ -436,9 +450,11 @@ impl Desktop {
         let Some(other) = self.app(HWND(window as _)) else { return (String::new(), Look::Unknown, Level::Ask) };
         let ways = finding::ways(rules.finding, kept_for(&rules.levels, EDITOR), self.class.get());
         self.ways.borrow_mut().extend(&ways);
-        let whole = || Bar { width: other.frame.w, top: 0, height: 32, free: vec![(0, other.frame.w - 140)], dark: None };
+        let height = other.bar.as_ref().map_or(32, |b| b.height);
+        let whole = || Bar { width: other.frame.w, top: 0, height, free: vec![(0, other.frame.w - 140)], dark: None };
         for way in ways {
             let found = match way {
+                Level::Hand if what == super::reader::For::Hand => Some(other.bar.clone().filter(|b| !b.free.is_empty()).unwrap_or_else(whole)),
                 Level::Hand => Some(whole()),
                 w if w < self.answers.get() => None,
                 w => other.bar.clone().map(|b| match self.finds.borrow().get(&w) {

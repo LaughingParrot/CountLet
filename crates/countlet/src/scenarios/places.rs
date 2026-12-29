@@ -163,13 +163,13 @@ scenario!(it_sits_in_the_title_bar_of_the_app_in_front, |d| {
 });
 
 scenario!(its_window_closes_or_is_minimised, |d| {
-    let floating = shape(d);
     let id = d.win.others().0 as isize;
     front(d, WINDOW, bar(&[(300, 1000)]));
+    let sat = shape(d);
     d.win.other.take();
     d.news(News::Gone(id));
     d.run(SECOND);
-    assert_eq!((sits(d), shape(d)), (false, floating), "back where it floated");
+    super::one::floats_at(d, sat);
     front(d, WINDOW, bar(&[(300, 1000)]));
     assert!(sits(d));
     let seat = shape(d);
@@ -689,6 +689,65 @@ fn level(d: &Desk) -> Option<Level> {
     d.kept().snap.levels.get("editor.exe").copied()
 }
 
+/// The answers to "Fits here?" as they are given: the way that is used then, and whether TickLet sits.
+fn no(d: &Desk) -> (Option<Level>, bool) {
+    d.app().snap.does_not_fit();
+    d.run(2 * SECOND);
+    (level(d), sits(d))
+}
+
+/// Lets TickLet float over the title bar of WINDOW.
+fn drop_on_bar(d: &Desk) {
+    let r = shape(d);
+    d.drag((900 - r.x - r.w / 2, 116 - r.y - r.h / 2));
+    d.run(2 * SECOND);
+}
+
+scenario!(no_goes_one_step_up_also_where_only_asking_is_allowed, closed |d| {
+    d.prepare(|s| s.snap.finding = Finding::AskOnly);
+    d.open();
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    d.win.finds.borrow_mut().insert(Level::Positions, vec![(300, 700)]);
+    d.win.finds.borrow_mut().insert(Level::Picture, vec![(300, 500)]);
+    assert_eq!(no(d), (Some(Level::Positions), true));
+    assert_eq!(steps(d), Some((0, 1, false)));
+    no(d);
+    assert_eq!(d.card_name(), "Look at a small picture here?");
+    d.answer_card(true);
+    d.run(SECOND);
+    assert_eq!((level(d), sits(d), steps(d)), (Some(Level::Picture), true, Some((1, 2, false))));
+    assert_eq!(no(d), (Some(Level::Hand), false));
+    assert_eq!(steps(d), Some((2, 3, false)));
+});
+
+scenario!(no_works_where_it_floats_over_a_title_bar_too, closed |d| {
+    d.prepare(|s| s.snap.finding = Finding::AskOnly);
+    d.open();
+    // Asked, this app says nothing. Its positions tell what is free.
+    d.win.answers.set(Level::Positions);
+    front(d, WINDOW, bar(&[(300, 700)]));
+    drop_on_bar(d);
+    assert!(!sits(d));
+    assert_eq!(no(d), (Some(Level::Positions), true));
+    assert_eq!((steps(d), d.kept().snap.place), (Some((0, 1, false)), Place::TitleBar));
+});
+
+scenario!(after_by_hand_no_begins_again_with_the_first_way, |d| {
+    d.app().stage.saved.set(|s| s.snap.pictures = Some(false));
+    front(d, WINDOW, bar(&[(300, 1000)]));
+    assert_eq!(no(d), (Some(Level::Hand), false), "no other way finds another place");
+    d.win.finds.borrow_mut().insert(Level::Ask, vec![(300, 600)]);
+    drop_on_bar(d);
+    d.app().snap.choose(&["editor.exe".into()], countlet_core::settings::Choice::Way(Level::Hand));
+    d.run(SECOND);
+    let r = shape(d);
+    d.drag((0, 300));
+    d.drag((0, r.y - shape(d).y));
+    d.run(SECOND);
+    assert_eq!(no(d), (Some(Level::Ask), true));
+    assert_eq!(steps(d), Some((3, 0, false)));
+});
+
 /// What the message about the steps says: from, to, and whether it fits.
 fn steps(d: &Desk) -> Option<(i32, i32, bool)> {
     let n = d.win.message.borrow().upgrade()?.get_note();
@@ -861,14 +920,11 @@ scenario!(in_a_full_bar_the_user_can_say_that_it_fits, |d| {
     d.run(SECOND);
     assert!(!sits(d) && level(d).is_none(), "a full bar is no reason to change the way of this app");
     let floating = shape(d);
-    d.app().snap.does_not_fit();
-    d.run(SECOND);
-    assert_eq!((sits(d), shape(d)), (false, floating));
     d.app().snap.fits();
     d.run(4 * SECOND);
     assert_eq!((sits(d), level(d), d.kept().snap.place), (true, Some(Level::Hand), Place::TitleBar));
     let there = shape(d);
-    assert!((there.x + there.w - floating.x - floating.w).abs() <= 1, "{floating:?} {there:?}");
+    assert!((there.x + there.w / 2 - floating.x - floating.w / 2).abs() <= 1, "its middle stays: {floating:?} {there:?}");
     // Somewhere else it is no question.
     d.drag((0, 300));
     d.app().snap.fits();
@@ -993,7 +1049,7 @@ scenario!(the_floating_ticklet_has_the_size_the_user_wants, |d| {
     assert_eq!((large.y, large.x + large.w), (usual.y, usual.x + usual.w), "it keeps its place at the edge");
     // In a bar it has the size of the bar, and afterwards its own again.
     front(d, WINDOW, bar(&[(300, 1000)]));
-    assert!(sits(d) && shape(d).h == 27);
+    assert!(sits(d) && shape(d).h == 30, "as high as this bar allows: {:?}", shape(d));
     wheel(true, true);
     assert_eq!(d.kept().size, 120);
     d.open_settings();

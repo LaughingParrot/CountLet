@@ -594,7 +594,7 @@ fn pictures_of_setup() {
     w.show().unwrap();
     resize(&paper, SIZE);
     let g = w.global::<Setup>();
-    g.set_version("1.4.1".into());
+    g.set_version("1.4.2".into());
     g.set_still(true);
     let all = [
         ("first", SetupStep::Ready, "", false, 0, true),
@@ -628,7 +628,7 @@ fn pictures_of_the_goodbye() {
     w.show().unwrap();
     resize(&paper, SIZE);
     let g = w.global::<Setup>();
-    g.set_version("1.4.1".into());
+    g.set_version("1.4.2".into());
     g.set_still(true);
     for (name, step, reason, forget, dark) in [("ask", SetupStep::Ready, -1, false, true), ("why", SetupStep::Ready, 3, true, false), ("working", SetupStep::Working, 4, false, true), ("done", SetupStep::Done, 1, false, false)] {
         w.global::<Theme>().set_dark(dark);

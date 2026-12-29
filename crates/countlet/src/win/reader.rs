@@ -15,7 +15,7 @@ use super::{
 };
 use crate::diag;
 use countlet_core::{
-    finding::{is_far_left, ways, Finding, Level},
+    finding::{answers_wrongly, is_far_left, may_ask_for_positions, ways, Finding, Level},
     gaps::{self, Asked, Bar},
     geometry::Rect,
     health::Problem,
@@ -43,6 +43,8 @@ const MOST_LOST: u8 = 4;
 const SLOW: Duration = Duration::from_millis(40);
 /// Of what takes long, only every so many checks looks again.
 const SELDOM: u32 = 10;
+/// An app adds buttons for a while after its window has opened. So this many times it is looked at again in any case.
+const UNSURE: u32 = 4;
 /// Places for TickLet that are looked at, from the window buttons on.
 const GLIMPSES: i32 = 5;
 
@@ -88,6 +90,8 @@ pub enum For {
     Check(Option<Rect>),
     /// The user holds TickLet over it, which would be in a picture.
     Hand,
+    /// The user has said that it fits there, whatever is under it.
+    Here,
 }
 
 struct Question {
@@ -116,7 +120,11 @@ impl Reader {
         pretend!(|d| {
             self.ticket += 1;
             let (app, bar, by) = d.read_bar(window, what, &rules);
-            tell(News::Bar(Found { ticket: self.ticket, window, app, bar, by }));
+            let found = Found { ticket: self.ticket, window, app, bar, by };
+            match d.late.borrow_mut().as_mut() {
+                Some(late) => late.push(found),
+                None => tell(News::Bar(found)),
+            }
             self.ticket
         });
         if self.running.as_ref().is_some_and(|r| r.waiting.is_some_and(|t| t.elapsed() > TOO_LONG)) {
@@ -188,6 +196,8 @@ struct Last {
     others: u64,
     took: Duration,
     checks: u32,
+    /// How often this window was looked at in full.
+    looks: u32,
 }
 
 #[derive(Default)]
@@ -217,7 +227,8 @@ impl Worker {
         };
         let width = bounds_width(window, taskbar);
         let known = (look != Look::Unknown).then_some(by);
-        self.last = Last { window: q.window, width, by: known, others, took: start.elapsed(), checks: 0 };
+        let looks = if self.last.window == q.window { self.last.looks + 1 } else { 1 };
+        self.last = Last { window: q.window, width, by: known, others, took: start.elapsed(), checks: 0, looks };
         (app, look, known.unwrap_or(Level::Ask))
     }
 
@@ -228,7 +239,7 @@ impl Worker {
         if l.window != window.0 as isize || l.width != bounds_width(window, taskbar) || l.others != others {
             return false;
         }
-        let waits = l.took > SLOW && !l.checks.is_multiple_of(SELDOM);
+        let waits = l.took > SLOW && l.looks > UNSURE && !l.checks.is_multiple_of(SELDOM);
         match (l.by, place) {
             // The user has chosen the place, and TickLet itself would be in the picture.
             (Some(Level::Picture | Level::Hand), _) if !taskbar => true,
@@ -271,13 +282,15 @@ impl Worker {
                     (Asked::Nothing, height) => Some(bar(Vec::new(), height)),
                     (Asked::Blocked, _) => None,
                 },
-                Level::Positions => {
-                    self.automation = self.automation.take().or_else(positions::start);
-                    self.automation.as_ref().and_then(|a| positions::free(a, window, s)).map(|free| bar(free, s.height))
-                }
-                Level::Picture if q.what == For::Hand => None,
+                Level::Positions => self.positions(window, s).map(|(free, height)| bar(free, height)),
+                Level::Picture if matches!(q.what, For::Hand | For::Here) => None,
                 Level::Picture => Some(plain_places(window, s, q.rules.size)).filter(|f| !f.is_empty()).map(|free| bar(free, s.height)),
-                Level::Hand => Some(bar(vec![(0, s.end)], s.height)),
+                Level::Hand => {
+                    let (free, height) = self.for_the_hand(window, s);
+                    // Dropped on a button it goes beside that. A place that it has already is the user's own.
+                    let known = q.what == For::Hand && !free.is_empty();
+                    Some(bar(if known { free } else { vec![(0, s.end)] }, height))
+                }
             };
             match found {
                 Some(b) if b.free.is_empty() => full = talks.then_some((Look::Full, *way)),
@@ -287,6 +300,22 @@ impl Worker {
             }
         }
         poor.or(full).unwrap_or((Look::Unknown, Level::Ask))
+    }
+
+    fn positions(&mut self, window: HWND, s: &Strip) -> Option<(Vec<(i32, i32)>, i32)> {
+        self.automation = self.automation.take().or_else(positions::start);
+        self.automation.as_ref().and_then(|a| positions::free(a, window, s))
+    }
+
+    /// What is free where the user puts it by hand, and the height. Windows often tells one that is too low.
+    fn for_the_hand(&mut self, window: HWND, s: &Strip) -> (Vec<(i32, i32)>, i32) {
+        if !answers_wrongly(&class(window)) {
+            if let (Asked::Free(free), height) = ask::free(window, s) {
+                return (free, height);
+            }
+        }
+        let known = may_ask_for_positions(&class(window)).then(|| self.positions(window, s)).flatten();
+        known.unwrap_or((Vec::new(), s.height))
     }
 
     fn taskbar(&mut self, window: HWND) -> Option<Bar> {
@@ -314,6 +343,9 @@ fn bounds_width(window: HWND, taskbar: bool) -> i32 {
 
 /// Those of the few places beside the window buttons on which nothing is drawn.
 fn plain_places(window: HWND, s: &Strip, (w, h): (i32, i32)) -> Vec<(i32, i32)> {
+    // In a low title bar it is smaller.
+    let k = ((s.height - 2) as f32 / h.max(1) as f32).clamp(0.1, 1.0);
+    let (w, h) = ((w as f32 * k).ceil() as i32, (h as f32 * k) as i32);
     let y = s.y + (s.height - h) / 2;
     let mut free = Vec::new();
     for i in 1..=GLIMPSES {
@@ -387,7 +419,7 @@ mod tests {
         // Content lies from 300 to 600, on a window that is 1000 wide.
         super::super::ask::tests::with_window(0, |h| {
             let known = |by, took| Worker {
-                last: Last { window: h.0 as isize, width: bounds_width(h, false), by, took, checks: 1, ..Last::default() },
+                last: Last { window: h.0 as isize, width: bounds_width(h, false), by, took, checks: 1, looks: UNSURE + 1, ..Last::default() },
                 ..Worker::default()
             };
             let (free, taken) = (Some(Rect::new(200, 2, 40, 27)), Some(Rect::new(400, 2, 40, 27)));
@@ -400,7 +432,23 @@ mod tests {
             assert!(slow.is_same(h, free, 0));
             let rested = Worker { last: Last { checks: SELDOM, ..slow.last }, ..Worker::default() };
             assert!(!rested.is_same(h, free, 0));
+            let new = Worker { last: Last { looks: 1, checks: 1, ..rested.last }, ..Worker::default() };
+            assert!(!new.is_same(h, free, 0), "its buttons may not all be there yet");
         });
+    }
+
+    /// Prints what the positions tell about the window in `COUNTLET_WINDOW`.
+    #[test]
+    #[ignore = "for looking at a real window"]
+    fn positions_of_one_window() {
+        use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+        let _ = unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
+        let _com = Com::shared();
+        let id: isize = std::env::var("COUNTLET_WINDOW").unwrap().parse().unwrap();
+        let h = HWND(id as *mut c_void);
+        let (s, start) = (Strip::of(h).unwrap(), Instant::now());
+        let found = Worker::default().positions(h, &s);
+        println!("POS {:?} | end {} usual height {} in {:?}; asked: {:?}", found, s.end, s.height, start.elapsed(), ask::free(h, &s).0);
     }
 
     /// Prints what is found on this computer, without a name: `cargo test -p countlet look_at_bars -- --ignored --nocapture`

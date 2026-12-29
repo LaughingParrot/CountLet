@@ -3,7 +3,7 @@
 //! (`room`, `aim`), choosing a place (`snap`), what it says (`tail`, `inbox`), being in the settings
 //! (`indoors`) or placed by hand (`placing`), staying out of the way (`away`), and the mouse (`hand`).
 
-mod aim;
+pub mod aim;
 pub mod away;
 mod full_bar;
 pub mod hand;
@@ -19,3 +19,4 @@ pub mod snap;
 pub mod stage;
 pub mod tail;
 pub mod travel;
+mod way;

@@ -3,8 +3,8 @@
 use super::popup;
 use crate::{win::{screens, shell, window}, LevelNote, MessageWindow};
 use countlet_core::geometry::{self, Rect};
-use slint::{Timer, TimerMode};
-use std::{cell::RefCell, rc::Rc, time::Duration};
+use slint::{ComponentHandle, Timer, TimerMode};
+use std::{cell::{Cell, RefCell}, rc::Rc, time::Duration};
 
 const STAYS: Duration = Duration::from_millis(2000);
 /// There is more to read in one about an app.
@@ -26,6 +26,7 @@ pub trait Speaker {
 #[derive(Default)]
 pub struct Message {
     window: RefCell<Option<MessageWindow>>,
+    about_app: Cell<bool>,
     end: Timer,
 }
 
@@ -45,10 +46,8 @@ impl Message {
         };
         m.set_still(!shell::animations());
         m.set_dark(dark);
-        let px = |v: f32| (v * scale).round() as i32;
-        let size = (px(m.get_full_width()), px(m.get_full_height()));
-        let area = geometry::nearest(beside, &screens::work_areas()).unwrap_or(beside);
-        let spot = geometry::message_spot(beside, size, area, (4.0 * scale) as i32);
+        let about_app = stays == STAYS_LONG;
+        let spot = spot_of(&m, beside, scale);
         m.set_above(spot.y < beside.y);
         let shown = popup::show(&m, (spot.x, spot.y), |m, h| {
             window::make_floating(h, true);
@@ -58,10 +57,30 @@ impl Message {
             return;
         }
         pretend!(also |d| d.message.replace(slint::ComponentHandle::as_weak(&m)));
+        self.about_app.set(about_app);
         if let Some(old) = self.window.replace(Some(m)) {
             popup::close(old);
         }
         self.after(stays, Self::fade);
+    }
+
+    /// What was said about an app is over, because TickLet leaves it.
+    pub fn end_about_app(&self) {
+        if self.about_app.replace(false) {
+            self.end.stop();
+            if let Some(m) = self.window.take() {
+                popup::close(m);
+            }
+        }
+    }
+
+    pub fn stay_beside(&self, beside: Rect, scale: f32) {
+        let window = self.window.borrow();
+        let Some(m) = window.as_ref().filter(|_| self.about_app.get()) else { return };
+        if let Some(h) = window::handle(m.window()) {
+            let spot = spot_of(m, beside, scale);
+            window::move_to(h, spot.x, spot.y);
+        }
     }
 
     fn fade(self: &Rc<Self>) {
@@ -83,4 +102,11 @@ impl Message {
             }
         });
     }
+}
+
+fn spot_of(m: &MessageWindow, beside: Rect, scale: f32) -> Rect {
+    let px = |v: f32| (v * scale).round() as i32;
+    let size = (px(m.get_full_width()), px(m.get_full_height()));
+    let area = geometry::nearest(beside, &screens::work_areas()).unwrap_or(beside);
+    geometry::message_spot(beside, size, area, (4.0 * scale) as i32)
 }

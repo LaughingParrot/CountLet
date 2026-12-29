@@ -143,7 +143,7 @@ impl Snap {
         if !on && self.place_now() == Place::Taskbar {
             self.set_place(Place::Free);
             // Just above the taskbar.
-            self.let_go_here(0);
+            self.let_go(0);
             self.stage.keep_floating();
             self.sync();
         }

@@ -123,13 +123,14 @@ Changed on 24 December 2026: before, all five were set and needed four keys each
 
 ## 7. Position
 
-**Since 1.4.1 there is one TickLet, and the user's own table decides where it is.** Where this differs from the text below, it counts:
+**Since 1.4.2 there is one TickLet, and the user's own table decides where it is.** Where this differs from the text below, it counts:
 - TickLet, its panel and its functions are always about the active app, wherever TickLet is.
 - Floating by choice, or in the taskbar: the same place in every app.
 - **Follow off:** it stays on its window. Covered: slide to free space there; none: the title bar of the window on top, on the same screen; if that has none, it floats. It returns when its place is visible, unless the user moved it. Window closed: it floats at the same place, or snaps if a title bar is near.
 - **Follow on:** the title bar of the active app. Put on another window by hand, it stays there until another app is used. Without an active app it stays.
 - **Full screen:** a visible title bar, else a visible taskbar if snapping there is on, else the corner farthest from the mouse at the start, faint. A corner chosen by dragging is kept for the app. Afterwards back to its place. A full screen on another screen changes nothing.
-- **Settings:** opened or restored, they hold TickLet: in their title bar if it was in one, else in the green header. Dragged out, it stays where it is dropped. When the user goes on, it returns to its place, or to the active app with Follow on.
+- **Floating because it must:** it stays exactly where it was in the title bar. Its older floating place counts only when snapping to title bars is turned off, or for By hand after No, because the spot was wrong then.
+- **Settings:** whenever they come to the front, they hold TickLet: in their title bar if it was in one, else in the green header. Dragged out, it stays where it is dropped. When the user goes on, it returns to its place, or to the active app with Follow on.
 - What covers it only for a moment, such as a menu, moves nothing.
 - **By hand:** a dark see-through cover over the screens, without a picture. Only TickLet can be moved. A click or a key saves, Esc does not. Outside the title bar, nothing is saved. It does not start in full screen or during a call.
 
@@ -146,9 +147,11 @@ To find free space in a window's title bar, CountLet:
 3. finds the gaps, and uses the last spot chosen for that app or the nearest gap;
 4. snaps only if it is sure. **Otherwise it stays where it is on the screen.**
 
-Since 1.4.1, dropping, staying and sliding use one measure, exact to the pixel: 8 px beside TickLet, or 2 px where there is little room. When something else takes its place, it slides to the nearest free one, then becomes a disc, and floats only if even that has no room. While it floats it goes on looking. A window that told before what is free and now has nothing is full; that is not the same as one that does not tell. Only the user turns an app to By hand: in the table, or with the check at "Fits here?".
+Since 1.4.2, the height of a title bar is measured too, because Windows tells one that is too low for some apps. Dropping, staying and sliding use one measure, exact to the pixel: 8 px beside TickLet, or 2 px where there is little room. When something else takes its place, it slides to the nearest free one, then becomes a disc, and floats only if even that has no room. While it floats it goes on looking. A window that told before what is free and now has nothing is full; that is not the same as one that does not tell. Only the user turns an app to By hand: in the table, or with the check at "Fits here?". Each No there goes one step on and names the next: ask the window, positions, a picture, by hand, and then the first again.
 
-- Dragging near a title bar shows an outline where it will land. It can slide along the bar, and pulling it down detaches it.
+An app such as Word may need seconds to answer after it was minimised. Nothing else is asked meanwhile, and what a slow app told last is used until it has answered again.
+
+- Dragged near a title bar, TickLet itself is seen where it will land: in the free space nearest to the mouse, never over a search box or a button. It slides along the bar, and pulling it down detaches it.
 - In a low title bar it becomes a little smaller.
 - In a narrow gap it becomes a disc, and returns to the chosen shape when there is room.
 - It moves with its window.
@@ -159,10 +162,10 @@ Since 1.4.1, dropping, staying and sliding use one measure, exact to the pixel: 
 - **On:** it moves to each window the user switches to, after about 0.2 s of settling. Small pop-up dialogs are ignored.
 - **No usable gap in the new window:** it stays at the same spot on the screen, even though that can be over the new window's title bar. It takes the floating look, no longer belongs to the old window, and the fading rules in section 8 apply. It snaps again at the next window with a suitable gap **(the details are my call; staying put is the user's decision)**.
 - **Off:** it stays with its window, and stays visible if another window covers that one **(my call)**.
-- If its window closes or is minimised and there is no other suitable window, it slides out and fades in at its last floating position.
+- If its window closes or is minimised and there is no other suitable window, it floats at the same spot of the screen.
 - The shortcut shows "Following the active window" or "No longer following".
 
-**Movement between windows:** slides up out of the old title bar, then down into the new one, about 0.34 s in total. It does not move if the spot is the same. It is instant if Windows animations are off.
+**Movement between windows:** it glides, in 0.2 to 0.38 s. If something in a title bar is in its way, it fades out beside that and fades in where the bar is free again. To another screen it slides up out of the old bar and down into the new one. It does not move if the spot is the same. It is instant if Windows animations are off.
 
 ### Snap to taskbar (default On)
 - It finds free areas of the taskbar through UI Automation, becomes a disc in a narrow gap, and never covers icons, the tray or the clock.
@@ -293,7 +296,7 @@ Wished by the user, in a list of 31 points and one more. Details left open were 
 
 ### TickLet
 - Has a switch. Off: nothing of it is on the screen, and no title bar is read. The timer still works from the quick panel, Settings and shortcuts, and its end is told by a sound and a card.
-- While Settings is open, TickLet is in it (section 7). Its messages come out of it there. Dragged a little out of the green header, it is the floating one again. Before 1.4.1 there was a second one in the header.
+- While Settings is open, TickLet is in it (section 7). Its messages come out of it there. Dragged a little out of the green header, it is the floating one again. Before 1.4.2 there was a second one in the header.
 - A new duration while a timer runs asks first: "Stop the current timer?". A new "Alert every" of the stopwatch acts at once.
 - The button acts only near the dot. Each action has its own short animation.
 - Clicks at first: click is Pause, Resume, Start. Shift is Restart. Ctrl is Stop. Ctrl + Shift opens the quick panel. Each column offers only actions that can do something there. Actions chosen earlier stay.

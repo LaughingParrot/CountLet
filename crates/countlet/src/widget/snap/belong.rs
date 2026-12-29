@@ -1,7 +1,7 @@
 //! Where TickLet belongs: the window it was put on, or the app in use, and what happens while that is covered. Putting
 //! it somewhere never changes which app is in use.
 
-use super::{bar_under, Snap, Why};
+use super::{bar_under, Snap, Why, TRIES};
 use crate::{
     widget::seat::{hwnd, Sitting},
     win::{bars, screens, window},
@@ -34,12 +34,17 @@ impl Snap {
     /// The app in front. Nothing while that is the desktop, Start or CountLet itself.
     pub(super) fn app_in_front(&self) -> Option<isize> {
         let h = window::whole_app(window::front_window());
-        (!window::ours_in_front() && bars::is_app(h)).then_some(h.0 as isize)
+        (!window::ours_in_front() && bars::is_in_use(h)).then_some(h.0 as isize)
     }
 
     /// The app that the user used last, if it is still there.
     pub fn last_app(&self) -> Option<HWND> {
         Some(hwnd(self.work.get())).filter(|h| !h.is_invalid() && window::is_there(*h))
+    }
+
+    /// It sits in the app in use.
+    pub fn is_at_work(&self) -> bool {
+        self.work.get() != 0 && self.stage.seat.is_in(self.work.get())
     }
 
     pub(super) fn note_work(&self) {
@@ -75,12 +80,17 @@ impl Snap {
         self.can_sit_in(h) && self.stage.rect_of(s).is_some_and(|r| self.above(h, r).is_empty())
     }
 
+    /// Something lies over a part of this title bar.
+    pub(super) fn is_covered(&self, s: &Sitting) -> bool {
+        Self::strip(hwnd(s.window), &s.bar).is_none_or(|r| !self.above(hwnd(s.window), r).is_empty())
+    }
+
     /// It sits in this title bar now. Without Follow it belongs there from now on, unless it only waits there.
     pub(super) fn settled_in(&self, new: &Sitting) {
         if new.taskbar || self.place_now() != Place::TitleBar || self.visiting.get() != 0 || self.placing.get() != 0 {
             return;
         }
-        let covered = Self::strip(hwnd(new.window), &new.bar).is_none_or(|r| !self.above(hwnd(new.window), r).is_empty());
+        let covered = self.is_covered(new);
         let mut home = self.home.borrow_mut();
         match home.as_mut() {
             Some(h) if h.seat.window == new.window && !covered => h.seat = new.clone(),
@@ -100,6 +110,15 @@ impl Snap {
         }
     }
 
+    /// The app in use, if TickLet should be there but is not: its window was still opening, or partly
+    /// covered, when the user went to it.
+    fn missed(&self) -> Option<isize> {
+        let waits = self.settle.running() || !self.follows() || self.home.borrow().is_some();
+        let id = self.app_in_front().filter(|_| !waits)?;
+        let done = self.stage.seat.is_in(id) || self.caught.get() == (id, TRIES);
+        (!done && !self.rests_during(id) && self.can_sit_in(hwnd(id))).then_some(id)
+    }
+
     /// Sees what no event tells: that something covers its title bar, or does not any more. It acts once that is still.
     pub(super) fn look(&self) {
         let stage = &self.stage;
@@ -113,6 +132,11 @@ impl Snap {
         if let Some(h) = self.home.borrow_mut().as_mut() {
             let seen = window::frame(hwnd(h.seat.window)).filter(|_| self.can_sit_in(hwnd(h.seat.window)));
             h.screen = seen.and_then(screen_of).or(h.screen);
+        }
+        if let Some(id) = self.missed() {
+            let (before, tries) = self.caught.get();
+            self.caught.set((id, if before == id { tries + 1 } else { 1 }));
+            return self.go_to(id);
         }
         let home = self.home.borrow().as_ref().map(|h| h.seat.clone());
         let seat = stage.seat.get().filter(|s| !s.taskbar && s.window != 0);
@@ -164,7 +188,11 @@ impl Snap {
         let home = home.filter(|h| self.is_clear(h)).map(|h| hwnd(h.window));
         let own = || screen_of(self.stage.body.shape());
         let to = home.or_else(|| match (self.follows(), screen.or_else(own)) {
-            (true, _) => self.app_in_front().map(hwnd).filter(|h| self.can_sit_in(*h)).or_else(bars::top_window),
+            (true, _) => match self.app_in_front().map(hwnd) {
+                // Without a title bar in the app in use it floats.
+                Some(h) => Some(h).filter(|h| self.can_sit_in(*h)),
+                None => bars::top_window(),
+            },
             (false, Some(screen)) => bars::top_on(screen).filter(|h| self.can_sit_in(*h)),
             (false, None) => None,
         });
@@ -178,6 +206,9 @@ impl Snap {
     pub(super) fn seat_is_gone(&self, id: isize) {
         let closed = !window::is_minimised(id) && !(window::is_there(hwnd(id)) && bars::is_cloaked(hwnd(id)));
         let was_home = self.home.borrow().as_ref().is_some_and(|h| h.seat.window == id);
+        if closed {
+            self.was_at.borrow_mut().remove(&id);
+        }
         if closed && was_home {
             self.home.take();
         }
@@ -185,14 +216,14 @@ impl Snap {
             return self.stay_as_floating();
         }
         if !self.go_where_it_belongs() {
-            if closed || !self.follows() { self.float_again() } else { self.let_go_here(id) }
+            self.let_go(id);
         }
     }
 
     /// Its window has closed: it floats at this place from now on, unless it lies on another title bar.
     fn stay_as_floating(&self) {
         self.set_place(Place::Free);
-        self.let_go_here(0);
+        self.let_go(0);
         self.stage.keep_floating();
         self.sync();
         if let Some(h) = self.read(|s| bar_under(&self.stage, s)).filter(|(_, taskbar)| !taskbar).map(|(h, _)| h) {

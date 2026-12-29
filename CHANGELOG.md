@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4.1
+## 1.4.2
 
 **One TickLet**
 - There is only one TickLet now. While the settings are open it is in them: in their title bar if it was in one before, otherwise at its place in the green header. Drag it out if you want it elsewhere. When you go on to another app, it returns to where it was, or with **Follow active window** to the title bar of that app
@@ -12,10 +12,24 @@
 **Browsers and private windows**
 - All browsers on this computer are in the lists by themselves, for time limits and for private browsing. Where private windows need the browser extension, it says "not connected" until you have connected it
 
+**How TickLet moves**
+- It glides to its new place instead of jumping there
+- It never passes over a search box or a button in a title bar. By itself it fades out beside it and fades in on the other side. In your hand it stays in the free space nearest to the mouse, so there is no outline any more that shows where it would land
+- When it has to float, it stays where it is. It no longer goes to its older floating place, whether the next app has no room for it or its window is minimised or closed
+- Dropping it on a title bar without room no longer turns off **Follow active window**
+- It is back in Word at once after you minimise and open it. It used to take up to four seconds. Windows Search no longer moves it away
+- **Fits here?** goes one step further with each No and names the next one: ask the window, the positions of its buttons, a picture, by hand, and then from the beginning. It works while TickLet floats over a title bar too
+- When the settings come to the front, TickLet goes into them, also if they were open already
+
 **Snapping**
+- TickLet sits in the middle of higher title bars too, such as those of Word and the Microsoft Store. It was too high and too small there, also where you had put it by hand
+- **Ask the window** works in Word, Excel, PowerPoint and the Microsoft Store as well. They can't be asked like other apps, so they give the positions of their buttons instead
+- A place that you choose **by hand** is always kept, even if **Remember my places** is off
 - When a screen is connected again, TickLet returns to its place there
+- A tool that lays a large, mostly invisible window over the screen no longer keeps TickLet out of the title bars under it. Only the part of it that can be seen counts now. The control bar of ChatGPT is one such tool
 
 **Also**
+- **Esc** closes the panel around TickLet. The panel leaves the keyboard to the app you use, so the key used to go to that app instead
 - With **Scroll to change the time**, the duration in the settings and in the quick panel follows the wheel while a timer runs too, and the next run has that length. The length of a break stays as it was
 - TickLet in the taskbar no longer flickers when a screenshot tool closes. Windows lifts the taskbar over it at that moment, and TickLet is now back before the next picture is drawn
 - **Add a time limit**: the field for a website address has a line of its own and no longer covers the Private browsing tab

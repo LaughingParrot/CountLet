@@ -15,20 +15,26 @@ use windows::Win32::Foundation::HWND;
 
 const FILM: Rect = Rect { x: 0, y: 0, w: 1920, h: 1080 };
 /// The window that TickLet is put on.
-const Z: Rect = Rect { x: 200, y: 100, w: 1200, h: 800 };
+pub(super) const Z: Rect = Rect { x: 200, y: 100, w: 1200, h: 800 };
 /// Below the title bar of Z.
-const LOW: Rect = Rect { x: 700, y: 400, w: 1100, h: 500 };
+pub(super) const LOW: Rect = Rect { x: 700, y: 400, w: 1100, h: 500 };
 
-fn shape(d: &Desk) -> Rect {
+pub(super) fn shape(d: &Desk) -> Rect {
     d.app().stage.body.shape()
 }
 
-fn bar(w: i32) -> Option<Bar> {
+pub(super) fn bar(w: i32) -> Option<Bar> {
     Some(Bar { width: w, top: 0, height: 32, free: vec![(200, w - 150)], dark: None })
 }
 
+/// It floats, and its right end and its middle are where they were.
+pub(super) fn floats_at(d: &Desk, was: Rect) {
+    let r = shape(d);
+    assert!(floats(d) && r.x + r.w == was.x + was.w && (r.y + r.h / 2 - was.y - was.h / 2).abs() < 2, "{was:?} {r:?}");
+}
+
 /// Another app comes to the front, and the one before stays open behind it.
-fn open(d: &Desk, frame: Rect) -> HWND {
+pub(super) fn open(d: &Desk, frame: Rect) -> HWND {
     d.win.show_above(frame, bar(frame.w));
     let h = d.win.others();
     d.news(News::Front(h.0 as isize));
@@ -36,7 +42,7 @@ fn open(d: &Desk, frame: Rect) -> HWND {
     h
 }
 
-fn use_again(d: &Desk, h: HWND) {
+pub(super) fn use_again(d: &Desk, h: HWND) {
     d.win.keep_front();
     d.win.return_to(h);
     d.news(News::Front(h.0 as isize));
@@ -44,41 +50,41 @@ fn use_again(d: &Desk, h: HWND) {
 }
 
 /// A window moves, or gets another size.
-fn move_to(d: &Desk, h: HWND, frame: Rect) {
+pub(super) fn move_to(d: &Desk, h: HWND, frame: Rect) {
     d.win.change(h, |o| (o.frame, o.bar) = (frame, bar(frame.w)));
     d.news(News::Moved(h.0 as isize));
     d.run(3 * SECOND);
 }
 
-fn is_on(d: &Desk, h: HWND) -> bool {
+pub(super) fn is_on(d: &Desk, h: HWND) -> bool {
     let (r, f) = (shape(d), d.win.frame(h).unwrap());
     d.app().stage.seat.is_in(h.0 as isize) && r.y >= f.y && r.y + r.h <= f.y + 32
 }
 
-fn floats(d: &Desk) -> bool {
+pub(super) fn floats(d: &Desk) -> bool {
     !d.app().stage.seat.is_taken()
 }
 
-fn drag_to(d: &Desk, x: i32, y: i32) {
+pub(super) fn drag_to(d: &Desk, x: i32, y: i32) {
     let r = shape(d);
     d.drag((x - r.x - r.w / 2, y - r.y - r.h / 2));
     d.run(SECOND);
 }
 
-fn follow(d: &Desk, on: bool) {
+pub(super) fn follow(d: &Desk, on: bool) {
     d.app().snap.set_follow(on);
     d.run(SECOND);
 }
 
 /// Whether TickLet is in the settings, and where: -1 is below their title bar. There is never a second one.
-fn inside(d: &Desk) -> Option<i32> {
+pub(super) fn inside(d: &Desk) -> Option<i32> {
     let shown = d.live(|l| l.get_inside().then(|| l.get_seat()));
     assert_eq!(shown.is_some(), d.win.concealed.get(), "exactly one can be seen");
     shown
 }
 
 /// The user goes from the app in front to the settings.
-fn settings(d: &Desk) {
+pub(super) fn settings(d: &Desk) {
     d.win.keep_front();
     d.open_settings();
     d.run(SECOND);
@@ -105,14 +111,13 @@ scenario!(covered_it_slides_then_goes_to_the_window_on_top_and_comes_back, |d| {
 });
 
 scenario!(over_something_without_a_title_bar_it_floats, |d| {
-    let usual = shape(d);
     follow(d, false);
     let z = open(d, Z);
     let first = shape(d);
     let a = open(d, LOW);
     d.win.change(a, |o| o.kind = Kind::Bare);
     move_to(d, a, Rect { x: 100, y: 50, w: 1500, h: 700 });
-    assert_eq!((floats(d), shape(d)), (true, usual));
+    floats_at(d, first);
     move_to(d, a, LOW);
     assert_eq!((is_on(d, z), shape(d)), (true, first));
     // One of its own windows, such as Save, is no app to go to.
@@ -210,14 +215,14 @@ scenario!(put_on_another_window_it_stays_there_while_that_app_is_in_use, |d| {
 });
 
 scenario!(an_app_without_a_title_bar_lets_it_float, |d| {
-    let usual = shape(d);
     let z = open(d, Z);
     let first = shape(d);
     let a = open(d, LOW);
+    let there = shape(d);
     d.win.change(a, |o| o.kind = Kind::Bare);
     d.news(News::Front(a.0 as isize));
     d.run(2 * SECOND);
-    assert_eq!((floats(d), shape(d)), (true, usual));
+    floats_at(d, there);
     use_again(d, z);
     assert_eq!((is_on(d, z), shape(d)), (true, first));
 });
@@ -267,11 +272,11 @@ scenario!(from_a_title_bar_it_goes_into_the_one_of_the_settings, |d| {
     d.news(News::Front(z.0 as isize));
     d.run(2 * SECOND);
     assert_eq!((inside(d), is_on(d, z), shape(d)), (None, true, first), "the settings are still open");
-    // Clicked again they change nothing.
+    // Clicked again they take it in again.
     d.win.keep_front();
     d.app().views.moved.send(());
     d.run(2 * SECOND);
-    assert_eq!(inside(d), None);
+    assert_eq!(inside(d), Some(100));
     // Minimised and opened again.
     d.win.settings_minimised.set(true);
     d.run(SECOND);
@@ -329,7 +334,7 @@ scenario!(out_of_the_settings_it_goes_to_the_app_in_use, |d| {
 });
 
 /// Takes TickLet out of the settings and lets it go there.
-fn take_out(d: &Desk, to: (i32, i32)) {
+pub(super) fn take_out(d: &Desk, to: (i32, i32)) {
     d.win.button.set(true);
     d.win.mouse.set((700, 220));
     d.live(|l| l.invoke_take_out());
@@ -511,6 +516,33 @@ scenario!(by_hand_the_user_puts_it_there_and_comes_back_to_the_settings, |d| {
     assert_eq!((is_on(d, z), shape(d)), (true, there));
 });
 
+scenario!(by_hand_it_keeps_its_size_and_its_middle_where_the_title_bar_is_high_enough, |d| {
+    // As large as it floats.
+    const LARGE: i32 = 44;
+    let high = |height| Some(Bar { height, ..bar(Z.w).unwrap() });
+    let z = open(d, Z);
+    let sits = |d: &Desk| d.app().stage.seat.is_in(z.0 as isize);
+    d.win.change(z, |o| o.bar = high(60));
+    d.run(4 * SECOND);
+    assert!(sits(d) && shape(d).h == LARGE, "found by CountLet it is as large: {:?}", shape(d));
+    d.app().snap.fits();
+    settings(d);
+    by_hand(d);
+    drag_to(d, 700, 130);
+    let there = shape(d);
+    assert!(sits(d) && there.h == LARGE, "{there:?}");
+    assert!((there.x + there.w / 2 - 700).abs() < 4 && (there.y + there.h / 2 - 130).abs() < 2, "{there:?}");
+    cover(d).unwrap().invoke_done(true);
+    d.close_settings();
+    d.run(5 * SECOND);
+    assert_eq!((sits(d), shape(d)), (true, there), "also after the checks");
+    // A low title bar still makes it smaller, around the same middle.
+    d.win.change(z, |o| o.bar = high(30));
+    drag_to(d, 800, 115);
+    let low = shape(d);
+    assert!(is_on(d, z) && low.h <= 30 && (low.x + low.w / 2 - 800).abs() < 4, "{low:?}");
+});
+
 scenario!(esc_and_a_place_outside_the_title_bar_save_nothing, |d| {
     let z = open(d, Z);
     d.app().snap.fits();
@@ -530,7 +562,9 @@ scenario!(esc_and_a_place_outside_the_title_bar_save_nothing, |d| {
         d.win.return_to(z);
         d.news(News::Front(z.0 as isize));
         d.run(2 * SECOND);
-        assert_eq!((is_on(d, z), shape(d)), (true, first), "{save}");
+        // Now it is an app by hand, so it may be larger, but at the same place.
+        let now = shape(d);
+        assert_eq!((is_on(d, z), now.x + now.w), (true, first.x + first.w), "{save}");
     }
 });
 
@@ -550,4 +584,51 @@ scenario!(an_app_that_is_not_open_waits_for_its_turn, |d| {
     d.call(true);
     d.run(SECOND);
     assert!(cover(d).is_none(), "a call ends it at once");
+});
+
+scenario!(it_stays_in_the_settings_when_its_own_title_bar_has_no_place_any_more, |d| {
+    let z = open(d, Z);
+    settings(d);
+    take_out(d, (900, 116));
+    assert!(inside(d).is_none() && is_on(d, z));
+    // The settings come over it, so it waits in them.
+    let frame = d.win.settings_frame.get();
+    d.win.settings_frame.set(Rect { y: 40, ..frame });
+    d.run(SECOND);
+    assert!(inside(d).is_some());
+    d.win.change(z, |o| o.bar = None);
+    d.app().snap.forget(None);
+    d.run(6 * SECOND);
+    assert!(floats(d), "there is nothing left in that title bar");
+    assert!(inside(d).is_some(), "not over the settings");
+});
+
+scenario!(a_place_by_hand_is_kept_even_if_places_are_not, |d| {
+    let z = open(d, Z);
+    d.app().snap.set_remember_places(false);
+    d.app().snap.fits();
+    assert!(d.kept().snap.spots.is_empty());
+    let app = d.app().stage.seat.with(|s| s.app.clone()).unwrap();
+    d.app().snap.choose(std::slice::from_ref(&app), Choice::Way(Level::Hand));
+    d.run(SECOND);
+    assert!(is_on(d, z) && d.kept().snap.spot(&app).is_some());
+    d.app().snap.set_remember_places(false);
+    assert!(d.kept().snap.spot(&app).is_some());
+    d.app().snap.choose(std::slice::from_ref(&app), Choice::Automatic);
+    assert_eq!(d.kept().snap.spot(&app), None);
+});
+
+scenario!(a_button_that_an_app_adds_after_opening_is_not_covered_for_long, |d| {
+    let z = open(d, Z);
+    let other = open(d, Rect { x: 100, ..Z });
+    d.win.keep_front();
+    d.win.return_to(z);
+    d.news(News::Front(z.0 as isize));
+    d.run(Duration::from_millis(500));
+    let first = shape(d);
+    assert!(is_on(d, z) && !is_on(d, other));
+    let right = first.x + first.w - Z.x;
+    d.win.change(z, |o| o.bar = Some(Bar { free: vec![(200, right - 20)], ..bar(Z.w).unwrap() }));
+    d.run(Duration::from_millis(1200));
+    assert!(is_on(d, z) && shape(d).x + shape(d).w <= Z.x + right - 20, "{:?}", shape(d));
 });

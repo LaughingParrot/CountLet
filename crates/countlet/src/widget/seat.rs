@@ -1,14 +1,20 @@
 //! The place of the widget in a title bar or in the taskbar.
 
-use crate::win::{bars, window};
+use super::way::{Detour, Strip};
+use crate::win::{bars, clock, window};
 use countlet_core::{finding::Level, gaps::Bar, geometry::Rect};
 use std::{
     cell::{Cell, RefCell},
-    time::{Duration, Instant},
+    time::Duration,
 };
 use windows::Win32::Foundation::HWND;
 
-pub const SLIDE: Duration = Duration::from_millis(200);
+/// The shortest and the longest way of a slide, in milliseconds, and how far the longest one goes.
+const SLIDE: (f32, f32) = (200.0, 380.0);
+const FAR: f32 = 1200.0;
+/// With a detour, the part of the time after which it comes into sight again, and how long it takes to fade.
+const TURN: f32 = 0.4;
+const FADE: f32 = 0.35;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sitting {
@@ -31,12 +37,42 @@ pub struct Sitting {
 #[derive(Clone, Copy)]
 pub struct Slide {
     pub from: (i32, i32),
-    pub start: Instant,
+    pub start: Duration,
+    pub lasts: Duration,
+    /// Something is in the way.
+    pub past: Option<Detour>,
+}
+
+/// It starts and ends gently.
+fn mix(from: (i32, i32), to: (i32, i32), part: f32) -> (i32, i32) {
+    let k = 1.0 - part * part * (3.0 - 2.0 * part);
+    let one = |from: i32, to: i32| to + ((from - to) as f32 * k).round() as i32;
+    (one(from.0, to.0), one(from.1, to.1))
 }
 
 impl Slide {
+    /// How much of it can be seen, from 0 to 1.
+    pub fn strength(&self) -> f32 {
+        let part = self.part();
+        match self.past {
+            None => 1.0,
+            Some(_) if part < TURN => (1.0 - part / FADE).max(0.0),
+            Some(_) => ((part - TURN) / FADE).min(1.0),
+        }
+    }
+
+    /// A longer way takes a little longer.
+    pub fn time_for(far: f32) -> Duration {
+        Duration::from_millis((SLIDE.0 + (SLIDE.1 - SLIDE.0) * (far / FAR).min(1.0)) as u64)
+    }
+
+    /// The part of its time that has passed.
+    fn part(&self) -> f32 {
+        (clock::now().saturating_sub(self.start).as_secs_f32() / self.lasts.as_secs_f32()).min(1.0)
+    }
+
     pub fn is_over(&self) -> bool {
-        self.start.elapsed() >= SLIDE
+        self.part() >= 1.0
     }
 }
 
@@ -58,6 +94,14 @@ pub fn frame_of(id: isize, taskbar: bool) -> Option<Rect> {
         window::bounds(h)
     } else {
         window::frame(h).filter(|f| bars::is_suitable(h) || bars::is_open_app(h) && bars::is_whole_screen(*f))
+    }
+}
+
+impl Sitting {
+    /// Its bar on the screen, if it can still be seen.
+    pub fn strip(&self) -> Option<Strip> {
+        let f = frame_of(self.window, self.taskbar)?;
+        Some(Strip { at: Rect::new(f.x, f.y + self.bar.top, f.w, self.bar.height), free: self.bar.free.clone() })
     }
 }
 
@@ -131,10 +175,12 @@ impl Seat {
     /// Where the window is right now on its way to `end`.
     pub fn on_the_way(&self, end: (i32, i32)) -> (i32, i32) {
         let Some(s) = self.slide.get() else { return end };
-        let left = 1.0 - (s.start.elapsed().as_secs_f32() / SLIDE.as_secs_f32()).min(1.0);
-        let k = left * left * left;
-        let mix = |from: i32, to: i32| to + ((from - to) as f32 * k).round() as i32;
-        (mix(s.from.0, end.0), mix(s.from.1, end.1))
+        let part = s.part();
+        match s.past {
+            None => mix(s.from, end, part),
+            Some(p) if part < TURN => mix(s.from, p.leave, part / TURN),
+            Some(p) => mix(p.enter, end, (part - TURN) / (1.0 - TURN)),
+        }
     }
 }
 
@@ -146,10 +192,10 @@ mod tests {
     fn a_slide_starts_at_the_old_place_and_ends_at_the_new_one() {
         let s = Seat::default();
         assert_eq!(s.on_the_way((5, 6)), (5, 6));
-        s.slide.set(Some(Slide { from: (1000, -50), start: Instant::now() }));
+        s.slide.set(Some(Slide { from: (1000, -50), start: clock::now(), lasts: Slide::time_for(0.0), past: None }));
         let (x, y) = s.on_the_way((0, 0));
         assert!((900..=1000).contains(&x) && (-50..=-45).contains(&y), "{x} {y}");
-        s.slide.set(Instant::now().checked_sub(SLIDE).map(|start| Slide { from: (1000, -50), start }));
+        s.slide.set(Some(Slide { from: (1000, -50), start: clock::now() - Duration::from_secs(1), lasts: Slide::time_for(FAR), past: None }));
         assert_eq!(s.on_the_way((0, 0)), (0, 0));
         assert!(s.slide.get().is_some_and(|s| s.is_over()));
     }

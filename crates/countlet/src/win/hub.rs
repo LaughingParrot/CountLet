@@ -104,6 +104,11 @@ pub fn start(listener: impl Fn(News) + 'static) -> windows::core::Result<HWND> {
     }
 }
 
+/// Where Windows sends the presses of shortcuts.
+pub fn window() -> Option<HWND> {
+    WINDOW.get()
+}
+
 /// While a menu is open or a window is dragged by its header, the usual timers wait.
 /// A Windows timer still runs, so it steps in a moment after the next change was due.
 /// Normally it is set again before it fires and costs nothing.

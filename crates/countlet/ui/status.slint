@@ -64,7 +64,9 @@ export component StatusBanner inherits Rectangle {
     property <length> strip: 34px;
     property <length> seat-from: 16px;
     property <length> seat-room: max(1px, root.width - 88px - 16px - seat-from - seat-width);
-    property <length> seat-width: face.full-width * 27 / 44;
+    // As large as it floats, if there is room.
+    property <float> seat-size: min(Live.ticklet-size / 100, (strip - 2px) / 44px);
+    property <length> seat-width: face.full-width * seat-size;
     property <bool> seated: !compact && shown && Live.seat >= 0;
     property <bool> pressed;
     property <bool> moving;
@@ -133,7 +135,7 @@ export component StatusBanner inherits Rectangle {
         x: seat-from + aimed * seat-room;
         y: (strip - self.height) / 2;
         width: seat-width;
-        height: 27px;
+        height: 44px * seat-size;
         border-radius: self.height / 2;
         border-width: 1.5px;
         border-color: above-strip ? Theme.text : Theme.text.with-alpha(0.35);
@@ -164,7 +166,7 @@ export component StatusBanner inherits Rectangle {
         x: moving ? drag-x : seated ? seat-from + Live.seat / 100 * seat-room : home-x;
         y: moving ? drag-y : seated ? (strip - self.height) / 2 : middle - self.height / 2 - (self.label ? 12px : 0px);
         animate x, y { duration: moving ? 0ms : 200ms; easing: ease-in-out; }
-        size: seated && !moving ? 27 / 44 : 1;
+        size: seated && !moving ? seat-size : 1;
         quiet: seated && !moving && !noticed;
         minimal: Live.snapped-look == 1;
         digits: Live.digits;

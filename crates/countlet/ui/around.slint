@@ -82,6 +82,8 @@ export component AroundWindow inherits Window {
     in property <[AroundButton]> everywhere;
     in property <[AroundButton]> here;
     in property <bool> asks-fit;
+    // The app that TickLet sits in, if that is another one.
+    in property <string> fits-in;
     in property <bool> snapped;
     // TickLet lies in the lower right corner instead.
     in property <bool> upwards;
@@ -143,7 +145,7 @@ export component AroundWindow inherits Window {
         if pointed == "" && asks-fit: HorizontalLayout {
             alignment: center;
             spacing: 4px;
-            Label { height: foot; text: "Fits here?"; font-size: 12.5px; color: Theme.text2; }
+            Label { height: foot; text: fits-in == "" ? "Fits here?" : "Fits in " + fits-in + "?"; font-size: 12.5px; color: Theme.text2; }
             Rectangle { width: 26px; Choice { text: "\u{E73E}"; ink: Theme.accent-text; label: "It fits here"; clicked => { fits(true); } } }
             Rectangle { width: 26px; Choice { text: "\u{E711}"; ink: Theme.danger; label: "It does not fit here"; clicked => { fits(false); } } }
         }

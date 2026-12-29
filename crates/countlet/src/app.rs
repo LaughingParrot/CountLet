@@ -30,6 +30,7 @@ use crate::{
     widget::{away::Away, hand::Hand, indoors::Indoors, placing::Placing, snap::Snap, stage::Stage, travel::Travel},
     win::{
         call,
+        hotkeys::ESC,
         hub::{self, News},
         toast, window,
     },
@@ -82,7 +83,7 @@ pub struct App {
     data: Rc<DataPage>,
     tour: Rc<TourPage>,
     /// It opens by itself.
-    _around: Rc<AroundPage>,
+    around: Rc<AroundPage>,
 }
 
 impl App {
@@ -241,7 +242,7 @@ impl App {
             rings,
             data,
             tour,
-            _around: around,
+            around,
         });
         app.connect();
         app.listen()?;
@@ -377,6 +378,7 @@ impl App {
 
     fn news(&self, n: News) {
         match n {
+            News::Hotkey(ESC) => self.around.leave(),
             News::Hotkey(id) => self.shortcut(id),
             News::TrayRightClick => self.dialogs.open_menu(),
             News::TrayPointed => self.tray.pointed.send(()),

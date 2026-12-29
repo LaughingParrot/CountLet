@@ -12,7 +12,7 @@ use super::{
     full_bar::{is_same_bar, FullBars, Known},
     room,
     seat::{frame_of, hwnd, Sitting},
-    stage::{right_middle, Stage},
+    stage::{right_middle, Pin, Stage},
     travel::Travel,
 };
 use crate::{
@@ -42,10 +42,18 @@ use std::{
 use windows::Win32::Foundation::HWND;
 
 /// Quick switching passes many windows. The widget moves only once it has ended.
-const SETTLE: Duration = Duration::from_millis(200);
-/// A new window needs a moment until it has drawn its title bar.
-const TRY_AGAIN: Duration = Duration::from_millis(400);
-const TRIES: u8 = 4;
+const SETTLE: Duration = Duration::from_millis(120);
+/// A new window needs a moment until it has drawn its title bar. In milliseconds until each further try.
+const TRY_AGAIN: [u64; TRIES as usize] = [120, 240, 400, 600, 800];
+const TRIES: u8 = 5;
+/// An app may need this long to answer, as Word does when it has just been opened again. So long nothing else is asked.
+const PATIENCE: Duration = Duration::from_secs(4);
+/// An app that needs longer than this is slow. What it told last is used until it has answered again.
+const SLOW: Duration = Duration::from_millis(300);
+/// So many windows whose place is known without being saved.
+const MOST_KNOWN: usize = 64;
+/// Once it sits, apps such as Word may still add a button under it.
+const SOON: Duration = Duration::from_millis(800);
 /// How often a bar is checked for changes that Windows does not report, such as a new tab.
 const CHECK: Duration = Duration::from_secs(3);
 /// How often to look whether something covers its title bar.
@@ -67,6 +75,8 @@ enum Why {
     Near,
     /// The user puts it there by hand now.
     Placing,
+    /// It was dropped there before the title bar was read, for the nth try.
+    Dropped(u8),
     /// It floats over this title bar, and the user has said that it fits there.
     Here,
     /// The user has said no, and this is the next way.
@@ -82,11 +92,16 @@ pub struct Snap {
     /// The window in front that has no room for the widget, which therefore floats.
     no_room: Cell<isize>,
     asked: Cell<Option<(u64, Why)>>,
+    /// Which window that is about, and since when it has not answered.
+    pending: Cell<(isize, Duration)>,
+    /// The bars of slow apps, as they were last: the key of the app, its bar, and how that was found.
+    slow: RefCell<BTreeMap<isize, (String, Bar, Level)>>,
     reader: RefCell<Reader>,
     front: RefCell<Option<Front>>,
     watch: RefCell<Option<Watch>>,
     settle: Timer,
     check: Timer,
+    soon: Timer,
     /// Full screen has ended, and it waits far away from where it belongs.
     astray: Cell<bool>,
     aim: Aim,
@@ -106,7 +121,13 @@ pub struct Snap {
     home: RefCell<Option<belong::Home>>,
     /// The app that was used last.
     work: Cell<isize>,
+    /// Where it was in the windows, from the right end of their bars. It is forgotten when CountLet ends.
+    was_at: RefCell<BTreeMap<isize, i32>>,
+    /// It was dropped on another window without room while the user was in this one, so it floats there until they leave.
+    rests: Cell<isize>,
     covers: RefCell<(belong::Covers, belong::Covers)>,
+    /// The window in front that it still has to reach, and how often that was tried since the user went there.
+    caught: Cell<(isize, u8)>,
     look: Timer,
     /// The app that fills the screen while it is a guest in its title bar, or in the taskbar above it.
     visiting: Cell<isize>,
@@ -130,11 +151,14 @@ impl Snap {
             left: Cell::new(0),
             no_room: Cell::new(0),
             asked: Cell::new(None),
+            pending: Cell::default(),
+            slow: RefCell::default(),
             reader: RefCell::default(),
             front: RefCell::new(None),
             watch: RefCell::new(None),
             settle: Timer::default(),
             check: Timer::default(),
+            soon: Timer::default(),
             astray: Cell::new(false),
             aim: Aim::default(),
             full_bars: FullBars::default(),
@@ -146,7 +170,10 @@ impl Snap {
             lifted_from: RefCell::default(),
             home: RefCell::default(),
             work: Cell::default(),
+            was_at: RefCell::default(),
+            rests: Cell::default(),
             covers: RefCell::default(),
+            caught: Cell::default(),
             look: Timer::default(),
             visiting: Cell::default(),
             placing: Cell::default(),
@@ -166,7 +193,13 @@ impl Snap {
     }
 
     fn write(&self, f: impl FnOnce(&mut SnapSettings)) {
-        f(&mut self.stage.saved.settings().borrow_mut().snap);
+        let mut all = self.stage.saved.settings().borrow_mut();
+        let before = (all.snap.finding, all.snap.levels.clone());
+        f(&mut all.snap);
+        if before != (all.snap.finding, all.snap.levels.clone()) {
+            // Another way is wanted now.
+            self.slow.borrow_mut().clear();
+        }
     }
 
     pub fn place_now(&self) -> Place {
@@ -328,22 +361,62 @@ impl Snap {
     fn ask_bar(&self, window: isize, why: Why) {
         let what = match why {
             Why::Check => For::Check(self.stage.seat.is_in(window).then(|| self.stage.body.shape())),
-            Why::Drag | Why::Here | Why::Placing => For::Hand,
+            Why::Here => For::Here,
+            Why::Drag | Why::Placing | Why::Dropped(_) => For::Hand,
             Why::Switch(_) | Why::Aside | Why::Full(_) | Why::Near | Why::Next(_) => For::Place,
         };
         let size = room::in_title_bar(&self.stage);
         let rules = self.read(|s| match why {
-            Why::Here | Why::Placing => Rules { finding: Finding::ByHand, levels: BTreeMap::new(), size },
+            _ if why == Why::Here || self.placing.get() != 0 => Rules { finding: Finding::ByHand, levels: BTreeMap::new(), size },
             _ => Rules { finding: s.finding, levels: s.levels.clone(), size },
         });
         let ticket = self.reader.borrow_mut().ask(window, what, rules);
         self.asked.set(Some((ticket, why)));
+        self.pending.set((window, clock::now()));
+    }
+
+    /// An answer is still on its way. Asking again would only begin that anew.
+    fn waits(&self) -> bool {
+        self.asked.get().is_some() && clock::now().saturating_sub(self.pending.get().1) < PATIENCE
+    }
+
+    /// To the app that the user has gone to.
+    fn go_to(&self, id: isize) {
+        if self.waits() && self.pending.get().0 == id {
+            return;
+        }
+        let known = self.slow.borrow().get(&id).cloned();
+        match known.filter(|(_, bar, _)| window::frame(hwnd(id)).is_some_and(|f| f.w == bar.width)) {
+            Some((app, bar, by)) => {
+                self.sit_if_room(id, app, bar, by);
+                self.ask_bar(id, Why::Check);
+            }
+            None => self.ask_bar(id, Why::Switch(0)),
+        }
+    }
+
+    /// Keeps what a slow app has told.
+    fn note_slow(&self, found: &Found) {
+        let (window, since) = self.pending.get();
+        if window != found.window || bars::is_taskbar(hwnd(window)) {
+            return;
+        }
+        let mut slow = self.slow.borrow_mut();
+        match &found.bar {
+            Look::Bar(bar) if clock::now().saturating_sub(since) > SLOW || slow.contains_key(&window) => {
+                slow.retain(|h, _| window::is_there(hwnd(*h)));
+                slow.insert(window, (found.app.clone(), bar.clone(), found.by));
+            }
+            Look::Same | Look::Unknown | Look::Bar(_) => {}
+            Look::Full => drop(slow.remove(&window)),
+        }
     }
 
     // ---- What Windows tells ----
 
     pub fn front_changed(&self) {
         let before = self.work.get();
+        self.caught.set((0, 0));
         self.note_work();
         if self.work.get() != before {
             self.work_changed.send(());
@@ -393,15 +466,23 @@ impl Snap {
         // While the desktop, Start or CountLet is in front, no app is in use, and it stays where it is.
         let Some(id) = self.app_in_front().or_else(|| Some(window::front_window().0 as isize).filter(|h| self.can_sit_in(hwnd(*h)))) else { return };
         // The user has put it elsewhere for the time in this app.
-        if self.stage.seat.is_in(id) || self.home.borrow().is_some() {
+        if self.stage.seat.is_in(id) || self.home.borrow().is_some() || self.rests_during(id) {
             return;
         }
         if self.can_sit_in(hwnd(id)) {
-            self.ask_bar(id, Why::Switch(0));
+            self.go_to(id);
         } else {
             // An app without a title bar.
             self.let_go(id);
         }
+    }
+
+    fn rests_during(&self, app: isize) -> bool {
+        let rests = self.rests.get() == app && app != 0;
+        if !rests {
+            self.rests.set(0);
+        }
+        rests
     }
 
     fn stay_above_taskbar(&self) {
@@ -459,6 +540,9 @@ impl Snap {
         if self.stage.grip.is_moving() || self.stage.seat.hopping.get() || self.stage.sight.is_full() || self.placing.get() != 0 {
             return;
         }
+        if self.waits() && !matches!(self.asked.get(), Some((_, Why::Next(_)))) {
+            return;
+        }
         if let Some((_, Why::Next(level))) = self.asked.get() {
             return self.wait_for_better(level);
         }
@@ -493,7 +577,7 @@ impl Snap {
                     }
                     None => window::front_window(),
                 };
-                if !self.can_sit_in(h) {
+                if !self.can_sit_in(h) || self.rests_during(h.0 as isize) {
                     return;
                 }
                 let known = h.0 as isize == self.no_room.get();
@@ -506,6 +590,7 @@ impl Snap {
         self.reader.borrow_mut().answered(found.ticket);
         let Some((_, why)) = self.asked.get().filter(|(t, _)| *t == found.ticket) else { return };
         self.asked.set(None);
+        self.note_slow(&found);
         let held = self.stage.grip.is_moving();
         if why == Why::Aside {
             return self.up_or_not(found, held);
@@ -522,6 +607,9 @@ impl Snap {
         if why == Why::Here {
             return self.sit_by_hand(found, held);
         }
+        if let Why::Dropped(n) = why {
+            return self.sit_where_dropped(found, n, held);
+        }
         if let Why::Next(level) = why {
             return self.better_or_next(found, level, held);
         }
@@ -531,7 +619,8 @@ impl Snap {
             let bar = if let Look::Bar(b) = found.bar { Some((found.app, open(b), found.by)) } else { None };
             self.aim.learn(found.window, bar);
             if held {
-                self.aim();
+                self.aim(self.seen_at());
+                self.stage.place();
             }
             return;
         }
@@ -553,7 +642,7 @@ impl Snap {
             (Look::Full, _) => self.let_go(found.window),
             (Look::Unknown, Why::Switch(n)) if n < TRIES => {
                 let id = found.window;
-                self.settle_then(TRY_AGAIN, move |a| a.ask_bar(id, Why::Switch(n + 1)));
+                self.settle_then(try_again(n), move |a| a.ask_bar(id, Why::Switch(n + 1)));
             }
             (Look::Unknown, Why::Switch(_)) => self.let_go(found.window),
             // A busy app may not answer for a moment. That is no reason to leave.
@@ -586,11 +675,16 @@ impl Snap {
         }
         // It may not snap there, so it only lies on it, as it is.
         let loose = taskbar && !self.read(|s| s.taskbar);
-        let stays = seat.is_in(window) && !self.misplaced.take();
+        let wrong = seat.is_in(window) && self.misplaced.take();
+        if wrong {
+            self.was_at.borrow_mut().remove(&window);
+        }
+        let stays = seat.is_in(window) && !wrong;
         let now = seat.with(|s| Spot { right: bar.width - s.off, disc: s.disc }).filter(|_| stays);
-        let wanted = spot.map(|off| bar.width - off);
+        let before = || self.was_at.borrow().get(&window).copied().filter(|_| !stays);
+        let wanted = spot.or_else(before).map(|off| bar.width - off);
         let open = if taskbar { bar.clone() } else { self.open_part(hwnd(window), &bar) };
-        let (spot, size) = room::find(&self.stage, &open, room::wish(&self.stage, taskbar, loose), now, wanted)?;
+        let (spot, size) = room::find(&self.stage, &open, now, wanted)?;
         let off = bar.width - spot.right;
         Some(Sitting { window, taskbar, app, bar, off, disc: spot.disc, size, by, loose })
     }
@@ -676,53 +770,59 @@ impl Snap {
         let stage = &self.stage;
         let (window, taskbar) = (new.window, new.taskbar);
         self.settled_in(&new);
+        // Where it only makes way for something is no place to come back to.
+        if !taskbar && !self.is_covered(&new) {
+            self.note_place(window, new.off);
+        }
         let old = stage.sit(new);
         let same_bar = old.as_ref().is_some_and(|o| o.window == window);
         self.no_room.set(0);
+        self.rests.set(0);
         if !same_bar {
+            stage.hush();
             self.watch.take();
             self.watch.replace(Some(Watch::new(window)));
+            self.soon.start(TimerMode::SingleShot, SOON, self.me.call(|a| a.check_bar()));
         }
         if let Some(h) = stage.body.handle().filter(|_| taskbar) {
             // Not above everything: a break or the picture of a screenshot tool may cover the taskbar now.
             window::raise_over(h, hwnd(window));
         }
         let Some(end) = stage.seat_rect() else { return self.window_gone(window) };
-        let astray = self.astray.replace(false);
+        self.astray.set(false);
         if stage.seat.hopping.get() {
             // It is on its way and will arrive at this one.
             return;
         }
-        let here = old.is_some() && right_middle(end) == right_middle(stage.body.shape());
-        if (old.is_none() && !astray) || same_bar || here {
-            self.travel.move_there(end, Anchor::Right, !here);
+        if same_bar {
+            self.travel.move_there(end, Anchor::Right, true);
         } else {
-            self.travel.hop();
+            self.travel.go();
         }
         self.sync();
+        stage.has_arrived();
         stage.show_or_hide();
     }
 
-    /// No room: it floats at its usual place.
-    fn let_go(&self, window: isize) {
-        if self.stage.seat.is_taken() {
-            self.float_again();
-        } else if self.astray.replace(false) {
-            self.travel.hop();
+    fn note_place(&self, window: isize, off: i32) {
+        let mut all = self.was_at.borrow_mut();
+        if all.len() >= MOST_KNOWN {
+            all.retain(|h, _| window::is_there(hwnd(*h)));
         }
-        self.no_room.set(window);
+        all.insert(window, off);
     }
 
-    /// Stays at the same spot of the screen and floats there.
-    fn let_go_here(&self, window: isize) {
+    /// No room in this window: it stays at the same spot of the screen and floats there.
+    fn let_go(&self, window: isize) {
         self.no_room.set(window);
         if self.stage.get_up().is_none() {
             if self.astray.replace(false) {
-                self.travel.hop();
+                self.travel.go();
             }
             return;
         }
         self.watch.take();
+        self.stage.hush();
         let end = keep_visible(self.stage.around(self.stage.body.shape()), &screens::work_areas());
         self.travel.move_there(end, self.stage.edge_for(end), true);
         self.stage.show_or_hide();
@@ -732,8 +832,9 @@ impl Snap {
     fn float_again(&self) {
         if self.stage.get_up().is_some() {
             self.watch.take();
+            self.stage.hush();
             self.no_room.set(0);
-            self.travel.hop();
+            self.travel.go();
             self.stage.show_or_hide();
         }
     }
@@ -753,6 +854,7 @@ impl Snap {
         if let Some(r) = self.stage.seat_rect().filter(|_| !self.stage.seat.hopping.get()) {
             self.stage.put_shape(r, Anchor::Right);
             self.stage.place();
+            self.stage.keep_message_beside();
         }
     }
 
@@ -773,7 +875,7 @@ impl Snap {
             Some(h) => self.ask_bar(h.0 as isize, Why::Switch(0)),
             None => {
                 self.astray.set(false);
-                self.travel.hop();
+                self.travel.go();
             }
         }
     }
@@ -788,7 +890,14 @@ impl Snap {
         self.aim.start();
         self.watch.take();
         self.travel.stop();
-        self.stage.get_up();
+        self.stage.hush();
+        self.rests.set(0);
+        if let Some(s) = self.stage.get_up().filter(|s| s.window != 0) {
+            // What is in its own bar counts from the first moment, and is read again.
+            let bar = if s.taskbar { s.bar } else { self.open_part(hwnd(s.window), &s.bar) };
+            self.aim.learn(s.window, Some((s.app, bar, s.by)));
+            self.ask_bar(s.window, Why::Drag);
+        }
         self.lifted_from.replace(self.home.take());
         self.visiting.set(0);
         self.left.set(0);
@@ -796,8 +905,34 @@ impl Snap {
         self.stage.show_look();
     }
 
-    /// Shows where the widget would land.
-    pub fn aim(&self) {
+    /// Over a bar it is seen where it would land.
+    /// Until now it was seen at `from`.
+    pub fn aim(&self, from: Rect) {
+        self.find_target();
+        self.pin(from);
+    }
+
+    /// Where the user sees it now, also on its way.
+    pub fn seen_at(&self) -> Rect {
+        self.travel.seen_at()
+    }
+
+    fn pin(&self, from: Rect) {
+        let (stage, target) = (&self.stage, self.aim.target());
+        let before = stage.pin.get();
+        let new = target.as_ref().and_then(|t| {
+            let r = stage.rect_of(t)?;
+            Some(Pin { at: right_middle(r), size: t.size, disc: t.disc, part: (t.window, t.strip()?.gap(r)) })
+        });
+        stage.pin.set(new);
+        if before.map(|p| p.part) != new.map(|p| p.part) {
+            stage.show_look();
+            stage.update_outline();
+            self.travel.move_in_hand(from, target);
+        }
+    }
+
+    fn find_target(&self) {
         let only = self.placing.get();
         if only != 0 && self.read(|s| bar_under(&self.stage, s)).is_none_or(|(h, _)| h.0 as isize != only) {
             return self.aim.rest();
@@ -815,18 +950,60 @@ impl Snap {
         if self.placing.get() != 0 {
             return self.placed(target);
         }
-        if target.is_none() && under.is_some_and(|(_, taskbar)| !taskbar) && full {
-            self.stage.say("There is no free space here, so TickLet floats");
-        }
+        // Only away from every title bar the user wants it to float. Here they want it to sit.
+        let over = under.filter(|(_, taskbar)| target.is_none() && !taskbar).map(|(h, _)| h.0 as isize);
         self.set_place(match &target {
+            None if over.is_some() && self.read(|s| s.follow) => Place::TitleBar,
             None => Place::Free,
             Some(t) if t.taskbar => Place::Taskbar,
             Some(_) => Place::TitleBar,
         });
         self.sync();
-        let Some(t) = target else { return false };
-        self.sit_where_put(t);
-        true
+        match (target, over) {
+            (Some(t), _) => {
+                self.sit_where_put(t);
+                return true;
+            }
+            (None, Some(window)) if full => self.floats_on(window),
+            (None, Some(window)) => self.ask_bar(window, Why::Dropped(0)),
+            (None, None) => {}
+        }
+        false
+    }
+
+    /// Its title bar was not known yet when it was dropped there.
+    fn sit_where_dropped(&self, found: Found, n: u8, held: bool) {
+        let window = found.window;
+        if held || self.floats_over() != Some(window) {
+            return;
+        }
+        if self.read(|s| s.is_excepted(&found.app)) {
+            return self.stage.say("Snapping is off for this app");
+        }
+        let bar = match found.bar {
+            Look::Bar(bar) => bar,
+            Look::Unknown if n < TRIES => {
+                return self.settle_then(try_again(n), move |a| a.ask_bar(window, Why::Dropped(n + 1)));
+            }
+            _ => return self.floats_on(window),
+        };
+        let open = self.open_part(hwnd(window), &bar);
+        let Some(t) = landing(&self.stage, hwnd(window), false, (found.app, open, found.by)) else { return self.floats_on(window) };
+        self.set_place(Place::TitleBar);
+        self.sync();
+        self.sit_where_put(Sitting { bar, ..t });
+        self.stage.saved.changed();
+    }
+
+    /// The user wants it here, but there is no room. It waits here for that as long as they stay in this app.
+    fn floats_on(&self, window: isize) {
+        let work = self.app_in_front().unwrap_or(0);
+        self.rests.set(if work == window { 0 } else { work });
+        self.no_room.set(window);
+        if let Some(f) = window::frame(hwnd(window)) {
+            self.note_place(window, f.x + f.w - right_middle(self.stage.body.shape()).0);
+        }
+        self.stage.say("There is no free space here, so TickLet floats");
     }
 
     /// It was picked up, but only put into the settings. Out of sight it goes back to its place.
@@ -837,13 +1014,17 @@ impl Snap {
     }
 
     /// The settings are under it now, not another window.
-    pub fn aim_at_nothing(&self) {
+    pub fn aim_at_nothing(&self, from: Rect) {
         self.aim.rest();
+        self.pin(from);
     }
 
     /// The user has chosen this place.
     fn sit_where_put(&self, t: Sitting) {
         self.put_on(&t);
+        if !t.taskbar {
+            self.note_place(t.window, t.off);
+        }
         let at = self.stage.rect_of(&t).filter(|_| t.taskbar).map(right_middle);
         self.write(|s| {
             s.remember(&t.app, t.off);
@@ -851,6 +1032,10 @@ impl Snap {
         });
         self.sit(t);
     }
+}
+
+fn try_again(n: u8) -> Duration {
+    Duration::from_millis(TRY_AGAIN[usize::from(n.min(TRIES - 1))])
 }
 
 /// Which of these is on the wanted screen. The first one if none is.

@@ -45,10 +45,7 @@ pub fn version() -> String {
 
 /// Whether the user wants movement. Windows has a switch for it.
 pub fn animations() -> bool {
-    pretend!(|d| {
-        let _ = d;
-        false
-    });
+    pretend!(|d| d.animated.get());
     let mut on = windows::core::BOOL::from(true);
     let _ = unsafe {
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some((&raw mut on).cast()), Default::default())

@@ -24,7 +24,7 @@ const LIMIT: Duration = Duration::from_millis(300);
 /// These rows have to be free, from the top of the bar.
 const ROWS: [f32; 3] = [15.0, 9.0, 21.0];
 /// No title bar is higher.
-const HIGHEST: f32 = 64.0;
+pub const HIGHEST: f32 = 64.0;
 /// Where a window lets itself be dragged everywhere, its bar is as high as most.
 const USUAL: f32 = 36.0;
 const HIGH: f32 = 60.0;

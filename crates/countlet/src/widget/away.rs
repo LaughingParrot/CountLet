@@ -171,7 +171,7 @@ impl Away {
         if let Some(to) = spot {
             self.beside.take();
             stage.sight.is_beside.set(false);
-            self.travel.hop_to(to);
+            self.travel.go_to(to);
         }
     }
 
@@ -234,7 +234,7 @@ impl Away {
         stage.show_look();
         stage.show_or_hide();
         if to != stage.body.shape() {
-            self.travel.hop_to(to);
+            self.travel.go_to(to);
         }
         self.ask_about_full_screen();
     }

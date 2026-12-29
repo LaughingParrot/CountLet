@@ -96,7 +96,8 @@ impl SnapSettings {
     pub const TASKBAR: &str = "<taskbar>";
 
     pub fn remember(&mut self, app: &str, spot: i32) {
-        if self.remember_places {
+        // By hand, nobody but the user knows the place.
+        if self.remember_places || self.level(app) == Some(Level::Hand) {
             remember(&mut self.spots, app, spot);
         }
     }
@@ -115,7 +116,8 @@ impl SnapSettings {
     pub fn set_remember_places(&mut self, on: bool) {
         self.remember_places = on;
         if !on {
-            self.spots.clear();
+            let levels = &self.levels;
+            self.spots.retain(|app, _| kept_for(levels, app) == Some(Level::Hand));
         }
     }
 
@@ -150,6 +152,9 @@ impl SnapSettings {
             Choice::Automatic => self.forget_level(app),
             Choice::Way(l) => self.set_level(app, l),
             Choice::Off => {}
+        }
+        if !self.remember_places && self.level(app) != Some(Level::Hand) {
+            self.forget_spot(app);
         }
     }
 

@@ -177,7 +177,6 @@ PAGES = {
     "hero": hero,
     "download": button,
     "widget": shapes,
-    "settings": lambda: pair("Set it once", "Timer or stopwatch, your own shortcuts, light and dark.", "use-general-dark", "use-shortcuts-light"),
     "usage": lambda: pair("See where your time went", "By app, and by website if you add the browser extension.", "web-report-dark-apps", "web-report-light-sites"),
     "health": lambda: pair("Breaks, limits and sleep", "Quiet reminders that wait for a good moment.", "health-reminders-dark", "health-sleep-light"),
     "looks": lambda: pair("Make it yours", "Ten rings, colors for each stage, and a background of your own.", "app-ring-designs-dark-dark", "app-colours-light-light"),

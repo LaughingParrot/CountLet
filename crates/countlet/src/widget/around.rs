@@ -5,7 +5,7 @@ use super::{inbox::Inbox, stage::Stage};
 use crate::{
     parts,
     signal::{Me, Signal},
-    win::{clock, input, screens, window},
+    win::{clock, hotkeys::Esc, hub, input, screens, window},
     AroundButton, AroundSign, AroundWindow,
 };
 use countlet_core::{
@@ -36,6 +36,8 @@ pub struct AroundPanel {
     /// The mouse was on TickLet or the panel last.
     seen: Cell<Duration>,
     look: Timer,
+    /// The panel has no keyboard, so Windows sends this key to CountLet while it is open.
+    esc: RefCell<Option<Esc>>,
     /// The user wants to see it. Whoever listens calls `open`.
     pub wanted: Signal,
     pub pressed: Signal<Deed>,
@@ -80,6 +82,7 @@ impl AroundPanel {
             laid: Cell::default(),
             seen: Cell::default(),
             look: Timer::default(),
+            esc: RefCell::default(),
             wanted: Signal::default(),
             pressed: Signal::default(),
             fits: Signal::default(),
@@ -102,11 +105,13 @@ impl AroundPanel {
         !(s.is_hidden() || s.is_inside() || s.sight.is_full() || s.placing.get() || s.grip.is_pressed() || s.seat.hopping.get())
     }
 
-    pub fn open(&self, a: &Around) {
+    /// `fits_in` is the app that TickLet sits in, if the panel is about another one.
+    pub fn open(&self, a: &Around, fits_in: &str) {
         let Ok(w) = window::quietly(AroundWindow::new) else { return };
         w.set_dark(self.stage.is_dark());
         self.deeds.replace([&a.all, &a.here].map(|row| row.iter().map(|b| b.deed).collect()));
         fill(&w, a);
+        w.set_fits_in(fits_in.into());
         let f = self.me.link(|p, (row, i)| p.press(row, i));
         w.on_pressed(move |row, i| f((row, i)));
         w.on_fits(self.me.link(|p, yes| p.fits.send(yes)));
@@ -124,6 +129,7 @@ impl AroundPanel {
         }
         pretend!(also |d| d.around.replace(w.as_weak()));
         self.window.replace(Some(w));
+        self.esc.replace(Esc::take(hub::window()));
         self.seen.set(clock::now());
         self.look.start(TimerMode::Repeated, LOOK, self.me.call(AroundPanel::check));
     }
@@ -199,6 +205,7 @@ impl AroundPanel {
 
     pub fn close(&self) {
         self.look.stop();
+        self.esc.take();
         if let Some(w) = self.window.take() {
             parts::close(w);
         }

@@ -12,7 +12,7 @@ struct About { title: string, text: string, secs: float }
 // What is said about each example, and how long it lasts.
 export global Demos {
     public pure function about(k: DemoKind) -> About {
-        return k == DemoKind.click ? { title: "One click starts and pauses", text: "Point at TickLet, and its sign shows what a click will do. With Shift it restarts, with Ctrl it stops.", secs: 9 }
+        return k == DemoKind.click ? { title: "What a click does", text: "At first a click starts and pauses, with Shift it restarts, with Ctrl it stops. If you change that, the sign on TickLet shows what yours does.", secs: 9 }
             : k == DemoKind.snap ? { title: "Into the title bar", text: "Drag TickLet to the free space of a title bar. It comes along to the window you use.", secs: 7 }
             : k == DemoKind.fit ? { title: "Does it fit here?", text: "The cross makes TickLet look for another place. The tick remembers this one for the app.", secs: 7.5 }
             : k == DemoKind.panel ? { title: "A right click opens everything", text: "The first row is for all of CountLet, the second for the app you use. Point at a sign to read what it does.", secs: 9 }

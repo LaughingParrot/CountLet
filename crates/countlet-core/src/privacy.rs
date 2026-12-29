@@ -70,9 +70,9 @@ impl Topic {
             Topic::AskOnly => Note {
                 title: "Ask the window",
                 badge: None,
-                gets: &["A number for each point of the title bar: content, button or empty", "Where the window buttons are"],
-                never: &["Take a picture", "Ask where buttons and texts are", "Read titles, addresses or text"],
-                good_to_know: "This doesn't work in Word, Excel, PowerPoint and Store apps. TickLet floats there, or you drag it to a place.",
+                gets: &["A number for each point of the title bar: content, button or empty", "Only in Word, Excel, PowerPoint and Store apps: where their buttons and texts are"],
+                never: &["Take a picture", "Read titles, addresses or text"],
+                good_to_know: "Those apps answer wrongly when they are asked, so their positions are used. If you don't want that, choose By hand for them in the list of apps.",
             },
             Topic::ByHand => Note {
                 title: "Place by hand",
@@ -141,6 +141,16 @@ impl Topic {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn asking_tells_where_it_uses_positions_instead() {
+        use crate::finding::{ways, Finding, Level};
+        assert_eq!(ways(Finding::AskOnly, None, "OpusApp"), [Level::Positions]);
+        let n = Topic::AskOnly.note();
+        assert!(n.gets.iter().any(|g| g.contains("Word") && g.contains("buttons and texts")), "{:?}", n.gets);
+        assert!(!n.never.contains(&"Ask where buttons and texts are"), "it does so there");
+        assert!(!n.good_to_know.contains("doesn't work"));
+    }
 
     #[test]
     fn every_note_says_everything_in_a_few_words() {

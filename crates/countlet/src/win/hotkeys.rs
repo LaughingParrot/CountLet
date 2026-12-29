@@ -12,6 +12,9 @@ use windows::Win32::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Taken;
 
+/// The press of the key that [`Esc`] has. No id of [`Hotkeys`] gets so high.
+pub const ESC: i32 = 0xBFFF;
+
 /// Presses arrive at the given window as `WM_HOTKEY` with an id for [`Hotkeys::command`].
 pub struct Hotkeys {
     window: Option<HWND>,
@@ -40,6 +43,29 @@ fn register(window: Option<HWND>, id: i32, k: Hotkey) -> bool {
             }
             false
         }
+    }
+}
+
+/// The Esc key belongs to CountLet as long as this lives. It is for a small window that leaves the keyboard to the app in
+/// front. That app does not get the press, so it does not end anything there.
+pub struct Esc(Option<HWND>);
+
+impl Esc {
+    /// `None` if another app has the key.
+    pub fn take(window: Option<HWND>) -> Option<Esc> {
+        Self::take_key(window, VK_ESCAPE)
+    }
+
+    fn take_key(window: Option<HWND>, key: VIRTUAL_KEY) -> Option<Esc> {
+        pretend!(|d| (!d.esc_ours.replace(true)).then_some(Esc(None)));
+        unsafe { RegisterHotKey(window, ESC, MOD_NOREPEAT, key.0.into()) }.ok().map(|()| Esc(window))
+    }
+}
+
+impl Drop for Esc {
+    fn drop(&mut self) {
+        pretend!(|d| d.esc_ours.set(false));
+        release(self.0, ESC);
     }
 }
 
@@ -175,6 +201,18 @@ mod tests {
         elsewhere(key(F12), |got| assert!(!got));
         assert_eq!(mine.set(Command::Stop, None), Ok(()));
         elsewhere(key(F12), |got| assert!(got, "a cleared shortcut is free"));
+    }
+
+    #[test]
+    fn a_key_alone_is_ours_only_while_it_is_needed() {
+        // No keyboard has it, so nobody misses it during the test.
+        const F24: u16 = 0x87;
+        let alone = Hotkey { ctrl: false, alt: false, shift: false, win: false, key: F24 };
+        let mine = Esc::take_key(None, VIRTUAL_KEY(F24));
+        assert!(mine.is_some());
+        elsewhere(alone, |got| assert!(!got));
+        drop(mine);
+        elsewhere(alone, |got| assert!(got, "free again"));
     }
 
     #[test]

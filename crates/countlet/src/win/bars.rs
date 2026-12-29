@@ -11,7 +11,10 @@ use windows::{
     core::{w, BOOL, PCWSTR},
     Win32::{
         Foundation::{HWND, LPARAM, RECT},
-        Graphics::Dwm::*,
+        Graphics::{
+            Dwm::*,
+            Gdi::{GetWindowRgnBox, NULLREGION, RGN_ERROR},
+        },
         UI::WindowsAndMessaging::*,
     },
 };
@@ -47,6 +50,19 @@ pub fn taskbars() -> Vec<HWND> {
     found
 }
 
+/// Where a window can be seen. Some tools have a large window of which Windows shows only a small shape, such as a bar of
+/// buttons. The rest of it covers nothing.
+fn seen_part(window: HWND) -> Option<Rect> {
+    let f = frame(window)?;
+    let mut r = RECT::default();
+    match unsafe { GetWindowRgnBox(window, &mut r) } {
+        // It has no shape.
+        RGN_ERROR => Some(f),
+        NULLREGION => None,
+        _ => bounds(window).map(|b| Rect::new(b.x + r.left, b.y + r.top, r.right - r.left, r.bottom - r.top)),
+    }
+}
+
 fn style(window: HWND, which: WINDOW_LONG_PTR_INDEX) -> u32 {
     unsafe { GetWindowLongPtrW(window, which) as u32 }
 }
@@ -79,6 +95,7 @@ pub fn is_app(window: HWND) -> bool {
 
 /// The user works in this app now. A screenshot tool or Windows itself is only there for a moment.
 pub fn is_in_use(window: HWND) -> bool {
+    pretend!(|d| is_app(window) && d.kind(window) != Some(super::pretend::Kind::Passing));
     is_app(window) && !is_passing(window)
 }
 
@@ -140,7 +157,7 @@ pub fn above(window: HWND, part: Rect, settings: Option<HWND>) -> Vec<(HWND, Rec
         if !seen || ex & WS_EX_TRANSPARENT.0 != 0 || owner(h) == own && Some(h) != settings {
             return false;
         }
-        let Some(f) = frame(h).filter(|f| overlap(*f, part)) else { return false };
+        let Some(f) = seen_part(h).filter(|f| overlap(*f, part)) else { return false };
         // Some tools lay an empty window over the whole screen.
         let empty = ex & (WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW).0 != 0 && is_whole_screen(f);
         if is_cloaked(h) || empty || Some(h) != settings && (is_brief(h, app) || is_desktop(h) || is_passing(h)) {
@@ -195,7 +212,7 @@ pub fn window_at(point: (i32, i32)) -> Option<HWND> {
     each_window(|h| {
         let seen = unsafe { IsWindowVisible(h).as_bool() && !IsIconic(h).as_bool() } && !is_cloaked(h);
         let passes = style(h, GWL_EXSTYLE) & WS_EX_TRANSPARENT.0 != 0;
-        seen && !passes && owner(h) != Some(std::process::id()) && frame(h).is_some_and(|f| f.contains(point, 0))
+        seen && !passes && owner(h) != Some(std::process::id()) && seen_part(h).is_some_and(|f| f.contains(point, 0))
     })
     .filter(|h| is_suitable(*h))
 }
@@ -236,7 +253,7 @@ pub fn fills(screen: Rect) -> Option<HWND> {
         // Overlays of other tools lie above everything, too.
         let overlay = style(h, GWL_EXSTYLE) & (WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW).0 != 0;
         let ours = owner(h) == Some(std::process::id());
-        let here = || frame(h).filter(|f| f.contains(middle, 0));
+        let here = || seen_part(h).filter(|f| f.contains(middle, 0));
         seen && !overlay && !ours && !is_cloaked(h) && here().is_some_and(|f| is_desktop(h) || !whole(f) || !is_passing(h))
     })?;
     let titled = style(top, GWL_STYLE) & WS_CAPTION.0 == WS_CAPTION.0 && unsafe { IsZoomed(top) }.as_bool();
@@ -305,6 +322,29 @@ mod tests {
     #[test]
     fn screenshot_tools_are_no_films() {
         assert!(is_freezer("snippingtool.exe") && !is_freezer("vlc.exe"));
+    }
+
+    #[test]
+    fn a_window_that_is_cut_to_a_shape_covers_only_that() {
+        use windows::Win32::{
+            Graphics::Gdi::{CreateRectRgn, SetWindowRgn},
+            UI::HiDpi::{SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2},
+        };
+        unsafe {
+            // CountLet counts in real pixels, too.
+            SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+            // It is never shown.
+            let h = CreateWindowExW(WS_EX_NOACTIVATE, w!("STATIC"), w!(""), WS_POPUP, 0, -10, 1900, 300, None, None, None, None).unwrap();
+            assert_eq!(seen_part(h), Some(Rect::new(0, -10, 1900, 300)), "without a shape it is all there");
+            assert_ne!(SetWindowRgn(h, Some(CreateRectRgn(700, 20, 1200, 80)), false), 0);
+            assert_eq!(seen_part(h), Some(Rect::new(700, 10, 500, 60)));
+            assert_ne!(SetWindowRgn(h, Some(CreateRectRgn(0, 0, 0, 0)), false), 0);
+            assert_eq!(seen_part(h), None, "nothing of it is left");
+            assert_ne!(SetWindowRgn(h, None, false), 0);
+            assert_eq!(seen_part(h), Some(Rect::new(0, -10, 1900, 300)));
+            let _ = DestroyWindow(h);
+        }
+        assert_eq!(seen_part(HWND::default()), None);
     }
 
     #[test]

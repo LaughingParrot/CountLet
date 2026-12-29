@@ -28,7 +28,7 @@ impl Snap {
         }
         let Look::Bar(bar) = found.bar else { return self.placing_lost.send(()) };
         let wanted = self.read(|s| s.spot(&found.app)).map(|off| bar.width - off);
-        let Some((spot, size)) = room::find(&self.stage, &bar, room::wish(&self.stage, false, false), None, wanted) else {
+        let Some((spot, size)) = room::find(&self.stage, &bar, None, wanted) else {
             return self.placing_lost.send(());
         };
         let off = bar.width - spot.right;
