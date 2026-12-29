@@ -381,6 +381,7 @@ impl Hand {
         self.put_down();
         // In a bar its own size and place count from here on.
         self.stage.pin.set(None);
+        self.snap.hide_landing();
     }
 
     fn put_down(&self) {

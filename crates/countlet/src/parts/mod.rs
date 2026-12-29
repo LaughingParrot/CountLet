@@ -3,6 +3,7 @@
 
 pub mod body;
 pub mod card;
+pub mod ghost;
 pub mod grip;
 pub mod message;
 pub mod note;

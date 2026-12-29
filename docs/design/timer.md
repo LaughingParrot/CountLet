@@ -151,7 +151,7 @@ Since 1.4.2, the height of a title bar is measured too, because Windows tells on
 
 An app such as Word may need seconds to answer after it was minimised. Nothing else is asked meanwhile, and what a slow app told last is used until it has answered again.
 
-- Dragged near a title bar, TickLet itself is seen where it will land: in the free space nearest to the mouse, never over a search box or a button. It slides along the bar, and pulling it down detaches it.
+- Dragged near a title bar, TickLet itself is seen where it will land: in the free space nearest to the mouse, never over a search box or a button. A blue area around it marks that place. It slides along the bar, and pulling it down detaches it.
 - In a low title bar it becomes a little smaller.
 - In a narrow gap it becomes a disc, and returns to the chosen shape when there is room.
 - It moves with its window.

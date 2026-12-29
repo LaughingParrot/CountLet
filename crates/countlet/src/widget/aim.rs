@@ -1,4 +1,4 @@
-//! Finds where the widget would sit if it were dropped now.
+//! Finds and shows where the widget would sit if it were dropped now.
 
 use super::{
     room,
@@ -6,6 +6,7 @@ use super::{
     stage::{right_middle, Stage},
 };
 use crate::{
+    parts::ghost::Ghost,
     win::{bars, input, screens, window},
 };
 use countlet_core::{finding::Level, gaps::Bar, settings::SnapSettings};
@@ -23,6 +24,7 @@ pub struct Aim {
     /// What is known about the bars under the current drag. Nothing yet means that it was asked.
     seen: RefCell<HashMap<isize, Option<Seen>>>,
     target: RefCell<Option<Sitting>>,
+    pub ghost: Ghost,
 }
 
 impl Aim {
@@ -66,6 +68,7 @@ impl Aim {
 
     /// The widget was let go. Gives where it sits from now on, unless it floats.
     pub fn finish(&self) -> Option<Sitting> {
+        self.ghost.hide();
         self.seen.borrow_mut().clear();
         self.target.take()
     }

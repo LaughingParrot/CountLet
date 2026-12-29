@@ -1,7 +1,7 @@
 //! The usage thread. It listens to Windows through a hidden window and writes about once a minute.
 
 use super::{browsers::Browsers, store::Store, watcher::{App, Presence, Watcher}, locked, Order, Report, Shown};
-use crate::{diag, win::{audible::is_audible, com::Com, hush::Hush, link, program::{in_front, Seen}}};
+use crate::{diag, win::{audible::is_audible, call, com::Com, hush::Hush, link, program::{in_front, Seen}}};
 use countlet_core::{
     browser::{State, Wishes},
     care::{Care, Warning},
@@ -149,6 +149,8 @@ struct Thread<T> {
     unnamed: Option<(String, isize)>,
     /// The window under a pause screen that was asked to close, and until when its app has its sound back.
     closing: Option<(isize, i64)>,
+    /// Whether the user is in a call. Nothing until that is known.
+    call: fn() -> Option<bool>,
 }
 
 impl<T: Fn(Report)> Thread<T> {
@@ -189,6 +191,7 @@ impl<T: Fn(Report)> Thread<T> {
             wished: HashMap::new(),
             unnamed: None,
             closing: None,
+            call: call::known,
         }
     }
 

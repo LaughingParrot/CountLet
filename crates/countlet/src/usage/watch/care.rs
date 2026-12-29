@@ -1,7 +1,7 @@
 //! Health reminders and the focus: what is due, and what a pause screen covers and makes quiet.
 
 use super::{events::{last_input, now}, Thread, CARE};
-use crate::{usage::{store::Rows, watcher::Now, Report}, win::{call, clock, hush::{self, Hush, Scene}, link, program::{behind, each_window, Seen}, quiet}};
+use crate::{usage::{store::Rows, watcher::Now, Report}, win::{clock, hush::{self, Hush, Scene}, link, program::{behind, each_window, Seen}, quiet}};
 use countlet_core::{
     alerts::Alert,
     browser::{is_within, placed},
@@ -13,6 +13,9 @@ use countlet_core::{
 };
 use std::{collections::HashMap, ffi::c_void};
 use windows::Win32::Foundation::HWND;
+
+/// In milliseconds.
+const SOON: i64 = 100;
 
 /// As long as the pill can be seen.
 const PILL_MS: i64 = 5000;
@@ -89,6 +92,8 @@ impl<T: Fn(Report)> Thread<T> {
 
     /// Gives after how many milliseconds to look again.
     fn attend_to_care(&mut self) -> Option<i64> {
+        // Known within a moment after the start. A break that is due must not be said to wait for a call that is only assumed.
+        let Some(in_call) = (self.call)() else { return Some(SOON) };
         let t = now();
         let today = clock::day_start();
         let before = std::mem::replace(&mut self.day, today);
@@ -114,7 +119,7 @@ impl<T: Fn(Report)> Thread<T> {
         }
         let m = Moment { up: t.at.up, wall: t.at.wall, of_day: i64::from(clock::secs_of_day()) * 1000 };
         let (health, exe, front) = (&self.health, self.watcher.exe(), self.front);
-        let step = self.care.look(m, clock::since_input().as_millis() as i64, call::is_on(), || quiet::is_on_without_call(health, exe, front));
+        let step = self.care.look(m, clock::since_input().as_millis() as i64, in_call, || quiet::is_on_without_call(health, exe, front));
         if let Some(secs) = step.spent {
             self.pill = self.watcher.exe().map(|exe| (exe.to_owned(), t.at.up));
             (self.tell)(Report::Pill { secs, window: self.front.0 as isize });

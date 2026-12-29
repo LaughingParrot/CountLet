@@ -930,6 +930,20 @@ impl Snap {
             stage.update_outline();
             self.travel.move_in_hand(from, target);
         }
+        match new {
+            Some(_) => self.aim.ghost.show(stage.shown_shape(), stage.body.handle(), stage.body.scale()),
+            None => self.aim.ghost.hide(),
+        }
+    }
+
+    /// Nothing is in the hand any more.
+    pub fn hide_landing(&self) {
+        self.aim.ghost.hide();
+    }
+
+    #[cfg(test)]
+    pub fn landing_shown(&self) -> Option<Rect> {
+        self.aim.ghost.at()
     }
 
     fn find_target(&self) {

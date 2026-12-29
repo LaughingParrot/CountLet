@@ -119,3 +119,33 @@ fn earlier_use_counts_even_if_no_app_is_in_front_at_first() {
     drop(t);
     std::fs::remove_dir_all(dir).ok();
 }
+
+/// Right after the start it only assumes a call, so that nothing is covered by mistake.
+#[test]
+fn a_break_is_not_said_to_wait_for_a_call_that_nobody_knows_of() {
+    use countlet_core::{call::CallNotice, settings::HealthSettings};
+    let told = std::rc::Rc::new(RefCell::new(Vec::new()));
+    let (_order, orders) = std::sync::mpsc::channel();
+    let said = told.clone();
+    let tell = move |r| {
+        if let Report::CallNotice(n) = r {
+            said.borrow_mut().push(n);
+        }
+    };
+    let mut t = Thread::new(HWND::default(), PathBuf::new(), tell, orders, Default::default());
+    t.ready = true;
+    let health = HealthSettings { on: true, break_on: true, break_mins: 0, quiet_on: false, ..Default::default() };
+    t.care.set(health.clone());
+    t.health = health;
+    t.watcher.front(&App { pid: 1, exe: "a.exe".into(), opened: Some(1) }, || "A".into(), false, now().at);
+    let mut look = |call: fn() -> Option<bool>| {
+        t.call = call;
+        for _ in 0..3 {
+            t.attend();
+            std::thread::sleep(std::time::Duration::from_millis(3));
+        }
+        told.take()
+    };
+    assert_eq!(look(|| None), []);
+    assert_eq!(look(|| Some(true)), [CallNotice::BreakDue], "but of one that goes on");
+}

@@ -37,6 +37,8 @@ const WHILE_COVERED: Duration = Duration::from_secs(5);
 
 /// Before the first look it counts as a call, so nothing is ever covered by mistake.
 static ON: AtomicBool = AtomicBool::new(!cfg!(test));
+/// It has looked, so the answer is more than a guess.
+static LOOKED: AtomicBool = AtomicBool::new(cfg!(test));
 /// So many things cover something now.
 static COVERS: AtomicUsize = AtomicUsize::new(0);
 static ASKED: Mutex<Asked> = Mutex::new(Asked { apps: Vec::new(), site: false, news: None });
@@ -76,6 +78,7 @@ pub fn start(changed: impl Fn(bool) + Send + 'static) {
         watch(&send, &news, changed);
     });
     if let Err(e) = thread {
+        LOOKED.store(true, SeqCst);
         diag::failed(Problem::CallsWatch, e.raw_os_error().unwrap_or(-1));
     }
 }
@@ -83,6 +86,12 @@ pub fn start(changed: impl Fn(bool) + Send + 'static) {
 pub fn is_on() -> bool {
     pretend!(|d| d.in_call.get());
     ON.load(SeqCst)
+}
+
+/// The same, but nothing before the first look.
+pub fn known() -> Option<bool> {
+    let on = is_on();
+    LOOKED.load(SeqCst).then_some(on)
 }
 
 /// The apps that the user calls with, in lower case.
@@ -154,7 +163,9 @@ fn watch(send: &Sender<News>, news: &Receiver<News>, changed: impl Fn(bool)) {
             signs.get_or_insert_default().using.extend_from_slice(filmed);
         }
         let on = calls.look(clock::now().as_millis() as i64, signs.as_ref());
-        if ON.swap(on, SeqCst) != on {
+        let new = ON.swap(on, SeqCst) != on;
+        LOOKED.store(true, SeqCst);
+        if new {
             changed(on);
         }
         let covered = COVERS.load(SeqCst) > 0;

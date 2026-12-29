@@ -264,6 +264,29 @@ scenario!(in_the_hand_it_stays_beside_a_search_box, |d| {
     }
 });
 
+scenario!(a_blue_area_shows_where_it_lands, |d| {
+    with_box(d);
+    let area = || d.app().snap.landing_shown();
+    assert_eq!(area(), None);
+    hold(d);
+    // The mouse is over the search box, where it cannot land.
+    carry(d, (Z.x + BOX.0 + 40, 116));
+    d.run(SECOND);
+    let there = area().expect("it is shown over a title bar");
+    assert_eq!(there, d.app().stage.shown_shape());
+    carry(d, (Z.x + 600, 400));
+    assert_eq!(area(), None, "it would float here");
+    carry(d, (Z.x + 590, 116));
+    d.run(SECOND);
+    let there = area().expect("back over the title bar");
+    d.win.button.set(false);
+    d.app().stage.body.ui.invoke_released();
+    d.run(SECOND);
+    let end = |r: Rect| (r.x + r.w, r.y, r.h);
+    // Put down it is narrower, without its dot.
+    assert_eq!((area(), end(shape(d))), (None, end(there)), "it lies where the area was, and the area is gone");
+});
+
 scenario!(a_window_that_is_not_ready_at_first_gets_it_soon, |d| {
     let z = open(d, Z);
     d.win.keep_front();
