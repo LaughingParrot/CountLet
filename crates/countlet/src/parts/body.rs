@@ -137,6 +137,13 @@ impl Body {
         (x, r.y + r.h / 2 - self.px(self.ui.get_middle()))
     }
 
+    /// How far below the top of its shape it is really drawn, in parts of a pixel. The window lies on whole ones.
+    pub fn drawn_below(&self, size: f32) -> f32 {
+        let r = self.shape();
+        let in_window = (self.ui.get_middle() - HEIGHT * size / 2.0) * self.scale();
+        (self.window_spot(r).1 - r.y) as f32 + in_window
+    }
+
     /// Where the widget can be clicked and drawn, relative to its window.
     fn outline(&self, (w, h): (i32, i32)) -> Vec<(Rect, i32)> {
         let ui = &self.ui;

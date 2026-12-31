@@ -83,6 +83,17 @@ impl Message {
         }
     }
 
+    /// Something more important comes to `at`. If this lies there, it goes beside `both`.
+    pub fn make_way(&self, at: Rect, both: Rect, scale: f32) {
+        let window = self.window.borrow();
+        let Some(m) = window.as_ref() else { return };
+        let Some(h) = window::handle(m.window()) else { return };
+        if window::bounds(h).is_some_and(|r| geometry::overlap(r, at)) {
+            let spot = spot_of(m, both, scale);
+            window::move_to(h, spot.x, spot.y);
+        }
+    }
+
     fn fade(self: &Rc<Self>) {
         if let Some(m) = self.window.borrow().as_ref() {
             m.set_shown(false);

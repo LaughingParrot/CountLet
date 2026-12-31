@@ -58,11 +58,19 @@ impl BrowserWatch {
         let gone: Vec<_> = before.into_iter().filter(|exe| !now.contains(exe) && !missing.contains(exe)).collect();
         if !gone.is_empty() {
             missing.extend(gone);
-            self.wait.start(TimerMode::SingleShot, PATIENCE, self.me.call(BrowserWatch::look));
+            self.look_later();
         }
     }
 
+    fn look_later(&self) {
+        self.wait.start(TimerMode::SingleShot, PATIENCE, self.me.call(BrowserWatch::look));
+    }
+
     fn look(&self) {
+        if self.announcer.is_held(Alert::Browser) {
+            // It is still true afterwards, unless the browser connects again.
+            return self.look_later();
+        }
         let missing = self.missing.take();
         if !self.saved.settings().borrow().usage.needs_browsers() || !self.tracking.is_running() {
             return;

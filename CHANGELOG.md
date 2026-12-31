@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.3
+
+- What TickLet says and TickLet itself are one piece again, with the same ground and no edge between them. In the taskbar the message no longer covers the time
+- If the free space in a title bar changes while TickLet says something, the message changes with it and covers nothing beside it
+- "The timer isn't running" no longer covers a message of TickLet
+- During **Do not disturb**, "Browser not connected" is no longer lost, and the result of an update waits. Both come afterwards
+- The time limit for **Private browsing** is set in one place only
+
 ## 1.4.2
 
 **One TickLet**

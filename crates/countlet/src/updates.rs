@@ -74,6 +74,8 @@ pub struct Updates {
     /// Whether the user was asked since CountLet has opened.
     asked: Cell<bool>,
     in_focus: Cell<bool>,
+    /// The version whose installation has ended, well or not, until the user is told.
+    outcome: Cell<Option<Version>>,
     tick: Timer,
 }
 
@@ -100,6 +102,7 @@ impl Updates {
             due: Cell::default(),
             asked: Cell::default(),
             in_focus: Cell::default(),
+            outcome: Cell::default(),
             tick: Timer::default(),
         })
     }
@@ -109,7 +112,7 @@ impl Updates {
         self.tick.start(TimerMode::SingleShot, FIRST, self.me.call(|u| {
             update::tidy(&u.folder);
             crate::face::tidy();
-            u.tell_how_it_went();
+            u.see_how_it_went();
             u.look_around();
         }));
     }
@@ -207,6 +210,7 @@ impl Updates {
         };
         let asks = update::is_installed() && !asked && !look && !self.asked.get();
         if !frozen {
+            self.tell_outcome();
             let idle = matches!(*self.step.borrow(), Step::Idle | Step::Offline | Step::Latest | Step::Found(_));
             if asks && self.can_tell() {
                 self.ask();
@@ -218,7 +222,7 @@ impl Updates {
         }
         // Without anything to do or to wait for, it does not wake the computer.
         let waits = matches!(*self.step.borrow(), Step::Ready(..) | Step::Installing(..));
-        if look || asks || waits {
+        if look || asks || waits || self.outcome.get().is_some() {
             self.tick.start(TimerMode::Repeated, LOOK, self.me.call(Updates::look_around));
         } else {
             self.tick.stop();
@@ -347,8 +351,9 @@ impl Updates {
 
     fn fail(&self, r: Release) {
         self.saved.set(|s| (s.updates.installing, s.updates.skip) = (None, Some(r.version.to_string())));
-        self.tell_failure(r.version);
+        self.outcome.set(Some(r.version));
         self.go(Step::Broken(r));
+        self.look_around();
     }
 
     fn tell_failure(&self, v: Version) {
@@ -368,12 +373,21 @@ impl Updates {
     }
 
     /// The last CountLet has started an installer.
-    fn tell_how_it_went(&self) {
+    fn see_how_it_went(&self) {
         let Some(text) = self.saved.settings().borrow_mut().updates.installing.take() else { return };
         self.saved.save();
         let Some(v) = Version::parse(&text) else { return };
         if v > mine() {
             self.saved.set(|s| s.updates.skip = Some(text));
+        }
+        self.outcome.set(Some(v));
+    }
+
+    /// As soon as nothing is disturbed by it.
+    fn tell_outcome(&self) {
+        let Some(v) = self.outcome.get().filter(|_| self.can_tell()) else { return };
+        self.outcome.set(None);
+        if v > mine() {
             self.tell_failure(v);
         } else {
             let texts = [format!("CountLet is now version {v}"), "The update is installed.".into()];

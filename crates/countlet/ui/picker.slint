@@ -48,7 +48,7 @@ export component Picker inherits Rectangle {
             accessible-role: tab;
             accessible-label: name;
             Label { text: name; font-size: 13px; strong: kind == i; color: kind == i ? Theme.text : Theme.text2; }
-            TouchArea { clicked => { kind = i; picked = i == 2 && Live.save-private ? 0 : -1; wrong = ""; list.content-y = 0px; } }
+            TouchArea { clicked => { kind = i; picked = i == 2 && Live.save-private && Live.private-browsers.length > 0 && Live.private-browsers[0].file == "" ? 0 : -1; wrong = ""; list.content-y = 0px; } }
         }
     }
     if only-apps: Label { x: 0px; y: 0px; height: 32px; text: "Apps you have used"; font-size: 13px; color: Theme.text2; }
@@ -76,7 +76,7 @@ export component Picker inherits Rectangle {
             width: parent.width - 60px;
             horizontal-alignment: center;
             wrap: word-wrap;
-            text: kind == 2 ? "Private windows are not recorded. You can turn that on under Usage tracking." : kind == 0 ? "Looking for apps…" : Live.save-sites ? "No websites have been recorded yet" : "Websites need website tracking. You can turn it on under Usage tracking.";
+            text: kind == 2 && Live.save-private ? "Private browsing has its limits already. You can change them in the list of limits." : kind == 2 ? "Private windows are not recorded. You can turn that on under Usage tracking." : kind == 0 ? "Looking for apps…" : Live.save-sites ? "No websites have been recorded yet" : "Websites need website tracking. You can turn it on under Usage tracking.";
             font-size: 13px;
             color: Theme.text2;
         }

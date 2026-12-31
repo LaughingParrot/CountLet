@@ -31,7 +31,7 @@ function makeBrowser() {
       onStartup: event(),
       onInstalled: event(),
       onUpdateAvailable: event(),
-      getManifest: () => ({ version: "1.4.2" }),
+      getManifest: () => ({ version: "1.4.3" }),
       requestUpdateCheck: async () => ({ status: "no_update" }),
       reload: () => (b.reloaded = true),
       openOptionsPage: () => (b.options = true),

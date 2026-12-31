@@ -11,6 +11,7 @@ mod flow;
 mod focus;
 mod gallery;
 mod help;
+mod matrix;
 mod one;
 mod places;
 mod question;

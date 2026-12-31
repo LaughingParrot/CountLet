@@ -134,6 +134,9 @@ pub struct Desktop {
     pub animated: Cell<bool>,
     /// Where a window of CountLet was put last.
     pub put_at: Cell<Rect>,
+    /// The message that grows out of TickLet, with the part behind it, and whether it is out of sight.
+    pub tail_at: Cell<Rect>,
+    pub tail_away: Cell<bool>,
     /// The file names of apps with a window.
     pub open_apps: RefCell<Vec<String>>,
     /// What the browsers with the extension were told.
@@ -265,6 +268,8 @@ impl Desktop {
             gray: Cell::default(),
             animated: Cell::default(),
             put_at: Cell::new(Rect::new(0, 0, 0, 0)),
+            tail_at: Cell::new(Rect::new(0, 0, 0, 0)),
+            tail_away: Cell::default(),
             open_apps: RefCell::default(),
             statuses: RefCell::default(),
             replies: RefCell::default(),

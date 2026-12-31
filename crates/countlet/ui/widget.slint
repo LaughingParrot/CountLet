@@ -148,6 +148,8 @@ export component WidgetFace inherits Rectangle {
     in property <bool> still;
     // While it runs, a soft light comes and goes. It is off where nobody would see it, or if the user wants no movement.
     in property <bool> breathes;
+    // It is one piece with its message, which lies below it. So it has no edge, shadow or light of its own then.
+    in property <bool> speaks;
     // The settings window shows others than the chosen one.
     in property <RingDesign> design: RingLook.design;
     in property <RingInks> inks: RingLook.inks;
@@ -168,6 +170,8 @@ export component WidgetFace inherits Rectangle {
     property <float> q: quiet ? 1 : 0;
     property <float> pill: disc ? 0 : 1;
     animate k, q, pill { duration: 200ms; easing: ease-in-out; }
+    property <float> alone: speaks ? 0 : 1;
+    animate alone { duration: 200ms; easing: ease-in-out; }
     // Changes with each step of these movements.
     out property <float> motion: k + q + pill;
 
@@ -223,7 +227,7 @@ export component WidgetFace inherits Rectangle {
     property <color> lit: inks.staged ? (dark ? ring-colour.brighter(20%) : ring-colour.darker(35%)) : low ? ring-colour : dark ? ring-colour.brighter(35%) : #009a5b;
     property <float> green-part: min(1, glow * 1.8);
     // On its green fill a green number could not be read, so there the fill grows stronger.
-    property <bool> filled: quiet && !disc && !minimal;
+    property <bool> filled: quiet && !disc && !minimal && !speaks;
 
     // Runs only during the alert.
     property <float> beat: time-up || alerting ? mod(animation-tick(), 1s) / 1s : 0;
@@ -268,7 +272,7 @@ export component WidgetFace inherits Rectangle {
     }
 
     // The light around the pill while it runs, softer than when time is up. Without a body there is only the number.
-    for i in breathing && glow > 0 && !disc && !quiet ? [6, 5, 4, 3, 2, 1] : []: Rectangle {
+    for i in breathing && glow > 0 && alone > 0 && !disc && !quiet ? [6, 5, 4, 3, 2, 1] : []: Rectangle {
         // The light also reaches further as it grows.
         property <length> out: i * (0.9px + 0.8px * glow) * k;
         x: -out;
@@ -276,15 +280,15 @@ export component WidgetFace inherits Rectangle {
         width: shape-w + 2 * out;
         height: shape-h + 2 * out;
         border-radius: self.height / 2;
-        background: ring-colour.with-alpha((7 - i) * 0.035 * glow);
+        background: ring-colour.with-alpha((7 - i) * 0.035 * glow * alone);
     }
 
     // The quiet look.
-    if q > 0 && !disc && !minimal: Rectangle {
+    if q > 0 && alone > 0 && !disc && !minimal: Rectangle {
         property <float> f: ring;
         animate f { duration: 320ms; easing: ease-in-out; }
-        property <color> empty: Theme.ready.with-alpha(0.22 * q);
-        property <color> full: ring-colour.with-alpha((0.5 + 0.28 * glow) * q);
+        property <color> empty: Theme.ready.with-alpha(0.22 * q * alone);
+        property <color> full: ring-colour.with-alpha((0.5 + 0.28 * glow) * q * alone);
         width: shape-w;
         height: shape-h;
         border-radius: self.height / 2;
@@ -292,23 +296,23 @@ export component WidgetFace inherits Rectangle {
     }
 
     // A soft shadow, and a fine line around the pill. Both lie outside the body, so the pill has a clean edge.
-    for i in q < 1 ? [4, 3, 2, 1] : []: Rectangle {
+    for i in q < 1 && alone > 0 ? [4, 3, 2, 1] : []: Rectangle {
         property <length> out: i * 1px + (disc ? 0px : bump * 2px);
         x: -out;
         y: 1px - out;
         width: shape-w + 2 * out;
         height: shape-h + 2 * out;
         border-radius: self.height / 2;
-        background: black.with-alpha(0.055 * (1 - q));
+        background: black.with-alpha(0.055 * (1 - q) * alone);
     }
-    if q < 1 && !disc: Rectangle {
+    if q < 1 && alone > 0 && !disc: Rectangle {
         x: body.x - 1px;
         y: body.y - 1px;
         width: body.width + 2px;
         height: body.height + 2px;
         border-radius: self.height / 2;
         border-width: 1px;
-        border-color: (dark ? white : black).with-alpha((dark ? 0.17 : 0.15) * (1 - q));
+        border-color: (dark ? white : black).with-alpha((dark ? 0.17 : 0.15) * (1 - q) * alone);
     }
 
     body := Rectangle {
@@ -499,6 +503,7 @@ export component WidgetWindow inherits Window {
     in property <float> strength: 1;
     in property <bool> still;
     in property <bool> breathes;
+    in property <bool> speaks;
     // Of the bar it lies in.
     in property <bool> dark <=> Theme.dark;
     in property <color> ground <=> Ground.body;
@@ -555,6 +560,7 @@ export component WidgetWindow inherits Window {
         minimal: root.minimal;
         still: root.still;
         breathes: root.breathes;
+        speaks: root.speaks;
         digits: root.digits;
         time-width: root.time-width;
         unit: root.unit;

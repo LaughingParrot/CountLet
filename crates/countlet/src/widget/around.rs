@@ -116,9 +116,10 @@ impl AroundPanel {
         w.on_pressed(move |row, i| f((row, i)));
         w.on_fits(self.me.link(|p, yes| p.fits.send(yes)));
         let spot = self.fit(&w);
-        let ticklet = self.stage.body.handle();
+        let (ticklet, taskbar) = (self.stage.body.handle(), self.stage.seat.taskbar());
         let shown = parts::show(&w, (spot.x, spot.y), move |_, h| {
             window::make_floating(h, false);
+            window::belong_to(h, taskbar);
             window::move_to(h, spot.x, spot.y);
             if let Some(t) = ticklet {
                 window::put_below(h, t);

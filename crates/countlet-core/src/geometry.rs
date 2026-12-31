@@ -44,6 +44,13 @@ impl Rect {
         Rect { x: fit(self.x, self.w, area.x, area.w), y: fit(self.y, self.h, area.y, area.h), ..self }
     }
 
+    /// The smallest one that holds both.
+    pub fn with(self, other: Rect) -> Rect {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        let (right, end) = ((self.x + self.w).max(other.x + other.w), (self.y + self.h).max(other.y + other.h));
+        Rect::new(x, y, right - x, end - y)
+    }
+
     /// Squared distance from this one's centre; zero when the centre is inside `area`.
     fn distance(self, area: Rect) -> i64 {
         let gap = |c: i32, start: i32, len: i32| i64::from((start - c).max(c - (start + len - 1)).max(0));
@@ -233,6 +240,9 @@ mod tests {
     #[test]
     fn message_side() {
         assert_eq!(message_spot(w(500, 50), (140, 30), A, 6), Rect::new(490, 100, 140, 30));
+        // Below the message of TickLet, and not over it.
+        let both = Rect::new(500, 50, 100, 40).with(Rect::new(400, 94, 200, 32));
+        assert_eq!((both, message_spot(both, (140, 30), A, 6).y), (Rect::new(400, 50, 200, 76), 132));
         assert_eq!(message_spot(w(500, 988), (140, 30), A, 6), Rect::new(490, 952, 140, 30));
         assert_eq!(message_spot(w(0, 50), (140, 30), A, 6), Rect::new(0, 100, 140, 30));
     }

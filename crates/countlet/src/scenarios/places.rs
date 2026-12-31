@@ -5,13 +5,14 @@ use crate::{
     parts::message::Speaker,
     usage::{store::KnownApp, AppRow, Report},
     win::{hub::News, screens::Screen},
+    TailForm,
 };
 use countlet_core::{
-    alerts::Alert,
+    alerts::{Alert, Way},
     engine::State,
     finding::{Finding, Level},
     gaps::Bar,
-    geometry::{Anchor, Rect},
+    geometry::{overlap, Anchor, Rect},
     settings::{Place, Shape, Theme, WhenFloating, WhenFull},
 };
 use slint::Model;
@@ -270,6 +271,111 @@ scenario!(another_shape_acts_at_once_in_a_title_bar, |d| {
     d.win.show_other(WINDOW, bar(&[(300, 1000)]));
     d.run(4 * SECOND);
     assert!(sits(d) && !is_disc(d));
+});
+
+// ---- Its messages ----
+
+/// The message and TickLet are one piece, or the message lies beside it without touching it.
+fn is_whole(d: &Desk, place: &str) -> TailForm {
+    let (r, at) = (d.app().stage.seen_at(), d.win.tail_at.get());
+    let t = d.win.tail.borrow().upgrade().unwrap_or_else(|| panic!("{place}: no message"));
+    let (body, dark) = (t.get_body() * d.app().stage.body.scale(), d.app().stage.body.ui.get_dark());
+    let form = t.get_form();
+    if form == TailForm::Flap {
+        assert!(!overlap(r, at), "{place}: {r:?} {at:?}");
+    } else {
+        assert!((body - r.w as f32).abs() < 0.6 && (at.y - r.y).abs() <= 2 && (at.h - r.h).abs() <= 1, "{place}: {r:?} {at:?} {body}");
+        let start = if form == TailForm::Right { at.x } else { at.x + at.w - r.w };
+        assert_eq!(start, r.x, "{place}: its empty end lies behind TickLet");
+        assert!(d.app().stage.body.ui.get_speaks(), "{place}: no edge of its own");
+        // The time is drawn on the ground of the message, whatever the bar below is like.
+        assert_eq!(dark, d.app().stage.is_dark(), "{place}");
+    }
+    form
+}
+
+scenario!(a_message_and_ticklet_are_one_piece_wherever_it_is, closed |d| {
+    d.prepare(|s| {
+        (s.theme, s.usage.on, s.health.on) = (Theme::Dark, true, true);
+        s.turn_alert(Alert::Spent, true);
+        s.alerts.of_mut(Alert::Spent).way = Way::TickLet;
+    });
+    d.open();
+    let light = |free: &[(i32, i32)]| bar(free).map(|b| Bar { dark: Some(false), ..b });
+    let check = |place: &str, wanted: &[TailForm]| {
+        d.news(News::Usage(Report::Pill { secs: 4800, window: d.win.others().0 as isize }));
+        let form = is_whole(d, place);
+        assert!(wanted.contains(&form), "{place}: {form:?}");
+        // The mouse comes to TickLet, and leaves.
+        for on in [true, false] {
+            d.app().stage.body.ui.invoke_hovered(on);
+            d.run(SECOND / 5);
+            is_whole(d, &format!("{place}, mouse {on}"));
+        }
+        d.run(30 * SECOND);
+        assert!(d.win.tail.borrow().upgrade().is_none(), "{place}: it leaves");
+    };
+    let beside = [TailForm::Right, TailForm::Left];
+    for look in [Shape::Pill, Shape::Disc] {
+        if (d.kept().shape == Shape::Disc) != (look == Shape::Disc) {
+            d.app().hand.switch_shape();
+        }
+        d.app().snap.set_taskbar(false);
+        d.app().snap.set_title_bar(false);
+        front(d, WINDOW, None);
+        check("floating", &beside);
+        // Taken out of the taskbar by hand, it floats until the user wants it in a bar again.
+        d.app().snap.set_title_bar(true);
+        front(d, WINDOW, light(&[(300, 1000)]));
+        assert!(sits(d), "{look:?}");
+        check("title bar", &beside);
+        assert!(!d.app().stage.body.ui.get_dark(), "afterwards it suits the light bar again");
+        front(d, WINDOW, light(&[(500, 625)]));
+        assert!(sits(d));
+        // The smaller TickLet may leave enough room. The message never covers what is beside the gap.
+        check("full title bar", &[TailForm::Right, TailForm::Left, TailForm::Flap]);
+        let at = d.win.tail_at.get();
+        assert!(at.y > shape(d).y + 2 || (at.x >= WINDOW.x + 500 && at.x + at.w <= WINDOW.x + 625), "{at:?}");
+        front(d, WINDOW, light(&[(500, 545)]));
+        // It needs a moment to become so small.
+        d.run(3 * SECOND);
+        assert!(sits(d));
+        check("small gap", &[TailForm::Flap]);
+        d.open_settings();
+        d.run(SECOND);
+        check("settings", &[TailForm::Flap]);
+        d.close_settings();
+        d.win.taskbar.replace(taskbar(&[(900, 1500)]));
+        d.app().snap.set_taskbar(true);
+        let r = shape(d);
+        d.drag((1200 - r.x, 1056 - r.y - r.h / 2));
+        d.run(SECOND);
+        assert!(sits(d) && shape(d).y > 1000);
+        check("taskbar", &beside);
+        d.drag((-600, -700));
+        d.run(SECOND);
+        d.win.taskbar.take();
+    }
+});
+
+scenario!(its_message_waits_until_ticklet_has_arrived, closed |d| {
+    d.prepare(|s| {
+        (s.usage.on, s.health.on) = (true, true);
+        s.turn_alert(Alert::Spent, true);
+        s.alerts.of_mut(Alert::Spent).way = Way::TickLet;
+    });
+    d.open();
+    d.win.animated.set(true);
+    d.news(News::Usage(Report::Pill { secs: 4800, window: d.win.others().0 as isize }));
+    d.win.show_other(WINDOW, bar(&[(300, 1000)]));
+    d.news(News::Front(d.win.others().0 as isize));
+    let mut was_away = false;
+    for _ in 0..200 {
+        d.run(Duration::from_millis(10));
+        was_away |= d.win.tail_away.get();
+    }
+    assert!(was_away && !d.win.tail_away.get() && sits(d));
+    is_whole(d, "after its way");
 });
 
 // ---- With the settings window ----

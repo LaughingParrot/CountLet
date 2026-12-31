@@ -68,6 +68,8 @@ export component NoteFace inherits Rectangle {
     in property <bool> open;
     // The buttons lie above the text.
     in property <bool> up;
+    // 1 while the text has the colour of its sign.
+    in property <float> glow;
     // 0, 1 and 3 for the buttons.
     callback answered(int);
 
@@ -115,7 +117,7 @@ export component NoteFace inherits Rectangle {
         overflow: elide;
         font-size: 13px * zoom;
         font-weight: 600;
-        color: Theme.ink;
+        color: Theme.ink.mix(tint, 1 - glow);
     }
     more := Text {
         x: stacked ? text-start : text-start + line.width + 9px;

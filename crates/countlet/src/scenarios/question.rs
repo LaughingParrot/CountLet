@@ -150,22 +150,23 @@ scenario!(the_limit_of_private_windows, closed |d| {
     d.live(|l| l.invoke_add_limit(2, 0, 45, true));
     let limits = d.kept().health.limits;
     assert_eq!((limits.len(), limits[0].title.as_str(), limits[0].mins), (1, "Private browsing", 45));
+    let listed = |d: &Desk| d.live(|l| l.get_private_browsers().iter().map(|e| e.name.to_string()).collect::<Vec<_>>());
+    assert!(listed(d).is_empty(), "it is in the list of limits now, and only there");
     d.live(|l| l.invoke_add_limit(2, 0, 20, false));
-    assert_eq!(d.kept().health.limits[0].mins, 20);
+    assert_eq!(d.kept().health.limits[0].mins, 45, "there is nothing to pick");
     // One browser alone, besides that for all.
     let edge = Connected { exe: "msedge.exe".into(), ..Default::default() };
     d.news(News::Usage(Report::Browsers(vec![edge])));
-    let listed = d.live(|l| l.get_private_browsers().iter().map(|e| e.name.to_string()).collect::<Vec<_>>());
-    assert_eq!(listed, ["All browsers together", "Microsoft Edge"]);
+    assert_eq!(listed(d), ["Microsoft Edge"]);
     // Others that are on this computer can be chosen before anything is connected.
     let app = |exe: &str| AppRow { app: KnownApp { exe: exe.into(), name: exe.into() }, recorded: false };
     d.app().tracking.known.apps.replace(vec![app("Chrome.exe"), app("firefox.exe"), app("word.exe")]);
     d.app().views.fill();
-    let listed = d.live(|l| l.get_private_browsers().iter().map(|e| e.name.to_string()).collect::<Vec<_>>());
-    assert_eq!(listed, ["All browsers together", "Firefox", "Google Chrome (not connected)", "Microsoft Edge"]);
+    assert_eq!(listed(d), ["Firefox", "Google Chrome (not connected)", "Microsoft Edge"]);
     d.app().tracking.known.apps.take();
     d.app().views.fill();
-    d.live(|l| l.invoke_add_limit(2, 1, 10, true));
+    d.live(|l| l.invoke_add_limit(2, 0, 10, true));
+    assert!(listed(d).is_empty());
     let limits = d.kept().health.limits;
     assert_eq!((limits.len(), limits[1].name.as_str(), limits[1].mins), (2, "private:msedge.exe", 10));
     let rows = d.live(|l| l.get_limits().iter().map(|r| r.name.to_string()).collect::<Vec<_>>());
@@ -173,6 +174,7 @@ scenario!(the_limit_of_private_windows, closed |d| {
     d.live(|l| l.invoke_remove_limit(1));
     d.live(|l| l.invoke_remove_limit(0));
     assert!(d.kept().health.limits.is_empty());
+    assert_eq!(listed(d), ["All browsers together", "Microsoft Edge"], "without a limit it can be picked again");
 });
 
 scenario!(the_list_of_ai_chats, closed |d| {

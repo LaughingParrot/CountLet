@@ -25,14 +25,16 @@ const FOLLOW: Duration = Duration::from_millis(8);
 /// Between TickLet and the line below it.
 const GAP: f32 = 4.0;
 
-/// How TickLet was when the message was placed.
-type Was = (Rect, bool, bool);
+/// How TickLet and the room around it were when the message was placed.
+type Was = (Rect, bool, bool, Option<Around>);
 
 struct Saying {
     window: TailWindow,
     form: Form,
     was: Was,
     leaving: bool,
+    /// Out of sight, because TickLet is on its way to another place.
+    away: bool,
 }
 
 pub struct Tail {
@@ -68,30 +70,35 @@ impl Tail {
     }
 
     fn state(&self) -> Was {
-        (self.stage.seen_at(), self.stage.is_disc(), self.stage.is_hidden())
+        (self.stage.seen_at(), self.stage.is_disc(), self.stage.is_hidden(), self.in_bar())
     }
 
-    /// The screen that TickLet is on, as far as it may be used.
+    /// The one that TickLet sits in.
     fn taskbar(&self) -> Option<HWND> {
         self.stage.seat.taskbar().filter(|_| !self.stage.is_inside())
     }
 
+    /// The screen that TickLet is on, as far as it may be used.
     fn area(&self) -> Rect {
         let shape = self.stage.seen_at();
         let screen = screens::screen_at((shape.x + shape.w / 2, shape.y + shape.h / 2)).filter(|_| self.stage.sight.is_full());
         screen.map(|s| s.all).or_else(|| nearest(shape, &screens::work_areas())).unwrap_or(shape)
     }
 
-    fn around(&self) -> Around {
+    /// What is free beside it in its bar, if it sits in one.
+    fn in_bar(&self) -> Option<Around> {
         let shape = self.stage.seen_at();
         let in_place = self.stage.saved.settings().borrow().alerts.fitting == Fitting::InPlace;
-        let in_bar = self.stage.seat.with(|s| {
+        self.stage.seat.with(|s| {
             let Some(frame) = frame_of(s.window, s.taskbar) else { return Around::Bar { free: None, over: None } };
             let mut gaps = s.bar.free.iter().map(|(from, to)| (frame.x + from, frame.x + to));
             let free = gaps.find(|(from, to)| *from <= shape.x && shape.x + shape.w <= *to);
             Around::Bar { free, over: in_place.then_some(frame.x) }
-        });
-        in_bar.unwrap_or_else(|| {
+        })
+    }
+
+    fn around(&self) -> Around {
+        self.in_bar().unwrap_or_else(|| {
             let a = self.area();
             Around::Open(a.x, a.x + a.w)
         })
@@ -129,7 +136,23 @@ impl Tail {
             }
         };
         t.set_up(up);
-        (r.x, if up { r.y + shut - high } else { r.y })
+        let above = if up { high - shut } else { 0 };
+        let mut y = r.y - above;
+        let mut drop = 0.0;
+        if form != Form::Flap {
+            // Exactly as high as TickLet is drawn, or one would see a step where they meet.
+            let lead = if up && t.get_spread() { t.get_buttons_height() * scale } else { 0.0 };
+            let exact = shape.y as f32 + self.stage.body.drawn_below(self.stage.size()) - lead;
+            y = exact.floor() as i32;
+            drop = (exact - exact.floor()) / scale;
+        }
+        t.set_drop(drop);
+        let start = if form == Form::Flap { 0 } else { shape.w };
+        self.stage.set_message_at(Some(Rect::new(r.x, y, start + wide, high)));
+        pretend!(also |d| {
+            d.tail_at.set(Rect::new(r.x, y, start + wide, high));
+        });
+        (r.x, y)
     }
 
     /// False if TickLet is out of sight. `answered` gets the button, and
@@ -151,7 +174,7 @@ impl Tail {
         t.on_asked(self.me.call(|me| me.asked.send(())));
         t.on_hovered(self.me.link(Tail::open));
         let above = self.stage.body.handle();
-        let taskbar = self.taskbar();
+        let (taskbar, away) = (self.taskbar(), self.stage.is_on_the_way());
         let shown = parts::show(&t, spot, move |t, h| {
             window::make_floating(h, false);
             window::belong_to(h, taskbar);
@@ -159,18 +182,25 @@ impl Tail {
             if let Some(above) = above {
                 window::put_below(h, above);
             }
+            if away {
+                window::conceal(h, true);
+            }
             t.set_shown(true);
         });
         if !shown {
+            if self.now.borrow().is_none() {
+                self.stage.set_message_at(None);
+            }
             return false;
         }
         pretend!(also |d| d.tail.replace(t.as_weak()));
         self.end.stop();
         self.look.start(TimerMode::Repeated, LOOK, self.me.call(Tail::check));
-        let new = Saying { window: t, form, was: self.state(), leaving: false };
+        let new = Saying { window: t, form, was: self.state(), leaving: false, away };
         if let Some(old) = self.now.replace(Some(new)) {
             parts::close(old.window);
         }
+        self.stage.speak(form != Form::Flap);
         true
     }
 
@@ -226,6 +256,17 @@ impl Tail {
         }
         let mut now = self.now.borrow_mut();
         let Some(s) = now.as_mut() else { return };
+        let away = self.stage.is_on_the_way();
+        if s.away != away {
+            s.away = away;
+            if let Some(h) = window::handle(s.window.window()) {
+                window::conceal(h, away);
+            }
+            pretend!(also |d| d.tail_away.set(away));
+        }
+        if let (Some(h), Some(above)) = (window::handle(s.window.window()), self.stage.body.handle()) {
+            window::keep_below(h, above);
+        }
         if s.was == state {
             return;
         }
@@ -233,6 +274,7 @@ impl Tail {
         self.dress(&s.window);
         s.form = self.choose(&s.window);
         self.place(&s.window, s.form);
+        self.stage.speak(s.form != Form::Flap);
     }
 
     pub fn close(&self) {
@@ -246,6 +288,8 @@ impl Tail {
     fn remove(&self) {
         self.look.stop();
         self.end.stop();
+        self.stage.set_message_at(None);
+        self.stage.speak(false);
         if let Some(s) = self.now.take() {
             parts::close(s.window);
         }

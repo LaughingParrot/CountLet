@@ -15,7 +15,7 @@ use crate::{
     AppEntry, LimitRow, Live,
 };
 use countlet_core::{
-    browser::{title, PRIVATE_KEY},
+    browser::{called, private_in, title, PRIVATE_KEY},
     report::length,
     settings::{HealthSettings, Limit},
 };
@@ -42,8 +42,9 @@ pub struct CarePage {
     /// Today's milliseconds for each limit.
     spent: RefCell<Vec<i64>>,
     rows: Rc<VecModel<LimitRow>>,
-    /// What can be picked for private browsing.
+    /// What can be picked for private browsing, and its names. Whatever has a limit is in the list of limits instead.
     private: Rc<VecModel<AppEntry>>,
+    private_keys: RefCell<Vec<String>>,
     /// The notes of CountLet are turned off in Windows.
     blocked: Cell<bool>,
 }
@@ -87,6 +88,7 @@ impl CarePage {
             spent: RefCell::default(),
             rows: Rc::default(),
             private: Rc::default(),
+            private_keys: RefCell::default(),
             blocked: Cell::new(false),
         })
     }
@@ -144,7 +146,9 @@ impl CarePage {
     }
 
     fn add_limit(&self, kind: i32, i: i32, mins: i32, pause: bool) {
-        let Some((site, name, title)) = self.tracking.known.at(kind, i) else { return };
+        let private = || self.private_keys.borrow().get(usize::try_from(i).ok()?).map(|k| (true, k.clone(), called(k)));
+        let picked = if kind == 2 { private() } else { self.tracking.known.at(kind, i) };
+        let Some((site, name, title)) = picked else { return };
         if self.saved.settings().borrow().health.limits.len() >= HealthSettings::MOST_LIMITS {
             return self.speaker.say("You have reached the maximum number of limits");
         }
@@ -274,9 +278,13 @@ impl Page for CarePage {
         let browsers = self.tracking.known.private_browsers();
         let each = browsers.iter().map(|exe| {
             let more = if self.tracking.known.sees_private(exe) { "" } else { " (not connected)" };
-            entry(title(exe) + more, exe)
+            (private_in(exe), entry(title(exe) + more, exe))
         });
-        put_all(&self.private, [entry("All browsers together".into(), "")].into_iter().chain(each).collect());
+        let all = [(PRIVATE_KEY.to_owned(), entry("All browsers together".into(), ""))].into_iter().chain(each);
+        let has_limit = |key: &str| h.limits.iter().any(|l| l.site && l.name == key);
+        let (keys, entries) = all.filter(|(key, _)| !has_limit(key)).unzip();
+        self.private_keys.replace(keys);
+        put_all(&self.private, entries);
         let except = match (h.regular_except.count(), h.own_off_sites.count()) {
             (_, 0) => rules_text(&h.regular_except),
             (0, _) => rules_text(&h.own_off_sites),

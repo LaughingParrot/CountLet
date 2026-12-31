@@ -933,3 +933,39 @@ fn a_skipped_break_comes_again_after_the_whole_time() {
     assert_eq!(b.notice(78 * MIN), None);
     assert!(b.notice(78 * MIN + 20_000).is_some(), "at most a moment later, also while the user types");
 }
+
+/// Each reminder, with and without do not disturb and a call, and whether it may come then.
+#[test]
+fn every_reminder_follows_do_not_disturb() {
+    for a in [Alert::Break, Alert::Spent, Alert::Limit, Alert::Bedtime] {
+        for bits in 0..8 {
+            let is = |n: i32| bits & (1 << n) != 0;
+            let (disturbed, in_call, passes) = (is(0), is(1), is(2));
+            let mut b = Bench::new(on(|s| {
+                match a {
+                    Alert::Break => (s.break_on, s.break_mins) = (true, 50),
+                    Alert::Spent => (s.regular_on, s.regular_secs) = (true, 50 * 60),
+                    Alert::Limit => s.limits = vec![limit("a.exe", 50)],
+                    _ => (s.sleep.on, s.sleep.notify) = (true, true),
+                }
+                s.passes = passes.then_some(a).into_iter().collect();
+            }));
+            // The bedtime is at half past eleven.
+            b.start = 22 * 60 * MIN + 45 * MIN;
+            (b.disturbed, b.in_call) = (disturbed, in_call);
+            b.front(app("a.exe"), 0);
+            b.look(0);
+            let told = |s: &Step| if a == Alert::Spent { s.spent.is_some() } else { s.notice.as_ref().is_some_and(|n| n.alert() == a) };
+            let comes = passes || !(disturbed || in_call);
+            // No break begins in a call. That it waits is said.
+            let comes = comes && !(a == Alert::Break && in_call);
+            let step = b.look(50 * MIN);
+            assert_eq!(told(&step), comes, "{a:?}: disturbed {disturbed}, call {in_call}, passes {passes}");
+            (b.disturbed, b.in_call) = (false, false);
+            let later = (51..60).any(|m| told(&b.look(m * MIN)));
+            // The time in an app matters only at that moment.
+            // Without an answer a break is said once more.
+            assert_eq!(later, a == Alert::Break || !comes && a != Alert::Spent, "{a:?}: later, {disturbed}, {in_call}, {passes}");
+        }
+    }
+}

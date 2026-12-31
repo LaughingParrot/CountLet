@@ -69,6 +69,10 @@ pub struct Stage {
     arrives: Timer,
     /// The user puts it into a title bar by hand now, so a click on it does nothing.
     pub placing: Cell<bool>,
+    /// A message grows out of it now, and both are one piece.
+    speaks: Cell<bool>,
+    /// Where its message lies, with TickLet if they are one piece.
+    message_at: Cell<Option<Rect>>,
     message: Rc<Message>,
     join: Timer,
     steady: Steady,
@@ -83,6 +87,11 @@ pub struct Stage {
 /// The right edge and the middle, which stay in place while the size changes.
 pub fn right_middle(r: Rect) -> (i32, i32) {
     (r.x + r.w, r.y + r.h / 2)
+}
+
+/// Matches `Ground.dark` in `theme.slint`.
+fn is_dim(c: slint::Color) -> bool {
+    f32::from(c.red()) * 0.299 + f32::from(c.green()) * 0.587 + f32::from(c.blue()) * 0.114 < 140.0
 }
 
 impl Stage {
@@ -104,6 +113,8 @@ impl Stage {
             face_seat: Cell::default(),
             arrives: Timer::default(),
             placing: Cell::default(),
+            speaks: Cell::default(),
+            message_at: Cell::default(),
             message: Rc::default(),
             join: Timer::default(),
             steady: Steady::default(),
@@ -128,15 +139,43 @@ impl Stage {
         ui.set_minimal(self.saved.settings().borrow().snapped_look == SnappedLook::Minimal);
         ui.set_quiet(quiet);
         ui.set_disc(self.is_disc());
-        ui.set_dark(self.seat.dark_bar().filter(|_| quiet).unwrap_or_else(|| self.is_dark()));
+        // In a bar it has no ground of its own, so it lies on that of its message.
+        let below = if self.speaks.get() { Some(is_dim(self.ground())) } else { self.seat.dark_bar().filter(|_| quiet) };
+        ui.set_dark(below.unwrap_or_else(|| self.is_dark()));
         ui.set_ground(self.ground());
         let ring = self.ring();
         ui.set_design(ring.0);
         ui.set_inks(ring.1);
-        ui.set_faint(!noticed && self.sight.is_faint());
+        ui.set_speaks(self.speaks.get());
+        ui.set_faint(!noticed && !self.speaks.get() && self.sight.is_faint());
         ui.set_still(self.sight.is_full());
         let seen = !self.is_off() && !self.hidden.get() && !self.sight.is_full() && !self.sight.is_faint();
         ui.set_breathes(seen && shell::animations());
+    }
+
+    pub fn speak(&self, on: bool) {
+        if self.speaks.replace(on) != on {
+            self.show_look();
+        }
+    }
+
+    /// What is said in a few words makes room for it.
+    pub fn set_message_at(&self, at: Option<Rect>) {
+        if self.message_at.replace(at) != at {
+            if let Some(at) = at {
+                self.message.make_way(at, self.with_message(self.seen_at()), self.body.scale());
+            }
+        }
+    }
+
+    /// `beside`, and the message of TickLet if it lies there.
+    fn with_message(&self, beside: Rect) -> Rect {
+        self.message_at.get().filter(|_| beside == self.seen_at()).map_or(beside, |m| beside.with(m))
+    }
+
+    /// It is on its way to another place.
+    pub fn is_on_the_way(&self) -> bool {
+        self.seat.hopping.get() || self.seat.slide.get().is_some_and(|s| !s.is_over())
     }
 
     pub fn is_dark(&self) -> bool {
@@ -497,13 +536,13 @@ impl Stage {
 
     /// The window under it has moved, and the message goes with it.
     pub fn keep_message_beside(&self) {
-        self.message.stay_beside(self.body.shape(), self.body.scale());
+        self.message.stay_beside(self.with_message(self.body.shape()), self.body.scale());
     }
 
     fn show_message(&self, said: Said<'_>, beside: Rect) {
         // Over a film or a game nothing may pop up.
         if !self.sight.is_full() {
-            self.message.show(said, self.is_dark(), beside, self.body.scale());
+            self.message.show(said, self.is_dark(), self.with_message(beside), self.body.scale());
         }
     }
 }

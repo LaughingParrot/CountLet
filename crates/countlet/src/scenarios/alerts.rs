@@ -162,7 +162,7 @@ scenario!(ticklet_always_finds_a_way_to_say_it, closed |d| {
     d.app().stage.body.ui.invoke_hovered(false);
     d.settle();
     spent(d, 30);
-    assert_eq!(form(d), Some(TailForm::Left));
+    assert_eq!(form(d), Some(TailForm::Left), "card {:?}, pill {:?}", d.card().map(|c| (c.get_name(), c.get_detail())), pill(d));
     d.drag((-900, 200));
     d.run(SECOND);
     assert_eq!(form(d), Some(TailForm::Right));

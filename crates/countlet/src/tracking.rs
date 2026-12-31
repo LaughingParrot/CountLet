@@ -8,7 +8,7 @@ use crate::{
     win::{call, clock, hub::{self, News}, link},
 };
 use countlet_core::{
-    browser::{called, can_mark_private, is_known, private_in, title, PRIVATE_KEY},
+    browser::{can_mark_private, is_known, title},
     care::Reply,
     focus::FocusList,
     health::Problem,
@@ -81,16 +81,10 @@ impl Known {
         self.apps.borrow().iter().find(|r| r.app.exe.eq_ignore_ascii_case(exe)).map(|r| r.app.name.clone())
     }
 
-    /// What stands at this place in the list of apps (0), websites (1) or private browsing (2), which begins with that in
-    /// all browsers: whether it is a website, its name in lower
+    /// What stands at this place in the list of apps (0) or websites (1): whether it is a website, its name in lower
     /// case, and what the user reads.
     pub fn at(&self, kind: i32, i: i32) -> Option<(bool, String, String)> {
         let i = usize::try_from(i).ok()?;
-        if kind == 2 {
-            let key = if i == 0 { PRIVATE_KEY.to_owned() } else { private_in(self.private_browsers().get(i - 1)?) };
-            let title = called(&key);
-            return Some((true, key, title));
-        }
         if kind == 1 {
             return self.sites.borrow().get(i).map(|s| (true, s.clone(), s.clone()));
         }

@@ -75,6 +75,8 @@ export component TailWindow inherits Window {
     // The size of TickLet, 1 when it floats as usual, and its width.
     in property <float> size: 1;
     in property <length> body;
+    // Less than one pixel of the screen, because TickLet may lie between two of them.
+    in property <length> drop;
     // It sits in a bar, where there is room for one line only.
     in property <bool> snapped;
     in property <bool> open;
@@ -113,7 +115,7 @@ export component TailWindow inherits Window {
     default-font-family: Theme.font;
     width: start + needed;
     out property <length> high: face.full-height;
-    height: high;
+    height: high + drop;
 
     touch := TouchArea {
         clicked => { root.clicked(); }
@@ -123,12 +125,14 @@ export component TailWindow inherits Window {
             property <length> wide: start + (shown || flap ? needed : 0px);
             animate wide { duration: still ? 0ms : 280ms; easing: ease-in-out; }
             x: form == TailForm.left ? parent.width - wide : 0px;
+            y: drop;
             width: wide;
+            height: high;
             opacity: shown || !flap ? 1 : 0;
             animate opacity { duration: still ? 0ms : 200ms; easing: ease-in-out; }
             border-radius: flap ? min(16px, self.height / 2) : 22px * size;
-            // It lights up in the colour of the message, and then stays easy to read.
-            background: Ground.body.mix(face.tint, 1 - glow * 0.35);
+            // The same as TickLet's own, so that both are one piece. Only the text lights up.
+            background: Ground.body;
             clip: true;
             face := NoteFace {
                 x: form == TailForm.right ? body : 0px;
@@ -139,6 +143,7 @@ export component TailWindow inherits Window {
                 zoom: snapped || flap ? 1 : clamp(size, 0.85, 1.6);
                 open: root.open;
                 up: root.up;
+                glow: root.glow;
                 opacity: shown ? 1 : 0;
                 animate opacity { duration: 200ms; }
                 answered(i) => { root.answered(i); }

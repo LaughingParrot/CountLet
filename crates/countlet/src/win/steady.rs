@@ -151,17 +151,18 @@ fn is_above(own: HWND, taskbar: HWND) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::win::window;
     use windows::core::w;
 
     /// Nobody sees it.
-    fn window() -> HWND {
+    fn new_window() -> HWND {
         let style = WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
         unsafe { CreateWindowExW(style, w!("Static"), None, WS_POPUP, 0, 0, 1, 1, None, None, None, None) }.unwrap()
     }
 
     #[test]
     fn it_comes_back_above_a_taskbar_that_was_lifted() {
-        let (own, taskbar, cover) = (window(), window(), window());
+        let (own, taskbar, cover) = (new_window(), new_window(), new_window());
         for h in [own, taskbar, cover] {
             unsafe { SetWindowPos(h, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) }.unwrap();
         }
@@ -174,9 +175,37 @@ mod tests {
         }
     }
 
+    /// What TickLet says lies partly behind it.
+    #[test]
+    fn it_stays_above_its_own_message() {
+        let (own, taskbar, message, cover) = (new_window(), new_window(), new_window(), new_window());
+        for h in [taskbar, own, cover] {
+            unsafe { SetWindowPos(h, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE) }.unwrap();
+        }
+        for h in [own, message] {
+            assert!(window::belong_to(h, Some(taskbar)));
+        }
+        window::put_below(message, own);
+        assert!(is_above(own, message) && is_above(message, taskbar));
+        for _ in 0..3 {
+            raise_over(own, taskbar);
+            assert!(is_above(own, message) && is_above(message, taskbar) && is_above(cover, own));
+        }
+        // Also when something has put it below the message.
+        window::put_below(own, message);
+        raise_over(own, taskbar);
+        assert!(is_above(own, message) && is_above(message, taskbar) && is_above(cover, own));
+        window::put_below(own, message);
+        window::keep_below(message, own);
+        assert!(is_above(own, message) && is_above(message, taskbar) && is_above(cover, own));
+        for h in [own, message, taskbar, cover] {
+            let _ = unsafe { DestroyWindow(h) };
+        }
+    }
+
     #[test]
     fn its_thread_ends_with_it() {
-        let (own, taskbar) = (window(), window());
+        let (own, taskbar) = (new_window(), new_window());
         let steady = Steady::default();
         steady.sits(own, Some(taskbar));
         let shared = Arc::downgrade(&steady.0.borrow().as_ref().unwrap().shared);

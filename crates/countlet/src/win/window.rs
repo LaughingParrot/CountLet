@@ -195,6 +195,15 @@ pub fn put_below(h: HWND, above: HWND) {
     }
 }
 
+/// Puts it below that one again if it is not. When Windows places the taskbar anew, those that belong to it change places.
+pub fn keep_below(h: HWND, above: HWND) {
+    let mut higher = std::iter::successors(Some(h), |w| unsafe { GetWindow(*w, GW_HWNDPREV) }.ok()).skip(1);
+    if !higher.any(|w| w == above) {
+        let flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER;
+        let _ = unsafe { SetWindowPos(h, Some(above), 0, 0, 0, 0, flags) };
+    }
+}
+
 /// Limits the window to these rounded shapes. Clicks anywhere else reach the app below.
 pub fn set_outline(h: HWND, shapes: &[(Rect, i32)]) {
     unsafe {
@@ -313,9 +322,18 @@ fn place_over(h: HWND, under: HWND) -> Option<HWND> {
     (above != Some(h)).then(|| above.unwrap_or(HWND_TOP))
 }
 
-/// Puts a floating window directly above the taskbar, and below whatever covers that, such as a frozen screen.
+/// Puts a floating window directly above the taskbar, and below whatever covers that, such as a frozen screen. Other
+/// windows of ours that belong to the taskbar lie partly behind this one, so they stay below it.
 pub fn raise_over(h: HWND, taskbar: HWND) {
-    if let Some(above) = place_over(h, taskbar) {
+    let is_part = |w: HWND| {
+        let mut process = 0;
+        unsafe { GetWindowThreadProcessId(w, Some(&mut process)) };
+        process == std::process::id() && unsafe { GetAncestor(w, GA_ROOTOWNER) } == taskbar
+    };
+    let above = |w: &HWND| unsafe { GetWindow(*w, GW_HWNDPREV) }.ok();
+    let parts = std::iter::successors(above(&taskbar), above).take_while(|w| *w == h || is_part(*w));
+    let under = parts.filter(|w| *w != h).last().unwrap_or(taskbar);
+    if let Some(above) = place_over(h, under) {
         // The taskbar owns it. To place that as well takes Windows ten times as long.
         let alone = SWP_NOOWNERZORDER | SWP_NOSENDCHANGING;
         let _ = unsafe { SetWindowPos(h, Some(above), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | alone) };
